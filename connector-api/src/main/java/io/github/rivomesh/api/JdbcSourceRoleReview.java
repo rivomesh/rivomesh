@@ -18,6 +18,25 @@ public interface JdbcSourceRoleReview {
             this(id, status, evidence, remedy, Map.of(), List.of());
         }
 
+        public static Check observed(String id, Observation<?> observation, Boolean valid, String positive,
+                                     String negative, String remedy) {
+            if (observation.failure() != null) return unknown(id, observation.failure(), remedy);
+            if (valid == null) return unknown(id, "METADATA_VALUE_UNAVAILABLE", remedy);
+            return check(id, valid, positive, negative, remedy);
+        }
+
+        public static Check check(String id, boolean valid, String positive, String negative, String remedy) {
+            return valid ? new Check(id, Status.VERIFIED, positive, null) : new Check(id, Status.FAILED, negative, remedy);
+        }
+
+        public static Check unknown(String id, String evidence, String remedy) {
+            return new Check(id, Status.UNKNOWN, evidence, remedy);
+        }
+
+        public static Check notChecked(String id, String evidence, String remedy) {
+            return new Check(id, Status.NOT_CHECKED, evidence, remedy);
+        }
+
         public Check withVerification(Map<String, String> values, String... queries) {
             return new Check(id, status, evidence, remedy, Map.copyOf(values), List.of(queries));
         }

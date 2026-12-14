@@ -6,6 +6,7 @@ import io.github.rivomesh.api.NativeSnapshotProvider.Login;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Read-only JSON workspace and optional catalog for a native data connection. */
 public interface DataWorkspaceProvider {
@@ -23,6 +24,23 @@ public interface DataWorkspaceProvider {
     void validateEndpoint(String endpoint);
     String probe(Login login) throws Exception;
     Preview query(Login login, JsonNode input, int limit) throws Exception;
+
+    static String requiredText(JsonNode request, String field) {
+        String value = request.path(field).textValue();
+        if (value == null || value.isEmpty() || value.length() > 512 || value.chars().anyMatch(Character::isISOControl))
+            throw invalidRequest();
+        return value;
+    }
+
+    static void allowFields(JsonNode request, String... allowed) {
+        var names = Set.of(allowed);
+        var fields = request.fieldNames();
+        while (fields.hasNext()) if (!names.contains(fields.next())) throw invalidRequest();
+    }
+
+    static IllegalArgumentException invalidRequest() {
+        return new IllegalArgumentException("DATA_WORKSPACE_REQUEST_INVALID");
+    }
 
     default String failureCode(Throwable failure) { return null; }
 

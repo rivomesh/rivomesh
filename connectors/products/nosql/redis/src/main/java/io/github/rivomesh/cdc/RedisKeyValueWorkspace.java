@@ -9,7 +9,10 @@ import redis.clients.jedis.params.ScanParams;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
+
+import static io.github.rivomesh.api.DataWorkspaceProvider.allowFields;
+import static io.github.rivomesh.api.DataWorkspaceProvider.invalidRequest;
+import static io.github.rivomesh.api.DataWorkspaceProvider.requiredText;
 
 /** Restricted, read-only workspace for Redis key-value connections. */
 public final class RedisKeyValueWorkspace {
@@ -28,15 +31,15 @@ public final class RedisKeyValueWorkspace {
 
     public static Preview query(String endpoint, String username, String password, JsonNode request, int limit)
             throws SyncFailure {
-        fields(request, "operation", "key", "cursor", "pattern");
-        String operation = arg(request, "operation");
+        allowFields(request, "operation", "key", "cursor", "pattern");
+        String operation = requiredText(request, "operation");
         try (var client = connect(endpoint, username, password)) {
             if ("scan".equals(operation)) {
-                if (request.has("key")) throw invalid();
-                String cursor = request.has("cursor") ? arg(request, "cursor") : "0";
-                if (!cursor.matches("[0-9]{1,20}")) throw invalid();
+                if (request.has("key")) throw invalidRequest();
+                String cursor = request.has("cursor") ? requiredText(request, "cursor") : "0";
+                if (!cursor.matches("[0-9]{1,20}")) throw invalidRequest();
                 var scan = new ScanParams().count(Math.min(48, limit));
-                if (request.has("pattern")) scan.match(arg(request, "pattern"));
+                if (request.has("pattern")) scan.match(requiredText(request, "pattern"));
                 var page = client.scan(cursor, scan);
                 // Never discard entries from a cursor page. Redis COUNT is a hint.
                 if (page.getResult().size() > 200) throw refused("SQL_WORKSPACE_RESPONSE_LIMIT");
@@ -44,8 +47,8 @@ public final class RedisKeyValueWorkspace {
                         ? List.of(Arrays.asList(page.getCursor(), null))
                         : page.getResult().stream().map(key -> List.of(page.getCursor(), Preview.clipCell(key))).toList(), false);
             }
-            if (request.has("cursor") || request.has("pattern")) throw invalid();
-            String key = arg(request, "key");
+            if (request.has("cursor") || request.has("pattern")) throw invalidRequest();
+            String key = requiredText(request, "key");
             String result = switch (operation) {
                 case "get" -> {
                     if (!client.exists(key)) yield null;
@@ -60,7 +63,7 @@ public final class RedisKeyValueWorkspace {
                 case "scard" -> String.valueOf(client.scard(key));
                 case "zcard" -> String.valueOf(client.zcard(key));
                 case "xlen" -> String.valueOf(client.xlen(key));
-                default -> throw invalid();
+                default -> throw invalidRequest();
             };
             return new Preview(List.of("key", "value"),
                     List.of(Arrays.asList(key, Preview.clipCell(result))), result != null && result.length() > Preview.CELL_LIMIT);
@@ -77,24 +80,6 @@ public final class RedisKeyValueWorkspace {
         if (!username.isEmpty() && password == null)
             throw refused("CONNECTION_EXPLORER_AUTHENTICATION_REJECTED");
         return RedisConnections.direct(uri, username, password, SOCKET_MILLIS, SOCKET_MILLIS);
-    }
-
-
-    private static String arg(JsonNode request, String field) {
-        String value = request.path(field).textValue();
-        if (value == null || value.isEmpty() || value.length() > 512 || value.chars().anyMatch(Character::isISOControl))
-            throw invalid();
-        return value;
-    }
-
-    private static void fields(JsonNode request, String... allowed) {
-        var names = Set.of(allowed);
-        var fields = request.fieldNames();
-        while (fields.hasNext()) if (!names.contains(fields.next())) throw invalid();
-    }
-
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("DATA_WORKSPACE_REQUEST_INVALID");
     }
 
     private static SyncFailure refused(String code) {

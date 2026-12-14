@@ -12,12 +12,13 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static java.util.Map.entry;
+import static io.github.rivomesh.api.DataWorkspaceProvider.allowFields;
+import static io.github.rivomesh.api.DataWorkspaceProvider.invalidRequest;
+import static io.github.rivomesh.api.DataWorkspaceProvider.requiredText;
 
 public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
     private static final int RESPONSE_LIMIT = 262_144;
@@ -107,23 +108,23 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
 
     @Override public Preview query(Login login, JsonNode request, int limit)
             throws Exception {
-        fields(request, "operation", "table", "row");
-        String operation = arg(request, "operation");
+        allowFields(request, "operation", "table", "row");
+        String operation = requiredText(request, "operation");
         var rows = new ArrayList<List<String>>();
         if ("tables".equals(operation)) {
-            if (request.size() != 1) throw invalid();
+            if (request.size() != 1) throw invalidRequest();
             for (var table : hbase(login, "/").path("table")) {
                 rows.add(List.of(Preview.clipCell(table.path("name").asText())));
                 if (rows.size() > limit) break;
             }
             return table(List.of("table"), rows, limit);
         }
-        if (!"get".equals(operation)) throw invalid();
-        String table = arg(request, "table");
-        if (!table.matches("(?:[A-Za-z0-9_]+:)?[A-Za-z0-9_][A-Za-z0-9_.-]*")) throw invalid();
-        String row = arg(request, "row");
+        if (!"get".equals(operation)) throw invalidRequest();
+        String table = requiredText(request, "table");
+        if (!table.matches("(?:[A-Za-z0-9_]+:)?[A-Za-z0-9_][A-Za-z0-9_.-]*")) throw invalidRequest();
+        String row = requiredText(request, "row");
         // Asterisk has range semantics in the HBase REST row API. Slashes separate row/column/version.
-        if (row.equals(".") || row.equals("..") || row.contains("*") || row.contains("/") || row.contains("%")) throw invalid();
+        if (row.equals(".") || row.equals("..") || row.contains("*") || row.contains("/") || row.contains("%")) throw invalidRequest();
         JsonNode response = hbase(login, "/" + segment(table) + "/" + segment(row));
         for (var record : response.path("Row")) {
             for (var cell : record.path("Cell")) {
@@ -152,7 +153,7 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
         String catalog = selection.catalog();
         if (selection.schema() != null || selection.table() != null
                 && (selection.after() != null && !selection.after().matches("[1-9][0-9]{0,8}")))
-            throw invalid();
+            throw invalidRequest();
         if (selection.table() != null) {
             String path = HBaseRest.tablePath(catalog, selection.table());
             JsonNode families = hbase(login, "/" + path + "/schema").path("ColumnSchema");
@@ -182,23 +183,5 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider {
 
     private static String segment(String text) {
         return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-
-    private static String arg(JsonNode request, String field) {
-        String value = request.path(field).textValue();
-        if (value == null || value.isEmpty() || value.length() > 512 || value.chars().anyMatch(Character::isISOControl))
-            throw invalid();
-        return value;
-    }
-
-    private static void fields(JsonNode request, String... allowed) {
-        var names = new HashSet<String>();
-        request.fieldNames().forEachRemaining(names::add);
-        if (!Set.of(allowed).containsAll(names)) throw invalid();
-    }
-
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("DATA_WORKSPACE_REQUEST_INVALID");
     }
 }

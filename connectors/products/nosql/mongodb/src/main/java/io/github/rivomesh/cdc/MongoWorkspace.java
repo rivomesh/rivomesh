@@ -9,10 +9,12 @@ import io.github.rivomesh.api.NativeSnapshotProvider.Preview;
 import org.bson.Document;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
+
+import static io.github.rivomesh.api.DataWorkspaceProvider.allowFields;
+import static io.github.rivomesh.api.DataWorkspaceProvider.invalidRequest;
+import static io.github.rivomesh.api.DataWorkspaceProvider.requiredText;
 
 /** Bounded, read-only MongoDB catalog and query operations. */
 public final class MongoWorkspace {
@@ -67,27 +69,27 @@ public final class MongoWorkspace {
     }
 
     public static Preview query(Login login, JsonNode request, int limit) {
-        fields(request, "operation", "collection", "equals");
+        allowFields(request, "operation", "collection", "equals");
         try (var client = mongo(login)) {
             var database = client.getDatabase(mongoDatabase(login));
             var rows = new ArrayList<List<String>>();
-            String operation = arg(request, "operation");
+            String operation = requiredText(request, "operation");
             if ("collections".equals(operation)) {
-                if (request.size() != 1) throw invalid();
+                if (request.size() != 1) throw invalidRequest();
                 try (var cursor = database.listCollectionNames().batchSize(limit + 1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
                     while (rows.size() <= limit && cursor.hasNext()) rows.add(List.of(Preview.clipCell(cursor.next())));
                 }
                 return table(List.of("collection"), rows, limit);
             }
-            if (!"find".equals(operation)) throw invalid();
-            String collection = arg(request, "collection");
-            if (collection.startsWith("system.") || collection.indexOf('$') >= 0) throw invalid();
+            if (!"find".equals(operation)) throw invalidRequest();
+            String collection = requiredText(request, "collection");
+            if (collection.startsWith("system.") || collection.indexOf('$') >= 0) throw invalidRequest();
             Document predicate = new Document();
             if (request.has("equals")) {
                 JsonNode filter = request.get("equals");
-                if (!filter.isObject() || filter.size() > 16) throw invalid();
+                if (!filter.isObject() || filter.size() > 16) throw invalidRequest();
                 filter.fields().forEachRemaining(entry -> {
-                    if (!entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.]{0,127}")) throw invalid();
+                    if (!entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.]{0,127}")) throw invalidRequest();
                     var value = entry.getValue();
                     Object scalar;
                     if (value.isNull()) scalar = null;
@@ -95,7 +97,7 @@ public final class MongoWorkspace {
                     else if (value.isBoolean()) scalar = value.booleanValue();
                     else if (value.isIntegralNumber() && value.canConvertToLong()) scalar = value.longValue();
                     else if (value.isFloatingPointNumber() && Double.isFinite(value.doubleValue())) scalar = value.doubleValue();
-                    else throw invalid();
+                    else throw invalidRequest();
                     predicate.put(entry.getKey(), scalar);
                 });
             }
@@ -119,23 +121,5 @@ public final class MongoWorkspace {
 
     private static Preview table(List<String> columns, List<List<String>> rows, int limit) {
         return new Preview(columns, List.copyOf(rows.subList(0, Math.min(rows.size(), limit))), rows.size() > limit);
-    }
-
-
-    private static String arg(JsonNode request, String field) {
-        String value = request.path(field).textValue();
-        if (value == null || value.isEmpty() || value.length() > 512 || value.chars().anyMatch(Character::isISOControl))
-            throw invalid();
-        return value;
-    }
-
-    private static void fields(JsonNode request, String... allowed) {
-        var names = new HashSet<String>();
-        request.fieldNames().forEachRemaining(names::add);
-        if (!Set.of(allowed).containsAll(names)) throw invalid();
-    }
-
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("DATA_WORKSPACE_REQUEST_INVALID");
     }
 }

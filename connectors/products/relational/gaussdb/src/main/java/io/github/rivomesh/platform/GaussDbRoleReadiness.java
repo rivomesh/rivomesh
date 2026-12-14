@@ -11,6 +11,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Check.check;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Check.notChecked;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Check.observed;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Check.unknown;
+
 /** Read-only connection checks for a commercial coordinator, data node, or centralized server. */
 public final class GaussDbRoleReadiness implements JdbcSourceRoleReview {
     private static final String CHECK_SOURCE_READ = "VERIFY_SELECTED_SOURCE_TABLE_READ";
@@ -140,25 +145,6 @@ public final class GaussDbRoleReadiness implements JdbcSourceRoleReview {
                 coordinator ? "GAUSSDB_COORDINATOR_SLOT_CATALOG_OBSERVED" : "GAUSSDB_SLOT_CATALOG_OBSERVED",
                 null, "REVIEW_GAUSSDB_SLOT_CATALOG")
                 .withVerification(count == null ? Map.of() : Map.of("logicalSlots", count), slotSql));
-    }
-
-    private static Check observed(String id, Observation<?> observation, Boolean valid, String positive,
-                                  String negative, String remedy) {
-        if (observation.failure() != null) return unknown(id, observation.failure(), remedy);
-        if (valid == null) return unknown(id, "METADATA_VALUE_UNAVAILABLE", remedy);
-        return check(id, valid, positive, negative, remedy);
-    }
-
-    private static Check check(String id, boolean valid, String positive, String negative, String remedy) {
-        return valid ? new Check(id, Status.VERIFIED, positive, null) : new Check(id, Status.FAILED, negative, remedy);
-    }
-
-    private static Check unknown(String id, String evidence, String remedy) {
-        return new Check(id, Status.UNKNOWN, evidence, remedy);
-    }
-
-    private static Check notChecked(String id, String evidence, String remedy) {
-        return new Check(id, Status.NOT_CHECKED, evidence, remedy);
     }
 
     private static Boolean bool(ResultSet row, int index) throws SQLException {
