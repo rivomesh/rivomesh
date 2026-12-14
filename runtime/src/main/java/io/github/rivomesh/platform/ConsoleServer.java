@@ -60,7 +60,7 @@ public final class ConsoleServer implements AutoCloseable {
         AuditScope(AuditStore.Event begin) { this.begin = begin; }
     }
     private static final String WORKSPACE_WRITE_CONNECTIONS = "/api/workspace-write-connections";
-    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-(?:filter|editor)-preview|write-target|write-direct|write-intents(?:/[a-f0-9-]{36})?)";
+    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-editor-preview|write-target|write-direct|write-intents(?:/[a-f0-9-]{36})?)";
     private static final String AUDIT_SQL_DETAIL_ROUTE = "/api/audit/sql-details/[a-f0-9-]{36}";
     private static final String CLUSTER_SQL_DETAIL_ROUTE = "/api/cluster/audit/sql-details/[1-9][0-9]{0,18}";
     private record SqlExecutionKey(String actor,String connection,String executionId) {}
@@ -127,7 +127,7 @@ public final class ConsoleServer implements AutoCloseable {
                     executorId, queryCa, certificateDirectory,
                     connections, (id, login, password) -> {
                         if (connectionQuery != null) connectionQuery.requireDistinctWriter(id, login, password);
-                    }, connectionQuery::requireWritePreviewColumns, proof -> {
+                    }, proof -> {
                         if (proof.browserSecurityRevision() == null)
                             return tasks.currentPrincipal(new AccessControl.Principal(proof.id(),
                                     PlatformConfig.Role.ADMIN, null, proof.authorizationRevision()));
@@ -2590,12 +2590,10 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 return;
             } else { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
-        } else if (operation.equals("write-filter-preview") || operation.equals("write-editor-preview")) {
+        } else if (operation.equals("write-editor-preview")) {
             if (!method.equals("POST")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
             pageQuery(rawQuery, 0, invalid, List.of());
-            var kind = operation.equals("write-editor-preview")
-                    ? WorkspaceWriteRequest.Kind.PREVIEW_EDITOR : WorkspaceWriteRequest.Kind.PREVIEW_FILTER;
-            request = new WorkspaceWriteRequest(kind, null, 0, body(exchange), null);
+            request = new WorkspaceWriteRequest(WorkspaceWriteRequest.Kind.PREVIEW_EDITOR, null, 0, body(exchange), null);
         } else if (operation.equals("write-direct")) {
             if (!method.equals("POST")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
             if (!WorkspaceWrites.canWriteSql(actor, id, AccountGrants.Permission.WORKSPACE_WRITE_DIRECT))
@@ -3024,7 +3022,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/" + java.util.regex.Pattern.quote(slotAction)))
             return LegacyJdbcOperations.name("replicationSlotConnectionAudit", "POST_REPLICATION_SLOT");
         if (path.matches("/api/v1/connections/[^/]+/write-owner")) return method + "_WORKSPACE_WRITE_OWNER";
-        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-(?:editor|filter)-preview|write-intents(?:/[^/]+)?)"))
+        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-editor-preview|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";

@@ -5,11 +5,8 @@ import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
 import io.github.rivomesh.cdc.Codec;
 import org.postgresql.util.PSQLException;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,7 +23,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
             SELECT current_database()::text = ? AND session_user::text = ? AND current_user = session_user
                 AND current_setting('server_version_num')::int BETWEEN 170000 AND 179999
                 AND current_setting('server_encoding') = 'UTF8'
-                AND current_setting('transaction_read_only') = ?
+                AND current_setting('transaction_read_only') = 'off'
                 AND NOT pg_is_in_recovery()
                 AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
                 AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
@@ -128,76 +125,6 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         return executeChanges(endpoint, table, identity, null, changes, beforeCommit);
     }
 
-    @Override public boolean supportsFilterPreview() { return true; }
-
-    @Override public List<SelectedRow> previewFilter(Endpoint endpoint, Table table, Identity identity, Filter filter) {
-        try (var connection = connections.open(endpoint)) {
-            connection.setReadOnly(true);
-            begin(connection);
-            verifyLogin(connection, endpoint, true);
-            verifyIdentity(connection, table, identity, false);
-            statement(connection, "LOCK TABLE ONLY " + qualified(table) + " IN ACCESS SHARE MODE NOWAIT");
-            verifyIdentity(connection, table, identity, false);
-            List<SelectedRow> rows = selectRows(connection, table, filter);
-            connection.rollback();
-            return rows;
-        } catch (SQLException failure) {
-            throw conflict(outcomeCode(failure));
-        }
-    }
-
-    private static List<SelectedRow> selectRows(Connection connection, Table table, Filter filter) throws SQLException {
-        if (filter.predicates().isEmpty() || filter.fields().isEmpty()
-                || !table.fields().keySet().containsAll(filter.fields())
-                || !filter.fields().containsAll(filter.predicates().keySet())
-                || filter.maxRows() < 1 || filter.maxRows() > 16
-                || filter.maxTextCodePoints() < 1 || filter.maxTextCodePoints() > 128) throw rejected();
-        var columns = new ArrayList<String>();
-        columns.add("q." + quote(table.key()));
-        for (String name : filter.fields()) {
-            String column = "q." + quote(name);
-            columns.add(table.fields().get(name) == Type.TEXT
-                    ? "pg_catalog.left(" + column + ", " + (filter.maxTextCodePoints() + 1) + ")" : column);
-        }
-        var conditions = new ArrayList<String>();
-        var bindings = new ArrayList<BoundValue>();
-        filter.predicates().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
-            Type type = table.fields().get(entry.getKey());
-            conditions.add(oldValuePredicate(entry.getKey(), type));
-            bindings.add(new BoundValue(type, entry.getValue()));
-        });
-        String sql = "SELECT " + String.join(", ", columns) + " FROM ONLY " + qualified(table) + " AS q WHERE "
-                + String.join(" AND ", conditions) + " ORDER BY " + columns.getFirst() + " LIMIT " + (filter.maxRows() + 1);
-        try (var statement = new Mutation(sql, bindings).prepare(connection);
-             var result = statement.executeQuery()) {
-            var rows = new ArrayList<SelectedRow>();
-            while (result.next()) {
-                if (rows.size() == filter.maxRows()) throw conflict("WORKSPACE_WRITE_FILTER_TOO_MANY_ROWS");
-                var old = new LinkedHashMap<String, JsonNode>();
-                int index = 2;
-                for (String name : filter.fields()) {
-                    var value = columnValue(result, index++, table.fields().get(name));
-                    if (value.isTextual() && value.textValue().codePointCount(0, value.textValue().length()) > filter.maxTextCodePoints())
-                        throw conflict("WORKSPACE_WRITE_FILTER_VALUE_TOO_LARGE");
-                    old.put(name, value);
-                }
-                rows.add(new SelectedRow(columnValue(result, 1, table.keyType()), old));
-            }
-            return List.copyOf(rows);
-        }
-    }
-
-    private static JsonNode columnValue(ResultSet result, int index, Type type) throws SQLException {
-        var nodes = JsonNodeFactory.instance;
-        var value = switch (type) {
-            case BOOLEAN -> nodes.booleanNode(result.getBoolean(index));
-            case INTEGER -> nodes.numberNode(result.getInt(index));
-            case BIGINT -> nodes.numberNode(result.getLong(index));
-            case TEXT -> nodes.textNode(result.getString(index));
-        };
-        return result.wasNull() ? nodes.nullNode() : value;
-    }
-
     private Outcome executeChanges(Endpoint endpoint, Table table, Identity identity, Column column,
                                    List<Change> changes, BeforeCommit beforeCommit) {
         Connection connection = null;
@@ -256,14 +183,9 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
     }
 
     private static void verifyLogin(Connection connection, Endpoint endpoint) throws SQLException {
-        verifyLogin(connection, endpoint, false);
-    }
-
-    private static void verifyLogin(Connection connection, Endpoint endpoint, boolean readOnly) throws SQLException {
         try (var check = prepare(connection, CHECK_LOGIN)) {
             check.setString(1, endpoint.database());
             check.setString(2, endpoint.login());
-            check.setString(3, readOnly ? "on" : "off");
             try (var result = check.executeQuery()) {
                 if (!result.next() || !result.getBoolean(1) || result.next()) throw rejected();
             }

@@ -296,7 +296,7 @@ GRANT SELECT ON business.stock TO source_login;
                                )["code"] == "WORKSPACE_WRITE_PROFILE_REJECTED"
                 gsql("DROP TABLE business.unapproved;")
                 profile = request(api + "/write-profile", profile_input, "PUT")
-                assert profile["active"] and profile["maxRows"] == 4 and not profile["canPreviewFilter"]
+                assert profile["active"] and profile["maxRows"] == 4
                 assert request(api + "/write-ddl-profile?" + urlencode({"revision": connection["revision"]}), expect=409
                                )["code"] == "WORKSPACE_WRITE_DDL_UNAVAILABLE"
                 wrong_db = register("og-compat-a", "compat_a")

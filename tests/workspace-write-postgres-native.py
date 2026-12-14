@@ -193,11 +193,7 @@ def delegated_writes(request, sql, report, connection_id, revision, profile, pro
     assert request("/api/workspace-write-connections", actor=legacy_execute_only)[0] == 403
     code, projected = request(source, actor=writer)
     assert code == 200 and projected["profileRevision"] == profile
-    assert "login" not in projected and "credential" not in projected and not projected["canPreviewFilter"]
-    filter_input = {"expectedRevision": revision, "expectedProfileRevision": profile,
-                    "filters": {"available": True}, "values": {"note": "not permitted"}}
-    for actor in (writer, reader, submitter, reviewer):
-        assert request(root + "/write-filter-preview", filter_input, actor=actor)[0] == 403
+    assert "login" not in projected and "credential" not in projected
     assert request(root + "/write-profile", profile_input, actor=writer, method="PUT")[0] == 403
     assert request(root + "/write-ddl-profile?" + urlencode({"revision": revision}), actor=reviewer)[0] == 403
     assert request(root + "/write-ddl-intents", {}, actor=writer)[0] == 403
@@ -263,31 +259,6 @@ def delegated_writes(request, sql, report, connection_id, revision, profile, pro
     assert decide(approved, "EXECUTE", writer)[0] in (403, 409)
     assert sql("SELECT note FROM business.stock WHERE id=1;") == "combined-grant"
 
-    filter_writer = member("scoped-filter-writer", ["WORKSPACE_READ", "WORKSPACE_WRITE_SUBMIT"])
-    preview_route = root + "/write-filter-preview"
-    sql("INSERT INTO business.stock VALUES (81, 'masked-preview', NULL);")
-    filter_input = filter_input | {"filters": {"available": None}}
-    status, selection = request(preview_route, filter_input, actor=filter_writer)
-    assert status == 200, (status, selection)
-    query_credential = secrets.token_hex(24)
-    sql(f"""CREATE ROLE scoped_filter_query LOGIN PASSWORD '{query_credential}';
-            GRANT USAGE ON SCHEMA business TO scoped_filter_query;
-            GRANT SELECT ON business.stock TO scoped_filter_query;""")
-    status, configured = request("/api/connections/" + connection_id + "/query-profile", {
-        "expectedRevision": revision, "expectedProfileRevision": None, "login": "scoped_filter_query",
-        "credential": query_credential, "tables": [{"schema": "business", "table": "stock", "columns": [
-            {"name": "id", "type": "BIGINT", "redacted": False},
-            {"name": "note", "type": "TEXT", "redacted": True},
-            {"name": "available", "type": "BOOLEAN", "redacted": False}]}]}, method="PUT")
-    assert status == 200, (status, configured)
-    assert request(preview_route, filter_input, actor=filter_writer)[0] == 403
-    assert request(preview_route, filter_input | {"filters": {"note": "delegated"}, "values": {"available": False}},
-                   actor=filter_writer)[0] == 403
-    assert request(requests, {"expectedRevision": revision, "expectedProfileRevision": profile,
-                              "previewToken": selection["token"]}, actor=filter_writer)[0] == 403
-    assert request(preview_route, filter_input | {"values": {"available": False}}, actor=filter_writer)[0] == 200
-    sql("DELETE FROM business.stock WHERE id=81;")
-    report["checks"].append("Filter previews obey explicit query column redaction and recheck it at submission")
     report["checks"].append("Delegated PostgreSQL submit, approve and execute stay connection-scoped and separately audited")
     report["checks"].append("Delegate pages hide others' intents and DDL before pagination; revocation blocks changes")
     report["checks"].append("Security audit lists rejection and withdrawal with the original submission and actor")
@@ -504,51 +475,19 @@ def exercise(args, home, pg_port, root, sql, report, writer_credential, ddl_cred
             assert status == 200 and len(batch_detail["batchStatements"]) == 2
             report["checks"].append("one request approves multiple PostgreSQL rows, audits each stage, and rolls back all rows on stale input")
 
-            assert expanded["canPreviewFilter"]
             revisions = {"expectedRevision": revision, "expectedProfileRevision": current}
-
-            def preview(filters, values, status=200, actor=proposer):
-                received, result = request(api + "/write-filter-preview",
-                                           revisions | {"filters": filters, "values": values}, actor=actor)
-                assert received == status, (received, result.get("code"))
-                return result
-
-            def submit_preview(previewed):
-                status, result = request(intents, revisions | {"previewToken": previewed["token"]})
-                assert status == 201 and result["state"] == "PROPOSED", (status, result)
-                return result
-
-            sql("""INSERT INTO business.stock VALUES
-                (72, 'filter-frozen', true), (71, 'filter-frozen', true),
-                (74, 'filter-conflict', true), (73, 'filter-conflict', true), (75, 'filter-null', NULL);""")
-            assert preview({"available": True}, {"note": "refuse"}, 409)["code"] == "WORKSPACE_WRITE_FILTER_TOO_MANY_ROWS"
-            assert preview({"note": "absent"}, {"available": False}, 409)["code"] == "WORKSPACE_WRITE_FILTER_NO_ROWS"
-            assert preview({}, {"available": False}, 400)["code"] == "WORKSPACE_WRITE_REQUEST_INVALID"
-            assert preview({"id": 71}, {"available": False}, 400)["code"] == "WORKSPACE_WRITE_REQUEST_INVALID"
-            null_match = preview({"available": None}, {"note": "null-selected"})
-            assert any(row["key"] == "75" and row["expected"]["available"] is None for row in null_match["rows"])
+            assert request(api + "/write-filter-preview", revisions | {
+                "filters": {"id": 1}, "values": {"note": "retired path"}}) == (
+                405, {"code": "METHOD_NOT_ALLOWED"})
             assert request(intents, revisions | {"previewToken": "v1.invalid"}) == (
-                409, {"code": "WORKSPACE_WRITE_FILTER_PREVIEW_INVALID"})
-            frozen = preview({"note": "filter-frozen", "available": True}, {"available": False})
-            assert [row["key"] for row in frozen["rows"]] == ["71", "72"]
-            assert all(row["expected"] == {"note": "filter-frozen", "available": "true"} for row in frozen["rows"])
-            assert request(intents, revisions | {"previewToken": frozen["token"]}, actor=reviewer)[0] == 409
-            assert request(intents, revisions | {"previewToken": frozen["token"], "rows": []})[0] == 400
-            frozen_approved = review(submit_preview(frozen))
-            sql("INSERT INTO business.stock VALUES (76, 'filter-frozen', true);")
-            commit(frozen_approved, "COMMITTED", "WORKSPACE_WRITE_COMMITTED")
-            assert sql("SELECT id FROM business.stock WHERE note='filter-frozen' AND available ORDER BY id;") == "76"
-
-            changed = review(submit_preview(preview({"note": "filter-conflict"}, {"available": False})))
-            sql("UPDATE business.stock SET note='left-filter' WHERE id=74;")
-            commit(changed, "ROLLED_BACK", "WORKSPACE_WRITE_ROW_CHANGED")
-            assert sql("SELECT count(*) FROM business.stock WHERE id IN (73,74) AND available;") == "2"
+                400, {"code": "WORKSPACE_WRITE_REQUEST_INVALID"})
             archive = "/api/connections/" + connection_id
+            reviewed_sql = {"expectedRevision": revision, "sql": "UPDATE business.stock SET available = false WHERE id = 1"}
             assert request(archive + "/archive", {"expectedRevision": revision})[0] == 200
-            assert preview({"note": "filter-frozen"}, {"available": False}, 409)["code"] == "CONNECTION_ARCHIVED"
+            status, denied = request(intents, reviewed_sql)
+            assert status == 409 and denied["code"] == "CONNECTION_ARCHIVED"
             assert request(archive + "/restore", {"expectedRevision": revision})[0] == 200
-            sql("DELETE FROM business.stock WHERE id BETWEEN 71 AND 76;")
-            report["checks"].append("Typed PostgreSQL filter bounds, read scope, frozen keys and atomic rollback when a predicate column changes")
+            report["checks"].append("Retired filter previews and tokens are rejected, and archived connections cannot accept SQL proposals")
 
             if ddl_credential:
                 ddl_scope = api + "/write-ddl-profile"
@@ -1436,32 +1375,21 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
             preview, _ = check("c", base + "/write-editor-preview", scope | {"operation": "UPDATE", "sql": editor_original,
                 "rows": [{"key": 1, "values": {"note": "preview only"}, "expected": {"note": "cluster-written"}}]},
                 actor=writer)
-            edit, _ = check("a", intents, scope | {"editorPreviewToken": preview["token"]}, actor=writer, status=201)
-            assert "editor-routed" not in json.dumps(edit)
+            stop("b")
+            start("b")
+            ready("b")
+            wait_for(lambda: request("c", base + "/write-profile?" + urlencode({"revision": revision}), actor=writer),
+                     lambda reply: reply[0] == 200, "Ratis write executor did not recover")
+            editor_input = scope | {"editorPreviewToken": preview["token"]}
+            edit, _ = check("a", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")
+            assert edit["executor"] == "b" and "editor-routed" not in json.dumps(edit)
+            assert check("c", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")[0]["id"] == edit["id"]
             proposal_url = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": edit["id"]})
             event = wait_for(lambda: next((row for row in check("c", proposal_url)[0]["events"]
                             if row.get("code") == "WORKSPACE_WRITE_PROPOSED"), None), bool, "Editor proposal audit was not replicated")
             assert check("c", "/api/cluster/audit/sql-details/" + str(event["sequence"]))[0]["statement"] == editor_original
             assert decide(edit, "CANCEL", writer, "a")["state"] == "CANCELLED"
-            report["checks"].append("Ratis seals the editor preview across ingress and keeps original SQL in protected audit detail")
-            reviewable = {"expectedRevision": revision, "expectedProfileRevision": profile["profileRevision"]}
-            preview, _ = check("a", base + "/write-filter-preview", reviewable | {
-                "filters": {"note": "cluster-written"}, "values": {"note": "not executed"}}, actor=writer)
-            status, rejected, _ = request("c", base + "/write-filter-preview", reviewable | {
-                "filters": {"note": "cluster-written"}, "values": {"note": "not permitted"}}, actor=reviewer)
-            assert status == 403, rejected
-            stop("b")
-            start("b")
-            ready("b")
-            wait_for(lambda: request("c", base + "/write-profile?" + urlencode({"revision": revision}), actor=writer),
-                     lambda reply: reply[0] == 200, "Ratis filter preview executor did not recover")
-            submitted, _ = check("c", intents, reviewable | {"previewToken": preview["token"]},
-                                 actor=writer, status=201, request_id="fixture_filtered_proposal")
-            assert submitted["executor"] == "b" and submitted["change"]["key"] == "1"
-            assert check("a", intents, reviewable | {"previewToken": preview["token"]},
-                         actor=writer, status=201, request_id="fixture_filtered_proposal")[0]["id"] == submitted["id"]
-            decide(submitted, "CANCEL", writer, "a")
-            report["checks"].append("Ratis routes filter preview and immutable submission across controllers after the executor restarts")
+            report["checks"].append("Ratis preserves editor preview across executor restart and records protected SQL audit")
 
         revoked = decide(propose("cluster-written", "blocked-by-revoke"), "APPROVE", reviewer, "c")
         account_mutation("/routed-reviewer/grants", {"grants": []})

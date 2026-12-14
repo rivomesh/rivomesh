@@ -51,16 +51,6 @@ final class WorkspaceWriter {
         }
     }
 
-    java.util.List<JdbcWorkspaceWriteProvider.SelectedRow> previewFilter(ConnectionQueryProfiles.Address address,
-            WorkspaceWrites.Profile profile, JdbcWorkspaceWriteProvider.Filter filter) {
-        try {
-            return requireProvider(address.product()).previewFilter(endpoint(address, profile.login(), profile.credential(), approvedTransport(profile)),
-                    table(profile.table(), profile.allowDelete()), profile.identity(), filter);
-        } catch (JdbcWorkspaceWriteProvider.Rejection failure) {
-            throw new TaskService.Conflict(failure.getMessage());
-        }
-    }
-
     JdbcWorkspaceWriteProvider.Outcome execute(ConnectionQueryProfiles.Address address, WorkspaceWrites.Profile profile,
                                                java.util.List<WorkspaceWrites.Change> changes, JdbcWorkspaceWriteProvider.BeforeCommit beforeCommit) {
         var column = profile.ddlColumn();

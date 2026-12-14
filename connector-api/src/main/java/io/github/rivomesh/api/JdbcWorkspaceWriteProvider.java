@@ -81,17 +81,6 @@ public interface JdbcWorkspaceWriteProvider {
         @Override public String toString() { return operation.name(); }
     }
 
-    /** Equality predicates use bound values. A JSON null matches SQL NULL. */
-    record Filter(Map<String, JsonNode> predicates, List<String> fields, int maxRows, int maxTextCodePoints) {
-        public Filter { predicates = Map.copyOf(predicates); fields = List.copyOf(fields); }
-        @Override public String toString() { return "Workspace write filter"; }
-    }
-
-    record SelectedRow(JsonNode key, Map<String, JsonNode> expected) {
-        public SelectedRow { expected = Map.copyOf(expected); }
-        @Override public String toString() { return "Workspace write selection"; }
-    }
-
     final class Rejection extends RuntimeException {
         public Rejection(String code) { super(code); }
     }
@@ -115,14 +104,6 @@ public interface JdbcWorkspaceWriteProvider {
     /** Executes the statement from an immutable approval using the saved connection account. */
     default Outcome executeReviewedSql(RestrictedJdbcQueryProvider.Endpoint endpoint, String sql, BeforeCommit beforeCommit) {
         throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
-    }
-
-    default boolean supportsFilterPreview() { return false; }
-
-    /** Reads a frozen key and old-value list, in key order. An over-limit selection must fail. */
-    default List<SelectedRow> previewFilter(RestrictedJdbcQueryProvider.Endpoint endpoint, Table table, Identity identity,
-                                            Filter filter) {
-        throw new Rejection("WORKSPACE_WRITE_FILTER_UNAVAILABLE");
     }
 
     Identity inspect(RestrictedJdbcQueryProvider.Endpoint endpoint, Table table, boolean ddl);

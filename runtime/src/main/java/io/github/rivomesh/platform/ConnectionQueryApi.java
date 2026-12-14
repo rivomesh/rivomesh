@@ -23,11 +23,6 @@ final class ConnectionQueryApi implements AutoCloseable {
 
     boolean supports(String product) { return profiles.supports(product); }
 
-    void requireWritePreviewColumns(String id, String revision, BoundedSelect.Table table,
-                                    java.util.Set<String> columns) throws IOException {
-        profiles.requireWritePreviewColumns(id, revision, table, columns);
-    }
-
     void requireDistinctWriter(String id, String login, String credential) throws IOException {
         profiles.requireDistinctWriter(id, login, credential);
     }

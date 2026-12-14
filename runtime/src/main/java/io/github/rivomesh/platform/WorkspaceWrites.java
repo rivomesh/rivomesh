@@ -44,7 +44,7 @@ final class WorkspaceWrites {
     enum History { ALL, MINE, TO_APPROVE, TO_EXECUTE }
     enum State { PROPOSED, APPROVED, REJECTED, CANCELLED, EXPIRED, EXECUTING, COMMITTED, ROLLED_BACK, OUTCOME_UNKNOWN }
     enum Action {
-        PROVISION, REVOKE, PROPOSE, APPROVE, REJECT, CANCEL, EXECUTE, EXECUTE_DIRECT, PREVIEW_FILTER,
+        PROVISION, REVOKE, PROPOSE, APPROVE, REJECT, CANCEL, EXECUTE, EXECUTE_DIRECT,
         PROVISION_DDL, REVOKE_DDL, PROPOSE_DDL, APPROVE_DDL, REJECT_DDL, CANCEL_DDL, EXECUTE_DDL;
         Action scoped(boolean ddl) { return ddl ? valueOf(name() + "_DDL") : this; }
     }
@@ -74,11 +74,6 @@ final class WorkspaceWrites {
     @FunctionalInterface
     interface CredentialGuard {
         void requireDistinct(String connectionId, String login, String credential) throws IOException;
-    }
-
-    @FunctionalInterface
-    interface FilterAccess {
-        void requireColumns(String connectionId, String revision, BoundedSelect.Table table, Set<String> columns) throws IOException;
     }
 
     record TableSpec(BoundedSelect.Table name, String key, BoundedSelect.Type keyType, Map<String, BoundedSelect.Type> fields) {
@@ -150,7 +145,7 @@ final class WorkspaceWrites {
     }
 
     record ProfileView(String connectionId, String connectionRevision, String profileRevision, String executor,
-                       boolean active, TableSpec table, DdlColumn ddlColumn, int maxRows, boolean canPreviewFilter, boolean supportsDelete, boolean allowDelete) {}
+                       boolean active, TableSpec table, DdlColumn ddlColumn, int maxRows, boolean supportsDelete, boolean allowDelete) {}
     record ChangeView(Operation operation, String key, Map<String, String> values, Map<String, String> expected) {}
     record IntentView(String id, long version, String connectionId, String connectionRevision, String profileRevision,
                       String proposer, String approver, String executor, TableSpec table, ChangeView change,
@@ -164,17 +159,14 @@ final class WorkspaceWrites {
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                       JdbcWorkspaceWriteProvider.SqlFailure failure, boolean direct) {}
     record SqlTarget(String database, String role, String username) {}
-    record FilterPreview(String token, String expiresAt, List<ChangeView> rows) {}
     record EditorPreview(String token, String expiresAt, String table, Operation operation, List<ChangeView> rows) {}
     private record EditorSelection(String profileRevision, Actor actor, String expiresAt, List<Change> changes, String sql) {}
-    private record FilterSelection(String profileRevision, Actor actor, String expiresAt, List<Change> changes) {}
     record Page(List<IntentView> intents, String next) {}
 
     private final WorkspaceWriteStore store;
     private final String executor;
     private final ConnectionRegistry connections;
     private final CredentialGuard credentialGuard;
-    private final FilterAccess filterAccess;
     private final Accounts accounts;
     private final Audit audit;
     private final Clock clock;
@@ -182,33 +174,16 @@ final class WorkspaceWrites {
     private final Semaphore slots = new Semaphore(2);
     private final Set<String> executing = new HashSet<>();
 
-    WorkspaceWrites(Path directory, String executor, Path trustedRoot, ConnectionRegistry connections,
-                    CredentialGuard credentialGuard, FilterAccess filterAccess, Accounts accounts, Audit audit) {
-        this(directory, executor, trustedRoot, connections, credentialGuard, filterAccess, accounts, audit, Clock.systemUTC());
-    }
-
-    WorkspaceWrites(Path directory, String executor, Path trustedRoot, ConnectionRegistry connections,
-                    CredentialGuard credentialGuard, FilterAccess filterAccess, Accounts accounts, Audit audit, Clock clock) {
-        this(directory, executor, trustedRoot, null, connections, credentialGuard, filterAccess, accounts, audit, clock);
-    }
-
     WorkspaceWrites(Path directory, String executor, Path trustedRoot, Path trustDirectory, ConnectionRegistry connections,
-                    CredentialGuard credentialGuard, FilterAccess filterAccess, Accounts accounts, Audit audit) {
-        this(directory, executor, trustedRoot, trustDirectory, connections, credentialGuard, filterAccess, accounts, audit,
-                Clock.systemUTC());
-    }
-
-    private WorkspaceWrites(Path directory, String executor, Path trustedRoot, Path trustDirectory, ConnectionRegistry connections,
-                            CredentialGuard credentialGuard, FilterAccess filterAccess, Accounts accounts, Audit audit, Clock clock) {
+                    CredentialGuard credentialGuard, Accounts accounts, Audit audit) {
         if (executor == null || !executor.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) throw invalid();
         this.store = new WorkspaceWriteStore(directory, executor);
         this.executor = executor;
         this.connections = Objects.requireNonNull(connections);
         this.credentialGuard = Objects.requireNonNull(credentialGuard);
-        this.filterAccess = Objects.requireNonNull(filterAccess);
         this.accounts = Objects.requireNonNull(accounts);
         this.audit = Objects.requireNonNull(audit);
-        this.clock = Objects.requireNonNull(clock);
+        this.clock = Clock.systemUTC();
         this.writer = new WorkspaceWriter(trustedRoot, trustDirectory);
     }
 
@@ -233,11 +208,11 @@ final class WorkspaceWrites {
 
     private ProfileView profile(String id, String revision, AccessControl.Principal principal, boolean ddl) throws IOException {
         var actor = actor(principal);
-        var authorized = participant(actor.proof(), id, ddl);
+        participant(actor.proof(), id, ddl);
         var definition = connection(id, revision);
         requireOperation(definition, ddl);
         Profile profile = savedProfile(id, ddl);
-        return profile == null ? null : view(profile, definition, authorized);
+        return profile == null ? null : view(profile, definition);
     }
 
     ProfileView provision(String id, JsonNode input, AccessControl.Principal principal, boolean ddl,
@@ -279,7 +254,7 @@ final class WorkspaceWrites {
             record(action, Stage.REQUESTED, actor, id, profileRevision, null);
             var identity = writer.inspect(address, login, credential, table, ddl, allowDelete);
             synchronized (this) {
-                var authorized = authorize(actor.proof(), id, null);
+                authorize(actor.proof(), id, null);
                 var definition = connection(id, revision);
                 requireSeparate(definition, login, credential, ddl);
                 compare(id, expected, ddl);
@@ -288,7 +263,7 @@ final class WorkspaceWrites {
                         writer.transport(address), allowDelete);
                 store.put(profileKey(id, ddl), profile);
                 record(action, Stage.FINISHED, actor, id, profileRevision, "WORKSPACE_WRITE_PROFILE_READY");
-                return view(profile, definition, authorized);
+                return view(profile, definition);
             }
         } finally {
             slots.release();
@@ -324,19 +299,10 @@ final class WorkspaceWrites {
                 throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_INVALID");
             return propose(actor, profile, selection.changes(), requestId, guard, Instant.parse(selection.expiresAt()), selection.sql());
         }
-        if (!input.has("previewToken")) {
-            var changes = proposedChanges(input, profile);
-            if (changes.getFirst().operation() == Operation.DELETE)
-                throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_REQUIRED");
-            return propose(actor, profile, changes, requestId, guard, null, null);
-        }
-        var authorized = authorizeFilter(actor.proof(), id);
-        var selection = store.openPreview("filter-preview:" + id, text(input.get("previewToken"), MAX_PREVIEW_TOKEN),
-                FilterSelection.class, "WORKSPACE_WRITE_FILTER_PREVIEW_INVALID");
-        if (!selection.actor().equals(actor.proof()) || !selection.profileRevision().equals(profile.profileRevision()))
-            throw conflict("WORKSPACE_WRITE_FILTER_PREVIEW_INVALID");
-        requireFilterColumns(authorized, profile, selection.changes().getFirst().expected().keySet());
-        return propose(actor, profile, selection.changes(), requestId, guard, Instant.parse(selection.expiresAt()), null);
+        var changes = proposedChanges(input, profile);
+        if (changes.getFirst().operation() == Operation.DELETE)
+            throw conflict("WORKSPACE_WRITE_EDITOR_PREVIEW_REQUIRED");
+        return propose(actor, profile, changes, requestId, guard, null, null);
     }
 
     private static Operation reviewedSqlOperation(JsonNode input) {
@@ -500,87 +466,6 @@ final class WorkspaceWrites {
         var table = profile.table().name();
         return new EditorPreview(token, expiry.toString(), table.schema() + "." + table.name(),
                 changes.getFirst().operation(), changes.stream().map(WorkspaceWrites::changeView).toList());
-    }
-
-    FilterPreview previewFilter(String id, JsonNode input, AccessControl.Principal principal,
-                                ConnectionRegistry.ProbeGuard guard) throws IOException {
-        fields(input, "expectedRevision", "expectedProfileRevision", "filters", "values");
-        var actor = actor(principal);
-        String revision = revision(input.get("expectedRevision"));
-        String profileRevision = revision(input.get("expectedProfileRevision"));
-        Profile profile;
-        ConnectionRegistry.Definition definition;
-        AccessControl.Principal authorized;
-        synchronized (this) {
-            guard.check();
-            authorized = authorizeFilter(actor.proof(), id);
-            profile = activeProfile(id, revision, profileRevision, false);
-            definition = connection(id, revision);
-            if (!WorkspaceWriter.requireProvider(definition.product()).supportsFilterPreview())
-                throw conflict("WORKSPACE_WRITE_FILTER_UNAVAILABLE");
-            requireSeparate(definition, profile.login(), profile.credential(), false);
-        }
-        var filters = values(input.get("filters"), profile.table());
-        var newValues = values(input.get("values"), profile.table());
-        if (filters.isEmpty() || newValues.isEmpty()) throw invalid();
-        var expectedFields = new HashSet<>(filters.keySet());
-        expectedFields.addAll(newValues.keySet());
-        requireFilterColumns(authorized, profile, expectedFields);
-        var filter = new JdbcWorkspaceWriteProvider.Filter(filters, expectedFields.stream().sorted().toList(),
-                profile.maxRows(), BoundedSelect.MAX_CELL_CODE_POINTS);
-        if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
-        String correlation = UUID.randomUUID().toString();
-        try {
-            record(Action.PREVIEW_FILTER, Stage.REQUESTED, actor, id, correlation, null);
-            var selected = writer.previewFilter(address(definition), profile, filter);
-            if (selected.isEmpty()) throw conflict("WORKSPACE_WRITE_FILTER_NO_ROWS");
-            if (selected.size() > profile.maxRows()) throw conflict("WORKSPACE_WRITE_FILTER_TOO_MANY_ROWS");
-            var changes = selected.stream().map(row -> new Change(Operation.UPDATE, row.key(), newValues, row.expected())).toList();
-            long previousKey = Long.MIN_VALUE;
-            boolean first = true;
-            for (Change change : changes) {
-                validateValue(profile.table().keyType(), change.key(), false);
-                long key = change.key().longValue();
-                if ((!first && key <= previousKey) || !change.expected().keySet().equals(expectedFields))
-                    throw conflict("WORKSPACE_WRITE_FILTER_PREVIEW_INVALID");
-                change.expected().forEach((column, value) -> validateValue(profile.table().fields().get(column), value, true));
-                previousKey = key;
-                first = false;
-            }
-            if (Model.JSON.writeValueAsBytes(changes).length > MAX_BATCH_BYTES)
-                throw conflict("WORKSPACE_WRITE_FILTER_VALUE_TOO_LARGE");
-            synchronized (this) {
-                guard.check();
-                requireFilterColumns(authorizeFilter(actor.proof(), id), profile, expectedFields);
-                activeProfile(id, revision, profileRevision, false);
-                requireSeparate(connection(id, revision), profile.login(), profile.credential(), false);
-                var expiresAt = clock.instant().plus(PREVIEW_LIFETIME);
-                var selection = new FilterSelection(profileRevision, actor.proof(), expiresAt.toString(), changes);
-                var preview = new FilterPreview(store.sealPreview("filter-preview:" + id, selection), expiresAt.toString(),
-                        changes.stream().map(WorkspaceWrites::changeView).toList());
-                record(Action.PREVIEW_FILTER, Stage.FINISHED, actor, id, correlation, "WORKSPACE_WRITE_FILTER_PREVIEWED");
-                return preview;
-            }
-        } catch (TaskService.Conflict rejected) {
-            if (!"AUDIT_UNAVAILABLE".equals(rejected.getMessage()))
-                record(Action.PREVIEW_FILTER, Stage.FINISHED, actor, id, correlation, rejected.getMessage());
-            throw rejected;
-        } finally {
-            slots.release();
-        }
-    }
-
-    private AccessControl.Principal authorizeFilter(Actor actor, String id) {
-        var principal = authorize(actor, id, WORKSPACE_WRITE_SUBMIT);
-        if (!principal.administers() && !principal.readableConnections.contains(id)) throw new SecurityException("FORBIDDEN");
-        return principal;
-    }
-
-    private void requireFilterColumns(AccessControl.Principal principal, Profile profile, Set<String> fields) throws IOException {
-        if (principal.administers()) return;
-        var columns = new HashSet<>(fields);
-        columns.add(profile.table().key());
-        filterAccess.requireColumns(profile.connectionId(), profile.connectionRevision(), profile.table().name(), columns);
     }
 
     synchronized IntentView proposeDdl(String id, JsonNode input, AccessControl.Principal principal,
@@ -1022,15 +907,9 @@ final class WorkspaceWrites {
         return result;
     }
 
-    private ProfileView view(Profile profile, ConnectionRegistry.Definition definition, AccessControl.Principal principal) {
-        boolean active = definition.revision().equals(profile.connectionRevision());
-        String id = profile.connectionId();
-        boolean canPreview = active && profile.ddlColumn() == null
-                && (principal.administers() || principal.readableConnections.contains(id)
-                && principal.grants.scope(WORKSPACE_WRITE_SUBMIT).contains(id))
-                && WorkspaceWriter.requireProvider(definition.product()).supportsFilterPreview();
-        return new ProfileView(id, profile.connectionRevision(), profile.profileRevision(), executor, active,
-                profile.table(), profile.ddlColumn(), profile.maxRows(), canPreview,
+    private ProfileView view(Profile profile, ConnectionRegistry.Definition definition) {
+        return new ProfileView(profile.connectionId(), profile.connectionRevision(), profile.profileRevision(), executor,
+                definition.revision().equals(profile.connectionRevision()), profile.table(), profile.ddlColumn(), profile.maxRows(),
                 profile.ddlColumn() == null && WorkspaceWriter.requireProvider(definition.product()).supportsDelete(),
                 profile.allowDelete());
     }
@@ -1088,7 +967,6 @@ final class WorkspaceWrites {
             else fields(input, "expectedRevision", "sql");
         }
         else if (input.has("editorPreviewToken")) fields(input, "expectedRevision", "expectedProfileRevision", "editorPreviewToken");
-        else if (input.has("previewToken")) fields(input, "expectedRevision", "expectedProfileRevision", "previewToken");
         else if (input.has("rows")) fields(input, "expectedRevision", "expectedProfileRevision", "operation", "rows");
         else fields(input, "expectedRevision", "expectedProfileRevision", "operation", "key", "values", "expected");
     }

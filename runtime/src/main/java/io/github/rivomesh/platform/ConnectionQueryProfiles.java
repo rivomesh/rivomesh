@@ -674,19 +674,6 @@ final class ConnectionQueryProfiles {
         }
     }
 
-    synchronized void requireWritePreviewColumns(String id, String revision, BoundedSelect.Table table,
-                                                 Set<String> columns) throws IOException {
-        var stored = read(id);
-        if (stored == null) return;
-        boolean allowed = stored.connectionRevision().equals(revision) && stored.tables().stream()
-                .filter(rule -> rule.schema().equals(table.schema()) && rule.table().equals(table.name()))
-                .anyMatch(rule -> columns.stream().allMatch(column -> {
-                    var permission = rule.columns().get(column);
-                    return permission != null && !permission.redacted();
-                }));
-        if (!allowed) throw new SecurityException("FORBIDDEN");
-    }
-
     static boolean sameCredential(String query, String operational) {
         if (operational == null) return false;
         byte[] candidate = query.getBytes(StandardCharsets.UTF_8);
