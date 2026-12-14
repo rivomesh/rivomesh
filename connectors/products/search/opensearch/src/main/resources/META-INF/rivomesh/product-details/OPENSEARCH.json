@@ -1,0 +1,7 @@
+{
+  "name": "OpenSearch",
+  "category": "SEARCH",
+  "website": "https://docs.opensearch.org/latest/intro/",
+  "description": "An open-source distributed engine for document indexing, full-text search and log analytics.",
+  "descriptionZh": "开源分布式引擎，用于文档索引、全文搜索和日志分析。"
+}

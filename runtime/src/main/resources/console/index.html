@@ -11,8 +11,7 @@
   <link rel="stylesheet" href="/connection-metrics.css">
   <script src="/message-profiles.js" defer></script>
   <script src="/analytical-profiles.js" defer></script>
-  <script src="/adapter-roadmap.js" defer></script>
-  <script src="/adapter-assessments.js" defer></script>
+  <script src="/jdbc-profiles.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/configuration-editor.js" defer></script>
   <script src="/connection-batch.js" defer></script>
@@ -69,9 +68,6 @@
   <div class="header-actions">
     <button id="language" class="quiet" type="button">English</button>
     <button id="logout" class="quiet" type="button" data-i18n="logout"></button>
-    <input id="import-file" class="hidden" type="file" accept=".yml,.yaml,.json">
-    <button id="import-task" type="button" data-i18n="importTask"></button>
-    <button id="new-task" class="primary" type="button" data-i18n="newTask"></button>
   </div>
 </header>
 <div id="notice" class="notice hidden" role="status"></div>
@@ -83,7 +79,17 @@
 </section>
 <section id="task-owner-control" class="panel hidden"><label><span data-i18n="ownerNode"></span><input id="task-owner" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><datalist id="owner-options"></datalist><label class="placement-option"><input id="task-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><p class="subtle" data-i18n="ownerHelp"></p><button id="owners-reload" type="button" data-i18n="nodesReload"></button><button id="owners-more" type="button" class="hidden" data-i18n="nodesNext"></button></section>
 <section id="tasks-view"><div id="task-list-page"><div class="metrics"><article><span data-i18n="totalTasks"></span><strong id="total-count">0</strong></article><article><span data-i18n="running"></span><strong id="running-count">0</strong></article><article><span data-i18n="attention"></span><strong id="attention-count">0</strong></article><article><span data-i18n="pendingTransactions"></span><strong id="pending-count">0</strong></article></div>
-<section class="panel task-panel" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title" tabindex="-1" data-i18n="pipelines"></h2><span class="live-label" data-i18n="refresh"></span></div><form id="task-filter" class="list-toolbar hidden" role="search" aria-labelledby="task-search-label">
+<section class="panel task-panel" aria-labelledby="task-list-title">
+<div class="panel-heading">
+  <h2 id="task-list-title" tabindex="-1" data-i18n="pipelines"></h2>
+  <div class="header-actions">
+    <span class="live-label" data-i18n="refresh"></span>
+    <input id="import-file" class="hidden" type="file" accept=".yml,.yaml,.json">
+    <button id="import-task" type="button" data-i18n="importTask"></button>
+    <button id="new-task" class="primary" type="button" data-i18n="newTask"></button>
+  </div>
+</div>
+<form id="task-filter" class="list-toolbar hidden" role="search" aria-labelledby="task-search-label">
 <div class="list-filter-fields">
 <label><span id="task-search-label" data-i18n="taskSearch"></span><input name="q" type="search" maxlength="128" autocomplete="off" aria-controls="task-list"></label>
 <label><span data-i18n="taskDesiredFilter"></span><select name="desired"><option value="" data-i18n="adapterAllStatuses"></option><option value="RUNNING" data-i18n="RUNNING"></option><option value="STOPPED" data-i18n="STOPPED"></option><option value="PAUSED" data-i18n="PAUSED"></option></select></label>
@@ -225,7 +231,6 @@
           <option value="AVAILABLE" data-i18n="AVAILABLE"></option>
           <option value="VERIFIED" data-i18n="VERIFIED"></option>
           <option value="PLANNED" data-i18n="PLANNED"></option>
-          <option value="ASSESSMENT" data-i18n="ASSESSMENT"></option>
           <option value="PARTIALLY_VERIFIED" data-i18n="PARTIALLY_VERIFIED"></option>
           <option value="EXPERIMENTAL" data-i18n="EXPERIMENTAL"></option>
         </select>
@@ -748,7 +753,11 @@
   </form>
   <p id="login-error" class="error" role="alert"></p>
   <button id="login-method-toggle" type="button" class="quiet hidden"></button>
-  <a id="login-oidc" class="hidden" href="/auth/oidc/start" data-i18n="loginOidc"></a>
+  <a id="login-oidc" class="login-oidc hidden" href="/auth/oidc/start">
+    <span class="login-oidc-icon" aria-hidden="true"></span>
+    <span data-i18n="loginOidc"></span>
+    <span class="login-oidc-arrow" aria-hidden="true"></span>
+  </a>
 </dialog>
 <dialog id="create-dialog" aria-labelledby="create-title" class="managed-dialog"><form class="dialog-frame" id="create-form" novalidate><div class="dialog-heading"><h2 id="create-title" data-i18n="createTitle"></h2><button type="button" id="close-create" class="quiet" aria-label="Close">×</button></div><div id="create-dialog-body" class="dialog-content"><div class="steps"><span id="step-label-0"></span><span id="step-label-1"></span><span id="step-label-2"></span></div>
 <section class="form-step" id="step-0"><label id="create-owner-row" class="hidden"><span data-i18n="ownerNode"></span><input id="create-owner" name="ownerNodeId" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><label id="create-placement-row" class="placement-option hidden"><input id="create-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><label><span data-i18n="sourceEngine"></span><select name="sourceType" data-analytical-role="source"><option data-default-task-source></option><option data-default-jdbc-workspace></option><option data-catalog-target-options></option><option hidden disabled data-broker-options></option><option hidden disabled data-jdbc-v1-option="SOURCE"></option><option hidden disabled data-legacy-catalog-options></option></select></label><div class="form-grid hidden" id="wizard-source-connections"></div><p id="wizard-source-version" class="subtle" role="status" hidden></p><template data-capture-source-options></template>

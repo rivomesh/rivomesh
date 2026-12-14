@@ -1,0 +1,7 @@
+{
+  "name": "openGauss",
+  "category": "RELATIONAL",
+  "website": "https://opengauss.org/",
+  "description": "An open-source relational database with SQL, transactions and high-availability deployment options.",
+  "descriptionZh": "开源关系数据库，提供 SQL、事务和高可用部署方案。"
+}

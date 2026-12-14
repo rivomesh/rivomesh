@@ -1,0 +1,7 @@
+{
+  "name": "H2 Database",
+  "category": "RELATIONAL",
+  "website": "https://h2database.com/html/main.html",
+  "description": "A Java relational database that can run embedded in the application or as a server and is accessed through JDBC.",
+  "descriptionZh": "Java 关系数据库，可嵌入应用或作为服务运行，通过 JDBC 访问。"
+}

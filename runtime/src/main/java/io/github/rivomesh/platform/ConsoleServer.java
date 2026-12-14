@@ -220,13 +220,12 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/adapter-roadmap.js","/adapter-assessments.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/workspace-metrics.js",
+                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/connection-readiness.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
                     default -> null;
                 };
-                if (resource == null && (path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)")
-                        || path.matches("/brand/assessments/[a-z0-9-]{1,64}\\.png")))
+                if (resource == null && path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)"))
                     resource = path.substring(1);
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}
                 try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {

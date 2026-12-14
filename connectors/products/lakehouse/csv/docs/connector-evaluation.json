@@ -1,0 +1,20 @@
+{
+  "track": "roadmap",
+  "order": 30,
+  "entry": {
+    "id": "CSV",
+    "name": "CSV",
+    "category": "LAKEHOUSE",
+    "website": "https://www.rfc-editor.org/rfc/rfc4180",
+    "zh": [
+      "评估全量导入、编码、列名、引号和空值。",
+      "评估批次导出、分片文件命名和失败后的重复发布。"
+    ],
+    "en": [
+      "Evaluate full imports, encoding, headers, quoting and null handling.",
+      "Evaluate batch export, shard filenames and safe publication after failure."
+    ],
+    "description": "A plain-text format for exchanging tabular records as comma-separated fields.",
+    "descriptionZh": "以逗号分隔字段的纯文本格式，用于交换表格记录。"
+  }
+}

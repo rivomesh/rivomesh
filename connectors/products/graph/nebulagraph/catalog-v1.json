@@ -14,6 +14,8 @@
     "en": [
       "Evaluate graph space exports, partition scans and change interfaces.",
       "Evaluate vertex IDs, edge types, ranks and bulk retries."
-    ]
+    ],
+    "description": "A distributed graph database for storing relationships and running graph traversals.",
+    "descriptionZh": "分布式图数据库，用于存储关系并执行图遍历。"
   }
 }

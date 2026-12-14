@@ -16,6 +16,8 @@
     "en": [
       "Evaluate JDBC snapshots and confirm logical decoding and offset support by profile.",
       "Qualify types, write semantics and transaction receipts by deployment."
-    ]
+    ],
+    "description": "A PostgreSQL-based relational database from HighGo Software for transactional workloads.",
+    "descriptionZh": "瀚高软件的 PostgreSQL 系关系数据库，面向事务型应用。"
   }
 }

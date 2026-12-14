@@ -1,0 +1,7 @@
+{
+  "name": "ActiveMQ Classic",
+  "category": "MESSAGING",
+  "website": "https://activemq.apache.org/components/classic/",
+  "description": "An Apache message broker commonly used with JMS and OpenWire for queue- and topic-based messaging.",
+  "descriptionZh": "Apache 消息代理，通常通过 JMS 和 OpenWire 使用队列与主题传递消息。"
+}

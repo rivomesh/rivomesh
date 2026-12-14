@@ -1,0 +1,7 @@
+{
+  "name": "RabbitMQ",
+  "category": "MESSAGING",
+  "website": "https://www.rabbitmq.com/docs/queues",
+  "description": "RabbitMQ queues route messages to consumers and support acknowledgement and redelivery.",
+  "descriptionZh": "RabbitMQ 队列将消息投递给消费者，支持确认和重新投递。"
+}

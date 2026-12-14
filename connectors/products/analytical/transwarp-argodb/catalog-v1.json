@@ -14,6 +14,8 @@
     "en": [
       "Start with consistent snapshots and partition exports. Confirm resumable change capture.",
       "Evaluate bulk loading, distribution keys, row changes and commit visibility."
-    ]
+    ],
+    "description": "Transwarp's analytical database for data warehouse workloads and SQL queries over large datasets.",
+    "descriptionZh": "星环科技的分析数据库，用于数仓工作负载和大规模数据的 SQL 查询。"
   }
 }

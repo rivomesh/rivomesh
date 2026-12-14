@@ -1,0 +1,10 @@
+{
+  "name": "SAP HANA",
+  "category": "RELATIONAL",
+  "website": "https://www.sap.com/products/data-cloud/hana.html",
+  "description": "SAP's in-memory relational database for transactional and analytical SQL workloads.",
+  "descriptionZh": "SAP 的内存关系数据库，用于事务和分析型 SQL 工作负载。",
+  "commercialSupport": "SAP directs customers to the SAP Support Portal for incidents, software downloads and technical assistance.",
+  "commercialSupportZh": "SAP 客户可通过 SAP Support Portal 提交事件、下载软件和获取技术支持。",
+  "supportWebsite": "https://help.sap.com/docs/SAP_HANA_PLATFORM/6b94445c94ae495c83a19646e7c3fd56/858da1f3aedc46d784ae2a2a597ced04.html"
+}

@@ -14,6 +14,8 @@
     "en": [
       "Qualify client access, authorization and offsets per Kafka, RocketMQ and RabbitMQ service.",
       "Qualify acknowledgments, service limits and retries per service."
-    ]
+    ],
+    "description": "Alibaba Cloud's managed messaging family for applications that exchange events through a message broker.",
+    "descriptionZh": "阿里云托管消息服务产品系列，用于通过消息代理在应用之间传递事件。"
   }
 }

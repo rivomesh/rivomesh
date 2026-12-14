@@ -14,11 +14,52 @@ import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.MessageConnectorV1;
 import io.github.rivomesh.cdc.MessageSources;
+import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.SnapshotFiles;
 import io.github.rivomesh.cdc.StatefulTargets;
+import io.github.rivomesh.api.SnapshotFileProvider;
 
 final class InstalledProductRoles {
     private InstalledProductRoles() {}
+
+    static Object catalogProvider(String product, String role, boolean nativeSnapshot) {
+        if (nativeSnapshot) {
+            var provider = NativeSnapshots.find(product);
+            return provider != null && NativeSnapshotWorkspace.available(product)
+                    && (!"SINK".equals(role) || provider.supportsSink()) ? provider : null;
+        }
+        var file = SnapshotFiles.find(product);
+        if (file != null && ("SOURCE".equals(role) || "SINK".equals(role))) {
+            if (file.problem() != null) return null;
+            var peers = file.provider().snapshotPeers(SnapshotFileProvider.Role.valueOf(role));
+            return peers == null || !peers.isEmpty() ? file.provider() : null;
+        }
+        return switch (role) {
+            case "SOURCE" -> firstProvider(MessageSources.find(product), DatabaseSources.find(product),
+                    CatalogSnapshots.find(product));
+            case "SINK" -> targetProvider(product);
+            case "JOURNAL" -> JournalStores.find(product);
+            default -> null;
+        };
+    }
+
+    private static Object targetProvider(String product) {
+        var message = MessageConnectors.find(product);
+        if (message != null) return message.problem() == null ? message.provider() : null;
+        var analytical = AnalyticalTargets.find(product);
+        if (analytical != null) return analytical.problem() == null ? analytical.provider() : null;
+        var jdbc = JdbcTargets.find(product);
+        if (jdbc != null) return jdbc.problem() == null ? jdbc.provider() : null;
+        if (CatalogSnapshots.hasCatalogTargetProfile(product)) return CatalogSnapshots.find(product);
+        return StatefulTargets.entries().contains(product) ? StatefulTargets.require(product) : null;
+    }
+
+    private static Object firstProvider(Object... providers) {
+        for (Object provider : providers) {
+            if (provider != null) return provider;
+        }
+        return null;
+    }
 
     static String problem(String product, String role) {
         try {
@@ -28,8 +69,12 @@ final class InstalledProductRoles {
                 MessageSources.require(product);
                 return null;
             }
-            if ("SINK".equals(role) && BrokerMessageBindings.target(product)) {
+            if ("SINK".equals(role) && (BrokerMessageBindings.target(product) || MessageConnectors.externalProduct(product))) {
                 MessageConnectors.require(product);
+                return null;
+            }
+            if ("SINK".equals(role) && JdbcTargets.external(product)) {
+                JdbcTargets.require(product);
                 return null;
             }
             if (AnalyticalTargets.legacy(product)

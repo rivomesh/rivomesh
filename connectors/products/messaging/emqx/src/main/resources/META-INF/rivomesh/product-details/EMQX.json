@@ -1,0 +1,10 @@
+{
+  "name": "EMQX (MQTT)",
+  "category": "MESSAGING",
+  "website": "https://www.emqx.com/en",
+  "description": "An MQTT broker for routing messages between devices, applications and streams.",
+  "descriptionZh": "MQTT 消息代理，用于在设备、应用和数据流之间路由消息。",
+  "commercialSupport": "EMQX Cloud customers can contact technical support through the cloud console ticket system.",
+  "commercialSupportZh": "EMQX Cloud 客户可通过云控制台工单联系技术支持。",
+  "supportWebsite": "https://docs.emqx.com/en/cloud/latest/feature/tickets.html"
+}

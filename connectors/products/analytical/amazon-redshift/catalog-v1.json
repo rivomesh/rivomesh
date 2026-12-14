@@ -8,7 +8,10 @@
     "mark": "AR",
     "website": "https://docs.aws.amazon.com/redshift/",
     "icon": "assessments/amazon-redshift.png",
-    "descriptionZh": "云数据仓库。评估JDBC、COPY。",
-    "description": "Evaluate JDBC access and bulk loading with COPY."
+    "descriptionZh": "AWS 托管 SQL 数仓，用于分析已加载的数据和数据湖表。",
+    "description": "AWS's managed SQL data warehouse for analytical queries across loaded data and data lake tables.",
+    "commercialSupport": "Technical assistance for Amazon Redshift is available under applicable AWS Support plans.",
+    "commercialSupportZh": "Amazon Redshift 的技术支持适用相应 AWS Support 计划。",
+    "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
   }
 }

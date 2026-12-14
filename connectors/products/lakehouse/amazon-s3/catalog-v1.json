@@ -8,7 +8,10 @@
     "mark": "AS",
     "website": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html",
     "icon": "assessments/amazon-s3.png",
-    "descriptionZh": "对象存储。评估S3 SDK。",
-    "description": "Evaluate object storage through the S3 SDK."
+    "descriptionZh": "AWS 对象存储，通过存储桶保存文件、备份和数据湖数据集。",
+    "description": "AWS object storage for files, backups and data lake datasets organized in buckets.",
+    "commercialSupport": "Technical assistance for Amazon S3 is available under applicable AWS Support plans.",
+    "commercialSupportZh": "Amazon S3 的技术支持适用相应 AWS Support 计划。",
+    "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
   }
 }

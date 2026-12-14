@@ -14,6 +14,8 @@
     "en": [
       "Qualify subscription recovery for CKafka, RocketMQ, RabbitMQ and Pulsar. Evaluate MQTT separately.",
       "Qualify producer confirmations, TLS, retries and service limits by protocol."
-    ]
+    ],
+    "description": "Tencent Cloud's managed messaging family for application queues and event streams.",
+    "descriptionZh": "腾讯云面向应用队列和事件流的托管消息产品系列。"
   }
 }

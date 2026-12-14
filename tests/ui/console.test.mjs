@@ -31,17 +31,14 @@ async function catalogFiles(path,encoding){
 }
 const analyticalLegacyScript=(await catalogFiles('analytical-profiles.js','utf8')).join('\n');
 const messageProfilesScript=(await catalogFiles('message-profiles.js','utf8')).join('\n');
-const candidateDeclarations=(await Promise.all(productLocations.map(async ([,location])=>{
- try{return JSON.parse(await readFile(new URL('catalog-v1.json',location),'utf8'));}
- catch(error){if(error.code==='ENOENT')return null;throw error;}
-}))).filter(Boolean).sort((a,b)=>(a.order??Infinity)-(b.order??Infinity)||a.entry.id.localeCompare(b.entry.id));
-const candidates=track=>JSON.stringify(candidateDeclarations.filter(row=>row.track===track).map(row=>row.entry));
 const legacyJdbcProfiles=Object.assign({},...(await catalogFiles('jdbc-wizard-v1.json','utf8')).map(fragment=>JSON.parse(fragment)));
-const adapterRoadmapScript='window.RivomeshAdapterRoadmap='+candidates('roadmap')+';\n'+
- 'window.RivomeshAdapterProductDetails='+candidates('product')+';\n'+
- 'window.RivomeshLegacyJdbcProfiles='+JSON.stringify(legacyJdbcProfiles)+';\n'+
- (await catalogFiles('adapter-roadmap.js','utf8')).join('\n');
-const adapterAssessmentsScript='window.RivomeshAdapterAssessments='+candidates('assessment')+';';
+const jdbcProfilesScript='window.RivomeshLegacyJdbcProfiles='+JSON.stringify(legacyJdbcProfiles)+';\n'+
+ (await catalogFiles('jdbc-profiles.js','utf8')).join('\n');
+const providerDetails=Object.fromEntries((await Promise.all(productLocations.map(async ([name,location])=>{
+ const resources=new URL((name==='kafka'?'protocol/':'')+'src/main/resources/META-INF/rivomesh/product-details/',location);
+ const files=await readdir(resources).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+ return Promise.all(files.map(async file=>[file.replace(/\.json$/,''),JSON.parse(await readFile(new URL(file,resources),'utf8'))]));
+}))).flat());
 const configurationScript=await readFile(new URL('configuration-editor.js',root),'utf8');
 const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
@@ -69,7 +66,8 @@ const analyticalTargets=Object.entries(analyticalProfiles).map(([id,analyticalCo
 const postgresConsoleText=JSON.parse(await readFile(new URL(
  '../../connectors/products/relational/postgresql/src/main/resources/META-INF/rivomesh/postgresql/console-text.json',import.meta.url),'utf8'));
 function fixtureCapabilities(caps){
- return caps.map(row=>{
+ return caps.map(capability=>{
+  const row={registered:!capability.providerProblem,productDetails:providerDetails[capability.id],...capability};
   if(row.id==='POSTGRESQL'&&!row.providerProblem&&row.status!=='PLANNED')
    return {...row,jdbcConsoleText:row.jdbcConsoleText||postgresConsoleText};
   const analyticalConnector=analyticalProfiles[row.id];
@@ -138,7 +136,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(adapterRoadmapScript);w.eval(adapterAssessmentsScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(jdbcProfilesScript);w.eval(script);w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
 async function login(ui){await flush();ui.d.getElementById('token').value=token;ui.d.getElementById('login-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();}
 registerHandoffTests({setup,flush,login});
@@ -1961,100 +1959,23 @@ test('analytics capabilities distinguish a usable journal from use as the journa
  }finally{ui.dom.window.close();}
 });
 
-test('filters the capability page by category with display-only plans, localized roles and official logos',async()=>{
+test('capability filters use registered products and roles',async()=>{
  const ui=setup([],'ADMIN',{capabilities:[
-  {id:'MYSQL',role:'SOURCE',status:'VERIFIED'},{id:'CLICKHOUSE',role:'SINK',status:'VERIFIED'},
-  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'},
-  ...[['APACHE_AGE','Apache AGE','GRAPH'],['OPENSEARCH','OpenSearch','SEARCH'],['QDRANT','Qdrant','VECTOR']]
-   .map(([id,name,category])=>({id,role:'SOURCE',status:'PLANNED',snapshotPeer:'POSTGRESQL',nativeSnapshot:{name,category,legacy:true}}))
- ]});
- try{
-  await login(ui);ui.d.getElementById('adapters-nav').click();
-  const filter=category=>ui.d.querySelector('[data-adapter-filter='+category+']');
-  const cards=()=>[...ui.d.querySelectorAll('#adapter-list article')];
-  const products=()=>cards().filter(row=>row.dataset.adapterStatus!=='ASSESSMENT').map(row=>row.dataset.adapterProduct).sort();
-  const planned=cards().filter(row=>row.hasAttribute('data-adapter-roadmap'));
-  assert.equal(planned.length,48);
-  for(const card of planned){
-   assert.deepEqual([...card.querySelectorAll('.badge')].map(badge=>badge.textContent),['规划中','规划中']);
-   const mark=card.querySelector('.connection-mark');
-   assert.equal(mark.tagName,'SPAN');
-   assert.ok(mark.dataset.website.startsWith('https://'));
-   if(['CSV','STARROCKS'].includes(card.dataset.adapterProduct)){
-    assert.equal(mark.querySelector('.adapter-format-mark').textContent,card.dataset.adapterProduct==='CSV'?'CSV':'StarRocks');
-    assert.equal(mark.querySelector('img'),null);
-    continue;
-   }
-   const asset=mark.querySelector('img').getAttribute('src').slice(1);
-   if(card.dataset.adapterProduct==='HBASE'){
-    const logo=await readFile(new URL('../../connectors/products/nosql/hbase/src/main/resources/META-INF/rivomesh/hbase.png',import.meta.url));
-    assert.equal(logo.subarray(1,4).toString(),'PNG');
-    mark.querySelector('img').dispatchEvent(new ui.w.Event('error'));
-    assert.equal(mark.querySelector('.adapter-format-mark').textContent,'Apache HBase');
-    continue;
-   }
-   const image=await readFile(new URL(asset,root)).catch(async error=>{
-    if(error.code!=='ENOENT')throw error;
-    const images=await catalogFiles(asset);
-    assert.equal(images.length,1,asset);
-    return images[0];
-   });
-   assert.equal(image.subarray(1,4).toString(),'PNG');
-  }
-  for(const [category,expected] of [
-   ['RELATIONAL',['MYSQL','SAP_HANA','OSCAR','POLARDB','IBM_DB2','MARIADB','PERCONA_SERVER','TRANSWARP_KUNDB',
-    'TIDB','YASHANDB','HIGHGO','TDSQL_MYSQL','TDSQL_POSTGRESQL']],
-   ['ANALYTICAL',['CLICKHOUSE','TRANSWARP_INCEPTOR','TRANSWARP_ARGODB','STARROCKS','GREENPLUM','CLOUDBERRY','HOLOGRES']],
-   ['NOSQL',['HBASE','MONGODB']],
-   ['GRAPH',['NEO4J','NEBULAGRAPH','APACHE_AGE','HUGEGRAPH']],
-   ['SEARCH',['ELASTICSEARCH','OPENSEARCH','SOLR','MEILISEARCH','TYPESENSE','VESPA']],
-   ['VECTOR',['MILVUS','QDRANT','WEAVIATE','PINECONE','CHROMA','LANCEDB']],
-   ['LAKEHOUSE',['ICEBERG','PAIMON','CSV','PARQUET','MINIO']],
-   ['MESSAGING',['KAFKA','TONGLINK_Q','BES_MQ','INFORSUITE_MQ','APSARAMQ','HUAWEI_DMS','TENCENT_TDMQ',
-    'IBM_MQ','APUSIC_ADMQ','PRIMETON_MQ','EMQX']]
-  ]){
-   filter(category).focus();filter(category).click();
-   assert.deepEqual(products(),expected.sort());
-   assert.equal(ui.d.activeElement,filter(category));
-   assert.equal(filter(category).getAttribute('aria-pressed'),'true');
-  }
-  const guide=ui.d.getElementById('adapter-roadmap-guide');
-  assert.equal(guide.getAttribute('href'),'/operations/zh-CN/connector-roadmap');
-  ui.d.getElementById('language').click();
-  assert.equal(filter('MESSAGING').getAttribute('aria-pressed'),'true');
-  assert.match(ui.d.getElementById('adapter-list').textContent,/InforSuite MQ.*Planned.*AMQP/);
-  assert.equal(guide.getAttribute('href'),'/operations/en/connector-roadmap');
-  filter('ALL').click();
-  assert.equal(cards().length,54+233);
-  assert.match(ui.d.getElementById('adapter-count').textContent,/287$/);
- }finally{ui.dom.window.close();}
-});
-
-test('sorts connector statuses and combines search, category, status and role with display-only assessments',async()=>{
- const ui=setup([],'ADMIN',{capabilities:[
-  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'},
   {id:'MYSQL',role:'SOURCE',status:'AVAILABLE'},
   {id:'MYSQL',role:'SINK',status:'VERIFIED'},
+  {id:'KAFKA',role:'SOURCE',status:'VERIFIED'},
   {id:'HBASE',role:'SOURCE',status:'EXPERIMENTAL'},
-  {id:'HBASE',role:'SINK',status:'PLANNED'}
+  {id:'HBASE',role:'SINK',status:'PLANNED',registered:false},
+  {id:'DORIS',role:'SINK',status:'PLANNED',providerProblem:'ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED'},
+  {id:'CUSTOM',role:'SINK',status:'PLANNED',name:'Custom connector'}
  ]});
  try{
   await login(ui);
   const byId=id=>ui.d.getElementById(id);
   byId('adapters-nav').click();
-  const cards=()=>[...byId('adapter-list').querySelectorAll('article')];
-  const products=()=>cards().map(card=>card.dataset.adapterProduct);
-  assert(!products().includes('POSTGRESQL'),'descriptive metadata does not install a connector');
-  assert.deepEqual([...new Set(cards().map(card=>card.dataset.adapterStatus))],
-    ['AVAILABLE','VERIFIED','EXPERIMENTAL','PLANNED','ASSESSMENT']);
-  const assessments=cards().filter(card=>card.dataset.adapterStatus==='ASSESSMENT');
-  assert.equal(assessments.length,233);
-  for(const card of assessments){
-   assert.equal(card.querySelector('.badge').textContent,'评估中');
-   assert.ok(card.querySelector('.connection-mark img'));
-   assert.match(card.querySelector('.adapter-assessment-description').textContent,/评估.+。/);
-   assert.equal(card.querySelectorAll('.adapter-role, button:not(.adapter-details-button)').length,0);
-  }
+  const products=()=>[...byId('adapter-list').querySelectorAll('article')].map(card=>card.dataset.adapterProduct);
+  assert.deepEqual(products(),['MYSQL','KAFKA','HBASE','CUSTOM']);
+  assert.equal(ui.d.querySelectorAll('[data-adapter-product=HBASE] .adapter-role').length,1);
   const change=(id,value,event='change')=>{
    byId(id).value=value;
    byId(id).dispatchEvent(new ui.w.Event(event,{bubbles:true}));
@@ -2067,24 +1988,22 @@ test('sorts connector statuses and combines search, category, status and role wi
   assert.deepEqual(products(),['KAFKA']);
   change('adapter-role-filter','SINK');
   assert.deepEqual(products(),['MYSQL']);
-  change('adapter-role-filter','ALL');
-  change('adapter-status-filter','ASSESSMENT');
-  change('adapter-category-select','LAKEHOUSE');
-  assert.equal(byId('adapter-category-filter').querySelector('[aria-pressed=true]').dataset.adapterFilter,'LAKEHOUSE');
-  assert.equal(cards().length,26);
-  change('adapter-search','JSON ndjson','input');
-  assert.deepEqual(products(),['JSON_LINES_NDJSON']);
+  byId('adapter-clear-filters').click();
+  change('adapter-category-select','NOSQL');
+  assert.deepEqual(products(),['HBASE']);
   ui.d.querySelector('[data-adapter-filter=GRAPH]').click();
   assert.match(byId('adapter-list').textContent,/没有符合筛选条件/);
   byId('adapter-clear-filters').click();
   assert.equal(ui.d.activeElement,byId('adapter-search'));
-  assert.equal(byId('adapter-status-filter').value,'ALL');
   assert.equal(byId('adapter-category-select').value,'ALL');
-  assert.equal(byId('adapter-category-filter').querySelector('[aria-pressed=true]').dataset.adapterFilter,'ALL');
-  change('adapter-search','磐维','input');
-  assert.deepEqual(products(),['PANWEI_DATABASE']);
+  assert.equal(byId('adapter-roadmap-guide').getAttribute('href'),'/operations/zh-CN/connector-roadmap');
   byId('language').click();
-  assert.match(byId('adapter-list').textContent,/Panwei Database.*Under evaluation.*JDBC/);
+  assert.equal(byId('adapter-roadmap-guide').getAttribute('href'),'/operations/en/connector-roadmap');
+  ui.d.querySelector('[data-adapter-product=CUSTOM] .adapter-details-button').click();
+  const dialog=ui.d.querySelector('.adapter-detail-dialog');
+  assert.ok(dialog.open);
+  assert.equal(dialog.querySelector('.adapter-product-overview'),null);
+  assert.match(dialog.textContent,/Custom connector/);
  }finally{ui.dom.window.close();}
 });
 
@@ -5406,7 +5325,8 @@ test('H2 appears as an installed connector and allows its qualified external jou
   ui.root('adapters-nav').click();
   const card=ui.d.querySelector('[data-adapter-product=H2_DATABASE]');
   assert.equal(card.dataset.adapterStatus,'AVAILABLE');
-  assert.equal(card.querySelector('.adapter-assessment-description'),null);
+  assert.match(card.querySelector('.adapter-product-description').textContent,/Java 关系数据库/);
+  ui.root('tasks-nav').click();
   ui.root('new-task').click();await flush();
   const form=ui.root('create-form').elements;
   ui.change(form.targetType,product);
@@ -7425,17 +7345,49 @@ test('refresh and another page restore a cookie session without resubmitting the
  }finally{first.dom.window.close();}
 });
 
-test('organization sign-in is offered only where the Controller enables it',async()=>{
- for(const enabled of [false,true]){
-  const ui=setup([],'VIEWER',{authenticated:false,oidc:enabled});try{
+test('session actions stay in the header across views and the task list offers the translated import action',async()=>{
+ const ui=setup([], 'ADMIN',{authenticated:true}),fallback=ui.w.fetch;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/connection-products')return{ok:true,status:200,json:async()=>[]};
+  if(path.startsWith('/api/connections?'))return{ok:true,status:200,json:async()=>({connections:[],next:null})};
+  return fallback(path,options);
+ };
+ try{
+  await flush();
+  const byId=id=>ui.d.getElementById(id);
+  const button=byId('import-task');
+  const sessionActions=()=>[...ui.d.querySelectorAll('.workspace-header button')].map(action=>action.id);
+  for(const view of ['connections','adapters','nodes','tasks']){
+   byId(view+'-nav').click();
    await flush();
-   const link=ui.d.getElementById('login-oidc');
-   assert.equal(link.getAttribute('href'),'/auth/oidc/start');
-   assert.equal(link.classList.contains('hidden'),!enabled);
-   assert.equal(link.textContent,'使用组织账号登录');
-   assert.equal(ui.d.getElementById('login-dialog').open,true);
-   assert.equal(ui.calls.length,0);
-  }finally{ui.dom.window.close();}
+   assert.deepEqual(sessionActions(),['language','logout']);
+   assert.equal(byId('tasks-view').classList.contains('hidden'),view!=='tasks');
+  }
+  for(const id of ['import-task','new-task'])assert.ok(byId(id).closest('.task-panel .panel-heading'));
+  assert.equal(button.textContent,'导入任务');
+  ui.d.getElementById('language').click();
+  assert.equal(button.textContent,'Import pipeline');
+  let pickerOpened=false;
+  ui.d.getElementById('import-file').click=()=>{pickerOpened=true;};
+  button.click();
+  assert.equal(pickerOpened,true);
+ }finally{ui.dom.window.close();}
+});
+
+test('organization sign-in is translated and offered only where the Controller enables it',async()=>{
+ for(const [language,label] of [['zh','使用组织账号登录'],['en','Sign in with your organization']]){
+  for(const enabled of [false,true]){
+   const ui=setup([],'VIEWER',{authenticated:false,language,oidc:enabled});try{
+    await flush();
+    const link=ui.d.getElementById('login-oidc');
+    assert.equal(link.getAttribute('href'),'/auth/oidc/start');
+    assert.equal(link.classList.contains('hidden'),!enabled);
+    assert.equal(link.textContent.trim(),label);
+    assert.equal(link.querySelectorAll('[aria-hidden="true"]').length,2);
+    assert.equal(ui.d.getElementById('login-dialog').open,true);
+    assert.equal(ui.calls.length,0);
+   }finally{ui.dom.window.close();}
+  }
  }
 });
 test('an unclaimed Ratis console creates an administrator and enables password login',async()=>{

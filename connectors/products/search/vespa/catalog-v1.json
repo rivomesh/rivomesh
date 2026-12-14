@@ -15,6 +15,8 @@
     "en": [
       "Evaluate namespace-scoped document exports and resumable traversal.",
       "Evaluate search and vector field types, document changes and batch acknowledgments."
-    ]
+    ],
+    "description": "A serving engine that indexes structured data, text and vectors for retrieval and ranking.",
+    "descriptionZh": "检索与排序引擎，可对结构化数据、文本和向量建立索引。"
   }
 }

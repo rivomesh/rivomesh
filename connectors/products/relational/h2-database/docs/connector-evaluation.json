@@ -1,0 +1,14 @@
+{
+  "track": "assessment",
+  "order": 20,
+  "entry": {
+    "id": "H2_DATABASE",
+    "category": "RELATIONAL",
+    "name": "H2 Database",
+    "mark": "HD",
+    "website": "https://h2database.com/html/main.html",
+    "icon": "assessments/h2-database.png",
+    "descriptionZh": "Java 关系数据库，可嵌入应用或作为服务运行，通过 JDBC 访问。",
+    "description": "A Java relational database that can run embedded in the application or as a server and is accessed through JDBC."
+  }
+}

@@ -311,8 +311,8 @@ bridge.register({
  connectionLoopbackEndpointHelp:'The execution node opens this address. In Docker, 127.0.0.1 and localhost point to the container. On Docker Desktop, use host.docker.internal for a port published on the host.',
 });
 function brokerProtocol(product){return brokerWizards[product]?.protocol||null;}
-function roadmapProduct(product){
- return window.RivomeshAdapterRoadmap?.find(row=>row.id===product);
+function productDetails(product){
+ return catalog?.find(row=>row.id===product)?.productDetails||bridge.connectorProductDetails?.(product);
 }
 function productLabel(product){
  const provider=bridge.nativeSnapshot?.(product)||messageConnector(product)||jdbcConnector(product)||analyticalConnector(product)||fileConnector(product)||databaseSource(product)||messageSource(product)||dataConnector(product)||catalogSnapshot(product)||legacyAnalytical(product);
@@ -320,7 +320,7 @@ function productLabel(product){
  const savedBrand=messageBrand(product);
  if(savedBrand?.name)return savedBrand.name;
  const key='connectionProduct_'+product,label=t(key);
- return label!==key?label:Object.hasOwn(names,product)?names[product]:jdbcProfile(product)?.brandName||roadmapProduct(product)?.name||product;
+ return label!==key?label:Object.hasOwn(names,product)?names[product]:productDetails(product)?.name||jdbcProfile(product)?.brandName||jdbcWorkspace(product)?.name||product;
 }
 function messageBrand(product){return catalog?.find(row=>row.id===product)?.messageBrand||legacyMessages[product]?.brand||fixedData(product)?.brand||catalogSnapshotBrand(product);}
 function catalogSnapshotBrand(product){
@@ -534,7 +534,7 @@ function connectorLogo(product){
   .map(profile=>profile?.logo).find(Boolean);
 }
 function brandMark(product,logo=connectorLogo(product),profile,linked=true){
- const officialSite=profile?.website||bridge.nativeSnapshot?.(product)?.website||messageBrand(product)?.website;
+ const officialSite=profile?.website||bridge.nativeSnapshot?.(product)?.website||messageBrand(product)?.website||productDetails(product)?.website;
  const hasSite=typeof officialSite==='string'&&officialSite.startsWith('https://');
  const ownLink=linked&&hasSite;
  const mark=text(ownLink?'a':'span','','connection-mark');
@@ -545,7 +545,7 @@ function brandMark(product,logo=connectorLogo(product),profile,linked=true){
  if(!linked&&hasSite)mark.dataset.website=officialSite;
  const provider=providerImage(product,logo,mark,()=>brandMark(product,'',profile,linked));
  if(provider)return provider;
- const brand=marks[product]||window.RivomeshLegacyJdbcProfiles?.[product]?.brand||legacyAnalytical(product)?.brand||staticConnectorBrand(product)||roadmapBrand(product);
+ const brand=connectionBrand(product);
  if(!brand){
   const badge=mark;
   badge.classList.add('connection-mark-neutral');
@@ -559,7 +559,7 @@ function brandMark(product,logo=connectorLogo(product),profile,linked=true){
   icon.append(path);badge.append(icon);return badge;
  }
  const [file,website,layout]=brand;
- return brandLink(file,website,productLabel(product),layout,linked);
+ return brandLink(file,website||officialSite,productLabel(product),layout,linked&&Boolean(website||hasSite));
 }
 const productPickers=new WeakMap();
 let productPickerId=0;
@@ -569,10 +569,8 @@ function staticConnectorBrand(product){
  const path=dataConnector(product)?.logoPath||message?.logoPath;
  return path&&/^\/brand\/connections\/[a-z0-9-]{1,64}\.(png|svg)$/.test(path)?[path.split('/').at(-1),message?.website]:null;
 }
-function roadmapBrand(product){
- const item=roadmapProduct(product);
- return (item?.icon&&/^[a-z0-9-]{1,64}\.(png|svg)$/.test(item.icon))
-  ?[item.icon,item.website?.startsWith('https://')?item.website:null]:null;
+function connectionBrand(product){
+ return marks[product]||jdbcProfile(product)?.brand||legacyAnalytical(product)?.brand||staticConnectorBrand(product);
 }
 function productIcon(product,logo=connectorLogo(product)){
  const box=text('span','','connection-product-icon');
@@ -580,7 +578,7 @@ function productIcon(product,logo=connectorLogo(product)){
  const provider=providerImage(product,logo,box,()=>productIcon(product,''));
  if(provider)return provider;
  const key=Object.keys(window.RivomeshLegacyJdbcProfiles||{}).find(id=>jdbcProfile(id).brandAliases?.includes(product))||product;
- const file=(marks[key]||window.RivomeshLegacyJdbcProfiles?.[key]?.brand||legacyAnalytical(key)?.brand||staticConnectorBrand(key)||roadmapBrand(key))?.[0];
+ const file=connectionBrand(key)?.[0];
  if(file){
   const image=text('img');
   image.src=bridge.publicPath('/brand/connections/'+file);image.alt='';
@@ -595,9 +593,8 @@ function productGroup(product){
  if(fileConnector(product))return 'adapterCategory_LAKEHOUSE';
  if(brokers.has(product)||messageConnector(product)||brokerWizards[product]?.protocol)return 'connectionMessagingProducts';
  if(dataConnector(product)?.category==='NOSQL'||fixedData(product))return 'adapterCategory_NOSQL';
- const category=bridge.nativeSnapshot?.(product)?.category;
+ const category=productDetails(product)?.category||bridge.nativeSnapshot?.(product)?.category;
  if(category)return 'adapterCategory_'+category;
- if(roadmapProduct(product)?.category)return 'adapterCategory_'+roadmapProduct(product).category;
  return analyticalProduct(product)?'connectionAnalyticsProducts':'connectionDatabaseProducts';
 }
 

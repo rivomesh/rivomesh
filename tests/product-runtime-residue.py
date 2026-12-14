@@ -43,6 +43,9 @@ def aliases(directory):
     if catalog.is_file():
         data = json.loads(catalog.read_text()).get('entry', {})
         names.update(data.get(key, '') for key in ('id', 'name'))
+    for details in directory.glob('**/src/main/resources/META-INF/rivomesh/product-details/*.json'):
+        names.add(details.stem)
+        names.add(json.loads(details.read_text()).get('name', ''))
     for manifest in directory.glob('**/relational-capabilities-v1.json'):
         if 'target' not in manifest.parts:
             names.update(name for name in json.loads(manifest.read_text()) if PRODUCT_ID.fullmatch(name))

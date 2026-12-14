@@ -25,16 +25,29 @@ try{
   await wait('document.querySelector("#login-dialog")?.open','provider console login');
   await evaluate(`document.querySelector('#token').value=${JSON.stringify(token)};document.querySelector('#token').form.requestSubmit()`);
   await wait('!document.querySelector("#login-dialog").open && !document.querySelector("#new-task").disabled','administrator session');
+  const capability=await evaluate(`(async()=>{
+    const roles=await fetch('/api/capabilities').then(response=>response.json());
+    return roles.find(row=>row.id===${JSON.stringify(product)}&&row.role==='SINK');
+  })()`);
+  assert.equal(capability?.registered,true);
+  const cardSelector=`[data-adapter-product="${product}"]`;
+  await evaluate('document.querySelector("#adapters-nav").click()');
+  await wait(`!!document.querySelector(${JSON.stringify(cardSelector)})`,'registered connector card');
+  if(capability.productDetails?.descriptionZh){
+    await evaluate(`document.querySelector(${JSON.stringify(cardSelector)}).querySelector('.adapter-details-button').click()`);
+    await wait(`document.querySelector('.adapter-detail-dialog .adapter-product-overview p')?.textContent===
+      ${JSON.stringify(capability.productDetails.descriptionZh)}`,'product description loaded from the connector');
+    await evaluate("document.querySelector('.adapter-detail-dialog button').click()");
+  }
   if(['missingLogo','missingAnalyticalLogo'].includes(mode)){
-    await evaluate('document.querySelector("#adapters-nav").click()');
     await wait(`(()=>{
-      const card=document.querySelector('[data-adapter-product="${product}"]');
-      return card?.textContent.includes(${JSON.stringify(analytical?'ClickHouse Atomic Profile':'HTTP Receipt Receiver')})&&
-        !!card.querySelector('.connection-mark-neutral svg')&&!card.querySelector('img');
+      const card=document.querySelector(${JSON.stringify(cardSelector)});
+      return !!card?.querySelector('.connection-mark-neutral svg')&&!card.querySelector('img');
     })()`,'category mark with the plugin logo removed');
     console.log('BROWSER_PROVIDER_LOGO_FALLBACK');
   }else{
     await evaluate(`(()=>{
+      document.querySelector('#tasks-nav').click();
       document.querySelector('#new-task').click();
       const form=document.querySelector('#create-form').elements;
       form.sourceType.value='MYSQL';form.sourceType.dispatchEvent(new Event('change'));

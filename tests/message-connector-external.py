@@ -256,6 +256,9 @@ def main():
     core, plugin, out = (path.resolve() for path in (args.core,args.plugin,args.output))
     out.mkdir(parents=True,exist_ok=True)
     core_hash=hashlib.file_digest(core.open("rb"),"sha256").hexdigest()
+    with zipfile.ZipFile(plugin) as archive:
+        resource = f"META-INF/rivomesh/product-details/{PRODUCT}.json"
+        product_details = json.loads(archive.read(resource)) if resource in archive.namelist() else None
     token,password=secrets.token_hex(24),secrets.token_hex(16)
     receiver=DurableReceiver(out/"receiver.json")
     mysql="rm-spi-external-"+secrets.token_hex(4)
@@ -303,6 +306,7 @@ def main():
         process=run("without-provider",False)
         default_catalog={row["id"]:row for row in api("/api/connection-products")}
         assert PRODUCT not in default_catalog
+        assert all(row["id"] != PRODUCT for row in api("/api/capabilities") if row["registered"])
         native_logo = (default_catalog.get("NATS_JETSTREAM", {}).get("messageConnector") or {}).get("logo")
         assert bool(native_logo) != args.external_core
         if native_logo:
@@ -324,7 +328,10 @@ def main():
         definition=catalog[PRODUCT]["messageConnector"]
         assert definition["options"][0]["key"]=="receiptNamespace" and definition["available"]
         check_logo(origin,definition["logo"])
-        assert any(row["id"]==PRODUCT and row["role"]=="SINK" for row in api("/api/capabilities"))
+        capability = next(row for row in api("/api/capabilities") if row["id"] == PRODUCT and row["role"] == "SINK")
+        assert capability["registered"]
+        if product_details:
+            assert all(capability["productDetails"][key] == value for key, value in product_details.items())
         source=api("/api/connections",{"id":"fixture-source","name":"Fixture MySQL","product":"MYSQL",
             "endpoint":f"jdbc:mysql://127.0.0.1:{mysql_port}/fixture","username":"root","credential":password,"roles":{"SOURCE":{}}})
         config={"formatVersion":1,"pipelineId":"provided-target","nodeId":"console-worker",

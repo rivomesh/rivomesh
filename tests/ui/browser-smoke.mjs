@@ -197,48 +197,24 @@ try{
       && card('ORACLE').textContent.includes('single-PDB Flashback');
   })()`));
   assert(await evaluate(`(async()=>{
-    const filter=document.querySelector('[data-adapter-filter=NOSQL]');
     const cards=()=>[...document.querySelectorAll('#adapter-list article')];
-    const products=()=>new Set(cards().map(card=>card.dataset.adapterProduct));
+    const rows=await fetch('/api/capabilities').then(response=>response.json());
+    const ids=new Set(rows.filter(row=>row.registered).map(row=>row.id.startsWith('RABBITMQ_')?'RABBITMQ':row.id));
+    if (cards().length!==ids.size || !cards().every(card=>ids.has(card.dataset.adapterProduct))) return false;
+    if (['APACHE_CASSANDRA','NEO4J','JSON_LINES_NDJSON'].some(id=>ids.has(id))) return false;
+    const filter=document.querySelector('[data-adapter-filter=NOSQL]');
     filter.focus();filter.click();
-    if (!['HBASE','MONGODB','APACHE_CASSANDRA'].every(id=>products().has(id)) || document.activeElement!==filter) return false;
-    for (const [category, ids] of [
-      ['SEARCH',['ELASTICSEARCH','OPENSEARCH','SOLR','MANTICORE_SEARCH']],
-      ['GRAPH',['NEO4J','NEBULAGRAPH','APACHE_AGE','HUGEGRAPH','JANUSGRAPH']],
-      ['VECTOR',['MILVUS','QDRANT','WEAVIATE','PGVECTOR']],
-      ['LAKEHOUSE',['CSV','PARQUET','JSON_LINES_NDJSON']]
-    ]) {
-      document.querySelector('[data-adapter-filter='+category+']').click();
-      if (!ids.every(id=>products().has(id))) return false;
-    }
-    if (!document.querySelector('[data-adapter-product=CSV] .adapter-format-mark')) return false;
-    const status = document.querySelector('#adapter-status-filter');
-    status.value='ASSESSMENT';status.dispatchEvent(new Event('change',{bubbles:true}));
-    if (cards().length!==26 || cards().some(card=>card.dataset.adapterStatus!=='ASSESSMENT')) return false;
-    const search = document.querySelector('#adapter-search');
-    search.value='ndjson';search.dispatchEvent(new Event('input',{bubbles:true}));
-    if (cards().length!==1 || !products().has('JSON_LINES_NDJSON')) return false;
+    if (!cards().some(card=>card.dataset.adapterProduct==='HBASE') || document.activeElement!==filter) return false;
     document.querySelector('#adapter-clear-filters').click();
-    const study=document.querySelector('#adapter-roadmap-guide').getAttribute('href');
-    const roadmap=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap]')];
-    const marks=[...document.querySelectorAll('#adapter-list article[data-adapter-roadmap] .connection-mark img')];
-    const assessments=cards().filter(card=>card.dataset.adapterStatus==='ASSESSMENT');
-    const images=[...new Set(marks.concat(assessments.flatMap(card=>[...card.querySelectorAll('img')])).map(mark=>mark.src))];
-    const assets=await Promise.all(images.map(url=>fetch(url)));
-    const connectionProducts=await fetch('/api/connection-products').then(response=>response.json());
-    const syncProducts=new Set(connectionProducts.filter(product=>product.roles.some(role=>['SOURCE','SINK'].includes(role.role)))
-      .map(product=>product.id));
-    const planned=roadmap.filter(card=>card.classList.contains('planned'));
-    const plannedProductsHidden=planned.every(card=>!syncProducts.has(card.dataset.adapterProduct));
-    const activeRoadmapProducts=roadmap.filter(card=>!card.classList.contains('planned'));
-    return roadmap.length===51 && marks.length===50 && assessments.length===233 &&
-      assessments.every(card=>card.querySelector('.adapter-assessment-description').textContent&&
-        card.querySelector('.connection-mark img')&&!syncProducts.has(card.dataset.adapterProduct)) &&
-      assets.every(asset=>asset.ok&&asset.headers.get('content-type')==='image/png') &&
-      (await fetch(study)).ok && plannedProductsHidden &&
-      ['IBM_MQ','EMQX'].every(id=>syncProducts.has(id)&&activeRoadmapProducts.some(card=>card.dataset.adapterProduct===id));
-  })()`), 'Planned connector cards and active profiles must match the connection API');
-  passed('The capability page filters planned connectors, serves local logos and exposes active IBM MQ and EMQX profiles');
+    const button=document.querySelector('[data-adapter-product=POSTGRESQL] .adapter-details-button');
+    button.click();
+    const dialog=document.querySelector('.adapter-detail-dialog');
+    if (!dialog?.querySelector('.adapter-product-overview p')?.textContent.includes('object-relational')) return false;
+    if (!dialog.querySelector('a[href="https://www.postgresql.org/support/professional_support/"]')) return false;
+    dialog.querySelector('button').click();
+    return (await fetch(document.querySelector('#adapter-roadmap-guide').href)).ok;
+  })()`), 'Only registered connector products are shown with details from their artifacts');
+  passed('The capability page lists registered connectors and shows packaged product details');
   await evaluate('document.querySelector("#tasks-nav").click()');
   passed('The packaged console translates native capability scope and shows SQL and non-SQL recovery gates');
   assert(await evaluate(`(async()=>{

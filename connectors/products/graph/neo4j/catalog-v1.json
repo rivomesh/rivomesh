@@ -14,6 +14,11 @@
     "en": [
       "Evaluate consistent graph exports and resumable CDC positions.",
       "Evaluate node and relationship identity, constraints and replay."
-    ]
+    ],
+    "description": "A property graph database for modeling nodes and relationships and querying them with Cypher.",
+    "descriptionZh": "属性图数据库，使用节点和关系建模，通过 Cypher 查询。",
+    "commercialSupport": "Neo4j offers commercial support plans. Coverage depends on the edition or cloud subscription.",
+    "commercialSupportZh": "Neo4j 提供商业支持计划，范围取决于产品版本或云服务订阅。",
+    "supportWebsite": "https://neo4j.com/contact-us/"
   }
 }

@@ -16,6 +16,8 @@
     "en": [
       "The vendor documents a PMQ JMS client, TCP endpoint, credentials and queue. Verify manual acknowledgment and redelivery against a Primeton broker.",
       "Verify persistent delivery, rollback, reconnection and receipts against the official client and broker."
-    ]
+    ],
+    "description": "Primeton's messaging middleware for queue-based enterprise application integration.",
+    "descriptionZh": "普元的消息中间件，用于基于队列的企业应用集成。"
   }
 }

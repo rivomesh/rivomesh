@@ -14,6 +14,11 @@
     "en": [
       "Start with MySQL binlog. Qualify extension events and cluster failover separately.",
       "Evaluate the MySQL dialect, storage engine differences and replay after commit."
-    ]
+    ],
+    "description": "A MySQL-compatible database distribution with additional diagnostics and operational features.",
+    "descriptionZh": "兼容 MySQL 的数据库发行版，提供额外的诊断和运维能力。",
+    "commercialSupport": "Percona offers commercial support for production deployments of Percona Server for MySQL.",
+    "commercialSupportZh": "Percona 为生产环境的 Percona Server for MySQL 提供商业支持。",
+    "supportWebsite": "https://www.percona.com/mysql/support/"
   }
 }

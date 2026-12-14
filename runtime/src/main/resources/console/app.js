@@ -1,7 +1,7 @@
 'use strict';
 const messages={
-zh:{workspace:'工作空间',tasks:'同步任务',adapters:'连接器能力',localControl:'本机控制节点',previewScope:'当前：数据库同步',subtitle:'管理数据流、查看进度，并从故障处继续。',logout:'退出',newTask:'+ 新建任务',totalTasks:'全部任务',running:'运行中的 Worker',attention:'需要关注',pendingTransactions:'待应用事务',pipelines:'数据流',refresh:'每 3 秒更新',footer:'独立任务 · 持久断点 · 故障恢复',loginTitle:'连接你的工作空间',loginHelp:'输入访问令牌以建立短期安全会话，刷新页面可继续使用。',accessToken:'访问令牌',connect:'连接',createTitle:'创建同步任务',taskId:'任务标识',sourceCluster:'逻辑源集群标识',sourceHost:'源端地址',port:'端口',sourceDatabase:'源 database',replicationId:'复制客户端 serverId',username:'用户名',password:'密码',sourceRequirements:'需要 GTID、ROW/FULL 日志及受支持的有主键 InnoDB 表。新对象支持正在开发中。',targetSchema:'目标业务 schema',metadataSchema:'管理 schema',passwordHelp:'支持 ${ENV_NAME} 密码引用；任务配置保存在服务端私有文件中。页面不会返回已存密码。',planHelp:'创建后先执行检查，再启动同步。只有启动才会创建缺失表和写入数据。',currentLimit:'选择要同步的数据库与目标。已有目标首次要求为空；本次不会清空已有数据。',previous:'上一步',next:'下一步',saveTask:'保存任务',step0:'01 · 源库',step1:'02 · 数据库目标',targetType:'目标产品',step2:'03 · 检查计划',emptyTitle:'让第一条数据流开始流动',emptyHelp:'连接源端和目标端，先检查，再开始迁移。',selectTask:'选择一个任务查看运行状态',start:'启动 / 重试',stop:'停止本机 Worker',pause:'暂停共享任务',resume:'修复后恢复',check:'检查连接与对象',phase:'同步阶段',sharedState:'共享运行状态',worker:'本机 Worker',copied:'已复制行数',table:'表',snapshot:'全量状态',complete:'完成',pending:'处理中',observed:'上次成功读取',history:'操作记录',position:'源断点与故障详情',scope:'停止只影响本机执行进程。暂停会写入同步日志，恢复后从原位点继续。',uninitialized:'任务尚未初始化。可以先检查，再启动。',stale:'当前状态读取失败；以下可能是上次成功读取的结果。',invalid:'未加载的配置文件',created:'任务已保存。建议先检查，然后启动。',accepted:'操作已接收，可在操作记录中查看执行结果。',UNAUTHORIZED:'令牌不正确或已失效。',REVISION_CHANGED:'任务刚被其他操作更新，请刷新后重试。',OPERATION_PENDING:'该任务还有正在执行的操作。',DESTINATION_OVERLAP:'目标业务 schema 与其他任务重叠，请使用独立 schema。',REPLICATION_SERVER_ID_COLLISION:'同一源上的任务必须使用不同的复制客户端 serverId。',TASK_EXISTS:'任务标识已经存在。',CONFIG_FILE_EXISTS:'同名配置文件已存在。',TASK_PAUSED_USE_RESUME:'任务已暂停。请修复原因后选择“修复后恢复”。',ERROR_GENERATION_CHANGED:'故障已经变化，旧恢复请求未执行。请检查最新错误。',CONFIG_INVALID:'配置格式或字段无效，请检查配置。',REQUEST_INVALID:'请求字段无效。',NOT_INITIALIZED:'尚未初始化',SHARED_PAUSED:'共享任务已暂停',LOCAL_PAUSED_NOT_INITIALIZED:'仅暂停本机：共享任务尚未初始化',LOCAL_STOPPED:'本机 Worker 已停止',RESUME_REQUESTED:'已允许恢复原失败事务',START_REQUESTED:'已保存启动意图',SQL:'数据库操作未完成，请检查连接、权限及错误码。',UNKNOWN:'操作未完成，请查看错误码与部署日志。'},
-en:{workspace:'WORKSPACE',tasks:'Pipelines',adapters:'Adapter capabilities',localControl:'Local control node',previewScope:'Current: database replication',subtitle:'Move data, follow progress, and recover from interruptions.',logout:'Sign out',newTask:'+ New pipeline',totalTasks:'Total pipelines',running:'Running workers',attention:'Needs attention',pendingTransactions:'Pending transactions',pipelines:'Your pipelines',refresh:'UPDATES EVERY 3s',footer:'Isolated tasks · Durable checkpoints · Recovery',loginTitle:'Connect your workspace',loginHelp:'Enter an access token to establish a short-lived session that survives page reload.',accessToken:'Access token',connect:'Connect',createTitle:'Create a pipeline',taskId:'Task ID',sourceCluster:'Logical source cluster ID',sourceHost:'Source host',port:'Port',sourceDatabase:'Source database',replicationId:'Replication client serverId',username:'Username',password:'Password',sourceRequirements:'Requires GTID, ROW/FULL logging, and supported InnoDB tables with primary keys. New object support is in development.',targetSchema:'Business schema',metadataSchema:'Metadata schema',passwordHelp:'${ENV_NAME} password references are supported. Configurations use private server files; stored passwords are never returned.',planHelp:'Check the configuration before starting. Only start creates missing tables and writes data.',currentLimit:'Choose the source databases and destinations. Initial target tables must be empty; existing data is never cleared.',previous:'Back',next:'Continue',saveTask:'Save pipeline',step0:'01 · Source',step1:'02 · Database target',targetType:'Target product',step2:'03 · Review plan',emptyTitle:'Start your first data flow',emptyHelp:'Connect a source and target, check the plan, then start.',selectTask:'Select a pipeline to inspect its progress',start:'Start / retry',stop:'Stop local worker',pause:'Pause shared task',resume:'Resume after repair',check:'Check connections & objects',phase:'Replication phase',sharedState:'Shared run state',worker:'Local worker',copied:'Copied rows',table:'Table',snapshot:'Snapshot',complete:'Complete',pending:'In progress',observed:'Last successful read',history:'Operations',position:'Source position & error details',scope:'Stop affects the local worker. Pause records the task state in the journal so it resumes from the original checkpoint.',uninitialized:'Not initialized yet. Check connections, then start.',stale:'Status read failed; displayed data may be from the last successful read.',invalid:'Configurations not loaded',created:'Pipeline saved. Check it before starting.',accepted:'Operation accepted. Follow its result in operation history.',UNAUTHORIZED:'The token is incorrect or expired.',REVISION_CHANGED:'The task changed. Refresh and retry.',OPERATION_PENDING:'Another operation is pending.',DESTINATION_OVERLAP:'Business schemas overlap another task. Use an independent schema.',REPLICATION_SERVER_ID_COLLISION:'Tasks on the same source need distinct replication client serverIds.',TASK_EXISTS:'Task ID already exists.',CONFIG_FILE_EXISTS:'A configuration file already uses this name.',TASK_PAUSED_USE_RESUME:'The task is paused. Repair it and choose Resume after repair.',ERROR_GENERATION_CHANGED:'A newer failure exists. The old resume request was rejected.',CONFIG_INVALID:'Invalid configuration or fields.',REQUEST_INVALID:'Invalid request fields.',NOT_INITIALIZED:'Not initialized',SHARED_PAUSED:'Shared task paused',LOCAL_PAUSED_NOT_INITIALIZED:'Local pause only: shared task is not initialized',LOCAL_STOPPED:'Local worker stopped',RESUME_REQUESTED:'Original failed transaction may resume',START_REQUESTED:'Start intent saved',SQL:'Database operation failed. Check connection, privileges, and error codes.',UNKNOWN:'Operation failed. Inspect the error code and deployment logs.'}
+zh:{workspace:'工作空间',tasks:'同步任务',adapters:'连接器能力',localControl:'本机控制节点',previewScope:'当前：数据库同步',subtitle:'管理数据流、查看进度，并从故障处继续。',logout:'退出',newTask:'+ 新建任务',importTask:'导入任务',totalTasks:'全部任务',running:'运行中的 Worker',attention:'需要关注',pendingTransactions:'待应用事务',pipelines:'数据流',refresh:'每 3 秒更新',footer:'独立任务 · 持久断点 · 故障恢复',loginTitle:'连接你的工作空间',loginHelp:'输入访问令牌以建立短期安全会话，刷新页面可继续使用。',accessToken:'访问令牌',connect:'连接',createTitle:'创建同步任务',taskId:'任务标识',sourceCluster:'逻辑源集群标识',sourceHost:'源端地址',port:'端口',sourceDatabase:'源 database',replicationId:'复制客户端 serverId',username:'用户名',password:'密码',sourceRequirements:'需要 GTID、ROW/FULL 日志及受支持的有主键 InnoDB 表。新对象支持正在开发中。',targetSchema:'目标业务 schema',metadataSchema:'管理 schema',passwordHelp:'支持 ${ENV_NAME} 密码引用；任务配置保存在服务端私有文件中。页面不会返回已存密码。',planHelp:'创建后先执行检查，再启动同步。只有启动才会创建缺失表和写入数据。',currentLimit:'选择要同步的数据库与目标。已有目标首次要求为空；本次不会清空已有数据。',previous:'上一步',next:'下一步',saveTask:'保存任务',step0:'01 · 源库',step1:'02 · 数据库目标',targetType:'目标产品',step2:'03 · 检查计划',emptyTitle:'让第一条数据流开始流动',emptyHelp:'连接源端和目标端，先检查，再开始迁移。',selectTask:'选择一个任务查看运行状态',start:'启动 / 重试',stop:'停止本机 Worker',pause:'暂停共享任务',resume:'修复后恢复',check:'检查连接与对象',phase:'同步阶段',sharedState:'共享运行状态',worker:'本机 Worker',copied:'已复制行数',table:'表',snapshot:'全量状态',complete:'完成',pending:'处理中',observed:'上次成功读取',history:'操作记录',position:'源断点与故障详情',scope:'停止只影响本机执行进程。暂停会写入同步日志，恢复后从原位点继续。',uninitialized:'任务尚未初始化。可以先检查，再启动。',stale:'当前状态读取失败；以下可能是上次成功读取的结果。',invalid:'未加载的配置文件',created:'任务已保存。建议先检查，然后启动。',accepted:'操作已接收，可在操作记录中查看执行结果。',UNAUTHORIZED:'令牌不正确或已失效。',REVISION_CHANGED:'任务刚被其他操作更新，请刷新后重试。',OPERATION_PENDING:'该任务还有正在执行的操作。',DESTINATION_OVERLAP:'目标业务 schema 与其他任务重叠，请使用独立 schema。',REPLICATION_SERVER_ID_COLLISION:'同一源上的任务必须使用不同的复制客户端 serverId。',TASK_EXISTS:'任务标识已经存在。',CONFIG_FILE_EXISTS:'同名配置文件已存在。',TASK_PAUSED_USE_RESUME:'任务已暂停。请修复原因后选择“修复后恢复”。',ERROR_GENERATION_CHANGED:'故障已经变化，旧恢复请求未执行。请检查最新错误。',CONFIG_INVALID:'配置格式或字段无效，请检查配置。',REQUEST_INVALID:'请求字段无效。',NOT_INITIALIZED:'尚未初始化',SHARED_PAUSED:'共享任务已暂停',LOCAL_PAUSED_NOT_INITIALIZED:'仅暂停本机：共享任务尚未初始化',LOCAL_STOPPED:'本机 Worker 已停止',RESUME_REQUESTED:'已允许恢复原失败事务',START_REQUESTED:'已保存启动意图',SQL:'数据库操作未完成，请检查连接、权限及错误码。',UNKNOWN:'操作未完成，请查看错误码与部署日志。'},
+en:{workspace:'WORKSPACE',tasks:'Pipelines',adapters:'Adapter capabilities',localControl:'Local control node',previewScope:'Current: database replication',subtitle:'Move data, follow progress, and recover from interruptions.',logout:'Sign out',newTask:'+ New pipeline',importTask:'Import pipeline',totalTasks:'Total pipelines',running:'Running workers',attention:'Needs attention',pendingTransactions:'Pending transactions',pipelines:'Your pipelines',refresh:'UPDATES EVERY 3s',footer:'Isolated tasks · Durable checkpoints · Recovery',loginTitle:'Connect your workspace',loginHelp:'Enter an access token to establish a short-lived session that survives page reload.',accessToken:'Access token',connect:'Connect',createTitle:'Create a pipeline',taskId:'Task ID',sourceCluster:'Logical source cluster ID',sourceHost:'Source host',port:'Port',sourceDatabase:'Source database',replicationId:'Replication client serverId',username:'Username',password:'Password',sourceRequirements:'Requires GTID, ROW/FULL logging, and supported InnoDB tables with primary keys. New object support is in development.',targetSchema:'Business schema',metadataSchema:'Metadata schema',passwordHelp:'${ENV_NAME} password references are supported. Configurations use private server files; stored passwords are never returned.',planHelp:'Check the configuration before starting. Only start creates missing tables and writes data.',currentLimit:'Choose the source databases and destinations. Initial target tables must be empty; existing data is never cleared.',previous:'Back',next:'Continue',saveTask:'Save pipeline',step0:'01 · Source',step1:'02 · Database target',targetType:'Target product',step2:'03 · Review plan',emptyTitle:'Start your first data flow',emptyHelp:'Connect a source and target, check the plan, then start.',selectTask:'Select a pipeline to inspect its progress',start:'Start / retry',stop:'Stop local worker',pause:'Pause shared task',resume:'Resume after repair',check:'Check connections & objects',phase:'Replication phase',sharedState:'Shared run state',worker:'Local worker',copied:'Copied rows',table:'Table',snapshot:'Snapshot',complete:'Complete',pending:'In progress',observed:'Last successful read',history:'Operations',position:'Source position & error details',scope:'Stop affects the local worker. Pause records the task state in the journal so it resumes from the original checkpoint.',uninitialized:'Not initialized yet. Check connections, then start.',stale:'Status read failed; displayed data may be from the last successful read.',invalid:'Configurations not loaded',created:'Pipeline saved. Check it before starting.',accepted:'Operation accepted. Follow its result in operation history.',UNAUTHORIZED:'The token is incorrect or expired.',REVISION_CHANGED:'The task changed. Refresh and retry.',OPERATION_PENDING:'Another operation is pending.',DESTINATION_OVERLAP:'Business schemas overlap another task. Use an independent schema.',REPLICATION_SERVER_ID_COLLISION:'Tasks on the same source need distinct replication client serverIds.',TASK_EXISTS:'Task ID already exists.',CONFIG_FILE_EXISTS:'A configuration file already uses this name.',TASK_PAUSED_USE_RESUME:'The task is paused. Repair it and choose Resume after repair.',ERROR_GENERATION_CHANGED:'A newer failure exists. The old resume request was rejected.',CONFIG_INVALID:'Invalid configuration or fields.',REQUEST_INVALID:'Invalid request fields.',NOT_INITIALIZED:'Not initialized',SHARED_PAUSED:'Shared task paused',LOCAL_PAUSED_NOT_INITIALIZED:'Local pause only: shared task is not initialized',LOCAL_STOPPED:'Local worker stopped',RESUME_REQUESTED:'Original failed transaction may resume',START_REQUESTED:'Start intent saved',SQL:'Database operation failed. Check connection, privileges, and error codes.',UNKNOWN:'Operation failed. Inspect the error code and deployment logs.'}
 };
 for(const dictionary of Object.values(window.RivomeshRelationalText||{})){
  for(const language of ['zh','en'])Object.assign(messages[language],dictionary[language]);
@@ -3685,6 +3685,7 @@ const nativeSnapshotPeer=(product,role)=>capabilities.find(entry=>entry.id===pro
 const dataSnapshot=product=>capabilities.find(row=>row.id===product&&row.dataSnapshot)?.dataSnapshot;
 const providedStatefulTarget=product=>capabilities.find(row=>row.id===product&&row.role==='SINK')?.statefulTarget;
 const providedMessageSource=product=>capabilities.find(row=>row.id===product&&row.role==='SOURCE'&&row.messageSource?.available)?.messageSource;
+const connectorProductDetails=product=>capabilities.find(row=>row.id===product&&row.productDetails)?.productDetails;
 const providedDatabaseSource=product=>capabilities.find(row=>row.id===product&&row.role==='SOURCE'&&row.databaseSource?.available)?.databaseSource;
 const catalogSnapshotProduct=product=>catalogSnapshotProducts.has(product)||Boolean(catalogSnapshot(product)||providedFile(product)||dataSnapshot(product)
  ||providedDatabaseSource(product)&&!providedDatabaseSource(product).configuredJdbc||nativeSnapshotPeer(product,'SOURCE'));
@@ -3754,7 +3755,7 @@ const analyticalAdapter=product=>Boolean(legacyAnalytical(product)||catalogSnaps
 const messagingAdapters=new Set([...Object.keys(legacyMessageProfiles), ...Object.keys(legacyMessages.brands||{})]);
 let adapterCategory='ALL';
 let renderedAdapterView=[];
-const adapterStatusOrder=['AVAILABLE','VERIFIED','PARTIALLY_VERIFIED','EXPERIMENTAL','PLANNED','ASSESSMENT'];
+const adapterStatusOrder=['AVAILABLE','VERIFIED','PARTIALLY_VERIFIED','EXPERIMENTAL','PLANNED'];
 function adapterCategoryOf(id){
  if(nativeSnapshot(id)?.category)return nativeSnapshot(id).category;
  if(analyticalAdapter(id))return 'ANALYTICAL';
@@ -3762,35 +3763,10 @@ function adapterCategoryOf(id){
  if(messagingAdapters.has(id))return 'MESSAGING';
  return 'RELATIONAL';
 }
-function roadmapMark(candidate,name,linked=true){
- const classes=['connection-mark'];
- if(candidate.wide)classes.push('connection-mark-wide');
- if(candidate.onDark)classes.push('adapter-mark-dark');
- if(candidate.mark)classes.push('adapter-assessment-icon');
- const link=text(candidate.website&&linked?'a':'span','',classes.join(' '));
- if(candidate.website&&!linked)link.dataset.website=candidate.website;
- if(candidate.website&&linked){
-  link.href=candidate.website;link.target='_blank';link.rel='noopener noreferrer';
-  link.setAttribute('aria-label',t('connectionOpenSite')+' · '+name);
- }
- const fillMark=()=>{
-  const label=text('span',candidate.mark||name,candidate.mark?'adapter-assessment-mark':'adapter-format-mark');
-  label.setAttribute('aria-hidden','true');
-  link.replaceChildren(label);
- };
- if(candidate.icon){
-  const logo=text('img','');
-  logo.src=publicPath('/brand/'+(candidate.icon.startsWith('assessments/')?candidate.icon:'connections/'+candidate.icon));
-  logo.alt='';logo.loading='lazy';
-  logo.addEventListener('error',fillMark,{once:true});
-  link.append(logo);
- }else fillMark();
- return link;
-}
 Object.assign(messages.zh,{adapterDetails:'连接器详情',adapterProductOverview:'产品简介',adapterProductSupport:'商业支持',
- adapterOpenSupport:'查看支持信息',adapterSupportUnknown:'未收录商业支持信息',adapterRivomeshCapabilities:'RivoMesh 连接器能力'});
+ adapterOpenProduct:'产品资料',adapterOpenSupport:'查看支持信息',adapterRivomeshCapabilities:'RivoMesh 连接器能力'});
 Object.assign(messages.en,{adapterDetails:'Connector details',adapterProductOverview:'Product overview',adapterProductSupport:'Commercial support',
- adapterOpenSupport:'View support information',adapterSupportUnknown:'Commercial support details are unavailable',adapterRivomeshCapabilities:'RivoMesh connector capabilities'});
+ adapterOpenProduct:'Product information',adapterOpenSupport:'View support information',adapterRivomeshCapabilities:'RivoMesh connector capabilities'});
 
 let adapterDetailDialog;
 function closeAdapterDetails(){
@@ -3822,17 +3798,19 @@ function openAdapterDetails(card,name,heading,product,website){
  }
  const capabilitiesSection=text('section','','adapter-detail-capabilities');
  for(const child of card.children){
-  if(child!==heading&&!child.classList.contains('adapter-assessment-description'))capabilitiesSection.append(child.cloneNode(true));
+  if(child!==heading&&!child.classList.contains('adapter-product-description'))capabilitiesSection.append(child.cloneNode(true));
  }
- const supportSection=text('section','','adapter-product-support');
- supportSection.append(text('h3',t('adapterProductSupport')),text('p',support||t('adapterSupportUnknown')));
- body.append(supportSection);
+ if(support){
+  const supportSection=text('section','','adapter-product-support');
+  supportSection.append(text('h3',t('adapterProductSupport')),text('p',support));
+  body.append(supportSection);
+ }
  if(capabilitiesSection.children.length){
   capabilitiesSection.prepend(text('h3',t('adapterRivomeshCapabilities')));
   body.append(capabilitiesSection);
  }
  const footer=text('div');
- for(const link of [adapterDetailsLink('connectionOpenSite',website),adapterDetailsLink('adapterOpenSupport',product?.supportWebsite)]){
+ for(const link of [adapterDetailsLink('adapterOpenProduct',website),adapterDetailsLink('adapterOpenSupport',product?.supportWebsite)]){
   if(link)footer.append(link);
  }
  layoutDialog(dialog,text('h2',title),close,[body],footer.children.length?footer:null);
@@ -3881,7 +3859,7 @@ Object.assign(messages.zh,{
  adapterCategory_TIMESERIES:'时序数据库',adapterCategory_API:'API 与网络协议',adapterCategory_SAAS:'企业应用与 SaaS',
  adapterCategory_IOT:'工业互联网与物联网',adapterCategory_OBSERVABILITY:'日志与可观测性',
  adapterSearch:'搜索连接器',adapterStatus:'状态',adapterRole:'角色',adapterAllStatuses:'全部状态',adapterAllRoles:'全部角色',
- adapterClearFilters:'清除筛选',adapterNoMatch:'没有符合筛选条件的连接器。',ASSESSMENT:'评估中',
+ adapterClearFilters:'清除筛选',adapterNoMatch:'没有符合筛选条件的连接器。',
  adapterCount:'连接器数',adapterRoadmapGuide:'连接器评估说明',
  adapterConnectionSetup:'连接配置',adapterSqlWorkspace:'SQL 工作区',adapterTaskJournal:'同步日志存储',
  adapterExternalJournal:'此产品作为日志库',adapterExternalJournalUnavailable:'请在任务中选择本地持久卷或独立事务日志库。',adapterUnsupported:'不支持'
@@ -3893,7 +3871,7 @@ Object.assign(messages.en,{
  adapterCategory_TIMESERIES:'Time-series databases',adapterCategory_API:'APIs and network protocols',adapterCategory_SAAS:'Enterprise applications and SaaS',
  adapterCategory_IOT:'Industrial IoT',adapterCategory_OBSERVABILITY:'Logs and observability',
  adapterSearch:'Search connectors',adapterStatus:'Status',adapterRole:'Role',adapterAllStatuses:'All statuses',adapterAllRoles:'All roles',
- adapterClearFilters:'Clear filters',adapterNoMatch:'No connectors match your filters.',ASSESSMENT:'Under evaluation',
+ adapterClearFilters:'Clear filters',adapterNoMatch:'No connectors match your filters.',
  adapterCount:'Connectors',adapterRoadmapGuide:'Connector evaluation notes',
  adapterConnectionSetup:'Connection setup',adapterSqlWorkspace:'SQL workspace',adapterTaskJournal:'Sync journal storage',
  adapterExternalJournal:'This product as the journal database',adapterExternalJournalUnavailable:'Choose a local persistent volume or a separate transactional journal database when configuring the task.',adapterUnsupported:'Unsupported'
@@ -3919,42 +3897,28 @@ function renderAdapters(){
  const root=$('adapter-list'),fragment=document.createDocumentFragment();
  const products=new Map();
  for(const adapter of capabilities){
+  if(adapter.registered!==true)continue;
   const id=brokerWizards[adapter.id]?.protocol?.family||adapter.id;
   if(!products.has(id))products.set(id,[]);
   products.get(id).push(adapter);
  }
- const plans=new Map((window.RivomeshAdapterRoadmap||[]).map(candidate=>[candidate.id,candidate]));
- const profiles=new Map((window.RivomeshAdapterProductDetails||[]).map(product=>[product.id,product]));
- for(const [id,candidate] of plans){
-  if(products.has(id))continue;
-  products.set(id,['SOURCE','SINK'].map((role,index)=>({
-   role,status:'PLANNED',note:candidate.en[index],noteZh:candidate.zh[index]
-  })));
- }
- const assessments=new Map();
- for(const candidate of window.RivomeshAdapterAssessments||[]){
-  if(products.has(candidate.id))continue;
-  assessments.set(candidate.id,candidate);
-  products.set(candidate.id,[{status:'ASSESSMENT'}]);
- }
  const visibleProducts=[];
  const terms=query.split(/\s+/).filter(Boolean);
  for(const [id,roles] of products){
-  const candidate=plans.get(id)||assessments.get(id),category=roles.find(role=>role.category)?.category||candidate?.category||adapterCategoryOf(id);
-  const product=profiles.get(id)||candidate;
+  const product=connectorProductDetails(id)||roles.find(role=>role.productDetails)?.productDetails;
+  const category=product?.category||roles.find(role=>role.category)?.category||adapterCategoryOf(id);
   if(adapterCategory!=='ALL'&&adapterCategory!==category)continue;
   const matches=roles.filter(adapter=>(statusFilter==='ALL'||adapter.status===statusFilter)
     &&(roleFilter==='ALL'||adapter.role===roleFilter));
   if(!matches.length)continue;
   const productLabel=window.RivomeshConnections?.productLabel(id);
-  const name=(lang==='zh'?candidate?.nameZh:null)||candidate?.name||roles.find(role=>role.name)?.name||productLabel||id;
-  const searchText=[name,id,candidate?.name,candidate?.nameZh,productLabel,t('adapterCategory_'+category),
-   product?.name,product?.nameZh,product?.description,product?.descriptionZh,...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
+  const name=product?.name||roles.find(role=>role.name)?.name||productLabel||id;
+  const searchText=[name,id,productLabel,t('adapterCategory_'+category),product?.description,product?.descriptionZh,
+   ...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
    .filter(Boolean).join(' ').toLowerCase();
   if(!terms.every(term=>searchText.includes(term)))continue;
   const status=adapterStatusOrder.find(value=>matches.some(adapter=>adapter.status===value));
-  const assessment=assessments.get(id);
-  visibleProducts.push({id,name,category,status,roles,candidate,assessment,product});
+  visibleProducts.push({id,name,category,status,roles,product});
  }
  const byName=new Intl.Collator(lang==='zh'?'zh-CN':'en',{numeric:true,sensitivity:'base'});
  visibleProducts.sort((a,b)=>adapterStatusOrder.indexOf(a.status)-adapterStatusOrder.indexOf(b.status)
@@ -3964,13 +3928,11 @@ function renderAdapters(){
  const trademarksNotice=$('adapter-trademarks');
  trademarksNotice.textContent=trademarks.map(t).join(' ');
  trademarksNotice.classList.toggle('hidden',!trademarks.length);
- for(const {id,name,category,status,roles,candidate,assessment,product} of visibleProducts){
+ for(const {id,name,category,status,roles,product} of visibleProducts){
   const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
   box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
-  if(plans.has(id))box.dataset.adapterRoadmap='';
   const brand=roles.find(role=>role.logo);
-  const mark=brand?window.RivomeshConnections?.brandMark(id,brand.logo,brand,false)
-   :candidate?roadmapMark(candidate,name,false):window.RivomeshConnections?.brandMark(id,undefined,undefined,false);
+  const mark=window.RivomeshConnections?.brandMark(id,brand?.logo,brand,false);
   const heading=text('div','','adapter-card-heading'),identity=text('div','','adapter-card-identity');
   const details=text('button',name,'adapter-details-button');
   details.type='button';details.setAttribute('aria-haspopup','dialog');
@@ -3983,16 +3945,12 @@ function renderAdapters(){
   identity.append(details,text('span',t('adapterCategory_'+category),'adapter-category-label'));
   if(mark)heading.append(mark);
   heading.append(identity);
-  if(assessment){
-   heading.append(text('span',t('ASSESSMENT'),'badge adapter-assessment-status'));
-   box.append(heading,text('p',lang==='zh'?assessment.descriptionZh:assessment.description,'adapter-assessment-description'));
-   fragment.append(box);
-   continue;
-  }
+  const description=(lang==='zh'?product?.descriptionZh:null)||product?.description;
+  box.append(heading);
+  if(description)box.append(text('p',description,'adapter-product-description'));
   if(brokerWizards[id]?.capabilityGroup?.verifiedRoles
       .every(profile=>roles.some(role=>role.id+':'+role.role===profile&&role.status==='VERIFIED')))
    heading.append(badge('VERIFIED'));
-  box.append(heading);
   const protocols=new Map();
   for(const adapter of roles){
    const protocol=window.RivomeshConnections?.brokerProtocol(adapter.id);
@@ -5858,7 +5816,7 @@ Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization'
 Object.assign(messages.zh,{targetHelp:'选择目标产品并逐库显式映射，可添加多个目标实例。版本和验收范围见能力目录；高级连接设置可导入 YAML。'});
 Object.assign(messages.en,{targetHelp:'Select products and explicitly map each database; add independent destinations. See the capability catalog for versions and acceptance scope. Import YAML for advanced connection settings.'});
 
-window.RivomeshConfiguration={api,publicPath,can,canControlTask,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,accessChanged,saveAccountMutation,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(canOpenSqlWorkspace())view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
+window.RivomeshConfiguration={api,publicPath,can,canControlTask,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,connectorProductDetails,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,accessChanged,saveAccountMutation,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(canOpenSqlWorkspace())view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
 
 Object.assign(messages.zh,{taskScope:"限定任务数",TASK_NOT_FOUND:"任务不存在或当前账号无权访问。"});
 Object.assign(messages.en,{taskScope:"Granted tasks",TASK_NOT_FOUND:"Task unavailable or not granted to this account."});

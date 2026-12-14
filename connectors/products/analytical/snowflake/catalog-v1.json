@@ -8,7 +8,10 @@
     "mark": "SNO",
     "website": "https://docs.snowflake.com/",
     "icon": "assessments/snowflake.png",
-    "descriptionZh": "云数据仓库。评估JDBC、Streams。",
-    "description": "Evaluate JDBC access and Snowflake Streams."
+    "descriptionZh": "托管云数据平台，提供 SQL 数仓、数据工程和数据共享能力。",
+    "description": "A managed cloud data platform for SQL warehousing, data engineering and sharing.",
+    "commercialSupport": "Snowflake describes customer support access and ticket handling in its support guide.",
+    "commercialSupportZh": "Snowflake 的客户支持指南说明了支持入口和工单流程。",
+    "supportWebsite": "https://www.snowflake.com/wp-content/uploads/2023/01/Snowflake-Support-Customer-Toolkit.pdf"
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "IBM MQ",
+  "category": "MESSAGING",
+  "website": "https://www.ibm.com/products/mq",
+  "description": "IBM's queue-based messaging middleware for exchanging messages between applications across platforms.",
+  "descriptionZh": "IBM 的队列式消息中间件，用于跨平台应用之间交换消息。",
+  "commercialSupport": "IBM provides product support through its support portal for customers with the appropriate entitlement.",
+  "commercialSupportZh": "IBM 通过官方支持门户为具备相应支持权益的客户提供服务。",
+  "supportWebsite": "https://www.ibm.com/mysupport/s/"
+}

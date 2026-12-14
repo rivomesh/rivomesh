@@ -1,0 +1,7 @@
+{
+  "name": "ActiveMQ Artemis",
+  "category": "MESSAGING",
+  "website": "https://activemq.apache.org/components/artemis/",
+  "description": "An Apache message broker with queues and topics, supporting JMS clients and protocols including AMQP.",
+  "descriptionZh": "Apache 消息代理，提供队列和主题，支持 JMS 客户端及 AMQP 等协议。"
+}

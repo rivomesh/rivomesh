@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 28,
+  "entry": {
+    "id": "CLOUDBERRY",
+    "name": "Apache Cloudberry",
+    "category": "ANALYTICAL",
+    "icon": "cloudberry.png",
+    "website": "https://cloudberry.apache.org/",
+    "zh": [
+      "评估 MPP 快照、分段导出与可用变更接口。",
+      "评估批量装载、分布规则与失败后的提交状态。"
+    ],
+    "en": [
+      "Evaluate MPP snapshots, segment exports and available change interfaces.",
+      "Evaluate bulk loading, distribution and commit state after failure."
+    ],
+    "description": "An Apache incubating, PostgreSQL-based MPP database for distributed data warehousing and analytics.",
+    "descriptionZh": "Apache 孵化项目，基于 PostgreSQL 的 MPP 数据库，用于分布式数据仓库和分析。"
+  }
+}

@@ -8,7 +8,10 @@
     "mark": "AEH",
     "website": "https://learn.microsoft.com/azure/event-hubs/",
     "icon": "assessments/azure-sql-database.png",
-    "descriptionZh": "云事件流。评估AMQP/Kafka。",
-    "description": "Evaluate the Kafka and AMQP interfaces."
+    "descriptionZh": "Azure 上的事件流接收与保留服务，提供 Apache Kafka 兼容入口。",
+    "description": "An Azure service for ingesting and retaining event streams, with an Apache Kafka-compatible endpoint.",
+    "commercialSupport": "Technical support for Event Hubs is available through eligible Azure support plans.",
+    "commercialSupportZh": "Event Hubs 的技术支持适用符合条件的 Azure 支持计划。",
+    "supportWebsite": "https://azure.microsoft.com/en-us/support/plans/"
   }
 }

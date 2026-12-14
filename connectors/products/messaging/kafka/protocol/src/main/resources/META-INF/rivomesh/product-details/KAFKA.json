@@ -1,0 +1,10 @@
+{
+  "name": "Apache Kafka",
+  "category": "MESSAGING",
+  "website": "https://kafka.apache.org/",
+  "description": "A distributed event-streaming platform with partitioned, durable topics used for event pipelines, integration and stream processing.",
+  "descriptionZh": "分布式事件流平台，使用分区和持久化主题承载事件管道、系统集成与流处理。",
+  "commercialSupport": "The Apache project provides community resources. Vendors such as Confluent offer commercial support for their own Kafka distributions or services.",
+  "commercialSupportZh": "Apache 项目提供社区资源。Confluent 等厂商为其 Kafka 发行版或托管服务提供商业支持。",
+  "supportWebsite": "https://docs.confluent.io/cloud/current/support.html"
+}

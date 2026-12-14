@@ -14,6 +14,11 @@
     "en": [
       "Evaluate consistent index export and a separate resumable change feed.",
       "Start with bulk indexing, document IDs, item failures, updates and deletes."
-    ]
+    ],
+    "description": "A distributed search and analytics engine for indexing documents and running full-text queries and aggregations.",
+    "descriptionZh": "分布式搜索与分析引擎，用于索引文档、执行全文查询和聚合。",
+    "commercialSupport": "Elastic provides support for eligible Elasticsearch subscriptions and Elastic Cloud plans.",
+    "commercialSupportZh": "Elastic 为符合条件的 Elasticsearch 订阅和 Elastic Cloud 计划提供支持。",
+    "supportWebsite": "https://www.elastic.co/support/"
   }
 }

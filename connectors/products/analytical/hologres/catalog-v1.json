@@ -15,6 +15,8 @@
     "en": [
       "Evaluate snapshot-to-binlog handoff, retention and offsets.",
       "Evaluate bulk writes, primary-key updates and deletes, and recovery."
-    ]
+    ],
+    "description": "Alibaba Cloud's real-time data warehouse for SQL analytics and low-latency data serving.",
+    "descriptionZh": "阿里云实时数仓，用于 SQL 分析和低延迟数据查询。"
   }
 }

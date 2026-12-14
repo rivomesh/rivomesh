@@ -8,7 +8,7 @@
     "mark": "DS",
     "website": "https://docs.databricks.com/",
     "icon": "assessments/databricks-sql.png",
-    "descriptionZh": "湖仓查询引擎。评估JDBC、SQL API。计算引擎；底层存储另计。",
-    "description": "Evaluate warehouse queries through JDBC and the SQL API. Underlying storage is configured separately."
+    "descriptionZh": "Databricks 的托管 SQL 分析服务，用于查询湖仓中的数据表。",
+    "description": "A managed SQL analytics service that queries tables on the Databricks lakehouse."
   }
 }

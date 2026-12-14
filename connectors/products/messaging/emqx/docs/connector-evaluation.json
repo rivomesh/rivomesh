@@ -1,0 +1,24 @@
+{
+  "track": "roadmap",
+  "order": 45,
+  "entry": {
+    "id": "EMQX",
+    "name": "EMQX (MQTT)",
+    "category": "MESSAGING",
+    "icon": "emqx.png",
+    "website": "https://www.emqx.com/en",
+    "zh": [
+      "官方 Broker 已通过 MQTT 5 密码认证、QoS 1 离线会话与手动确认协议预检。RivoMesh 采集待端到端验收。",
+      "官方 Broker 已通过 QoS 1 发布确认。RivoMesh 投递、TLS 和 Broker 重启恢复待验收。"
+    ],
+    "en": [
+      "The official broker passed MQTT 5 password, QoS 1 offline session and manual ACK checks. RivoMesh capture awaits end-to-end qualification.",
+      "The official broker passed QoS 1 publish acknowledgment. RivoMesh delivery, TLS and broker restart recovery await qualification."
+    ],
+    "description": "An MQTT broker for routing messages between devices, applications and streams.",
+    "descriptionZh": "MQTT 消息代理，用于在设备、应用和数据流之间路由消息。",
+    "commercialSupport": "EMQX Cloud customers can contact technical support through the cloud console ticket system.",
+    "commercialSupportZh": "EMQX Cloud 客户可通过云控制台工单联系技术支持。",
+    "supportWebsite": "https://docs.emqx.com/en/cloud/latest/feature/tickets.html"
+  }
+}

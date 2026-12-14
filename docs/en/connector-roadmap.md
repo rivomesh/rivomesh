@@ -1,6 +1,6 @@
 # Connector evaluations
 
-The Adapter capabilities page filters these candidates into relational databases, analytics databases, NoSQL databases, messaging, search and indexing, and lakehouse and files. Each candidate shows Planned for both source and destination. Implementation and qualification are separate for each role. Record product releases and deployment profiles during qualification.
+This guide records connector candidates and the scope of qualification for each role. Candidate details live in static `catalog-v1.json` files. Once a connector ships, its current product details ship in its Provider JAR and its original evaluation stays in the product documentation. The Connector capabilities page shows the products and roles registered in the current Runtime. Qualify each role separately and record product releases and deployment profiles.
 
 ## Databases
 
@@ -116,7 +116,7 @@ TongTech offers installation downloads through its support center. Standalone AD
 
 ## Graph, search, and vector storage
 
-This part of the capability catalog tracks source and destination candidates. Qualification starts with native client and data model coverage, then adds recovery cases before publishing a supported profile.
+This section tracks source and destination candidates. Qualification starts with native client and data model coverage, then adds recovery cases before publishing a supported profile.
 
 | Category | Candidates | Qualification |
 |---|---|---|

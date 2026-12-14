@@ -136,6 +136,8 @@ def main():
     pom.write_text(pom.read_text().replace("rivomesh-http-receipt-provider", "rivomesh-directory-receipt-provider"))
     source = next(product.rglob("HttpReceiptProvider.java"))
     source.write_text(source.read_text().replace("RIVOMESH_HTTP_RECEIPT", PRODUCT))
+    metadata = next(product.rglob("RIVOMESH_HTTP_RECEIPT.json"))
+    metadata.rename(metadata.with_name(PRODUCT + ".json"))
     add_assessment(work, next(product.rglob("logo.png")))
     add_relational_profile(work)
     build("bundled", "-pl", ":rivomesh-app", "-am")
@@ -146,12 +148,12 @@ def main():
     assert IMPLEMENTATION in providers(bundled)
     with ZipFile(bundled) as jar:
         assert "META-INF/rivomesh/http-receipt/logo.png" in jar.namelist()
-        assert jar.read(ASSESSMENT_LOGO).startswith(b"\x89PNG\r\n\x1a\n")
-        catalog = jar.read("console/adapter-assessments.js").decode()
-        assessments = json.loads(catalog.partition(" = ")[2].strip().removesuffix(";"))
-        assert [entry["icon"] for entry in assessments if entry["id"] == ASSESSMENT] == [
-            "assessments/directory-assessment.png",
-        ]
+        assert ASSESSMENT_LOGO not in jar.namelist()
+        assert "console/adapter-assessments.js" not in jar.namelist()
+        assert "console/adapter-roadmap.js" not in jar.namelist()
+        assert ASSESSMENT not in jar.read("console/jdbc-profiles.js").decode()
+        details = json.loads(jar.read(f"META-INF/rivomesh/product-details/{PRODUCT}.json"))
+        assert details["descriptionZh"]
         binary = jar.read(IMPLEMENTATION.replace(".", "/") + ".class")
         assert PRODUCT.encode() in binary
         assert "io/github/rivomesh/fixture/directoryh2/H2Connection.class" in jar.namelist()

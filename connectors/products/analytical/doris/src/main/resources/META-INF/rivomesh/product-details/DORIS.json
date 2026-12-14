@@ -1,0 +1,10 @@
+{
+  "name": "Apache Doris",
+  "category": "ANALYTICAL",
+  "website": "https://doris.apache.org/",
+  "description": "A column-oriented MPP database for interactive SQL analytics and real-time data ingestion.",
+  "descriptionZh": "面向交互式 SQL 分析和实时数据导入的列式 MPP 数据库。",
+  "commercialSupport": "SelectDB provides commercial products based on Apache Doris. Consult SelectDB for coverage.",
+  "commercialSupportZh": "飞轮科技提供基于 Apache Doris 的商业产品，支持范围以 SelectDB 服务说明为准。",
+  "supportWebsite": "https://www.selectdb.com/"
+}

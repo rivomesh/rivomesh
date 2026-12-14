@@ -8,7 +8,10 @@
     "mark": "GB",
     "website": "https://cloud.google.com/bigquery/docs",
     "icon": "assessments/google-cloud-spanner.png",
-    "descriptionZh": "云数据仓库。评估Storage API、批量导入。",
-    "description": "Evaluate the BigQuery Storage API and bulk imports."
+    "descriptionZh": "Google Cloud 的无服务器 SQL 数仓，面向大规模分析查询。",
+    "description": "Google Cloud's serverless SQL data warehouse for large analytical queries.",
+    "commercialSupport": "Google Cloud Customer Care provides BigQuery technical support according to the selected plan.",
+    "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 BigQuery 提供技术支持。",
+    "supportWebsite": "https://cloud.google.com/support"
   }
 }

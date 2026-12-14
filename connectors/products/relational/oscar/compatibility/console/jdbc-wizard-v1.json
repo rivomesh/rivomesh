@@ -2,6 +2,7 @@
   "OSCAR": {
     "workspace": {
       "name": "Oscar",
+      "website": "https://shentongdata.com/",
       "logoPath": "/brand/connections/oscar.png",
       "endpointExample": "jdbc:oscar://oscar.example:2003/OSRDB",
       "endpointHelp": {

@@ -1,0 +1,10 @@
+{
+  "name": "MySQL",
+  "category": "RELATIONAL",
+  "website": "https://www.mysql.com/",
+  "description": "A relational database widely used by applications. InnoDB provides transactions, and the binary log supports replication and change capture.",
+  "descriptionZh": "常用于应用业务的关系数据库。InnoDB 提供事务，二进制日志可用于复制与变更采集。",
+  "commercialSupport": "Oracle provides technical support for MySQL under its commercial plans, including MySQL Enterprise Edition subscriptions.",
+  "commercialSupportZh": "Oracle 按商业计划为 MySQL 提供技术支持，MySQL Enterprise Edition 订阅包含相应支持。",
+  "supportWebsite": "https://www.mysql.com/support/"
+}

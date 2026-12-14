@@ -1,0 +1,7 @@
+{
+  "name": "Apache HBase",
+  "category": "NOSQL",
+  "website": "https://hbase.apache.org/",
+  "description": "A distributed wide-column database built for random reads and writes on large, sparse tables.",
+  "descriptionZh": "分布式宽列数据库，面向大型稀疏表的随机读写。"
+}

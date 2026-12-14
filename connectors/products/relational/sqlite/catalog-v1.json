@@ -8,7 +8,7 @@
     "mark": "SQL",
     "website": "https://sqlite.org/docs.html",
     "icon": "assessments/sqlite.png",
-    "descriptionZh": "嵌入式关系库。评估本地文件、JDBC。",
-    "description": "Evaluate local database files and JDBC access."
+    "descriptionZh": "嵌入式关系数据库，以本地文件保存数据库并提供 SQL 访问。",
+    "description": "An embedded relational database that stores a database in a local file and is accessed through SQL."
   }
 }

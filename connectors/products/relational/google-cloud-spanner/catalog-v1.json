@@ -8,7 +8,10 @@
     "mark": "GCS",
     "website": "https://cloud.google.com/spanner/docs",
     "icon": "assessments/google-cloud-spanner.png",
-    "descriptionZh": "分布式云数据库。评估SDK、Change Streams。",
-    "description": "Evaluate the SDK and Change Streams."
+    "descriptionZh": "Google Cloud 的托管分布式关系数据库，支持 SQL 和横向扩展。",
+    "description": "A managed distributed relational database with SQL and horizontal scaling on Google Cloud.",
+    "commercialSupport": "Google Cloud Customer Care provides Spanner technical support according to the selected plan.",
+    "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 Spanner 提供技术支持。",
+    "supportWebsite": "https://cloud.google.com/support"
   }
 }

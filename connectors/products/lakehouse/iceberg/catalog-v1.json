@@ -14,6 +14,8 @@
     "en": [
       "Evaluate snapshot reads and incremental scans for appends and row changes.",
       "Start with commits, partitioning, row changes and visibility after retries."
-    ]
+    ],
+    "description": "An open table format that uses snapshots and metadata to manage analytical tables in a data lake.",
+    "descriptionZh": "开放表格式，通过快照与元数据管理数据湖中的分析表。"
   }
 }

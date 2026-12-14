@@ -1,0 +1,10 @@
+{
+  "name": "OceanBase",
+  "category": "RELATIONAL",
+  "website": "https://docs.oceanbase.com/oceanbase-database",
+  "description": "A distributed SQL database for transactions and analytics, with MySQL compatibility and an Oracle-compatible enterprise mode.",
+  "descriptionZh": "分布式 SQL 数据库，面向事务与分析，提供 MySQL 兼容及企业版的 Oracle 兼容模式。",
+  "commercialSupport": "The Enterprise Edition includes a commercial technical support channel. The Community Edition uses its community channels.",
+  "commercialSupportZh": "企业版提供商业技术支持渠道，社区版通过社区渠道提供咨询。",
+  "supportWebsite": "https://docs.oceanbase.com/oceanbase-database/differences-between-enterprise-edition-and-community-edition"
+}

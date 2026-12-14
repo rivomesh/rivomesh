@@ -1,0 +1,10 @@
+{
+  "name": "GBase 8a",
+  "category": "ANALYTICAL",
+  "website": "https://www.gbase.cn/",
+  "description": "GBase's massively parallel analytical database for data warehousing and BI queries.",
+  "descriptionZh": "南大通用的 MPP 分析数据库，用于数据仓库与 BI 查询。",
+  "commercialSupport": "GBase provides product technical services through its customer support channels.",
+  "commercialSupportZh": "南大通用通过客户服务渠道提供产品技术支持。",
+  "supportWebsite": "https://www.gbase.cn/service/technical"
+}

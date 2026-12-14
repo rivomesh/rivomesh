@@ -1,0 +1,10 @@
+{
+  "name": "KingbaseES",
+  "category": "RELATIONAL",
+  "website": "https://www.kingbase.com.cn/",
+  "description": "Kingbase's general-purpose relational SQL database for enterprise applications.",
+  "descriptionZh": "电科金仓的通用关系 SQL 数据库，面向企业应用。",
+  "commercialSupport": "Kingbase publishes product service contacts for technical assistance.",
+  "commercialSupportZh": "电科金仓公布了产品服务与技术支持渠道。",
+  "supportWebsite": "https://www.kingbase.com.cn/"
+}

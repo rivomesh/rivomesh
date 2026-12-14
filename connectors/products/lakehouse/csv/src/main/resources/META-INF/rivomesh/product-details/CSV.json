@@ -1,0 +1,7 @@
+{
+  "name": "CSV",
+  "category": "LAKEHOUSE",
+  "website": "https://www.rfc-editor.org/rfc/rfc4180",
+  "description": "A plain-text format for exchanging tabular records as comma-separated fields.",
+  "descriptionZh": "以逗号分隔字段的纯文本格式，用于交换表格记录。"
+}

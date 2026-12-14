@@ -4,12 +4,7 @@ import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.ConnectorProvider;
 import io.github.rivomesh.SyncFailure;
-import java.io.IOException;
-import java.net.URISyntaxException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.*;
-import java.util.zip.ZipFile;
 
 /** One startup registry for all message providers in the process classpath. */
 public final class MessageConnectors {
@@ -150,31 +145,11 @@ public final class MessageConnectors {
     static Logo loadLogo(Object provider, String resource) {
         if (resource == null || !resource.startsWith("META-INF/rivomesh/") || !resource.endsWith(".png")
                 || resource.contains("..") || resource.contains("\\")) return null;
-        var source = provider.getClass().getProtectionDomain().getCodeSource();
-        if (source == null || !"file".equals(source.getLocation().getProtocol())) return null;
-        try {
-            var location = Path.of(source.getLocation().toURI());
-            byte[] bytes;
-            // Read only the resource owned by the provider's own artifact.
-            if (Files.isDirectory(location)) {
-                try (var input = Files.newInputStream(location.resolve(resource))) {
-                    bytes = input.readNBytes(MAX_LOGO_BYTES + 1);
-                }
-            } else {
-                try (var jar = new ZipFile(location.toFile())) {
-                    var entry = jar.getEntry(resource);
-                    if (entry == null) return null;
-                    try (var input = jar.getInputStream(entry)) { bytes = input.readNBytes(MAX_LOGO_BYTES + 1); }
-                }
-            }
-            if (bytes.length < 24 || bytes.length > MAX_LOGO_BYTES
-                    || !Arrays.equals(bytes,0,PNG.length,PNG,0,PNG.length)) return null;
-            var header = java.nio.ByteBuffer.wrap(bytes);
-            if (header.getInt(12) != 0x49484452 || header.getInt(16) <= 0 || header.getInt(16) > MAX_LOGO_DIMENSION
-                    || header.getInt(20) <= 0 || header.getInt(20) > MAX_LOGO_DIMENSION) return null;
-            return new Logo(bytes,Codec.sha256(bytes));
-        } catch (IOException | URISyntaxException invalid) {
-            return null;
-        }
+        byte[] bytes = ConnectorResources.read(provider, resource, MAX_LOGO_BYTES);
+        if (bytes == null || bytes.length < 24 || !Arrays.equals(bytes, 0, PNG.length, PNG, 0, PNG.length)) return null;
+        var header = java.nio.ByteBuffer.wrap(bytes);
+        if (header.getInt(12) != 0x49484452 || header.getInt(16) <= 0 || header.getInt(16) > MAX_LOGO_DIMENSION
+                || header.getInt(20) <= 0 || header.getInt(20) > MAX_LOGO_DIMENSION) return null;
+        return new Logo(bytes, Codec.sha256(bytes));
     }
 }

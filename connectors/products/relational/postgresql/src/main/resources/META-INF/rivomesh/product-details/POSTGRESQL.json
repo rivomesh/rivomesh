@@ -1,0 +1,10 @@
+{
+  "name": "PostgreSQL",
+  "category": "RELATIONAL",
+  "website": "https://www.postgresql.org/",
+  "description": "An open-source object-relational database with transactional SQL, extensible types and indexing, and logical replication.",
+  "descriptionZh": "开源对象关系数据库，提供事务 SQL、可扩展的数据类型和索引，以及逻辑复制。",
+  "commercialSupport": "Independent companies provide commercial support and professional services. The PostgreSQL project publishes a regional directory.",
+  "commercialSupportZh": "独立厂商提供商业支持和专业服务。PostgreSQL 项目维护了按地区查询的服务商目录。",
+  "supportWebsite": "https://www.postgresql.org/support/professional_support/"
+}

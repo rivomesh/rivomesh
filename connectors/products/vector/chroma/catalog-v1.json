@@ -14,6 +14,8 @@
     "en": [
       "Evaluate document, embedding and metadata reads across tenants and collections.",
       "Evaluate document IDs, vector dimensions, bulk upserts and deletes."
-    ]
+    ],
+    "description": "An embedding database that stores vectors and their metadata for similarity search and retrieval.",
+    "descriptionZh": "用于相似度搜索和检索的嵌入数据库，可保存向量及其元数据。"
   }
 }

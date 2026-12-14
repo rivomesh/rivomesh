@@ -1,0 +1,10 @@
+{
+  "name": "GBase 8s",
+  "category": "RELATIONAL",
+  "website": "https://www.gbase.cn/",
+  "description": "GBase's transactional relational database with shared-storage clustering options.",
+  "descriptionZh": "南大通用的事务型关系数据库，支持共享存储集群部署。",
+  "commercialSupport": "GBase provides product technical services through its customer support channels.",
+  "commercialSupportZh": "南大通用通过客户服务渠道提供产品技术支持。",
+  "supportWebsite": "https://www.gbase.cn/service/technical"
+}

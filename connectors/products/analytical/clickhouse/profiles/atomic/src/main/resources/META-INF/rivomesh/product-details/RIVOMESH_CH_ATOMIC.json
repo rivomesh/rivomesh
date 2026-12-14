@@ -1,0 +1,7 @@
+{
+  "name": "ClickHouse Atomic Profile",
+  "category": "ANALYTICAL",
+  "website": "https://clickhouse.com/",
+  "description": "A ClickHouse destination profile for the Atomic engine with configurable secondary indexes.",
+  "descriptionZh": "面向 ClickHouse Atomic 引擎的同步目标档案，支持配置二级索引。"
+}

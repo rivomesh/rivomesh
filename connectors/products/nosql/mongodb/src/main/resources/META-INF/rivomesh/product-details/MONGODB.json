@@ -1,0 +1,10 @@
+{
+  "name": "MongoDB",
+  "category": "NOSQL",
+  "website": "https://www.mongodb.com/docs/manual/changestreams/",
+  "description": "A document database that stores BSON documents and provides aggregation and change streams.",
+  "descriptionZh": "文档数据库，使用 BSON 保存数据，提供聚合与变更流。",
+  "commercialSupport": "MongoDB offers support plans for Atlas and self-managed enterprise deployments.",
+  "commercialSupportZh": "MongoDB 为 Atlas 和自建企业版部署提供支持计划。",
+  "supportWebsite": "https://www.mongodb.com/services/support"
+}

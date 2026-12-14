@@ -14,6 +14,8 @@
     "en": [
       "Evaluate table versions, Arrow types and versioned snapshots.",
       "Evaluate schema evolution, merge by key and commit outcomes after failure."
-    ]
+    ],
+    "description": "A database built on the Lance format for storing and searching vector and multimodal data.",
+    "descriptionZh": "基于 Lance 格式的数据库，用于存储和检索向量及多模态数据。"
   }
 }

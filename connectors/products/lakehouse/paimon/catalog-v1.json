@@ -14,6 +14,8 @@
     "en": [
       "Evaluate snapshots, incremental reads and changelog completeness.",
       "Start with primary-key updates and deletes, commit recovery and partition writes."
-    ]
+    ],
+    "description": "An open lakehouse table format for updating tables from streaming and batch workloads.",
+    "descriptionZh": "开放湖仓表格式，用于通过流式和批式作业更新数据表。"
   }
 }

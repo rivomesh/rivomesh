@@ -1,0 +1,10 @@
+{
+  "name": "Redis",
+  "category": "NOSQL",
+  "website": "https://redis.io/",
+  "description": "An in-memory data store with key-based access, multiple data structures and optional persistence.",
+  "descriptionZh": "以内存为主的数据存储，提供按键访问、多种数据结构和可选持久化。",
+  "commercialSupport": "Redis offers support plans for its cloud and software products. Coverage depends on the plan.",
+  "commercialSupportZh": "Redis 为云服务和软件产品提供支持计划，范围因计划而异。",
+  "supportWebsite": "https://redis.io/support/"
+}

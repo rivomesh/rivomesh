@@ -54,6 +54,7 @@ The fixture uses a fresh disposable MySQL database and HTTP receiver. It checks 
 - Provider and publisher classes with a unique product ID, profile, field definitions and resource identity.
 - `META-INF/services/io.github.rivomesh.api.ConnectorProvider`.
 - A provider-owned PNG under `META-INF/rivomesh/`, with provenance or attribution, plus a V1 configuration example.
+- Optional `META-INF/rivomesh/product-details/<PRODUCT_ID>.json` in the Provider JAR. The console can display `name`, `category`, `website`, `description`, `descriptionZh`, `commercialSupport`, `commercialSupportZh` and `supportWebsite`. Use HTTPS for links. Connector capabilities includes registered roles even when the file is absent.
 - Contract and deployment fixtures covering probes, confirmed sends, uncertain acknowledgments, restart and absence of the module.
 
 The receipt icon in this example was created for this repository.

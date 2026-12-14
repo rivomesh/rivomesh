@@ -1,0 +1,7 @@
+{
+  "name": "Apache AGE",
+  "category": "GRAPH",
+  "website": "https://age.apache.org/overview/",
+  "description": "A PostgreSQL extension for storing property graphs and querying them with Cypher alongside relational data.",
+  "descriptionZh": "PostgreSQL 的属性图扩展，可用 Cypher 查询图数据，并与关系数据共同使用。"
+}

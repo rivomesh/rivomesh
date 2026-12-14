@@ -16,6 +16,8 @@
     "en": [
       "Evaluate JDBC snapshots, YStream offsets and transaction boundaries.",
       "Start with Oracle migrations, type mapping, row changes and receipts."
-    ]
+    ],
+    "description": "A relational database for transactional SQL applications, with centralized and distributed deployments.",
+    "descriptionZh": "面向事务型 SQL 应用的关系数据库，支持集中式和分布式部署。"
   }
 }

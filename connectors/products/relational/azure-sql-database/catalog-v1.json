@@ -8,7 +8,10 @@
     "mark": "ASD",
     "website": "https://learn.microsoft.com/azure/azure-sql/",
     "icon": "assessments/azure-sql-database.png",
-    "descriptionZh": "云关系库。评估JDBC、CDC。",
-    "description": "Evaluate JDBC access and CDC in Azure SQL Database."
+    "descriptionZh": "微软在 Azure 上提供的托管关系数据库，基于 SQL Server 引擎。",
+    "description": "Microsoft's managed relational database in Azure, built on the SQL Server engine.",
+    "commercialSupport": "Microsoft provides technical support for Azure SQL Database through eligible Azure support plans.",
+    "commercialSupportZh": "微软通过符合条件的 Azure 支持计划为 Azure SQL Database 提供技术支持。",
+    "supportWebsite": "https://azure.microsoft.com/en-us/support/plans/"
   }
 }

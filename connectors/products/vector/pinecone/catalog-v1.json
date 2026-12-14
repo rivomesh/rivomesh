@@ -14,6 +14,11 @@
     "en": [
       "Evaluate index types, namespaces and available listing or export methods.",
       "Evaluate vector IDs, metadata, write acknowledgment and eventual visibility."
-    ]
+    ],
+    "description": "A managed vector database for indexing embeddings and retrieving related items by similarity.",
+    "descriptionZh": "托管向量数据库，用于建立嵌入向量索引并按相似度检索。",
+    "commercialSupport": "Pinecone lists support coverage by cloud plan.",
+    "commercialSupportZh": "Pinecone 按云服务计划提供不同范围的支持。",
+    "supportWebsite": "https://www.pinecone.io/pricing/"
   }
 }

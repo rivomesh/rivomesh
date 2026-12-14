@@ -1,0 +1,10 @@
+{
+  "name": "GBase 8c",
+  "category": "RELATIONAL",
+  "website": "https://www.gbase.cn/",
+  "description": "GBase's distributed database with relational SQL and multiple storage and deployment modes.",
+  "descriptionZh": "南大通用的分布式数据库，提供关系 SQL 以及多种存储和部署模式。",
+  "commercialSupport": "GBase provides product technical services through its customer support channels.",
+  "commercialSupportZh": "南大通用通过客户服务渠道提供产品技术支持。",
+  "supportWebsite": "https://www.gbase.cn/service/technical"
+}

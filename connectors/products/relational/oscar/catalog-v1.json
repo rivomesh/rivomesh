@@ -16,6 +16,8 @@
     "en": [
       "Evaluate native JDBC snapshots and confirm supported change interfaces with the vendor.",
       "Qualify bulk writes, transaction receipts and type mappings per engine."
-    ]
+    ],
+    "description": "ShenTong's relational database for SQL applications and transactional data management.",
+    "descriptionZh": "神通关系数据库，用于 SQL 应用和事务数据管理。"
   }
 }

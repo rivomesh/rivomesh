@@ -1,0 +1,7 @@
+{
+  "name": "Apache Hive",
+  "category": "ANALYTICAL",
+  "website": "https://hive.apache.org/docs/latest/introduction-to-apache-hive/",
+  "description": "Data warehouse software that organizes large datasets in distributed storage and queries them with SQL.",
+  "descriptionZh": "数据仓库软件，用于管理分布式存储中的大型数据集，并通过 SQL 查询。"
+}

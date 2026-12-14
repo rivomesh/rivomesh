@@ -1,0 +1,22 @@
+{
+  "track": "roadmap",
+  "order": 47,
+  "entry": {
+    "id": "HBASE",
+    "name": "Apache HBase",
+    "category": "NOSQL",
+    "icon": "hbase.png",
+    "wide": true,
+    "website": "https://hbase.apache.org/",
+    "zh": [
+      "评估快照与 WAL 复制的衔接、列族范围和 Region 迁移后的续传。",
+      "评估行键、列族、单元格时间戳和 Put / Delete 的重复回放。"
+    ],
+    "en": [
+      "Evaluate snapshot-to-WAL replication, column family scope and recovery after region moves.",
+      "Evaluate row keys, column families, cell timestamps and replay of Put and Delete mutations."
+    ],
+    "description": "A distributed wide-column database built for random reads and writes on large, sparse tables.",
+    "descriptionZh": "分布式宽列数据库，面向大型稀疏表的随机读写。"
+  }
+}

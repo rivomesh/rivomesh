@@ -15,6 +15,8 @@
     "en": [
       "The vendor documents JMS. Evaluate the vendor client, acknowledgments and redelivery.",
       "Evaluate persistent JMS delivery, message IDs and receipts after reconnect."
-    ]
+    ],
+    "description": "TongTech's messaging middleware for asynchronous communication between distributed applications.",
+    "descriptionZh": "东方通的消息中间件，用于分布式应用之间的异步通信。"
   }
 }

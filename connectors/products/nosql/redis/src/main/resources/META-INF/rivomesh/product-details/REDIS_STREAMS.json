@@ -1,0 +1,10 @@
+{
+  "name": "Redis Streams",
+  "category": "MESSAGING",
+  "website": "https://redis.io/docs/latest/develop/data-types/streams/",
+  "description": "A Redis append-only log data type with range reads, consumer groups and message acknowledgements.",
+  "descriptionZh": "Redis 的追加日志数据类型，支持按范围读取、消费者组和消息确认。",
+  "commercialSupport": "Redis Streams is part of Redis. For covered deployments, Redis support is provided under the applicable product plan.",
+  "commercialSupportZh": "Redis Streams 是 Redis 的一项数据类型，适用部署的支持范围以 Redis 产品计划为准。",
+  "supportWebsite": "https://redis.io/support/"
+}

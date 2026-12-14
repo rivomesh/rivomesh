@@ -14,6 +14,8 @@
     "en": [
       "Evaluate paged export of graph schema, vertices and edges.",
       "Evaluate graph schema handling, bulk imports and retry after failure."
-    ]
+    ],
+    "description": "A graph database for storing and querying connected data as vertices and edges.",
+    "descriptionZh": "图数据库，将关联数据建模为顶点和边并提供图查询。"
   }
 }

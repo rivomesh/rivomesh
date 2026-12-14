@@ -1,0 +1,10 @@
+{
+  "name": "StarRocks",
+  "category": "ANALYTICAL",
+  "website": "https://www.starrocks.io/",
+  "description": "A massively parallel SQL database for real-time analytics, with materialized views and support for querying lakehouse data.",
+  "descriptionZh": "面向实时分析的 MPP SQL 数据库，支持物化视图和湖仓数据查询。",
+  "commercialSupport": "CelerData offers an enterprise distribution built on StarRocks. Check its offering for support terms.",
+  "commercialSupportZh": "CelerData 提供基于 StarRocks 的企业发行版，支持条款以其服务说明为准。",
+  "supportWebsite": "https://enterprise.celerdata.com/"
+}

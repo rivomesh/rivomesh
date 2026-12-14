@@ -8,7 +8,7 @@
     "mark": "DUC",
     "website": "https://duckdb.org/docs/",
     "icon": "assessments/duckdb.png",
-    "descriptionZh": "嵌入式 OLAP。评估JDBC、文件查询。",
-    "description": "Evaluate JDBC and queries over local files."
+    "descriptionZh": "嵌入式 SQL 分析引擎，可查询本地表和 Parquet 等文件。",
+    "description": "An embedded SQL engine for analytical queries over local tables and files such as Parquet."
   }
 }

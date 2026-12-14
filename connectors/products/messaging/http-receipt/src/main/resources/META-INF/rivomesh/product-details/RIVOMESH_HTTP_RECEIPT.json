@@ -1,0 +1,6 @@
+{
+  "name": "HTTP Receipt Receiver",
+  "category": "MESSAGING",
+  "description": "Example connector that sends messages to an HTTP receiver and checks delivery receipts.",
+  "descriptionZh": "示例连接器，通过 HTTP 向接收端发送消息并检查投递回执。"
+}

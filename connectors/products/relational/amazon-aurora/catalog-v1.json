@@ -8,7 +8,10 @@
     "mark": "AA",
     "website": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Welcome.html",
     "icon": "assessments/amazon-aurora.png",
-    "descriptionZh": "云关系库。评估MySQL/PostgreSQL 兼容适配。",
-    "description": "Evaluate the MySQL and PostgreSQL editions separately."
+    "descriptionZh": "Amazon RDS 的托管关系数据库，提供 MySQL 兼容版和 PostgreSQL 兼容版。",
+    "description": "A managed relational database in Amazon RDS with MySQL-compatible and PostgreSQL-compatible editions.",
+    "commercialSupport": "AWS provides technical support for Amazon RDS under applicable AWS Support plans.",
+    "commercialSupportZh": "AWS 按适用的 AWS Support 计划为 Amazon RDS 提供技术支持。",
+    "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
   }
 }

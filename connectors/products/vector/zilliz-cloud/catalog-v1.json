@@ -8,7 +8,10 @@
     "mark": "ZC",
     "website": "https://docs.zilliz.com/",
     "icon": "assessments/zilliz-cloud.png",
-    "descriptionZh": "云向量数据库。评估Milvus 兼容 SDK。",
-    "description": "Evaluate managed vector access through the Milvus-compatible SDK."
+    "descriptionZh": "基于 Milvus 的托管向量数据库服务，用于相似度检索。",
+    "description": "A managed vector database service built on Milvus for similarity search.",
+    "commercialSupport": "Zilliz Cloud provides technical support channels for its managed deployments.",
+    "commercialSupportZh": "Zilliz Cloud 为托管部署提供技术支持渠道。",
+    "supportWebsite": "https://docs.zilliz.com/docs/faq-get-started"
   }
 }

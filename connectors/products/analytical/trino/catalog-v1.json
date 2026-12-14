@@ -8,7 +8,7 @@
     "mark": "TRI",
     "website": "https://trino.io/docs/current/",
     "icon": "assessments/trino.png",
-    "descriptionZh": "分布式查询引擎。评估JDBC、底层 Catalog 写入。计算引擎；Sink 取决于 Catalog。",
-    "description": "Evaluate JDBC queries and writes supported by the selected catalog. Write support depends on the catalog."
+    "descriptionZh": "分布式 SQL 查询引擎，可通过连接器查询多种数据存储。",
+    "description": "A distributed SQL engine that queries multiple data stores through connectors."
   }
 }

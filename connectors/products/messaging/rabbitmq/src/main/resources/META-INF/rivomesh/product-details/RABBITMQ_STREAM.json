@@ -1,0 +1,7 @@
+{
+  "name": "RabbitMQ",
+  "category": "MESSAGING",
+  "website": "https://www.rabbitmq.com/docs/streams",
+  "description": "RabbitMQ Streams retains messages in logs for replay by consumers.",
+  "descriptionZh": "RabbitMQ Streams 将消息保留在日志中，供消费者重放。"
+}

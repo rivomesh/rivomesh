@@ -16,6 +16,8 @@
     "en": [
       "The Kafka profile has a SASL_SSL and offset probe. Vendor validation is pending.",
       "The Kafka probe checks topic identity, publication receipt and config permissions. Qualify other protocols separately."
-    ]
+    ],
+    "description": "Kingdee Apusic's messaging middleware for asynchronous communication between enterprise applications.",
+    "descriptionZh": "金蝶天燕的消息中间件，用于企业应用之间的异步通信。"
   }
 }

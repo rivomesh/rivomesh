@@ -14,6 +14,11 @@
     "en": [
       "Evaluate snapshot-to-TiCDC handoff, checkpoint recovery and redelivery.",
       "Evaluate bulk writes, updates, deletes and distributed transaction replay."
-    ]
+    ],
+    "description": "A distributed MySQL-compatible SQL database for transactions and analytics, with change replication through TiCDC.",
+    "descriptionZh": "分布式 MySQL 兼容 SQL 数据库，面向事务与分析，并通过 TiCDC 提供变更复制。",
+    "commercialSupport": "PingCAP provides technical support for the TiDB Enterprise Edition and has separate support plans for TiDB Cloud.",
+    "commercialSupportZh": "PingCAP 为 TiDB 企业版提供技术支持，TiDB Cloud 使用独立的支持计划。",
+    "supportWebsite": "https://docs.pingcap.com/tidb/stable/support/"
   }
 }

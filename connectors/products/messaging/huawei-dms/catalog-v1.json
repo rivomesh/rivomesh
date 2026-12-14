@@ -14,6 +14,8 @@
     "en": [
       "Qualify authentication and consumer recovery per Kafka, RocketMQ and RabbitMQ service.",
       "Qualify persistent delivery, confirmations and quota handling per service."
-    ]
+    ],
+    "description": "Huawei Cloud's managed messaging family for decoupling cloud applications and moving event streams.",
+    "descriptionZh": "华为云托管消息服务系列，用于解耦云应用和传递事件流。"
   }
 }

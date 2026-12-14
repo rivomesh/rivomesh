@@ -1,0 +1,24 @@
+{
+  "track": "roadmap",
+  "order": 46,
+  "entry": {
+    "id": "IBM_MQ",
+    "name": "IBM MQ",
+    "category": "MESSAGING",
+    "icon": "ibm-mq.png",
+    "website": "https://www.ibm.com/products/mq",
+    "zh": [
+      "原生 MQI 源端已验证单 Queue Manager 持久队列、同步日志落盘后确认及原卷恢复。",
+      "原生 MQI 目标端已验证持久提交、积压补发及同名队列替换保护。"
+    ],
+    "en": [
+      "Native MQI capture was verified against one queue manager, including persistent messages, journal-before-ACK and recovery on the original volume.",
+      "Native MQI delivery was verified for persistent commits, backlog recovery and detection of replaced queues."
+    ],
+    "description": "IBM's queue-based messaging middleware for exchanging messages between applications across platforms.",
+    "descriptionZh": "IBM 的队列式消息中间件，用于跨平台应用之间交换消息。",
+    "commercialSupport": "IBM provides product support through its support portal for customers with the appropriate entitlement.",
+    "commercialSupportZh": "IBM 通过官方支持门户为具备相应支持权益的客户提供服务。",
+    "supportWebsite": "https://www.ibm.com/mysupport/s/"
+  }
+}

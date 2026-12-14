@@ -1,0 +1,10 @@
+{
+  "name": "RabbitMQ",
+  "category": "MESSAGING",
+  "website": "https://www.rabbitmq.com/",
+  "description": "A message broker that routes messages through exchanges and queues and provides streams for retained event data.",
+  "descriptionZh": "通过交换机和队列路由消息的消息代理，也提供可保留事件的 Stream。",
+  "commercialSupport": "VMware Tanzu offers commercial support through Tanzu RabbitMQ. The RabbitMQ project lists the contact routes.",
+  "commercialSupportZh": "VMware Tanzu 通过 Tanzu RabbitMQ 提供商业支持，RabbitMQ 项目公布了联系渠道。",
+  "supportWebsite": "https://www.rabbitmq.com/contact"
+}

@@ -14,6 +14,11 @@
     "en": [
       "Qualify binlog or logical replication separately for MySQL, PostgreSQL and distributed profiles.",
       "Qualify SQL semantics, distribution keys and receipts per engine and writer endpoint."
-    ]
+    ],
+    "description": "Alibaba Cloud's cloud-native relational database family with engine-specific compatibility editions.",
+    "descriptionZh": "阿里云云原生关系数据库系列，按数据库引擎提供不同兼容版本。",
+    "commercialSupport": "Customers can use Alibaba Cloud's technical support channels for managed PolarDB deployments, subject to their support plan.",
+    "commercialSupportZh": "托管 PolarDB 客户可通过阿里云技术支持渠道咨询，范围以所选计划为准。",
+    "supportWebsite": "https://www.alibabacloud.com/en/support"
   }
 }

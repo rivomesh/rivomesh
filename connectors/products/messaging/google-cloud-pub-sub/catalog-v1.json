@@ -8,7 +8,10 @@
     "mark": "GCPS",
     "website": "https://cloud.google.com/pubsub/docs",
     "icon": "assessments/google-cloud-spanner.png",
-    "descriptionZh": "云消息服务。评估Google SDK。",
-    "description": "Evaluate publishing and subscriptions through the Google SDK."
+    "descriptionZh": "Google Cloud 托管发布订阅消息服务，用于异步应用和数据流。",
+    "description": "Google Cloud's managed publish-subscribe messaging service for asynchronous applications and data streams.",
+    "commercialSupport": "Google Cloud Customer Care provides Pub/Sub technical support according to the selected plan.",
+    "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 Pub/Sub 提供技术支持。",
+    "supportWebsite": "https://cloud.google.com/support"
   }
 }

@@ -8,7 +8,7 @@
     "mark": "AC",
     "website": "https://cassandra.apache.org/doc/latest/",
     "icon": "assessments/apache-cassandra.png",
-    "descriptionZh": "宽列数据库。评估CQL、CDC 评估。",
-    "description": "Evaluate CQL and Cassandra change capture."
+    "descriptionZh": "分布式宽列数据库，面向有副本的大规模读写。",
+    "description": "A distributed wide-column database designed for replicated, high-volume reads and writes."
   }
 }

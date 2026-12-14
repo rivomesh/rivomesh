@@ -1,0 +1,7 @@
+{
+  "name": "Apache Pulsar",
+  "category": "MESSAGING",
+  "website": "https://pulsar.apache.org/",
+  "description": "A distributed messaging and streaming system with durable topics, subscriptions and multi-tenant isolation.",
+  "descriptionZh": "分布式消息和流处理系统，提供持久主题、订阅与多租户隔离。"
+}

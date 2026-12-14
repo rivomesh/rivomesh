@@ -1707,6 +1707,8 @@ final class ConnectionRegistry implements AutoCloseable {
                     "connectionProbeRoles",probeRoles(id,product.getValue()),
                     "connectionPreflight",ConnectionRoleChecks.supports(id) || journalOnlySink(id)?"LOCAL_JDBC":"UNAVAILABLE",
                     "connectionExplorer",ConnectionExplorer.capability(id)));
+            var details = AdapterCatalog.productDetails(id, product.getValue());
+            if (details != null) view.put("productDetails", details);
             var connector = MessageConnectors.find(id);
             if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));
             if (MessageSources.external(id)) view.put("messageSource", MessageSources.describe(id));

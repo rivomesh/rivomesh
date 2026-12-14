@@ -1,0 +1,21 @@
+{
+  "track": "roadmap",
+  "order": 31,
+  "entry": {
+    "id": "PARQUET",
+    "name": "Apache Parquet",
+    "category": "LAKEHOUSE",
+    "icon": "parquet.png",
+    "website": "https://parquet.apache.org/",
+    "zh": [
+      "评估批量导入、嵌套类型、分区及跨文件结构一致性。",
+      "评估分区导出、类型映射和批次文件提交。"
+    ],
+    "en": [
+      "Evaluate bulk imports, nested types, partitions and cross-file schema consistency.",
+      "Evaluate partitioned exports, type mappings and batch file commits."
+    ],
+    "description": "A columnar file format for analytical datasets, with compression and selective column reads.",
+    "descriptionZh": "分析数据集的列式文件格式，支持压缩和按列读取。"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Qdrant",
+  "category": "VECTOR",
+  "website": "https://qdrant.tech/",
+  "description": "A vector database that combines similarity search with filters on document metadata.",
+  "descriptionZh": "向量数据库，可在相似度搜索时按文档元数据筛选。",
+  "commercialSupport": "Paid Qdrant Cloud plans include technical support. Coverage depends on the plan.",
+  "commercialSupportZh": "Qdrant Cloud 付费计划包含技术支持，范围因计划而异。",
+  "supportWebsite": "https://qdrant.tech/documentation/support/"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Apache Parquet",
+  "category": "LAKEHOUSE",
+  "website": "https://parquet.apache.org/",
+  "description": "A columnar file format for analytical datasets, with compression and selective column reads.",
+  "descriptionZh": "分析数据集的列式文件格式，支持压缩和按列读取。"
+}

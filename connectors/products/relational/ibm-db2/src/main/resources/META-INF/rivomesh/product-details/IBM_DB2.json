@@ -1,0 +1,10 @@
+{
+  "name": "IBM Db2",
+  "category": "RELATIONAL",
+  "website": "https://www.ibm.com/products/db2",
+  "description": "IBM's relational database family for SQL applications, transactions and analytics.",
+  "descriptionZh": "IBM 的关系数据库系列，用于 SQL 应用、事务处理和数据分析。",
+  "commercialSupport": "IBM provides product support through its support portal for customers with the appropriate entitlement.",
+  "commercialSupportZh": "IBM 通过官方支持门户为具备相应支持权益的客户提供服务。",
+  "supportWebsite": "https://www.ibm.com/mysupport/s/"
+}

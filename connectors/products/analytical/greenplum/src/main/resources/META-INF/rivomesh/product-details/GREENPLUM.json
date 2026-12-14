@@ -1,0 +1,7 @@
+{
+  "name": "Greenplum",
+  "category": "ANALYTICAL",
+  "website": "https://github.com/greenplum-db/gpdb-archive",
+  "description": "A PostgreSQL-derived MPP database designed for large analytical queries and data warehouses.",
+  "descriptionZh": "源自 PostgreSQL 的 MPP 数据库，面向大规模分析查询和数据仓库。"
+}

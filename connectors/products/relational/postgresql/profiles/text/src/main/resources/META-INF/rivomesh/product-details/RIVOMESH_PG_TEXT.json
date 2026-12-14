@@ -1,0 +1,7 @@
+{
+  "name": "PostgreSQL Text Profile",
+  "category": "RELATIONAL",
+  "website": "https://www.postgresql.org/",
+  "description": "A PostgreSQL destination profile that lets a pipeline store bounded source strings as VARCHAR or TEXT.",
+  "descriptionZh": "PostgreSQL 同步目标档案，可将源端有长度限制的字符串保存为 VARCHAR 或 TEXT。"
+}

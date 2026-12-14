@@ -14,6 +14,11 @@
     "en": [
       "Evaluate binlog events, MariaDB GTID domains, offsets and failover.",
       "Evaluate type mapping, DDL, generated columns and replay behavior."
-    ]
+    ],
+    "description": "A MySQL-derived relational database with SQL, transactions and replication.",
+    "descriptionZh": "源自 MySQL 的关系数据库，提供 SQL、事务与复制能力。",
+    "commercialSupport": "MariaDB offers technical support for Enterprise Server and other products listed in its support policy.",
+    "commercialSupportZh": "MariaDB 为企业版服务器及支持政策涵盖的产品提供技术支持。",
+    "supportWebsite": "https://mariadb.com/services/technical-support-services/"
   }
 }

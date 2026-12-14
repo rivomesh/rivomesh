@@ -141,10 +141,33 @@ public final class AdapterCatalog {
         return JournalStores.externalProduct(product) && PipelineConfig.externalJournalProduct(product);
     }
 
+    private static Object registeredProvider(String product, Map<String, String> role) {
+        return role.containsKey("providerProblem") ? null
+                : InstalledProductRoles.catalogProvider(product, role.get("role"), role.containsKey("snapshotPeer"));
+    }
+
+    static ConnectorProductDetails productDetails(String product, List<Map<String, String>> roles) {
+        for (var role : roles) {
+            var provider = registeredProvider(product, role);
+            if (provider != null) {
+                var details = ConnectorProductDetails.read(provider, product);
+                if (details != null) return details;
+            }
+        }
+        return null;
+    }
+
     static List<Map<String, Object>> consoleEntries() {
         return entries().stream().map(row -> {
             Map<String, Object> view = new LinkedHashMap<>(row);
-            var catalog = catalogSnapshot(row.get("id"));
+            String productId = row.get("id");
+            Object registeredProvider = registeredProvider(productId, row);
+            view.put("registered", registeredProvider != null);
+            if (registeredProvider != null) {
+                var details = ConnectorProductDetails.read(registeredProvider, productId);
+                if (details != null) view.put("productDetails", details);
+            }
+            var catalog = catalogSnapshot(productId);
             if (!catalog.isEmpty() && !row.containsKey("providerProblem")) view.put("catalogSnapshot", catalog);
             var jdbcWorkspace = JdbcWorkspaces.find(row.get("id"));
             if (jdbcWorkspace != null && !row.containsKey("providerProblem")) {

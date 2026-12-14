@@ -1,0 +1,7 @@
+{
+  "name": "NATS JetStream",
+  "category": "MESSAGING",
+  "website": "https://docs.nats.io/nats-concepts/jetstream",
+  "description": "NATS's persistence layer for retaining messages in streams and replaying or acknowledging them through consumers.",
+  "descriptionZh": "NATS 的消息持久化层，可保留流中的消息，并通过消费者重放或确认。"
+}

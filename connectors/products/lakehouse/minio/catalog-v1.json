@@ -15,6 +15,8 @@
     "en": [
       "Evaluate file discovery by object listing, version identity and duplicate discovery.",
       "Evaluate object upload, batch manifests, idempotency and publication recovery."
-    ]
+    ],
+    "description": "An S3-compatible object storage system for files, backups and data lake objects.",
+    "descriptionZh": "兼容 S3 接口的对象存储系统，用于保存文件、备份和数据湖对象。"
   }
 }

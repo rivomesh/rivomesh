@@ -8,7 +8,10 @@
     "mark": "AM",
     "website": "https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html",
     "icon": "assessments/amazon-msk.png",
-    "descriptionZh": "Kafka 云服务。评估Kafka Protocol。",
-    "description": "Evaluate the Kafka protocol on Amazon MSK."
+    "descriptionZh": "AWS 托管 Apache Kafka 集群服务，用于事件流处理。",
+    "description": "AWS's managed service for Apache Kafka clusters and event streaming.",
+    "commercialSupport": "Technical assistance for Amazon MSK is available under applicable AWS Support plans.",
+    "commercialSupportZh": "Amazon MSK 的技术支持适用相应 AWS Support 计划。",
+    "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
   }
 }

@@ -16,6 +16,8 @@
     "en": [
       "The vendor provides client libraries. Confirm JMS, wire protocols or SDKs.",
       "Evaluate persistent delivery, retries and deduplication with the supported client."
-    ]
+    ],
+    "description": "A messaging middleware product from Baolande for asynchronous application integration.",
+    "descriptionZh": "宝兰德的消息中间件，用于应用之间的异步集成。"
   }
 }

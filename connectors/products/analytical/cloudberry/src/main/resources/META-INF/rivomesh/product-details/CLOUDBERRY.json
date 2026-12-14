@@ -1,0 +1,7 @@
+{
+  "name": "Apache Cloudberry",
+  "category": "ANALYTICAL",
+  "website": "https://cloudberry.apache.org/",
+  "description": "An Apache incubating, PostgreSQL-based MPP database for distributed data warehousing and analytics.",
+  "descriptionZh": "Apache 孵化项目，基于 PostgreSQL 的 MPP 数据库，用于分布式数据仓库和分析。"
+}

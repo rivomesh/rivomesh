@@ -8,7 +8,10 @@
     "mark": "AD",
     "website": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html",
     "icon": "assessments/amazon-dynamodb.png",
-    "descriptionZh": "云 NoSQL。评估SDK、DynamoDB Streams。本地版不代表 Streams 等云特性完整可用。",
-    "description": "Evaluate the AWS SDK and DynamoDB Streams. Local emulators do not establish support for cloud Streams."
+    "descriptionZh": "AWS 托管 NoSQL 数据库，用于键值和文档数据。",
+    "description": "AWS's managed NoSQL database for key-value and document data.",
+    "commercialSupport": "Technical assistance for Amazon DynamoDB is available under applicable AWS Support plans.",
+    "commercialSupportZh": "Amazon DynamoDB 的技术支持适用相应 AWS Support 计划。",
+    "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
   }
 }
