@@ -125,25 +125,9 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
 
         private List<TableSchema> tables(Connection connection, String schema, List<String> selected) throws SQLException {
             checkScope(connection, schema);
-            var tables = new ArrayList<TableSchema>();
-            try (var statement = connection.prepareStatement(tablesSql())) {
-                statement.setQueryTimeout(15);
-                statement.setString(1, schema);
-                try (var rows = statement.executeQuery()) {
-                    while (rows.next()) {
-                        String name = rows.getString(1);
-                        if (!selected.isEmpty() && !selected.contains(name)) continue;
-                        if (!rows.getBoolean(3)) throw failure("TABLE_PROFILE_UNSUPPORTED");
-                        String id = Codec.sha256(String.join("\n", settings.source().clusterId(),
-                                baseline.getPayload().get("system"), schema, name, rows.getString(2)));
-                        tables.add(JdbcSnapshotRows.describe(connection, type(), schema, name, id, false,
-                                JdbcCatalogSnapshotProvider.this::describeColumn));
-                    }
-                }
-            }
-            if (tables.isEmpty() || !selected.isEmpty() && selected.size() != tables.size())
-                throw failure("TABLE_SCOPE_UNAVAILABLE");
-            return tables;
+            return JdbcSnapshotRows.catalogTables(connection, tablesSql(), baseline, schema, selected,
+                    (name, nativeId, id) -> JdbcSnapshotRows.describe(connection, type(), schema, name, id, false,
+                            JdbcCatalogSnapshotProvider.this::describeColumn));
         }
 
         @Override public Snapshot snapshot(TableSchema table) throws Exception {

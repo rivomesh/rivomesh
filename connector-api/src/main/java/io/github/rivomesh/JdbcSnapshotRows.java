@@ -2,6 +2,7 @@ package io.github.rivomesh;
 
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.cdc.Cell;
+import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 
@@ -16,9 +17,39 @@ import java.util.Base64;
 import java.util.List;
 import java.util.TreeMap;
 
-/** Typed reads from a JDBC cursor with an already established snapshot transaction. */
+/** Table metadata and typed cursor reads within a JDBC snapshot transaction. */
 public final class JdbcSnapshotRows {
     private JdbcSnapshotRows() {}
+
+    @FunctionalInterface
+    public interface CatalogTableReader {
+        TableSchema read(String name, String nativeId, String identity) throws SQLException;
+    }
+
+    /** The catalog query returns the table name, native ID and whether the table can be captured. */
+    public static List<TableSchema> catalogTables(Connection db, String sql, SourcePosition baseline, String schema,
+                                                   List<String> selected, CatalogTableReader reader) throws SQLException {
+        var tables = new ArrayList<TableSchema>();
+        try (var statement = db.prepareStatement(sql)) {
+            statement.setQueryTimeout(15);
+            statement.setString(1, schema);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String name = rows.getString(1);
+                    if (!selected.isEmpty() && !selected.contains(name)) continue;
+                    if (!rows.getBoolean(3))
+                        throw new IllegalStateException(baseline.getSourceType() + "_SOURCE_TABLE_PROFILE_UNSUPPORTED");
+                    String nativeId = rows.getString(2);
+                    String identity = Codec.sha256(String.join("\n", baseline.getSourceId(),
+                            baseline.getPayload().get("system"), schema, name, nativeId));
+                    tables.add(reader.read(name, nativeId, identity));
+                }
+            }
+        }
+        if (tables.isEmpty() || !selected.isEmpty() && selected.size() != tables.size())
+            throw new IllegalStateException(baseline.getSourceType() + "_SOURCE_TABLE_SCOPE_UNAVAILABLE");
+        return tables;
+    }
 
     public static TableSchema describe(Connection db, String source, String schema, String name, String id,
                                        boolean primaryKeyNotNull) throws SQLException {

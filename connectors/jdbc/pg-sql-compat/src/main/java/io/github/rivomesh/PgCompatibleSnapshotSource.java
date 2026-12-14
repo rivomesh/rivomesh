@@ -82,30 +82,13 @@ final class PgCompatibleSnapshotSource implements SourceAdapter {
     }
 
     private List<TableSchema> tables(Connection connection, String schema, List<String> selected) throws SQLException {
-        var tables = new ArrayList<TableSchema>();
-        try (var statement = connection.prepareStatement("""
+        return JdbcSnapshotRows.catalogTables(connection, """
                 SELECT c.relname,c.oid::text,c.relkind='r' AND c.relpersistence='p' AND (%s)
                 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
                 WHERE n.nspname=? AND c.relkind IN ('r','p','f','m') ORDER BY c.relname
-                """.formatted(profile.relationPredicate()))) {
-            statement.setQueryTimeout(15);
-            statement.setString(1, schema);
-            try (var rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    String name = rows.getString(1);
-                    if (!selected.isEmpty() && !selected.contains(name)) continue;
-                    if (!rows.getBoolean(3)) throw failure("TABLE_PROFILE_UNSUPPORTED");
-                    String oid = rows.getString(2);
-                    String id = Codec.sha256(String.join("\n", settings.source().clusterId(),
-                            baseline.getPayload().get("system"), schema, name, oid));
-                    tables.add(PgSnapshotCatalog.describe(connection, schema, name, oid, type(), id, profile.generatedColumn(),
-                            false, PgSnapshotCatalog::configureStandardType));
-                }
-            }
-        }
-        if (tables.isEmpty() || !selected.isEmpty() && selected.size() != tables.size())
-            throw failure("TABLE_SCOPE_UNAVAILABLE");
-        return tables;
+                """.formatted(profile.relationPredicate()), baseline, schema, selected,
+                (name, oid, id) -> PgSnapshotCatalog.describe(connection, schema, name, oid, type(), id,
+                        profile.generatedColumn(), false, PgSnapshotCatalog::configureStandardType));
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {
