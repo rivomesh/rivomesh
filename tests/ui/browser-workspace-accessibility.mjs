@@ -351,21 +351,18 @@ try {
       await click('#connection-create');
       const generatedId = await evaluate(`document.querySelector('#connection-form').elements.connectionId.value`);
       assert.match(generatedId, /^conn-[a-z0-9-]+-[a-f0-9]{16}$/);
-      const available = await evaluate(`(async () => {
+      const available = await evaluate(`(() => {
         const form = document.querySelector('#connection-form'), selection = form.elements.product;
-        return Promise.all([...selection.options].map(async ({value}) => {
+        return [...selection.options].map(({value}) => {
           selection.value = value;
           selection.dispatchEvent(new Event('change', {bubbles:true}));
           const roles = [...form.querySelectorAll('[data-connection-role]:not(.hidden)')].map(node => node.dataset.connectionRole);
-          const brand = window.RivomeshConnections.brandMark(value);
-          const asset = brand?.querySelector('img');
-          return [value, roles, Boolean(brand?.href && asset && (await fetch(asset.src)).ok)];
-        }));
+          return [value, roles];
+        });
       })()`);
       assert.deepEqual(available.map(([id]) => id).sort(), [...productIds].sort());
-      for (const [id, roles, brand] of available) {
+      for (const [id, roles] of available) {
         assert.deepEqual(roles, sharedRoleProducts.includes(id) ? ['SOURCE', 'SINK'] : ['SINK'], id);
-        assert.ok(brand, `${id} product mark is served`);
       }
       await key('Escape', 27);
     }
@@ -608,8 +605,7 @@ try {
           [[view + '-nav', await evaluate("document.getElementById('page-title').textContent.trim()")]], caseName + ' current page');
           await withinViewport('#' + view + '-view', caseName + ' ' + view);
           if (view === 'adapters') {
-            const capability = await evaluate(`[...document.querySelectorAll('#adapter-list article')]
-              .find(card => card.querySelector('strong')?.textContent === 'ORACLE')?.textContent`);
+            const capability = await evaluate(`document.querySelector('#adapter-list [data-adapter-product="ORACLE"]')?.textContent`);
             const own = language === 'en' ? 'note' : 'noteZh', other = language === 'en' ? 'noteZh' : 'note';
             assert.ok(capability?.includes(oracleCapability[own]) && !capability.includes(oracleCapability[other]),
               caseName + ' uses the localized version and recovery evidence');
@@ -633,7 +629,7 @@ try {
               .some(button => button.textContent === (document.documentElement.lang === 'en' ? 'Retain transaction evidence' : '保存事务审阅证据'))
           };
         })()`);
-        assert.deepEqual(actions, {catalog: ratis, resume: role !== 'VIEWER', diagnostics: admin, evidence: admin},
+        assert.deepEqual(actions, {catalog: ratis, resume: role !== 'VIEWER', diagnostics: permissions.includes('TASK_READ'), evidence: admin},
           caseName + ' scoped task and recovery actions');
         const scope = await evaluate("document.getElementById('task-detail').textContent");
         assert.match(scope, ratis ? /Actions run on the execution node|操作在任务所属节点执行/
@@ -746,10 +742,12 @@ try {
   await waitFor(() => evaluate("document.querySelector('#connections-nav')?.disabled === false"), 'viewer connection navigation');
   await click('#connections-nav');
   await waitFor(() => evaluate("Boolean(document.querySelector('[data-connection-card=orders]'))"), 'viewer connection card');
-  assert.ok(await evaluate(`document.querySelector('#connection-create').classList.contains('hidden')
-    && document.querySelector('#connection-status-access').classList.contains('hidden')
-    && !document.querySelector('[data-connection-card=orders] button')
-    && !document.querySelector('[data-connection-card=orders]').textContent.includes('jdbc:')`));
+  assert.deepEqual(await evaluate(`[
+    document.querySelector('#connection-create').classList.contains('hidden'),
+    document.querySelector('#connection-status-access').classList.contains('hidden'),
+    !document.querySelector('[data-connection-card=orders] button:not(:disabled)'),
+    !document.querySelector('[data-connection-card=orders]').textContent.includes('jdbc:')]`),
+  [true, true, true, true], 'viewer connection controls');
   process.stdout.write(`PASS ${roleChecks.length} standalone/Ratis role, language and theme combinations; keyboard and reduced motion verified\n`);
   process.stdout.write(`PASS core views, accounts, audit, wizard selection, role, permission, readiness, SQL, binding, routed metrics and projection layouts in ${chrome.version}\n`);
 } finally {

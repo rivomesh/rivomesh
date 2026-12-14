@@ -1,7 +1,6 @@
 'use strict';
 window.RivomeshValidation=(()=>{
  const bridge=window.RivomeshConfiguration,{api,can,notify,refresh,requestId,t,explain}=bridge;
- const defaultJdbcWorkspace=bridge.defaultJdbcWorkspace;
  const text=(tag,value,cls)=>{const element=document.createElement(tag);element.textContent=value;if(cls)element.className=cls;return element;};
  const badge=value=>text('span',t(value),'badge');
  const reportBadge=job=>{

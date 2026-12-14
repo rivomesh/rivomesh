@@ -83,8 +83,6 @@ public final class ClassicTransport implements AutoCloseable {
         Broker broker=management.broker();if(!broker.persistent||broker.slave)throw reject("CLASSIC_DURABLE_MASTER_REQUIRED");
         if(connection.getBrokerInfo()==null||!Objects.equals(broker.id,connection.getBrokerInfo().getBrokerId().toString())||!Objects.equals(broker.name,connection.getBrokerInfo().getBrokerName()))throw reject("CLASSIC_ADMIN_WIRE_BROKER_MISMATCH");
     }
-    public String queue(){return queue;}public String receiptQueue(){return receipts;}
-
     /** Exclusive OpenWire consumption on one provisioned, monotonically sequenced queue. */
     public static final class Ingress implements AutoCloseable {
         public static final String MARKER_PROPERTY = "rivomesh_source_record";

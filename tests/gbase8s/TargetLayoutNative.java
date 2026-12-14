@@ -43,8 +43,9 @@ public class TargetLayoutNative {
             sql(db, "CREATE VIEW receipt_cut AS SELECT stream_seq AS id FROM rm3_sink_job");
             var original = Gbase8sProfile.controlTableIds(db);
             denied(db, "GBASE8S_TARGET_MIGRATION_REQUIRED");
-            var legacy = Gbase8sProfile.ReceiptLayout.LEGACY;
-            Gbase8sProfile.requireReceiptLayout(db, settings.receiptIdentity(), legacy);
+            var profile = Gbase8sProfile.INSTANCE;
+            var legacy = profile.selectReceiptNames(db, settings.receiptIdentity());
+            require(!legacy.current(), "existing legacy receipt layout");
             settings.id = "not-the-existing-subscription";
             deniedLayout(db, settings, "GBASE8S_TARGET_MIGRATION_REQUIRED");
             if (args.length > 1) refusedWriter(settings, "GBASE8S_TARGET_MIGRATION_REQUIRED");
@@ -108,7 +109,7 @@ public class TargetLayoutNative {
             Gbase8sProfile.checkControlTable(contender, "rm_sink_table", List.of("pipeline_id", "subscription_id", "table_id"));
             Gbase8sProfile.checkControlTable(contender, "_rivomesh_owner", List.of("table_name"));
             try {
-                Gbase8sProfile.requireReceiptLayout(contender, settings.receiptIdentity(), legacy);
+                profile.requireReceiptNames(contender, settings.receiptIdentity(), legacy);
                 throw new AssertionError("Stale legacy writer accepted an already canonical database");
             } catch (IllegalStateException expected) {
                 require("GBASE8S_TARGET_LAYOUT_CHANGED".equals(expected.getMessage()), "pending legacy writer refused after rename");
@@ -151,7 +152,8 @@ public class TargetLayoutNative {
                 """);
         sql(db, "INSERT INTO rm3_sink_job VALUES ('fixture','writer','" + FINGERPRINT
                 + "','fixture-generation',2,0,NULL,NULL)");
-        Gbase8sProfile.requireReceiptLayout(db, settings.receiptIdentity(), Gbase8sProfile.ReceiptLayout.LEGACY);
+        require(!Gbase8sProfile.INSTANCE.selectReceiptNames(db, settings.receiptIdentity()).current(),
+                "empty legacy receipt layout");
         sql(db, "INSERT INTO rm3_sink_table VALUES ('fixture','writer','a-table',1,'" + FINGERPRINT
                 + "','snapshot','COMPLETE',1,37,'" + FINGERPRINT + "')");
         deniedLayout(db, settings, "GBASE8S_TARGET_LAYOUT_INCOMPLETE");

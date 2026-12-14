@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
+import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.TargetProduct;
 import java.nio.file.Path;
 import java.util.*;
@@ -144,8 +145,9 @@ class AutomaticPlacementTest {
     @Test void theInstalledWorkerLauncherLoadsAndTheJournalProbeKeepsTlsWithBoundedTimeouts()throws Exception{
         var pipeline=PipelineConfig.parse(automatic("POSTGRESQL").yaml,Path.of("."));
         AutomaticPlacement.requireWorker(pipeline,Map.of());
-        Properties values=org.postgresql.Driver.parseURL(AutomaticPlacement.journalProbeUrl(
-                 "jdbc:postgresql://localhost/test?sslmode=verify-full&socketTimeout=90&loginTimeout=90",TargetProduct.PROVIDED_JDBC),new Properties());
+        var profile = JournalStores.require(TargetProduct.PROVIDED_JDBC.wireId()).connectionProfile();
+        Properties values = org.postgresql.Driver.parseURL(profile.probeUrl(
+                "jdbc:postgresql://localhost/test?sslmode=verify-full&socketTimeout=90&loginTimeout=90"), new Properties());
         assertEquals("verify-full",values.getProperty("sslmode"));
         assertEquals("3",values.getProperty("connectTimeout"));
         assertEquals("4",values.getProperty("loginTimeout"));
@@ -153,8 +155,9 @@ class AutomaticPlacementTest {
     }
 
     @Test void mysqlJournalCandidatesKeepVerificationAndOverrideConnectionTimeouts()throws Exception{
-        String url=AutomaticPlacement.journalProbeUrl(
-                "jdbc:mysql://localhost/log?sslMode=VERIFY_IDENTITY&socketTimeout=90000&autoReconnect=true",TargetProduct.fromName("MYSQL"));
+        var profile = JournalStores.legacyPlacementProbe("MYSQL").connectionProfile();
+        String url = profile.probeUrl(
+                "jdbc:mysql://localhost/log?sslMode=VERIFY_IDENTITY&socketTimeout=90000&autoReconnect=true");
         Properties properties=com.mysql.cj.conf.ConnectionUrl.getConnectionUrlInstance(url,new Properties())
                 .getConnectionArgumentsAsProperties();
         assertEquals("VERIFY_IDENTITY",properties.getProperty("sslMode"));

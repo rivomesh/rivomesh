@@ -131,10 +131,6 @@ public final class Gbase8sProfile implements JdbcSqlTarget {
         return layout;
     }
 
-    static void requireReceiptLayout(Connection c, ReceiptIdentity identity, ReceiptLayout expected) throws SQLException {
-        if (receiptLayout(c, identity) != expected) throw new IllegalStateException("GBASE8S_TARGET_LAYOUT_CHANGED");
-    }
-
     private static ReceiptLayout catalogLayout(Set<String> names) {
         boolean legacy = !Collections.disjoint(names, ReceiptLayout.LEGACY.tables());
         if (legacy && !Collections.disjoint(names, ReceiptLayout.CURRENT.tables()))

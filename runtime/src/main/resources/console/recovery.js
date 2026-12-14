@@ -1,7 +1,6 @@
 'use strict';
 window.RivomeshRecovery=(()=>{
  const bridge=window.RivomeshConfiguration,{api,can,t,notify,refresh,requestId}=bridge;
- const defaultJdbcWorkspace=bridge.defaultJdbcWorkspace;
  let dialog=null,ticket=0;
  let lastLedgerTarget=null;
  const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};

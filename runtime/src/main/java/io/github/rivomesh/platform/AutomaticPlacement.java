@@ -10,7 +10,6 @@ import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.DatabaseSources;
 import io.github.rivomesh.cdc.JournalStores;
 import io.github.rivomesh.cdc.JdbcTargets;
-import io.github.rivomesh.cdc.TargetProduct;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
@@ -153,12 +152,5 @@ final class AutomaticPlacement {
                 AnalyticalTargets.probe(target.productId(), pipeline.analyticalSettings(target, "placement-probe"));
             }
         }
-    }
-    static String journalProbeUrl(String url,TargetProduct product){
-        var legacy = JournalStores.legacyPlacementProbe(product.wireId());
-        if (legacy != null) return legacy.connectionProfile().probeUrl(url);
-        var profile = JournalStores.require(product.wireId()).connectionProfile();
-        if (profile == null) throw new TaskService.Conflict("PLACEMENT_JOURNAL_UNAVAILABLE");
-        return profile.probeUrl(url);
     }
 }

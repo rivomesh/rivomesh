@@ -11,7 +11,7 @@ Build and verify with Eclipse Temurin 21 LTS. Check `mvn -version` before packag
 ```sh
 test_tmp="$(pwd -P)/target/test-tmp"
 mkdir -p "$test_tmp"
-JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=\"$test_tmp\"" mvn -B -s build/settings.xml verify
+JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=\"$test_tmp\"" ./build/maven -B -s build/settings.xml verify
 python3 tests/sdd-check.py
 npm --prefix tests/ui ci
 npm --prefix tests/ui test
