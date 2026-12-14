@@ -59,12 +59,12 @@ final class PgWorkspaceStatements {
             return new Outcome(State.COMMITTED, "WORKSPACE_WRITE_COMMITTED",
                     new StatementEvidence(sql, List.of(), affected, null));
         } catch (SQLException failure) {
-            if (!committing) rollbackReviewed(connection);
+            if (!committing) rollback(connection);
             return new Outcome(committing ? State.OUTCOME_UNKNOWN : State.ROLLED_BACK,
                     committing ? "WORKSPACE_WRITE_OUTCOME_UNKNOWN" : reviewedFailure(failure, failureCode),
                     new StatementEvidence(sql, List.of(), affected, failure.getSQLState()), null, diagnostics.apply(failure));
         } catch (RuntimeException | IOException failure) {
-            if (!committing) rollbackReviewed(connection);
+            if (!committing) rollback(connection);
             String code = failure instanceof Rejection rejection ? rejection.getMessage() : "WORKSPACE_WRITE_REAUTHORIZATION_FAILED";
             return new Outcome(committing ? State.OUTCOME_UNKNOWN : State.ROLLED_BACK,
                     committing ? "WORKSPACE_WRITE_OUTCOME_UNKNOWN" : code,
@@ -80,8 +80,32 @@ final class PgWorkspaceStatements {
         return failureCode.apply(failure);
     }
 
-    private static void rollbackReviewed(Connection connection) {
-        if (connection != null) try { connection.rollback(); } catch (SQLException ignored) { }
+    static void rollback(Connection connection) {
+        if (connection != null) try { connection.rollback(); } catch (SQLException ignored) { /* Session close also aborts. */ }
+    }
+
+    static void beginRestricted(Connection connection) throws SQLException {
+        connection.setAutoCommit(false);
+        statement(connection, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+        statement(connection, "SET LOCAL search_path TO pg_catalog");
+        statement(connection, "SET LOCAL statement_timeout TO '3s'");
+    }
+
+    static void statement(Connection connection, String sql) throws SQLException {
+        try (var statement = prepare(connection, sql)) {
+            statement.execute();
+        }
+    }
+
+    static String outcomeCode(SQLException error) {
+        String state = error.getSQLState();
+        if (state == null) return "WORKSPACE_WRITE_FAILED";
+        if (state.startsWith("23")) return "WORKSPACE_WRITE_CONSTRAINT_FAILED";
+        return switch (state) {
+            case "42501" -> "WORKSPACE_WRITE_PROFILE_REJECTED";
+            case "57014", "55P03" -> "WORKSPACE_WRITE_TIMEOUT";
+            default -> "WORKSPACE_WRITE_FAILED";
+        };
     }
 
     static Mutation mutation(Table spec, Change change) {
@@ -151,6 +175,16 @@ final class PgWorkspaceStatements {
         final List<StatementEvidence> batch = new ArrayList<>();
 
         Execution(boolean multiple) { this.multiple = multiple; }
+
+        void apply(Connection connection, Table table, Change change) throws SQLException {
+            var next = mutation(table, change);
+            try (var command = next.prepare(connection)) {
+                mutation = next;
+                affectedRows = command.executeUpdate();
+                if (affectedRows != 1) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+                if (multiple) capture(null);
+            }
+        }
 
         private StatementEvidence evidence(String sqlState) {
             return mutation == null ? null : new StatementEvidence(mutation.sql(),
@@ -223,5 +257,5 @@ final class PgWorkspaceStatements {
         return statement;
     }
 
-    private static Rejection rejected() { return new Rejection("WORKSPACE_WRITE_PROFILE_REJECTED"); }
+    static Rejection rejected() { return new Rejection("WORKSPACE_WRITE_PROFILE_REJECTED"); }
 }

@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.JdbcConnections;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Status;
 import io.github.rivomesh.cdc.Codec;
 import java.util.Map;
 
@@ -14,9 +15,9 @@ public final class AdbSourcePrerequisite {
                     connection, null, null, null);
             var root = observations.stream().filter(check -> check.id().equals("ORACLE_CDB_ROOT")).findFirst().orElseThrow();
             var cdc = observations.stream().filter(check -> check.id().equals("SOURCE_CDC")).findFirst().orElseThrow();
-            if (root.status() != ConnectionRoleChecks.Status.FAILED
+            if (root.status() != Status.FAILED
                     || !"ORACLE_ROOT_CONTAINER_MISMATCH".equals(root.evidence())
-                    || cdc.status() != ConnectionRoleChecks.Status.FAILED
+                    || cdc.status() != Status.FAILED
                     || !"CAPTURE_PREREQUISITE_FAILED".equals(cdc.evidence())) {
                 throw new AssertionError("Unexpected Oracle archived CDC preflight result");
             }

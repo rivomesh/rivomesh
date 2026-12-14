@@ -648,15 +648,12 @@ final class WorkspaceWrites {
         var current = participant(proof, connectionId, false);
         after = Objects.toString(after, "");
         if (!after.isEmpty() && !uuid(after) || limit < 1 || limit > 50) throw invalid();
-        String prefix = prefix(connectionId);
         var order = java.util.Comparator.comparing((Intent record) -> Instant.parse(record.proposedAt())).reversed()
                 .thenComparing(Intent::id);
         Intent cursor = after.isEmpty() ? null : savedIntent(connectionId, after);
         if (cursor != null && !visible(cursor, current)) throw invalid();
         var ranked = new java.util.PriorityQueue<Intent>(limit + 1, order.reversed());
-        var keys = new java.util.ArrayList<>(store.list(prefix, "", Integer.MAX_VALUE));
-        keys.addAll(store.list(directPrefix(connectionId), "", Integer.MAX_VALUE));
-        for (String key : keys) {
+        for (String key : store.list(prefix(connectionId), directPrefix(connectionId))) {
             var stored = store.read(key, Intent.class);
             if (stored == null) continue;
             if (!visible(stored, current) || cursor != null && order.compare(stored, cursor) <= 0

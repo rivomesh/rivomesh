@@ -5,6 +5,8 @@ import io.github.rivomesh.api.SavedConnectionCommand;
 import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding;
 import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding.Members;
 import io.github.rivomesh.api.JdbcConnectionReview;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Check;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Status;
 import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 
 import io.github.rivomesh.cdc.AnalyticalConnectionV1;
@@ -1594,7 +1596,7 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static List<ConnectionRoleChecks.Check> providedJournalChecks(Definition login, String namespace) {
+    private static List<Check> providedJournalChecks(Definition login, String namespace) {
         try (var connection = openJournalProbe(login)) {
             try { connection.setNetworkTimeout(Runnable::run, 5000); }
             catch (SQLFeatureNotSupportedException unsupported) { /* Queries also have statement deadlines. */ }
@@ -1608,7 +1610,7 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static List<ConnectionRoleChecks.Check> roleChecks(Definition login, Role role, RoleSettings settings,
+    private static List<Check> roleChecks(Definition login, Role role, RoleSettings settings,
                                                                 String journalNamespace) {
         TargetProduct product = jdbcProduct(login.product);
         try (var connection = open(login, product)) {
@@ -1675,8 +1677,8 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static List<ConnectionRoleChecks.Check> failedLogin(String code) {
-        return List.of(new ConnectionRoleChecks.Check("LOGIN", ConnectionRoleChecks.Status.FAILED, code, "REVIEW_CONNECTION_LOGIN"));
+    private static List<Check> failedLogin(String code) {
+        return List.of(new Check("LOGIN", Status.FAILED, code, "REVIEW_CONNECTION_LOGIN"));
     }
 
     private static String jdbcError(SQLException failure) {

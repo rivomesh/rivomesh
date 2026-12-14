@@ -1,5 +1,7 @@
 package io.github.rivomesh.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -10,7 +12,8 @@ public interface JdbcSourceRoleReview {
     enum Status { VERIFIED, FAILED, UNKNOWN, NOT_CHECKED }
 
     record Check(String id, Status status, String evidence, String remedy,
-                 Map<String, String> details, List<String> verificationSql) {
+                 @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> details,
+                 @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> verificationSql) {
         public Check(String id, Status status, String evidence, String remedy) {
             this(id, status, evidence, remedy, Map.of(), List.of());
         }

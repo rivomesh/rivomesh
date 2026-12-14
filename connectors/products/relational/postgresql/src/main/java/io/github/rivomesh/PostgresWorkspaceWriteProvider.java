@@ -109,7 +109,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
     @Override
     public Outcome executeReviewedSql(Endpoint endpoint, String sql, BeforeCommit beforeCommit) {
         return PgWorkspaceStatements.executeReviewedSql(() -> connections.open(endpoint, false), sql, beforeCommit,
-                PostgresWorkspaceWriteProvider::outcomeCode, PostgresWorkspaceWriteProvider::diagnostics);
+                PgWorkspaceStatements::outcomeCode, PostgresWorkspaceWriteProvider::diagnostics);
     }
 
     @Override
@@ -216,13 +216,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
                 addColumn(connection, table, identity, column, changes.getFirst(), execution);
             } else {
                 for (Change change : changes) {
-                    var mutation = mutation(table, change);
-                    try (var command = mutation.prepare(connection)) {
-                        execution.mutation = mutation;
-                        execution.affectedRows = command.executeUpdate();
-                        if (execution.affectedRows != 1) throw conflict("WORKSPACE_WRITE_ROW_CHANGED");
-                        if (execution.multiple) execution.capture(null);
-                    }
+                    execution.apply(connection, table, change);
                 }
                 verifyIdentity(connection, table, identity, false);
             }
@@ -255,10 +249,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
 
     private static void begin(Connection connection) throws SQLException {
         connection.setNetworkTimeout(Runnable::run, 4000);
-        connection.setAutoCommit(false);
-        statement(connection, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-        statement(connection, "SET LOCAL search_path TO pg_catalog");
-        statement(connection, "SET LOCAL statement_timeout TO '3s'");
+        beginRestricted(connection);
         statement(connection, "SET LOCAL lock_timeout TO '1s'");
         statement(connection, "SET LOCAL idle_in_transaction_session_timeout TO '8s'");
         statement(connection, "SET LOCAL row_security TO off");
@@ -337,33 +328,11 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         if (!identity.samePhysicalTable(after)) throw conflict("WORKSPACE_WRITE_DESTINATION_CHANGED");
     }
 
-    private static void statement(Connection connection, String sql) throws SQLException {
-        try (var statement = prepare(connection, sql)) {
-            statement.execute();
-        }
-    }
-
-    private static void rollback(Connection connection) {
-        if (connection != null) try { connection.rollback(); } catch (SQLException ignored) { /* Session close also aborts. */ }
-    }
-
     private static SqlFailure diagnostics(SQLException failure) {
         var error = failure instanceof PSQLException postgres ? postgres.getServerErrorMessage() : null;
         if (error == null) return new SqlFailure(failure.getSQLState(), null, null, null, null, null);
         return new SqlFailure(failure.getSQLState(), error.getSchema(), error.getTable(), error.getColumn(), error.getConstraint(), error.getPosition());
     }
 
-    private static String outcomeCode(SQLException error) {
-        String state = error.getSQLState();
-        if (state == null) return "WORKSPACE_WRITE_FAILED";
-        if (state.startsWith("23")) return "WORKSPACE_WRITE_CONSTRAINT_FAILED";
-        return switch (state) {
-            case "42501" -> "WORKSPACE_WRITE_PROFILE_REJECTED";
-            case "57014", "55P03" -> "WORKSPACE_WRITE_TIMEOUT";
-            default -> "WORKSPACE_WRITE_FAILED";
-        };
-    }
-
-    private static Rejection rejected() { return conflict("WORKSPACE_WRITE_PROFILE_REJECTED"); }
     private static Rejection conflict(String code) { return new Rejection(code); }
 }

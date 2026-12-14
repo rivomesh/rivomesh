@@ -59,14 +59,14 @@ final class WorkspaceWriteStore {
         PrivateFiles.delete(record(key));
     }
 
-    List<String> list(String prefix, String after, int limit) throws IOException {
+    List<String> list(String intentPrefix, String directPrefix) throws IOException {
         if (Files.isSymbolicLink(directory)) throw corrupt();
         if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) return List.of();
         try (var paths = Files.list(directory)) {
             return paths.map(path -> path.getFileName().toString())
-                    .filter(name -> name.startsWith(prefix) && name.endsWith(".sealed"))
-                    .map(name -> name.substring(0, name.length() - ".sealed".length()))
-                    .filter(name -> name.compareTo(prefix + after) > 0).sorted().limit(limit).toList();
+                    .filter(name -> name.endsWith(".sealed")
+                            && (name.startsWith(intentPrefix) || name.startsWith(directPrefix)))
+                    .map(name -> name.substring(0, name.length() - ".sealed".length())).toList();
         }
     }
 

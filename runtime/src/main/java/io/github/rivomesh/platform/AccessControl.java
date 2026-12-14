@@ -138,8 +138,7 @@ final class AccessControl {
             workspacePermissions.addFirst(WORKSPACE_READ);
             for (var permission : workspacePermissions) {
                 if (permission == WORKSPACE_WRITE_DIRECT && !grants.allows(permission)) continue;
-                var scope = grants.scope(permission);
-                workspace.add(scope.all() ? "*" : String.join(",", scope.ids().stream().sorted().toList()));
+                workspace.add(scopeVersion(grants.scope(permission)));
             }
             result.put("workspaceAccessVersion", AccountDirectory.hash("2|" + role.name() + "|" + String.join("|", workspace)
                     + "|" + (nodeIds == null ? "*" : String.join(",", nodeIds.stream().sorted().toList()))));

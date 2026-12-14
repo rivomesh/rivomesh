@@ -100,7 +100,7 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
     @Override public Identity inspect(Endpoint endpoint, Table table, boolean ddl) {
         if (ddl) throw new Rejection("WORKSPACE_WRITE_DDL_UNAVAILABLE");
         try (var connection = connections.open(endpoint)) {
-            begin(connection);
+            beginRestricted(connection);
             verifySession(connection, endpoint);
             var identity = verifyTable(connection, table);
             lock(connection, table);
@@ -108,14 +108,14 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
             connection.rollback();
             return identity;
         } catch (SQLException failure) {
-            throw new Rejection(outcomeCode(failure));
+            throw new Rejection(openGaussOutcomeCode(failure));
         }
     }
 
     @Override
     public Outcome executeReviewedSql(Endpoint endpoint, String sql, BeforeCommit beforeCommit) {
         return PgWorkspaceStatements.executeReviewedSql(() -> connections.open(endpoint), sql, beforeCommit,
-                OpenGaussWorkspaceWriteProvider::outcomeCode, OpenGaussWorkspaceWriteProvider::diagnostics);
+                OpenGaussWorkspaceWriteProvider::openGaussOutcomeCode, OpenGaussWorkspaceWriteProvider::diagnostics);
     }
 
     @Override public Outcome execute(Endpoint endpoint, Table table, Identity identity, Column ddlColumn,
@@ -133,19 +133,13 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
         var execution = new Execution(changes.size() > 1);
         try {
             connection = connections.open(endpoint);
-            begin(connection);
+            beginRestricted(connection);
             verifySession(connection, endpoint);
             verifyIdentity(connection, table, identity);
             lock(connection, table);
             verifyIdentity(connection, table, identity);
             for (var change : changes) {
-                var mutation = mutation(table, change);
-                try (var command = mutation.prepare(connection)) {
-                    execution.mutation = mutation;
-                    execution.affectedRows = command.executeUpdate();
-                    if (execution.affectedRows != 1) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-                    if (execution.multiple) execution.capture(null);
-                }
+                execution.apply(connection, table, change);
             }
             verifyIdentity(connection, table, identity);
             verifySession(connection, endpoint);
@@ -155,7 +149,7 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
             return execution.outcome(State.COMMITTED, "WORKSPACE_WRITE_COMMITTED", null);
         } catch (SQLException failure) {
             if (committing) return execution.outcome(State.OUTCOME_UNKNOWN, "WORKSPACE_WRITE_OUTCOME_UNKNOWN", diagnostics(failure));
-            return execution.outcome(State.ROLLED_BACK, outcomeCode(failure), diagnostics(failure));
+            return execution.outcome(State.ROLLED_BACK, openGaussOutcomeCode(failure), diagnostics(failure));
         } catch (Rejection failure) {
             String code = switch (failure.getMessage()) {
                 case "WORKSPACE_WRITE_PROFILE_REJECTED", "WORKSPACE_WRITE_ROW_CHANGED",
@@ -167,17 +161,10 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
             return execution.outcome(State.ROLLED_BACK, "WORKSPACE_WRITE_REAUTHORIZATION_FAILED", null);
         } finally {
             if (connection != null) {
-                if (!committing) try { connection.rollback(); } catch (SQLException ignored) { /* The connection is closed below. */ }
+                if (!committing) rollback(connection);
                 try { connection.close(); } catch (SQLException ignored) { /* Preserve the database outcome. */ }
             }
         }
-    }
-
-    private static void begin(Connection connection) throws SQLException {
-        connection.setAutoCommit(false);
-        statement(connection, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-        statement(connection, "SET LOCAL search_path TO pg_catalog");
-        statement(connection, "SET LOCAL statement_timeout TO '3s'");
     }
 
     private static void verifySession(Connection connection, Endpoint endpoint) throws SQLException {
@@ -227,26 +214,13 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
         statement(connection, "LOCK TABLE ONLY " + qualified(table) + " IN SHARE ROW EXCLUSIVE MODE NOWAIT");
     }
 
-    private static void statement(Connection connection, String sql) throws SQLException {
-        try (var command = prepare(connection, sql)) { command.execute(); }
-    }
-
     private static SqlFailure diagnostics(SQLException failure) {
         var error = failure instanceof PSQLException postgres ? postgres.getServerErrorMessage() : null;
         if (error == null) return new SqlFailure(failure.getSQLState(), null, null, null, null, null);
         return new SqlFailure(failure.getSQLState(), null, null, null, null, error.getPosition());
     }
 
-    private static String outcomeCode(SQLException failure) {
-        String state = failure.getSQLState();
-        if (state == null) return "WORKSPACE_WRITE_FAILED";
-        if (state.startsWith("23")) return "WORKSPACE_WRITE_CONSTRAINT_FAILED";
-        return switch (state) {
-            case "42501" -> "WORKSPACE_WRITE_PROFILE_REJECTED";
-            case "57014", "55P03", "55P04" -> "WORKSPACE_WRITE_TIMEOUT";
-            default -> "WORKSPACE_WRITE_FAILED";
-        };
+    private static String openGaussOutcomeCode(SQLException failure) {
+        return "55P04".equals(failure.getSQLState()) ? "WORKSPACE_WRITE_TIMEOUT" : outcomeCode(failure);
     }
-
-    private static Rejection rejected() { return new Rejection("WORKSPACE_WRITE_PROFILE_REJECTED"); }
 }

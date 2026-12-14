@@ -2,10 +2,13 @@ package io.github.rivomesh.platform;
 
 import io.github.rivomesh.PgWorkspaceCatalog;
 import io.github.rivomesh.api.JdbcSourceRoleReview;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Check;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Observation;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Row;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Status;
 import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.cdc.AnalyticalConnectionV1;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.rivomesh.cdc.CatalogSnapshots;
 import io.github.rivomesh.cdc.JournalStores;
 
@@ -22,19 +25,6 @@ import java.util.concurrent.TimeUnit;
 /** Read-only observations about a caller-owned JDBC session. Each result describes one observed prerequisite. */
 final class ConnectionRoleChecks {
     enum Role { SOURCE, DESTINATION }
-    enum Status { VERIFIED, FAILED, UNKNOWN, NOT_CHECKED }
-
-    record Check(String id, Status status, String evidence, String remedy,
-                 @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> details,
-                 @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> verificationSql) {
-        Check(String id, Status status, String evidence, String remedy) {
-            this(id, status, evidence, remedy, Map.of(), List.of());
-        }
-
-        Check withVerification(Map<String, String> values, String... sql) {
-            return new Check(id, status, evidence, remedy, Map.copyOf(values), List.of(sql));
-        }
-    }
 
     private static final String DATABASE = "CONNECTION_DATABASE";
     private static final String CATALOG = "DESTINATION_CATALOG";
@@ -89,7 +79,7 @@ final class ConnectionRoleChecks {
         var sourceProfile = io.github.rivomesh.cdc.DatabaseSources.find(product);
         var topologyReview = sourceProfile == null ? null : sourceProfile.topologyReadiness();
         if (topologyReview != null)
-            topologyReview.identity(connectionProfile).forEach(check -> checks.add(convert(check)));
+            checks.addAll(topologyReview.identity(connectionProfile));
         Observation<String> database = login.status() == Status.VERIFIED ? readDatabase(read)
                 : new Observation<>(null, "METADATA_CONNECTION_UNAVAILABLE");
         Check scope = database(product, expectedDatabase, database);
@@ -108,7 +98,7 @@ final class ConnectionRoleChecks {
                 readiness.forEach(probe -> inspectSourceReadiness(read, checks, probe));
             }
             if (scopeObserved && topologyReview != null) {
-                topologyReview.source(read, connectionProfile).forEach(check -> checks.add(convert(check)));
+                checks.addAll(topologyReview.source(read, connectionProfile));
             } else if (scopeObserved && snapshotOnlyJdbc(product)) {
                 checks.add(notChecked("SOURCE_CDC", "JDBC_SOURCE_SNAPSHOT_ONLY", "SELECT_SNAPSHOT_ONLY_MODE"));
             } else if (checks.stream().anyMatch(check -> check.status() == Status.FAILED)) {
@@ -128,7 +118,7 @@ final class ConnectionRoleChecks {
     private static void addDestinationReview(Reader read, List<Check> checks) {
         var profile = JdbcConnectionReviews.find(read.product());
         var check = profile == null ? null : profile.destination(read.product(), read);
-        if (check != null) checks.add(convert(check));
+        if (check != null) checks.add(check);
     }
 
     static Check vendorIdentity(String product, String version) {
@@ -146,7 +136,7 @@ final class ConnectionRoleChecks {
                     .withVerification(Map.of("serverVersion", version), "SELECT pg_catalog.version()");
         var review = JdbcConnectionReviews.find(product);
         var check = review == null ? null : review.identity(product, version);
-        if (check != null) return convert(check);
+        if (check != null) return check;
         throw new IllegalArgumentException("CONNECTION_ROLE_PROFILE_UNAVAILABLE");
     }
 
@@ -221,7 +211,7 @@ final class ConnectionRoleChecks {
         if (JdbcWorkspaces.boundRead(expectedProduct) != null) return List.of(login(connection), check.withVerification(details));
         var review = JdbcConnectionReviews.find(expectedProduct);
         var mismatch = review == null ? null : review.mismatch(expectedProduct);
-        check = mismatch == null ? check.withVerification(details, "SELECT pg_catalog.version()") : convert(mismatch);
+        check = mismatch == null ? check.withVerification(details, "SELECT pg_catalog.version()") : mismatch;
         return List.of(login(connection), check);
     }
 
@@ -320,16 +310,11 @@ final class ConnectionRoleChecks {
             var catalog = CatalogSnapshots.connectionProfile(product);
             var review = catalog == null ? JdbcConnectionReviews.find(product) : JdbcConnectionReviews.forCatalog(catalog.endpointPrefix());
             var missing = review == null ? null : review.missingDatabase(expected);
-            if (missing != null) return convert(missing);
+            if (missing != null) return missing;
             return unknown(DATABASE, "DATABASE_SCOPE_UNAVAILABLE", CHECK_DATABASE);
         }
         if (expected == null) return check(DATABASE, true, "CONNECTED_DATABASE_OBSERVED", "DATABASE_SCOPE_UNAVAILABLE", CHECK_DATABASE);
         return check(DATABASE, expected.equals(actual), "DATABASE_MATCHED", "DATABASE_MISMATCHED", CHECK_DATABASE);
-    }
-
-    private static Check convert(io.github.rivomesh.api.JdbcSourceRoleReview.Check check) {
-        return new Check(check.id(), Status.valueOf(check.status().name()), check.evidence(), check.remedy(),
-                check.details(), check.verificationSql());
     }
 
     private static Check observed(String id, Observation<?> observation, Boolean valid, String positive,
@@ -368,24 +353,16 @@ final class ConnectionRoleChecks {
         }
     }
 
-    @FunctionalInterface
-    private interface ReadRow<T> {
-        T read(ResultSet row) throws SQLException;
-    }
-
-    private record Observation<T>(T value, String failure) {}
-
     private record Reader(String product, Connection connection, long deadline) implements JdbcSourceRoleReview.Reader {
         private Reader(String product, Connection connection) {
             this(product, connection, System.nanoTime() + BUDGET_NANOS);
         }
 
-        @Override public <T> JdbcSourceRoleReview.Observation<T> one(String sql, JdbcSourceRoleReview.Row<T> mapper) {
-            var observation = query(sql, mapper::read);
-            return new JdbcSourceRoleReview.Observation<>(observation.value(), observation.failure());
+        @Override public <T> Observation<T> one(String sql, Row<T> mapper) {
+            return query(sql, mapper);
         }
 
-        private <T> Observation<T> query(String sql, ReadRow<T> mapper, String... parameters) {
+        private <T> Observation<T> query(String sql, Row<T> mapper, String... parameters) {
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0 || Thread.currentThread().isInterrupted()) {
                 return new Observation<>(null, "METADATA_DEADLINE_EXCEEDED");

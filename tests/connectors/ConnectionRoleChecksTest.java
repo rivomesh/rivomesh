@@ -1,5 +1,7 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.JdbcSourceRoleReview.Check;
+import io.github.rivomesh.api.JdbcSourceRoleReview.Status;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -18,10 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.platform.ConnectionRoleChecks.Role.DESTINATION;
 import static io.github.rivomesh.platform.ConnectionRoleChecks.Role.SOURCE;
-import static io.github.rivomesh.platform.ConnectionRoleChecks.Status.FAILED;
-import static io.github.rivomesh.platform.ConnectionRoleChecks.Status.NOT_CHECKED;
-import static io.github.rivomesh.platform.ConnectionRoleChecks.Status.UNKNOWN;
-import static io.github.rivomesh.platform.ConnectionRoleChecks.Status.VERIFIED;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Status.FAILED;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Status.NOT_CHECKED;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Status.UNKNOWN;
+import static io.github.rivomesh.api.JdbcSourceRoleReview.Status.VERIFIED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -212,7 +214,7 @@ final class ConnectionRoleChecksTest {
         assertFalse(result.toString().contains("private"));
     }
 
-    private static List<ConnectionRoleChecks.Check> connectionChecksOnDistributedGauss(Database database) {
+    private static List<Check> connectionChecksOnDistributedGauss(Database database) {
         return ConnectionRoleChecks.inspect("GAUSSDB", SOURCE, database.connect(), "business",
                 null, null, Map.of("topology", "DISTRIBUTED", "coordinators", "3", "dataNodes", "3",
                         "version", "gaussdb (GaussDB Kernel 505.2.1.SPC0800 build native)"));
@@ -304,12 +306,12 @@ final class ConnectionRoleChecksTest {
         return new org.postgresql.Driver().connect("jdbc:postgresql://127.0.0.1:" + port + "/cw07_db", properties);
     }
 
-    private static void assertStatus(ConnectionRoleChecks.Status expected, List<ConnectionRoleChecks.Check> checks,
+    private static void assertStatus(Status expected, List<Check> checks,
                                      String... ids) {
         for (String id : ids) assertEquals(expected, find(checks, id).status(), id);
     }
 
-    private static ConnectionRoleChecks.Check find(List<ConnectionRoleChecks.Check> checks, String id) {
+    private static Check find(List<Check> checks, String id) {
         return checks.stream().filter(check -> id.equals(check.id())).findFirst().orElseThrow();
     }
 
