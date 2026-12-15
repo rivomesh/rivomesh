@@ -39,6 +39,11 @@ public final class SourceCaptureRecovery {
         return provider == null ? null : provider.topologyAction();
     }
 
+    public static Map<String,Object> decodeProgress(PipelineConfig config) throws SQLException {
+        var provider = INSTALLED.products().get(config.effectiveSourceType());
+        return provider == null ? Map.of() : provider.decodeProgress(new RecoveryTask(config));
+    }
+
     public static DiagnosticReview diagnosticReview(String product, Map<?, ?> status) {
         var provider = product == null ? null : INSTALLED.products().get(product);
         return provider == null ? null : provider.diagnosticReview(status);

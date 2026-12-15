@@ -192,6 +192,11 @@ public final class TaskService implements AutoCloseable {
         long targetAdditionRetryAt;
         volatile long schemaReplayGeneration = -1, schemaReplayRetryAt;
         volatile int schemaReplayAttempts;
+        volatile Map<String,Object> schemaReplay = Map.of();
+
+        boolean replayBusy() {
+            return "ACTIVE".equals(schemaReplay.get("state"));
+        }
         volatile boolean statusAvailable;
         volatile int exits; volatile long retryAt;
         volatile boolean sourceStartBlocked, waitingForWorkerSlot;
@@ -3376,6 +3381,7 @@ public final class TaskService implements AutoCloseable {
             return view(id);
         }
         Entry e=require(id);
+        if ("RESUME".equals(action) && e.replayBusy()) throw new Conflict("SCHEMA_REPLAY_IN_PROGRESS");
         if (e.ratisHandoff) throw new Conflict("TASK_BUSY");
         Control current=registry.tasks.get(id);
         if(!current.revision.equals(revision))throw new Conflict("REVISION_CHANGED");
@@ -3550,7 +3556,7 @@ public final class TaskService implements AutoCloseable {
             var op = task.operations.isEmpty() ? null : task.operations.getLast();
             boolean failed = task.archivedAt == null && ("ERROR".equals(db.get("run_state"))
                     || "CRASH_LOOP".equals(entry.workerState) || "START_BLOCKED".equals(entry.workerState));
-            next.put(id, new ConsoleTask(failed, Arrays.asList(task.revision, task.desired, task.archivedAt, entry.workerState,
+            next.put(id, new ConsoleTask(failed, Arrays.asList(task.revision, task.desired, task.archivedAt, entry.workerState, entry.schemaReplay,
                     entry.problem, entry.statusAvailable, op == null ? null : op.id, op == null ? null : op.status,
                     db.get("run_state"), db.get("phase"), db.get("error_code"), db.get("applied_sequence"),
                     db.get("captured_sequence"), db.get("snapshot_rows"), db.get("completed_tables"))));
@@ -4139,9 +4145,18 @@ public final class TaskService implements AutoCloseable {
             entry.schemaReplayGeneration = generation;
         }
         Path log = logDirectory.resolve(id+".log");
+        long started = System.currentTimeMillis();
+        int replayAttempt = entry.schemaReplayAttempts + 1;
+        var stages = new java.util.ArrayList<Map<String,Object>>();
+        java.util.function.BiConsumer<String,Integer> progress = (stage, attempt) -> {
+            stages.add(Map.of("stage",stage,"start",System.currentTimeMillis()));
+            entry.schemaReplay = Map.of("state","ACTIVE","stage",stage,"startedAt",started,"attempt",Math.max(replayAttempt,attempt),
+                    "stages",List.copyOf(stages));
+        };
+        progress.accept("CHECK_POSITION",0);
         try {
             authorize.run();
-            String state = workflow.replay(entry.config.pipeline,generation,authorize);
+            String state = workflow.replay(entry.config.pipeline,generation,authorize,progress);
             entry.schemaReplayAttempts = 3;
             entry.exits = 0;
             entry.retryAt = 0;
@@ -4157,6 +4172,10 @@ public final class TaskService implements AutoCloseable {
                 WorkerDiagnostics.recordFailure(log,"DDL",code,null,failure);
             }
             entry.schemaReplayRetryAt = System.currentTimeMillis() + 5000L * (1L << entry.schemaReplayAttempts);
+            if (!deferred) entry.schemaReplay = Map.of("state",entry.schemaReplayAttempts < 3 ? "WAITING" : "BLOCKED",
+                    "code",code,"retryAt",entry.schemaReplayRetryAt,"stages",List.copyOf(stages),"finishedAt",System.currentTimeMillis());
+        } finally {
+            if (entry.replayBusy()) entry.schemaReplay = Map.of();
         }
     }
 
@@ -4301,6 +4320,10 @@ public final class TaskService implements AutoCloseable {
         row.put("sourceType",e.config.sourceType());
         var schemaWorkflow = SourceSchemaWorkflows.forTask(e.config.pipeline);
         if (schemaWorkflow != null) row.putAll(schemaWorkflow.taskPolicy(e.config.pipeline));
+        var replay = e.schemaReplay;
+        if (!replay.isEmpty() && "RUNNING".equals(c.desired) && "ERROR".equals(e.database.get("run_state"))
+                && e.database.get("error_count") instanceof Number count && count.longValue() == e.schemaReplayGeneration)
+            row.put("schemaReplay",replay);
         var topologyAction = SourceCaptureRecovery.topologyActionForProduct(e.config.pipeline.effectiveSourceType());
         if (topologyAction != null && topologyRiskActive(e,c)) row.put(topologyAction.acceptedAtKey(),c.topologyRisk.acceptedAt());
         var topologyRisk = SourceCaptureRecovery.topologyRisk(e.config.pipeline);
@@ -4761,6 +4784,30 @@ public final class TaskService implements AutoCloseable {
         return Map.of("removedSegments",WorkerDiagnostics.pruneTask(logDirectory.resolve(request.taskId+".log"),cutoff));
     }
 
+    Map<String,Object> decodeProgress(String id, AccessControl.Principal actor) throws Exception {
+        TaskDefinition definition;
+        synchronized (this) {
+            ensureOpen();
+            currentActor(actor);
+            if (!actor.administers()) throw new SecurityException("FORBIDDEN");
+            if (!actor.task(id) || !nodeAllowed(actor)) throw new NoSuchElementException("TASK_NOT_FOUND");
+            if (!diagnosticReads.take(System.nanoTime())) throw new Conflict("DIAGNOSTICS_RATE_LIMITED");
+            definition = require(id).config;
+        }
+        Map<String,Object> result;
+        try {
+            result = SourceCaptureRecovery.decodeProgress(definition.pipeline);
+        } catch (java.sql.SQLException unavailable) {
+            result = Map.of("unavailable",true);
+        }
+        synchronized (this) {
+            ensureOpen();
+            currentActor(actor);
+            if (definition != require(id).config || !nodeAllowed(actor)) throw new Conflict("SOURCE_REVIEW_STALE");
+            return result;
+        }
+    }
+
     synchronized Map<String,Object> workerDiagnostics(TaskRequest request,AccessControl.Principal actor)throws Exception{
         String id=request.taskId,subscription=request.subscriptionId;
         ensureOpen();
@@ -4894,7 +4941,9 @@ public final class TaskService implements AutoCloseable {
             ensureOpen();currentActor(actor);
             if(!actor.administers())throw new SecurityException("FORBIDDEN");
             if(!actor.task(request.taskId)||!nodeAllowed(actor))throw new NoSuchElementException("TASK_NOT_FOUND");
-            definition=require(request.taskId).config;
+            var entry = require(request.taskId);
+            if (entry.replayBusy()) throw new Conflict("SCHEMA_REPLAY_IN_PROGRESS");
+            definition=entry.config;
             requireDdlRevision(request);
         }
         Map<String,Object> reviewed;
@@ -4927,7 +4976,9 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){
             ensureOpen();currentActor(actor);if(!actor.administers())throw new SecurityException("FORBIDDEN");
             if(!actor.task(id))throw new NoSuchElementException("TASK_NOT_FOUND");
-            definition=require(id).config;revision=registry.tasks.get(id).revision;
+            var entry = require(id);
+            if (entry.replayBusy()) throw new Conflict("SCHEMA_REPLAY_IN_PROGRESS");
+            definition=entry.config;revision=registry.tasks.get(id).revision;
         }
         Map<String,Object> result;
         try{result=CaptureRecoveryReview.inspect(definition.pipeline);}

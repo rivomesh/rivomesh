@@ -798,6 +798,17 @@ SQL 方式读取 LSN 复制槽时，可以在新建向导或「配置和历史�
 
 [华为分布式逻辑解码](https://support.huaweicloud.com/intl/en-us/fg-gaussdb-dist-v8/gaussdb-18-0032.html) · [华为 JDBC 流式复制示例](https://support.huaweicloud.com/intl/zh-cn/distributed-devg-v3-gaussdb/gaussdb-12-0068.html)
 
+#### 排查 CN 解码积压
+
+管理员打开运行中任务的「诊断记录」，在「分布式解码进度」中刷新采样。下载诊断日志时会附上本次成功采样。若连接失败，先核对 Worker 到 CN 的 SQL 地址、网络与认证，再核对复制端口。连接失败时无法据此判断分片进度。
+
+- 比较两次采样的 CN 发送和确认 CSN、各分片接收 CSN、排队量与连接次数。队列有积压而发送停顿时，检查其他分片进度。连接次数增加只能证明发生过连接，断开原因需在同一时间段的 CN、DN 服务日志中确认。
+- 在同一 DN 上比较解码 WAL 时间和槽状态。空闲、重连、正在追赶历史日志都可能出现短时停顿。不同 DN 的 LSN 不能直接比较。分片编号和节点名没有按显示顺序配对。目标待应用为零只说明已采集的事务没有排队。
+- CN 负责按 CSN 归并。CN 到 DN 已采用 CSN 顺序，设置 `output-order=1` 不会加速归并。虚拟事务、心跳中的下一 CSN、分片最近接收 CSN 均不可代替完整事务的持久断点。保留 `auto-advance=false`。
+- 在隔离环境使用同一批 WAL 分别对比 `logical-receiver-num`（默认 1，至多分片数）与 `parallel-decode-num`（当前 2）。一次仅改变一项，比较等量事务耗时、重连次数、资源占用及恢复后事务完整性。若版本支持，可按槽查看 `gs_logical_parallel_decode_status` 的网络等待、队列满次数和大事务落盘量。
+
+[华为 GaussDB 分布式特性指南，解码参数](https://support.huaweicloud.com/fg-gaussdb-dist-v8/fg-gaussdb-dist-v8-pdf.pdf#page=52)
+
 ### 分布式 GaussDB 直连 DN（实验）
 
 每个任务只绑定一个主 DN。将源地址设为直连该 DN 的 JDBC 地址，配置 `source.gaussdbCdc.profile: DISTRIBUTED_DN_SQL_LSN_EXPERIMENTAL`，并填写 `nodeName`、该节点专用的 `slot` 和原始 `startLsn`。显式选择源表，目标使用各 DN 独立的消息资源与 `INCREMENTAL_ONLY`。节点名、数据库、槽、构建、时间线和本节点 LSN 都参与恢复校验。DN 之间的 LSN 无法比较。直连档案输出各 DN 的局部事务，跨 DN 的事务合并和全局排序需要独立验证。商用 DN 原生解码与故障恢复待实库验收。

@@ -43,6 +43,12 @@ public final class GaussCaptureRecovery implements Provider {
 
     @Override public String initialProbeSuccessCode() { return "GAUSSDB_CDC_INITIAL_SLOT_READY"; }
 
+    @Override public Map<String,Object> decodeProgress(Task task) throws SQLException {
+        var settings = captureSettings(task);
+        if (settings == null || !GaussDbCdcSource.coordinator(settings.slot())) return Map.of();
+        return GaussDbCnSlots.decodeProgress(settings);
+    }
+
     @Override public DiagnosticReview diagnosticReview(Map<?, ?> status) {
         if ("SOURCE_DISCOVERY".equals(status.get("error_stage")) && "POSTGRESQL_TYPE_UNSUPPORTED".equals(status.get("error_code")))
             return new DiagnosticReview("gaussBlockedSourceColumn", "sourceDiscoveryReview", List.of());

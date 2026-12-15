@@ -54,6 +54,25 @@ class GaussDbCnDecodingTest {
         assertEquals(3, decoder.accept(frame("COMMIT XID: 2"), 3).csn());
     }
 
+    @Test void reconnectRequiresSustainedInactiveSlotsAndNoProgressOnAnyDn() {
+        var health = new GaussDbCnSlots.StreamHealth();
+        var idle = new GaussDbCnSlots.PrimarySlot("a","30",false,"1/10",false);
+        var busy = new GaussDbCnSlots.PrimarySlot("b","30",true,"1/11",false);
+        var partial = new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle,busy),null,null);
+        assertFalse(health.stalled(partial));
+        assertFalse(health.stalled(partial));
+        var advancing = new GaussDbCnSlots.PrimarySlot("b","30",true,"1/12",false);
+        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle,advancing),null,null)));
+        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle),"UNAVAILABLE",null)));
+        assertFalse(health.stalled(partial));
+        assertFalse(health.stalled(partial));
+        assertTrue(health.stalled(partial));
+        health.reset();
+        assertFalse(health.stalled(partial));
+        var active = new GaussDbCnSlots.PrimarySlotReview(1,List.of(busy),null,null);
+        for (int i=0;i<4;i++) assertFalse(health.stalled(active));
+    }
+
     @Test void selectsTheHighestUnsignedConfirmedCsnOnlyFromCompleteIdlePrimarySlots() {
         var left = new GaussDbCnSlots.PrimarySlot("dn1", "9223372036854775810", false, "1/11", false);
         var right = new GaussDbCnSlots.PrimarySlot("dn2", "9223372036854775811", false, "2/11", true);
@@ -223,6 +242,50 @@ class GaussDbCnDecodingTest {
         assertFalse(json.contains("ALTER TABLE public.orders"));
     }
 
+    @Test void unrelatedCommentBatchRetainsTheVerifiedCoordinatorBoundary() throws Exception {
+        var decoder = new GaussDbCnDecoding(20);
+        decoder.accept(frame("BEGIN CSN: 30 first_lsn: 0/12"),29);
+        for (int i=0;i<12;i++) {
+            String object = i==0 ? "TABLE other.notes" : "COLUMN other.notes.c"+i;
+            decoder.accept(frame("{\"TDDL\":\"COMMENT ON "+object+" IS 'note'\"}"),30);
+        }
+        var ddl = decoder.accept(frame("COMMIT XID: 75"),30);
+        assertTrue(GaussDbDdlBatch.outsideCaptureScope(ddl.ddl(),Map.of("app",List.of("orders"))));
+        assertFalse(GaussDbDdlBatch.outsideCaptureScope(ddl.ddl(),Map.of("other",List.of("notes"))));
+        assertFalse(GaussDbDdlBatch.outsideCaptureScope(new GaussDbSqlDecoding.DdlCommit("75",30,
+                ddl.ddl().frames(),true),Map.of("app",List.of("orders"))));
+        var original = new io.github.rivomesh.api.SourcePosition(1,"GAUSSDB","source",Map.of("csn","30"));
+        var resume = GaussDbDdlBatch.approvedPosition(original,ddl.ddl());
+        assertEquals("30",resume.getPayload().get("csn"));
+        assertEquals(ddl.ddl().digest(),resume.getPayload().get("approvedDdl"));
+        GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,resume.getPayload().get("approvedDdl"));
+    }
+
+    @Test void proofSkipsOnlyEarlierEmptyCommitsAndReportsXidMismatch() throws Exception {
+        var decoder = new GaussDbCnDecoding(5);
+        decoder.accept(frame("BEGIN CSN: 30 first_lsn: 0/12"),29);
+        decoder.accept(frame("{\"TDDL\":\"COMMENT ON TABLE other.notes IS 'note'\"}"),30);
+        var first = decoder.accept(frame("COMMIT XID: 75"),30);
+        var mismatch = new GaussDbCnDecoding.Commit("76",30,List.of(),null);
+        var exact = new GaussDbCnDecoding.Commit("75",30,List.of(),null);
+        assertTrue(GaussDbCdcSource.skipReplayEmpty(exact,29));
+        assertFalse(GaussDbCdcSource.skipReplayEmpty(exact,30));
+        assertFalse(GaussDbCdcSource.skipReplayEmpty(first,29));
+        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.verifyCoordinatorReplay(exact,30,first.ddl().digest()));
+        assertFalse(GaussDbCdcSource.proofBoundary(exact,null));
+        assertFalse(GaussDbCdcSource.proofBoundary(exact,31L));
+        assertTrue(GaussDbCdcSource.proofBoundary(first,null));
+        assertTrue(GaussDbCdcSource.proofBoundary(mismatch,30L));
+        assertEquals("GAUSSDB_DDL_ROW_XID_MISMATCH",new GaussDbCdcSource.RowProofFailure(first,mismatch).failureCode());
+        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.proofBoundary(first,31L));
+        decoder.accept(frame("BEGIN CSN: 31 first_lsn: 0/12"),31);
+        decoder.accept(frame(insert("orders","'test'")),31);
+        var changed = decoder.accept(frame("COMMIT XID: 76"),31);
+        assertFalse(GaussDbCdcSource.skipReplayEmpty(changed,30));
+        assertTrue(GaussDbCdcSource.proofBoundary(changed,null));
+        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.proofBoundary(changed,32L));
+    }
+
     @Test void requiresTheSameEmptyCommitBeforeReplayingAndAcknowledgesOnlyTheProvenDigest() throws Exception {
         var decoder = new GaussDbCnDecoding(3);
         decoder.accept(frame("BEGIN CSN: 30 first_lsn: 0/12"),29);
@@ -232,6 +295,9 @@ class GaussDbCnDecodingTest {
         assertFalse(GaussDbCdcSource.sameEmptyCoordinatorCommit(ddl,new GaussDbCnDecoding.Commit("76",30,List.of(),null)));
         assertFalse(GaussDbCdcSource.sameEmptyCoordinatorCommit(ddl,new GaussDbCnDecoding.Commit("75",31,List.of(),null)));
         assertFalse(GaussDbCdcSource.sameEmptyCoordinatorCommit(ddl,ddl));
+        var failure = new GaussDbCdcSource.RowProofFailure(ddl,new GaussDbCnDecoding.Commit("76",31,List.of(),null));
+        assertEquals(Map.of("ddlCsn","30","rowCsn","31","sameXid","false","rowCount","0","hasDdl","false"),
+                failure.contextValue());
         assertDoesNotThrow(() -> GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,ddl.ddl().digest()));
         assertEquals("GAUSSDB_DDL_BOUNDARY_CHANGED",assertThrows(IllegalStateException.class,
                 () -> GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,"0".repeat(64))).getMessage());
@@ -253,9 +319,9 @@ class GaussDbCnDecodingTest {
         decoder.accept(frame("BEGIN CSN: 31 first_lsn: 0/12"),30);
         String nativeArray = "[0:2]={\"一\",NULL,\"NULL\"}";
         var fields=java.util.Map.of("table_name","app.orders","op_type","INSERT",
-                "columns_name",List.of("label","quoted_array","native_array","absent"),
-                "columns_type",List.of("nvarchar2","text[]","_text","nvarchar2"),
-                "columns_val",java.util.Arrays.asList("'名''称'","'"+nativeArray+"'",nativeArray,null),
+                "columns_name",List.of("label","quoted_array","native_array","absent","calendar_name","literal","number"),
+                "columns_type",List.of("nvarchar2","text[]","_text","nvarchar2","character varying","character varying","smallint"),
+                "columns_val",java.util.Arrays.asList("'名''称'","'"+nativeArray+"'",nativeArray,null,"null","'null'","null"),
                 "old_keys_name",List.of(),"old_keys_type",List.of(),"old_keys_val",List.of());
         decoder.accept(frame(io.github.rivomesh.cdc.Codec.encode(fields)),31);
         var commit=decoder.accept(frame("COMMIT XID: 22"),31);
@@ -264,6 +330,9 @@ class GaussDbCnDecodingTest {
         assertEquals(nativeArray,columns.get(1).value());
         assertEquals(nativeArray,columns.get(2).value());
         assertNull(columns.get(3).value());
+        assertNull(columns.get(4).value());
+        assertEquals("null",columns.get(5).value());
+        assertNull(columns.get(6).value());
     }
 
     @Test void keepsSnapshotCsnHexDistinctFromDecimalSlotCsnAndUsesTheReplicationPort() {

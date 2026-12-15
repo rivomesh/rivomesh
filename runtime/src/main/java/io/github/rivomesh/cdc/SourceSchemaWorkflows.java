@@ -66,7 +66,7 @@ public final class SourceSchemaWorkflows {
 
         default AutomaticReplay automatic(PipelineConfig config, String failureCode) { return null; }
 
-        default String replay(PipelineConfig config, long generation, Runnable authorize) throws Exception {
+        default String replay(PipelineConfig config, long generation, Runnable authorize, java.util.function.BiConsumer<String,Integer> progress) throws Exception {
             throw new IllegalStateException("SOURCE_DDL_AUTOMATIC_REPLAY_UNAVAILABLE");
         }
     }
@@ -111,8 +111,9 @@ public final class SourceSchemaWorkflows {
             return replay == null ? null : new AutomaticReplay(replay.deferredCode(), replay.replayedEvent(),
                     replay.outsideScopeEvent(), replay.blockedEvent());
         }
-        @Override public String replay(PipelineConfig config, long generation, Runnable authorize) throws Exception {
-            return provider.replay(task(config), generation, authorize);
+        @Override public String replay(PipelineConfig config, long generation, Runnable authorize, java.util.function.BiConsumer<String,Integer> progress) throws Exception {
+            if (!supports(config)) throw new IllegalStateException(unsupportedCode());
+            return provider.replay(new JdbcSchemaMigrationTask(config,progress), generation, authorize);
         }
 
         @Override public boolean supports(PipelineConfig config) {

@@ -25,7 +25,9 @@ import java.util.Map;
 import java.util.Objects;
 
 /** Binds a product migration to the task's configured journal and target transactions. */
-record JdbcSchemaMigrationTask(PipelineConfig config) implements Task {
+record JdbcSchemaMigrationTask(PipelineConfig config, java.util.function.BiConsumer<String,Integer> progress) implements Task {
+    JdbcSchemaMigrationTask(PipelineConfig config) { this(config, (stage, attempt) -> {}); }
+    @Override public void reportProgress(String stage, int attempt) { progress.accept(stage,attempt); }
     @Override public boolean externalSchemaRecovery() {
         return !config.targets.isEmpty() && "EXTERNAL".equals(config.journal.mode)
                 && config.targets.stream().allMatch(target ->

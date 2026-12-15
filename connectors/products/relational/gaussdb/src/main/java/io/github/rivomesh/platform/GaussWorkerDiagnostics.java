@@ -13,6 +13,22 @@ import static io.github.rivomesh.api.WorkerDiagnosticProvider.copyText;
 /** Restricts the persisted evidence to fields from the GaussDB capture protocol. */
 public final class GaussWorkerDiagnostics implements WorkerDiagnosticProvider {
     @Override public void copyEvidence(String code, JsonNode input, ObjectNode context) {
+        if ("GAUSSDB_DDL_ROW_STREAM_UNVERIFIED".equals(code) || "GAUSSDB_DDL_ROW_XID_MISMATCH".equals(code)) {
+            var proof = input.path("gaussRowProof");
+            var safe = Codec.JSON.createObjectNode();
+            for (String key : List.of("ddlCsn","rowCsn")) copyText(proof,safe,key,"[1-9][0-9]{0,19}");
+            for (String key : List.of("sameXid","hasDdl")) copyText(proof,safe,key,"true|false");
+            copyText(proof,safe,"rowCount","[0-9]{1,10}");
+            if (safe.size()==5) context.set("gaussRowProof",safe);
+        }
+        if ("GAUSSDB_DDL_PROOF_TIMEOUT".equals(code)) {
+            var proof = input.path("gaussProofTimeout");
+            var safe = Codec.JSON.createObjectNode();
+            copyText(proof,safe,"stream","DDL|ROWS");
+            for (String key : List.of("cut","packets","commits","empty","lastCsn"))
+                copyText(proof,safe,key,"[0-9]{1,20}");
+            if (safe.size()==6) context.set("gaussProofTimeout",safe);
+        }
         var dnAccess = input.path("gaussDnReplicationAccess");
         if (GaussDbCnSlots.DN_REPLICATION_AUTH_REQUIRED.equals(code) && dnAccess.isObject()) {
             var evidence = Codec.JSON.createObjectNode();

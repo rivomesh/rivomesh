@@ -447,7 +447,49 @@ function diagnosticPanel(task,{text,t,api,renderCaptureProtocolReview,isCurrent}
   (task.status?.error_code===gaussDnReplicationAuthCode||gaussSnapshotFailureCodes.has(task.status?.error_code)
    ||task.status?.error_stage==='SOURCE_CONNECT'
    &&[gaussSlotAheadCode,gaussReplicationHbaCode,gaussReplicationUnavailableCode].includes(task.status?.error_code));
- if(!showCnReview)return null;
+ if(!showCnReview){
+  if(task.workerState!=='RUNNING'||task.status?.sourcePosition?.payload?.profile!=='DISTRIBUTED_CN_CSN_EXPERIMENTAL')return null;
+  const element=text('section','','diagnostics-gauss-review'),result=text('div');
+  const refresh=text('button',t('diagnosticsRefresh'),'quiet');
+  refresh.type='button';result.setAttribute('aria-live','polite');
+  element.append(text('h3',t('gaussDecodeTitle')),text('p',t('gaussDecodeHelp'),'subtle'),result,refresh);
+  function table(headers,rows){
+   const grid=text('table'),box=text('div','','diagnostics-gauss-table');
+   for(const [index,values] of [headers,...rows].entries()){
+    const row=text('tr');
+    for(const value of values)row.append(text(index?'td':'th',String(value??'—')));
+    grid.append(row);
+   }
+   box.append(grid);result.append(box);
+  }
+  async function load(){
+   refresh.disabled=true;
+   delete panel.decodeProgress;
+   result.replaceChildren(text('p',t('pending')));
+   try{
+    const sample=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?decodeProgress=true');
+    if(!isCurrent())return;
+    if(sample.connectionUnavailable)throw new Error(t('SOURCE_CONNECTION_UNAVAILABLE'));
+    if(!sample.observedAt)throw new Error(t('diagnosticsGaussUnavailable'));
+    panel.decodeProgress=sample;
+    result.replaceChildren(text('p',t('diagnosticsObservedAt')+' · '+new Date(sample.observedAt).toLocaleString(),'subtle'));
+    if(sample.slices.length){
+     result.append(text('p',t('gaussSentCsn')+' '+sample.sent+' · '+t('gaussConfirmedCsn')+' '+sample.confirmed));
+     table(['gaussSlice','gaussQueued','gaussConnectCount','gaussReceivedCsn'].map(key=>t(key)),sample.slices.map(s=>[s.slice,s.queued,s.connections,s.received]));
+    }else result.append(text('p',t('gaussNoSlices')));
+    const nodes=Object.entries(sample.nodes);
+    if(nodes.length)table([t('diagnosticsGaussNode'),t('diagnosticsGaussActive'),t('gaussWalTime')],
+     nodes.map(([name,n])=>[name,t(n.active?'diagnosticsGaussActiveYes':'diagnosticsGaussActiveNo'),
+      n.walTime?new Date(n.walTime).toLocaleString():'—']));
+    else result.append(text('p',t('diagnosticsGaussUnavailable'),'subtle'));
+   }catch(error){
+    if(isCurrent())result.replaceChildren(text('p',error.message,'callout warning'));
+   }finally{refresh.disabled=false;}
+  }
+  refresh.onclick=load;
+  const panel={element,load};
+  return panel;
+ }
  const gaussReview=text('section','','diagnostics-gauss-review'),gaussResult=text('div');
  const gaussCheck=text('button',t('diagnosticsGaussCheck'),'quiet');
  gaussCheck.type='button';
@@ -560,7 +602,7 @@ views.GAUSSDB={
  },
 
  hasPositionGuidance(report){
-  return report.sourceAdmission===gaussPrimarySlotsCoverStartCode||report.failureCode===gaussDnReplicationAuthCode
+  return report.failureCode==='GAUSSDB_DDL_REQUIRES_PLAN'||report.sourceAdmission===gaussPrimarySlotsCoverStartCode||report.failureCode===gaussDnReplicationAuthCode
    ||gaussSnapshotFailureCodes.has(report.failureCode);
  },
  recoveryActions(content,task,report,ui){
@@ -644,6 +686,7 @@ views.GAUSSDB={
 
  review(content,report,ui){
   const {text,t,explain}=ui;
+  if(report.gaussCnReviewDeferred)content.append(text('p',t('gaussCnReviewDeferred'),'subtle'));
   if(report.blockedGaussDdl||report.blockedGaussDdlUnavailable){
    const section=text('section','','callout'),ddl=report.blockedGaussDdl;
    section.append(text('h3',t('gaussDdlBoundary')));
@@ -664,6 +707,14 @@ views.GAUSSDB={
   if(item.gaussDnReplicationAccess){
    const {node,port}=item.gaussDnReplicationAccess;
    details.append(text('p',[t('gaussDnReplicationEndpoint'),[node,port].filter(Boolean).join(':')].filter(Boolean).join(' · ')));
+  }
+  if(item.gaussProofTimeout){
+   const {stream,cut,packets,commits,empty,lastCsn}=item.gaussProofTimeout;
+   details.append(text('p',[stream,'cut='+cut,'packets='+packets,'commits='+commits,'empty='+empty,'lastCsn='+lastCsn].join(' · ')));
+  }
+  if(item.gaussRowProof){
+   const {ddlCsn,rowCsn,sameXid,rowCount,hasDdl}=item.gaussRowProof;
+   details.append(text('p',`DDL CSN=${ddlCsn} · row CSN=${rowCsn} · sameXid=${sameXid} · rows=${rowCount} · hasDdl=${hasDdl}`));
   }
   if(item.gaussCnFrame){
    const {kind,bytes,wirePosition,currentCsn}=item.gaussCnFrame;
@@ -1476,6 +1527,8 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlBoundary": "断点处的 GaussDB 结构变更",
   "gaussDdlStatements": "DDL 条目",
   "gaussDdlMixed": "同时包含行变更",
+  "gaussCnReviewDeferred": "可在诊断记录中查看 Worker 捕获的 DDL。审阅方案时会从断点重读结构和行变更，两次读取各最多等待 180 秒。",
+  "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE": "未能在原断点后读取预期的结构变更，已保留断点。请核对诊断记录。",
   "gaussDdlBoundaryUnavailable": "当前无法从原断点重读 DDL。可下载诊断日志查看 Worker 记录。",
   "gaussDdlConfirm": "批准目标迁移并更新已验证的断点，随后手动恢复任务。",
   "gaussDdlBackfill": "核对的回填行数",
@@ -1490,12 +1543,15 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "源端和目标端的回填值无法核对一致，请检查缺失、重复和非 ASCII 的编码。",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "目标存在旧名称或旧列上的唯一约束，需要单独核对。",
   "GAUSSDB_DDL_SOURCE_CUT_CHANGED": "源端复制槽、目录或待重放事务发生变化，请重新核对。",
+  "GAUSSDB_DDL_PROOF_TIMEOUT": "读取原断点处的事务超时，已保留断点。",
+  "GAUSSDB_DDL_ROW_XID_MISMATCH": "提交位置相同，但结构变更与行变更的事务 ID 不一致。未检测到订阅行变更，已保留断点并停止重试。",
   "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED": "关闭 DDL 输出后，无法确认同一提交位置的行变更，已保留断点。",
   "GAUSSDB_DDL_DELIVERY_NOT_DRAINED": "目标尚未确认变更前的事务，已保留结构变更前的断点。",
   "GAUSSDB_CDC_SLOT_IN_USE": "专用复制槽正在使用。检查是否有另一任务或客户端正在读取同一个槽。",
   "GAUSSDB_CDC_SLOT_MISSING": "当前数据库找不到配置的专用复制槽。核对数据库、节点和槽名称。",
   "GAUSSDB_CDC_CN_SLOT_INVALID": "协调节点返回的复制槽与采集配置不匹配。核对槽类型、所在数据库和 CSN。",
   "GAUSSDB_CDC_CN_SLOT_MISSING": "当前库未找到指定 CSN 槽。请让 DBA 在 CN 上确认槽名和输出顺序。",
+  "GAUSSDB_CDC_CN_STALLED": "主 DN 复制槽持续不活跃，所有分片的日志位置均未推进。正在从持久断点重连。",
   "GAUSSDB_CDC_CN_DISCONNECTED": "与协调节点的复制连接已中断。检查 CN 状态和执行节点的网络。",
   "GAUSSDB_CDC_TRANSACTION_INVALID": "GaussDB 解码日志中的事务边界或事务 ID 不匹配。请保留专用槽及当前位点，并检查采集恢复诊断。",
   "GAUSSDB_SQL_DECODING": "GaussDB SQL 逻辑解码未能完整读取该事务。保留源日志和当前位点，检查解码格式后再恢复。",
@@ -1795,6 +1851,8 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlBoundary": "GaussDB schema changes at the checkpoint",
   "gaussDdlStatements": "DDL records",
   "gaussDdlMixed": "Includes row changes",
+  "gaussCnReviewDeferred": "See diagnostics for captured DDL. Reviewing a plan rereads DDL and row changes from the checkpoint, allowing up to 180 seconds per pass.",
+  "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE": "Expected DDL was not available after the saved checkpoint. The checkpoint was retained. Check diagnostics.",
   "gaussDdlBoundaryUnavailable": "Cannot read DDL at the retained checkpoint. Download diagnostics for recorded Worker events.",
   "gaussDdlConfirm": "Approve the destination migration and the verified checkpoint. Resume the task after it completes.",
   "gaussDdlBackfill": "Verified backfill rows",
@@ -1809,12 +1867,15 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "The source and destination backfill could not be matched. Check missing rows, duplicates and non-ASCII codes.",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "The destination has the former constraint name or a unique constraint on the old column. Review it separately.",
   "GAUSSDB_DDL_SOURCE_CUT_CHANGED": "The source slot, catalog or pending transaction changed. Review the boundary again.",
+  "GAUSSDB_DDL_PROOF_TIMEOUT": "Timed out reading the transaction at the saved checkpoint. The checkpoint was retained.",
+  "GAUSSDB_DDL_ROW_XID_MISMATCH": "Same CSN but different transaction IDs in the DDL and row streams. No subscribed rows observed. Checkpoint retained, retries stopped.",
   "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED": "The row stream could not be verified at the same commit with DDL output disabled. The checkpoint was retained.",
   "GAUSSDB_DDL_DELIVERY_NOT_DRAINED": "The destination has unacknowledged transactions. The checkpoint before the schema change was retained.",
   "GAUSSDB_CDC_SLOT_IN_USE": "The dedicated replication slot is in use. Check whether another task or client is consuming it.",
   "GAUSSDB_CDC_SLOT_MISSING": "The dedicated replication slot is missing from the current database. Check the database, node, and slot name.",
   "GAUSSDB_CDC_CN_SLOT_INVALID": "The coordinator returned a slot that does not match the capture configuration. Verify the slot type, database, and CSN.",
   "GAUSSDB_CDC_CN_SLOT_MISSING": "The requested CSN slot is missing. Ask the DBA to verify the slot name and output order.",
+  "GAUSSDB_CDC_CN_STALLED": "A primary DN slot stayed inactive and no shard advanced. Reconnecting from the durable checkpoint.",
   "GAUSSDB_CDC_CN_DISCONNECTED": "The replication connection to the coordinator was interrupted. Check coordinator availability and network access.",
   "GAUSSDB_CDC_TRANSACTION_INVALID": "The transaction boundary or ID did not match in the GaussDB decode stream. Preserve the dedicated slot and current checkpoint, then review capture recovery.",
   "GAUSSDB_SQL_DECODING": "GaussDB SQL logical decoding could not read the complete transaction. Retain the source logs and position and check the decoding format before resuming.",

@@ -1473,11 +1473,12 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("diagnostics")&&method.equals("GET")){
                 Map<String,String> query=pageQuery(exchange.getRequestURI().getRawQuery(),512,"DIAGNOSTICS_PAGE_INVALID",
-                        Arrays.asList("after","limit","subscriptionId","category","since"));
+                        Arrays.asList("after","limit","subscriptionId","category","since","decodeProgress"));
                 TaskRequest request=TaskRequest.of(TaskRequest.Kind.DIAGNOSTICS,parts[3]);
                 request.cursor=query.getOrDefault("after","");
                 request.limit=Integer.parseInt(query.getOrDefault("limit","20"));
                 request.subscriptionId=query.get("subscriptionId");
+                request.decodeProgress="true".equals(query.get("decodeProgress"));
                 request.diagnosticCategory=query.get("category");
                 request.diagnosticSince=query.get("since");
                 invokeRatisOrLocal(exchange,request,principal,200);return;

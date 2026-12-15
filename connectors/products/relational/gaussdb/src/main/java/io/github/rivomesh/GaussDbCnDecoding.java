@@ -105,6 +105,8 @@ final class GaussDbCnDecoding {
         @Override public String failureCode() { return getMessage(); }
     }
 
+    boolean inTransaction() { return currentCsn != 0; }
+
     Commit accept(ByteBuffer bytes, long wirePosition) throws IOException {
         int size = bytes.remaining();
         if (size == 0 || size > MAX_FRAME_BYTES) throw invalid("GAUSSDB_CDC_FRAME_INVALID");
@@ -165,7 +167,8 @@ final class GaussDbCnDecoding {
 
     private static List<GaussDbSqlDecoding.Column> values(String relation,List<GaussDbSqlDecoding.Column> columns) {
         return columns.stream().map(column -> {
-            String value=column.value(),type=column.type();
+            // CN JSON carries SQL literals. A quoted 'null' is text, a bare null is SQL NULL.
+            String value="null".equals(column.value()) ? null : column.value(),type=column.type();
             try {
                 if (value != null && (QUOTED.contains(type)
                         || (OPTIONALLY_QUOTED.contains(type) && (value.startsWith("'") || value.startsWith("E'")))

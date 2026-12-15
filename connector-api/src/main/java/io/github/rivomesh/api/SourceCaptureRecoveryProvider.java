@@ -60,6 +60,7 @@ public interface SourceCaptureRecoveryProvider {
         default void addReceiptStatus(SourceExclusionLedger.Receipts receipts, Map<String, Object> status) throws SQLException {}
 
         default TopologyAction topologyAction() { return null; }
+        default Map<String,Object> decodeProgress(Task task) throws SQLException { return Map.of(); }
         default DiagnosticReview diagnosticReview(Map<?, ?> status) { return null; }
         default String initialProbeSuccessCode() { return "SOURCE_CONNECTION_CHECK_PASSED"; }
 

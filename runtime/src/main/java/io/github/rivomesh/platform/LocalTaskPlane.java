@@ -74,7 +74,7 @@ final class LocalTaskPlane implements TaskControlPlane {
             case CAPTURE_RECOVERY:return tasks.captureRecovery(r.taskId,actor);
             case SOURCE_DDL_REVIEW:return tasks.reviewNativeDdl(r,actor);
             case CAPTURE_EXCLUSIONS:return tasks.captureExclusions(r.taskId,r.cursor,r.limit,actor);
-            case DIAGNOSTICS:return tasks.workerDiagnostics(r,actor);
+            case DIAGNOSTICS:return r.decodeProgress ? tasks.decodeProgress(r.taskId,actor) : tasks.workerDiagnostics(r,actor);
             case DIAGNOSTIC_BUNDLE:return tasks.taskDiagnosticBundle(r,actor);
             case DIAGNOSTICS_CLEANUP:return tasks.cleanupTaskDiagnostics(r,actor);
             case STRUCTURE:return tasks.databaseStructure(r, actor);

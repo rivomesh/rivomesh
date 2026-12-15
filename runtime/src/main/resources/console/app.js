@@ -1237,6 +1237,7 @@ function taskListMessage(key,values){
 }
 function taskSlotOccupied(task){return task.workerSlotOccupied??(task.workerState==='RUNNING');}
 const taskStatusStyles = {
+ AUTO_REPLAY:['active','↻'], REPLAY_WAIT:['waiting','…'], RESUME_PENDING:['waiting','…'], REPLAY_BLOCKED:['blocked','!'],
  RUNNING:['active','•'], STREAMING:['active','•'], DISCOVERY:['active','•'], SNAPSHOT:['active','•'],
  TARGET_SNAPSHOT:['active','•'], CATCHUP:['active','•'],
  SNAPSHOT_DONE:['complete','✓'], SUCCEEDED:['complete','✓'],
@@ -1253,9 +1254,33 @@ const taskStatusStyles = {
  UNKNOWN:['unknown','?','taskSyncUnknown'], STALE:['unknown','?','taskSyncUnknown'],
  OBSERVATION_STALE:['unknown','?','taskSyncUnknown'], UNOBSERVED:['unknown','?','taskSyncUnknown']
 };
+Object.assign(messages.zh,{
+ AUTO_REPLAY:'自动恢复中',REPLAY_WAIT:'等待自动重试',RESUME_PENDING:'恢复请求已排队',REPLAY_BLOCKED:'自动恢复受阻',
+ CHECK_POSITION:'核对原断点',READ_DDL:'读取源端结构变更',VERIFY_ROWS:'核对订阅范围内的行变更',VERIFY_PLAN:'校验结构变更方案',APPLY_PLAN:'应用并校验变更方案',
+ replayBusy:'请勿重复恢复。核验通过后将自动继续同步。',replayQueue:'等待当前操作完成，请勿重复提交。'
+});
+Object.assign(messages.en,{
+ AUTO_REPLAY:'Recovering automatically',REPLAY_WAIT:'Waiting to retry',RESUME_PENDING:'Resume queued',REPLAY_BLOCKED:'Automatic recovery blocked',
+ CHECK_POSITION:'Checking checkpoint',READ_DDL:'Reading source DDL',VERIFY_ROWS:'Verifying subscribed row changes',VERIFY_PLAN:'Validating schema plan',APPLY_PLAN:'Applying and verifying schema plan',
+ replayBusy:'Sync will continue after verification. Do not resume again.',replayQueue:'Waiting for the current operation. Do not resubmit.'
+});
+function replayElapsed(start){
+ const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
+ return (lang==='zh'?'已用时 ':'Elapsed ')+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function replayTimings(r){
+ return (r.stages||[]).map(({stage,start},i)=>{
+  const end=r.stages[i+1]?.start??r.finishedAt;
+  return t(stage)+' '+(end?Math.max(0,(end-start)/1000).toFixed(1)+'s':'…');
+ }).join(' → ');
+}
 function taskStatusKey(task){
  const current=status(task);
  if(task.statusAvailable===false&&task.observedAt)return 'OBSERVATION_STALE';
+ if(task.schemaReplay?.state==='ACTIVE')return 'AUTO_REPLAY';
+ if(task.operations?.some(op=>op.action==='RESUME'&&op.status==='PENDING'))return 'RESUME_PENDING';
+ if(task.schemaReplay?.state==='WAITING')return 'REPLAY_WAIT';
+ if(task.schemaReplay?.state==='BLOCKED')return 'REPLAY_BLOCKED';
  if(current==='UNKNOWN'&&Object.hasOwn(taskStatusStyles,task.ownerState))return task.ownerState;
  return Object.hasOwn(taskStatusStyles,current)?current:'UNKNOWN';
 }
@@ -1352,7 +1377,14 @@ function taskProgressElement(className){
  return progress;
 }
 function renderTaskProgress(progress,task,statusKey){
- const [tone,,caption]=taskStatusStyles[statusKey],activity=taskActivity(task,tone,caption),track=progress.lastChild;
+ const [tone,,caption]=taskStatusStyles[statusKey],track=progress.lastChild,r=task.schemaReplay;
+ const active=statusKey==='AUTO_REPLAY',queued=statusKey==='RESUME_PENDING';
+ const activity=active||queued||statusKey==='REPLAY_WAIT'||statusKey==='REPLAY_BLOCKED'?
+  {label:active?t(r.stage)+(r.attempt?(lang==='zh'?' · 第 '+r.attempt+' 次':' · Attempt '+r.attempt):''):t(statusKey),
+   values:active?replayElapsed(r.startedAt):queued?t('replayQueue'):explain(r.code)+' ['+r.code+']'+(statusKey==='REPLAY_WAIT'?' · '+new Date(r.retryAt).toLocaleTimeString():''),
+   moving:active,percent:null,retained:false}:taskActivity(task,tone,caption);
+ if(active)progress.children[1].dataset.replayStart=r.startedAt;
+ else delete progress.children[1].dataset.replayStart;
  progress.firstChild.textContent=activity.label;
  progress.children[1].textContent=activity.values;
  progress.dataset.taskTone=tone;
@@ -1432,8 +1464,8 @@ function renderTaskList(){
   const s=task.status;
   const fault=s.error_code||s.worker_error_code||task.workerErrorCode||s.subscriptions?.find(sub=>sub.errorCode)?.errorCode;
   const stale=task.statusAvailable===false&&task.observedAt;
-  state.children[1].textContent=stale?t('staleTaskObservation'):fault?explain(fault):'';
-  state.lastChild.textContent=['SNAPSHOT_DONE','ERROR','START_BLOCKED'].includes(current)&&task.workerSlotOccupied===false?t('taskSlotReleased'):'';
+  state.children[1].textContent=stale?t('staleTaskObservation'):task.schemaReplay||statusKey==='RESUME_PENDING'?'':fault?explain(fault):'';
+  state.lastChild.textContent=!task.schemaReplay&&statusKey!=='RESUME_PENDING'&&['SNAPSHOT_DONE','ERROR','START_BLOCKED'].includes(current)&&task.workerSlotOccupied===false?t('taskSlotReleased'):'';
   card.onclick=()=>{
    if(task.ratisRemote&&task.statusAvailable===undefined){void openRatisTask(task.id);return;}
    clusterTaskOpenTicket++;$('cluster-task-lookup-result').textContent='';
@@ -1529,6 +1561,7 @@ Object.assign(messages.zh,{
  CAPTURE_EXCLUSION_APPROVAL_STALE:'审阅内容已变更，请刷新并重新留存证据。',
  CAPTURE_EXCLUSION_BOUNDARY_UNAVAILABLE:'源日志中无法重新验证该事务，请恢复原日志。',
  CAPTURE_EXCLUSION_ARCHIVE_REQUIRED:'请先留存原始事务。',
+ SCHEMA_REPLAY_IN_PROGRESS:'正在自动核对结构变更，任务会在核对通过后继续。请稍后刷新，无需手动恢复。',
  sourceExclusionOpen:'任务存在未补核的源事务缺口。接管前请检查受影响表并补齐数据。',
  firstSourceExclusion:'首次源事务跳过在此序号之后',viewCaptureExclusions:'查看源事务缺口',captureExclusionsNext:'下一页源事务缺口'
 });
@@ -1543,6 +1576,7 @@ Object.assign(messages.en,{
  CAPTURE_EXCLUSION_APPROVAL_STALE:'The reviewed evidence changed. Refresh and retain the evidence again.',
  CAPTURE_EXCLUSION_BOUNDARY_UNAVAILABLE:'The transaction could not be verified in the source logs. Recover the original log.',
  CAPTURE_EXCLUSION_ARCHIVE_REQUIRED:'Retain the original transaction first.',
+ SCHEMA_REPLAY_IN_PROGRESS:'Automatic schema verification is in progress. The task will resume after verification. Refresh later without manually resuming.',
  sourceExclusionOpen:'This pipeline has an unreconciled source gap. Review and repair affected tables before cutover.',
  firstSourceExclusion:'First source transaction skip after sequence',viewCaptureExclusions:'View source gaps',captureExclusionsNext:'Next source gaps'
 });
@@ -2520,6 +2554,7 @@ function openWorkerDiagnostics(task){
   try{
    const bundle=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostic-bundle');
    if(workerDiagnosticsDialog!==dialog)return;
+   if(connectorDiagnostics?.decodeProgress)bundle.decodeProgress=connectorDiagnostics.decodeProgress;
    downloadDiagnosticJson('rivomesh-'+task.id+'-diagnostics.json',bundle);
   }catch(error){downloadError.textContent=error.message;downloadError.hidden=false;}
   finally{download.disabled=false;}
@@ -3131,9 +3166,10 @@ function renderIndexPreview(result){
 function renderTaskStatus(body,task){
  const status=task.status,global=globalTasks(),grid=text('div','','status-grid');
  const finished=task.workerState==='SNAPSHOT_DONE';
+ const key=taskStatusKey(task),recovering=['AUTO_REPLAY','REPLAY_WAIT','RESUME_PENDING'].includes(key);
  const rows=[
-  ...(finished?[]:[['desiredTaskState',task.desired],['sharedState',status.run_state]]),['phase',status.phase],
-  [global||task.ratisRemote?'globalWorker':'worker',task.workerState],
+  ...(finished?[]:[['desiredTaskState',task.desired],['sharedState',recovering?key:status.run_state]]),['phase',status.phase],
+  ...(recovering?[]:[[global||task.ratisRemote?'globalWorker':'worker',task.workerState]]),
   ...(sourceCaptureRetrying(task)?[['flowCapture','SOURCE_RETRYING']]:[]),
   ['captureSequence',status.captured_sequence??status.lastSequence],
   ['pendingTransactions',status.pending_transactions],
@@ -3564,9 +3600,10 @@ function renderDetail(task){
  const stopped=task.desired==='STOPPED'&&task.workerState==='STOPPED';
  const finished=task.workerState==='SNAPSHOT_DONE';
  const primary=requiresResume?'RESUME':running?'PAUSE':finished?null:'START';
+ const recovering=['AUTO_REPLAY','REPLAY_WAIT','RESUME_PENDING'].includes(statusKey);
  const blocked={START:finished||maintenance||running||requiresResume,STOP:stopped,
   PAUSE:finished||maintenance||task.desired==='PAUSED'||journalState==='PAUSED',
-  RESUME:task.statusAvailable===false||!requiresResume};
+  RESUME:recovering||task.statusAvailable===false||!requiresResume};
  if(archived&&task.archivedAt)body.append(text('p',t('archivedAt')+' · '+new Date(task.archivedAt).toLocaleString()+'  '+t('archivedBy')+' · '+task.archivedBy,'subtle'));
  if(!task.configurationReadOnly)renderTaskArchival(actions,task,pending);
  taskCreatorAccessAction(actions,task);
@@ -3579,6 +3616,7 @@ function renderDetail(task){
   const label=action==='STOP'&&task.workerSlotOccupied===false&&(finished||requiresResume||task.workerState==='START_BLOCKED')?'taskStopIntent':action==='STOP'&&clusterTask?'globalStop':action==='PAUSE'&&!clusterTask?'localPause':action.toLowerCase();
   const button=text('button',t(label),action===primary?'primary':'');
   button.dataset.taskAction=action;
+  if(action==='RESUME'&&recovering)button.title=t(statusKey==='RESUME_PENDING'?'replayQueue':'replayBusy');
   button.disabled=Boolean(task.configurationReadOnly)||!canControlTask(task.id)||pending||Boolean(blocked[action]);
   button.onclick=()=>command(task,action);actions.append(button);
  }
@@ -3613,7 +3651,8 @@ function renderDetail(task){
  if(handoff)actions.append(handoff);
  const released=task.workerSlotOccupied===false&&(finished||requiresResume||task.workerState==='START_BLOCKED');
  const scope=released?'taskSlotReleased':task.ratisRemote||session?.ratisTaskCommands?'ratisTaskScope':globalTasks()?'globalScope':'scope';
- body.append(actions,text('div',t(scope),'callout'));
+ if(task.schemaReplay?.stages?.length)body.append(text('p',replayTimings(task.schemaReplay),'subtle'));
+ body.append(actions,text('div',t(recovering?(statusKey==='RESUME_PENDING'?'replayQueue':'replayBusy'):scope),'callout'));
  if(task.ownerNodeId)body.append(text('p',t('ownerNode')+': '+task.ownerNodeId+' · '+t(task.ownerState||'UNKNOWN'),'callout'));
  if(task.ownerObservedAt)body.append(text('p',t('ownerObserved')+': '+new Date(task.ownerObservedAt).toLocaleString(),'subtle'));
  if(task.configurationPending)body.append(text('p',t('configurationPending'),'callout warning'));
@@ -3636,7 +3675,7 @@ function renderDetail(task){
  }
  const startup=!archived&&workerStartupNotice(task);
  if(startup)body.append(startupNoticeCard(startup));
- const faultShown=(hasPrioritySourceFault(task)||!archived&&startup?.state!=='START_BLOCKED')&&renderPipelineFault(body,task);
+ const faultShown=!recovering&&(hasPrioritySourceFault(task)||!archived&&startup?.state!=='START_BLOCKED')&&renderPipelineFault(body,task);
  if(task.formatVersion===1&&can('TASK_READ')&&(!faultShown||!can('ACCOUNT_ADMIN')))body.append(workerDiagnosticsButton(task));
  if(task.status.hasSourceExclusions){
   const gap=text('section','','callout warning');
@@ -6089,6 +6128,7 @@ function flushLiveTasks(){
  taskDirty=false;void refresh(true);
 }
 setInterval(()=>{
+ for(const clock of document.querySelectorAll('[data-replay-start]'))clock.textContent=replayElapsed(Number(clock.dataset.replayStart));
  if(!session?.realtime||!window.TextDecoderStream){pollConsole();return;}
  if(lastFrame&&Date.now()-lastFrame>30000)liveRequest?.abort();
  if(!lastFrame&&Date.now()>=nextRetry)pollConsole();

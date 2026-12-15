@@ -120,17 +120,19 @@ public final class JdbcGaussDdlReplay {
                 if (automatic && !intent.automatic()) throw rejected("APPROVAL_REQUIRED");
             } else {
                 var history = journal.currentSchemas();
-                if (automatic && GaussDbDdlBatch.nextDdlOutsideCaptureScope(captureSettings(config),generation,checkpoint,history)) {
+                var batch = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),generation,checkpoint,history,config::reportProgress);
+                config.reportProgress("VERIFY_PLAN",0);
+                if (batch != null && batch.outsideScope()) {
+                    require(automatic,"BATCH_UNSUPPORTED");
                     authorize.run();
                     journal.update("UPDATE "+journal.table("job")
-                                    +" SET run_state='RUNNING',error_code=NULL,error_generation=? WHERE pipeline_id=?",
-                            Math.addExact(failureGeneration,1),config.pipelineId());
+                                    +" SET captured=?,run_state='RUNNING',error_code=NULL,error_generation=? WHERE pipeline_id=?",
+                            Codec.encode(batch.position()),Math.addExact(failureGeneration,1),config.pipelineId());
                     authorize.run();
                     db.commit();
                     return Map.of("state","OUTSIDE_SCOPE");
                 }
                 journal.requireDrained(sequence,state,"GAUSSDB_DDL");
-                var batch = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),generation,checkpoint,history);
                 if (batch != null) {
                     intent = planHistoricalBatch(journal,config,target,state,sequence,failureGeneration,checkpoint,batch,request,automatic);
                 } else {
@@ -167,6 +169,7 @@ public final class JdbcGaussDdlReplay {
                 authorize.run();
                 db.commit();
             }
+            config.reportProgress("APPLY_PLAN",0);
             return finish(journal,config,target,intent,authorize);
         }
     }
@@ -319,7 +322,7 @@ public final class JdbcGaussDdlReplay {
                 destinations.add(destination);
             }
             if (!Boolean.TRUE.equals(completed)) {
-                var observed = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),plan.generation(),checkpoint,history);
+                var observed = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),plan.generation(),checkpoint,history,config::reportProgress);
                 require(observed != null && plan.boundaryDigest().equals(observed.transactionDigest())
                         && plan.checkpointAfterDigest().equals(hash(observed.position()))
                         && hash(members).equals(hash(observed.columns())),"SOURCE_CUT_CHANGED");

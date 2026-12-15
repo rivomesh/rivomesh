@@ -1369,6 +1369,30 @@ test('source discovery diagnostics show the failed column and a separate driver 
  }finally{ui.dom.window.close();}
 });
 
+test('GaussDB running CN reports independent slice and WAL samples without opening recovery',async()=>{
+ const task={id:'cn-progress',formatVersion:1,sourceType:'GAUSSDB',workerState:'RUNNING',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'RUNNING',
+   sourcePosition:{payload:{profile:'DISTRIBUTED_CN_CSN_EXPERIMENTAL'}}}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ let samples=0;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/tasks/cn-progress/diagnostics?decodeProgress=true')return {ok:true,status:200,json:async()=>samples===2?{connectionUnavailable:true}:({
+   observedAt:new Date().toISOString(),sent:'31107245107',confirmed:'31107245035',
+   slices:[{slice:0,queued:255,connections:++samples,received:'31107253672'}],
+   nodes:{dn_test:{active:false,walTime:''}}})};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('[data-worker-diagnostics]').click();await flush();
+  const panel=ui.d.querySelector('.diagnostics-gauss-review');
+  assert.match(panel.textContent,/分布式解码进度.*31107245107.*255.*31107253672.*dn_test.*—/s);
+  panel.querySelector('button').click();await flush();assert.equal(samples,2);
+  panel.querySelector('button').click();await flush();assert.match(panel.textContent,/源数据库的连接/);
+  assert.doesNotMatch(panel.textContent,/31107253672/);
+ }finally{ui.w.close();}
+});
+
 test('GaussDB diagnostics show the CN to DN authentication failure and endpoint',async()=>{
  const code='GAUSSDB_CDC_CN_DN_REPLICATION_AUTH_REQUIRED';
  const task={id:'internal-auth',formatVersion:1,sourceType:'GAUSSDB',workerState:'ERROR',desired:'RUNNING',
@@ -9760,4 +9784,34 @@ test('live approval inbox deduplicates frames, resolves the authorized connectio
   frame([]);await flush();
   assert.equal(ui.d.querySelector('#inbox-items').textContent,'暂无通知');
  }finally{stream?.close();ui.dom.window.close();}
+});
+
+test('automatic DDL recovery displays row verification and prevents duplicate resume',async()=>{
+ const task={id:'recover',revision:'rev',desired:'RUNNING',workerState:'ERROR',workerSlotOccupied:false,
+  status:{run_state:'ERROR',error_count:7,error_code:'GAUSSDB_DDL_REQUIRES_PLAN'},operations:[],
+  schemaReplay:{state:'ACTIVE',stage:'VERIFY_ROWS',attempt:2,startedAt:Date.now()-61000}};
+ const ui=setup([task]);try{
+  await login(ui);
+  const detail=ui.d.querySelector('#task-detail');
+  assert.match(detail.textContent,/自动恢复中/);
+  assert.match(detail.textContent,/核对订阅范围内的行变更 · 第 2 次/);
+  assert.doesNotMatch(detail.textContent,/Worker 槽位已释放|源端已阻断/);
+  assert.ok(detail.querySelector('[data-task-action="RESUME"]').disabled);
+  assert.ok(detail.querySelector('.task-progress-track.flowing:not(.measured)'));
+ }finally{ui.dom.window.close();}
+});
+
+test('blocked automatic recovery shows the verification failure and releases resume',async()=>{
+ const task={id:'blocked',revision:'rev',desired:'RUNNING',workerState:'ERROR',workerSlotOccupied:false,
+  status:{run_state:'ERROR',error_count:7,error_code:'GAUSSDB_DDL_REQUIRES_PLAN'},operations:[],
+  schemaReplay:{state:'BLOCKED',code:'GAUSSDB_DDL_ROW_XID_MISMATCH',stages:[{stage:'READ_DDL',start:1000},{stage:'VERIFY_ROWS',start:3100}],finishedAt:5200}};
+ const ui=setup([task]);try{
+  await login(ui);
+  const detail=ui.d.querySelector('#task-detail');
+  assert.match(detail.textContent,/自动恢复受阻/);
+  assert.match(detail.textContent,/GAUSSDB_DDL_ROW_XID_MISMATCH/);
+  assert.match(detail.textContent,/读取源端结构变更 2.1s → 核对订阅范围内的行变更 2.1s/);
+  assert.equal(detail.querySelector('[data-task-action="RESUME"]').disabled,false);
+  assert.equal(detail.querySelector('[data-replay-start]'),null);
+ }finally{ui.dom.window.close();}
 });

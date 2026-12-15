@@ -175,7 +175,10 @@ public final class GaussDbDdlBatch {
                              SourcePosition position, Rows rows, String transactionDigest) {}
 
     public record ColumnChange(Change change, TableSchema before, TableSchema after) {}
-    public record HistoricalBatch(List<ColumnChange> columns, SourcePosition position, String transactionDigest) {}
+    public record HistoricalBatch(List<ColumnChange> columns, SourcePosition position, String transactionDigest) {
+        // Empty only for a proven comment-only transaction outside the subscription.
+        public boolean outsideScope() { return columns.isEmpty(); }
+    }
 
     private GaussDbDdlBatch() {}
 
@@ -206,12 +209,8 @@ public final class GaussDbDdlBatch {
             source.verifySnapshotSchema(db, after);
             var rows = rows(db, quote(change.schema()) + "." + quote(change.table()), old.primaryKey.getFirst(), change, true);
             db.rollback();
-            String transaction = commit.digest();
-            var position = source.position(commit.lsn());
-            var payload = new TreeMap<>(position.getPayload());
-            payload.put("approvedDdl", transaction);
-            return new Transition(change, old, after, new SourcePosition(position.getFormatVersion(),
-                    position.getSourceType(), position.getSourceId(), payload), rows, transaction);
+            return new Transition(change, old, after, approvedPosition(source.position(commit.lsn()),commit),
+                    rows, commit.digest());
         }
     }
 
@@ -220,25 +219,32 @@ public final class GaussDbDdlBatch {
      * A live catalog read can include later DDL, including changes to other columns on the same table.
      */
     public static HistoricalBatch inspectHistoricalBatch(GaussDbCaptureSettings config, String generation, SourcePosition checkpoint,
-                                                     List<TableSchema> history) throws Exception {
+                                                     List<TableSchema> history, java.util.function.BiConsumer<String,Integer> progress) throws Exception {
         require(supports(config),"PROFILE_UNSUPPORTED");
+        progress.accept("READ_DDL",0);
         try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
             source.requireIdentity(db);
             long cut = source.lsn(checkpoint);
             var scope = source.replayScope(history);
             boolean coordinator = GaussDbCdcSource.coordinator(config.slot());
             var slot = coordinator ? null : source.slot(db);
-            var commit = coordinator ? source.coordinatorDdl(db,cut,true) : readBoundary(config,slot,cut);
-            var changes = historicalChanges(commit,scope,history);
-            if (changes.isEmpty()) return null;
+            var commit = coordinator ? source.coordinatorDdl(db,cut,progress) : readBoundary(config,slot,cut);
+            boolean outside = outsideCaptureScope(commit,scope);
+            var changes = outside ? List.<Change>of() : historicalChanges(commit,scope,history);
+            if (!outside && changes.isEmpty()) return null;
             if (slot != null) require(slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows()),"ROW_STREAM_UNVERIFIED");
             var columns = historicalTransitions(changes,history);
-            var position = source.position(commit.lsn());
-            var payload = new TreeMap<>(position.getPayload());
-            payload.put("approvedDdl",commit.digest());
-            return new HistoricalBatch(columns,new SourcePosition(position.getFormatVersion(),position.getSourceType(),
-                    position.getSourceId(),payload),commit.digest());
+            // SQL-slot capture rechecks the boundary and journals an empty transaction on restart.
+            // The CN resumes at the verified CSN and checks its digest if the plugin repeats it.
+            var resume = outside && !coordinator ? checkpoint : approvedPosition(source.position(commit.lsn()),commit);
+            return new HistoricalBatch(columns,resume,commit.digest());
         }
+    }
+
+    static SourcePosition approvedPosition(SourcePosition position, GaussDbSqlDecoding.DdlCommit commit) {
+        var payload = new TreeMap<>(position.getPayload());
+        payload.put("approvedDdl",commit.digest());
+        return new SourcePosition(position.getFormatVersion(),position.getSourceType(),position.getSourceId(),payload);
     }
 
     static List<ColumnChange> historicalTransitions(List<Change> changes, List<TableSchema> history) {
@@ -591,30 +597,14 @@ public final class GaussDbDdlBatch {
         return true;
     }
 
-    public static boolean nextDdlOutsideCaptureScope(GaussDbCaptureSettings config, String generation,
-                                                     SourcePosition checkpoint, List<TableSchema> history) throws Exception {
-        require(supports(config),"PROFILE_UNSUPPORTED");
-        if (GaussDbCdcSource.coordinator(config.slot())) return false;
-        try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
-            source.requireIdentity(db);
-            var scope = source.replayScope(history);
-            var slot = source.slot(db);
-            long cut = source.lsn(checkpoint);
-            var commit = readBoundary(config,slot,cut);
-            return outsideCaptureScope(commit,scope)
-                    && slot.noSelectedRowsAtDdl(cut,commit,config.maxTransactionRows());
-        }
-    }
-
     public static GaussDbLogicalDdl.Observation observeBoundary(GaussDbCaptureSettings config, String generation,
                                                        SourcePosition checkpoint, List<TableSchema> history) throws Exception {
         try (var source = new GaussDbCdcSource(config,generation); var db = source.connect()) {
             source.requireIdentity(db);
             source.replayScope(history);
             long cut = source.lsn(checkpoint);
-            return GaussDbCdcSource.coordinator(config.slot())
-                    ? GaussDbLogicalDdl.observeCsn(source.coordinatorDdl(db,cut,false))
-                    : GaussDbLogicalDdl.observe(readBoundary(config,source.slot(db),cut));
+            require(!GaussDbCdcSource.coordinator(config.slot()),"PROFILE_UNSUPPORTED");
+            return GaussDbLogicalDdl.observe(readBoundary(config,source.slot(db),cut));
         }
     }
 

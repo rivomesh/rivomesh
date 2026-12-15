@@ -81,6 +81,7 @@ final class TaskRequest {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public DelegatedTaskCreation delegatedCreation;
     public TaskListFilter listFilter;
+    public boolean decodeProgress;
     public String diagnosticCategory,diagnosticSince,diagnosticTaskId;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String workspaceMetric;

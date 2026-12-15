@@ -156,6 +156,28 @@ public final class GaussDbCnSlots {
         }
     }
 
+    // A single inactive DN is not proof of a broken CN stream. Other DNs may
+    // still be decoding history. Require a complete, stationary set of slots.
+    static final class StreamHealth {
+        private PrimarySlotReview previous;
+        private int unchanged;
+
+        boolean stalled(PrimarySlotReview current) {
+            if (current.code()!=null || current.nodes().size()!=current.expectedNodes()
+                    || current.nodes().stream().anyMatch(n -> n.ahead() || n.active()==null
+                            || n.confirmedCsn()==null || n.restartLsn()==null)
+                    || current.nodes().stream().noneMatch(n -> Boolean.FALSE.equals(n.active()))) {
+                reset();
+                return false;
+            }
+            unchanged = current.equals(previous) ? unchanged+1 : 0;
+            previous = current;
+            return unchanged >= 2;
+        }
+
+        void reset() { previous = null; unchanged = 0; }
+    }
+
     PrimarySlotReview inspectPrimaries(Connection db, long required) {
         var observed = new TreeMap<String, PrimarySlot>();
         String code = null;
@@ -282,17 +304,67 @@ public final class GaussDbCnSlots {
         return wal != 0 && wal != Long.MAX_VALUE && wal != -1;
     }
 
+    static Map<String,Object> decodeProgress(GaussDbCaptureSettings settings) throws SQLException {
+        String name = settings.slot().slot();
+        String nodes = primarySlotsSql(List.of(name), ", extract(epoch from pg_catalog.gs_get_slot_decoded_wal_time(slot_name))::bigint");
+        var login = settings.login();
+        var progress = new java.util.LinkedHashMap<String,Object>();
+        record Slice(int slice, int queued, int connections, String received) {}
+        var slices = new ArrayList<Slice>();
+        var times = new TreeMap<String,Object>();
+        Connection db;
+        try {
+            db = settings.jdbc().open(GaussDbSnapshotSource.DRIVER, coordinatorUrl(login.url()),
+                    login.username(), login.password(), Map.of("connectTimeout","3","socketTimeout","5"));
+        } catch (SQLException unavailable) {
+            return Map.of("connectionUnavailable",true);
+        }
+        try (db; var query = db.createStatement()) {
+            query.setQueryTimeout(3);
+            // Slot name validated by primarySlotsSql. Slice IDs do not identify DN names.
+            try (var rows = query.executeQuery("""
+                    SELECT d.slice_id,d.queue_len,d.connect_times,d.received_csn,s.last_sent_csn,s.last_confirmed_csn
+                    FROM pg_catalog.gs_get_distribute_decode_status_detail() d
+                    JOIN pg_catalog.gs_get_distribute_decode_status() s USING(slot_name)
+                    WHERE d.slot_name='%s' ORDER BY 1
+                    """.formatted(name))) {
+                while (rows.next()) {
+                    slices.add(new Slice(rows.getInt(1),rows.getInt(2),rows.getInt(3),rows.getString(4)));
+                    progress.put("sent",rows.getString(5));
+                    progress.put("confirmed",rows.getString(6));
+                }
+            }
+            try (var rows = query.executeQuery(nodes)) {
+                while (rows.next()) {
+                    long seconds = rows.getLong(6);
+                    String time = rows.wasNull() ? "" : java.time.Instant.ofEpochSecond(seconds).toString();
+                    times.put(rows.getString(1),Map.of("active",rows.getBoolean(4),"walTime",time));
+                }
+            } catch (SQLException unavailable) {
+                progress.put("nodeStatusUnavailable",true);
+            }
+        }
+        progress.put("observedAt",java.time.Instant.now().toString());
+        progress.put("slices",slices);
+        progress.put("nodes",times);
+        return progress;
+    }
+
     private static String primarySlotsSql(List<String> slots) {
+        return primarySlotsSql(slots,"");
+    }
+
+    private static String primarySlotsSql(List<String> slots, String extraColumns) {
         if (slots.stream().anyMatch(name -> !name.matches(SLOT_NAME)))
             throw invalid("GAUSSDB_CDC_CN_SLOT_INVALID");
         // This is a fixed read-only query, routed through the saved CN and executed by the task login.
         String read = """
-                SELECT pg_catalog.current_setting('pgxc_node_name'), slot_name::text, confirmed_csn::text, active, restart_lsn
+                SELECT pg_catalog.current_setting('pgxc_node_name'), slot_name::text, confirmed_csn::text, active, restart_lsn%s
                 FROM pg_catalog.pg_get_replication_slots()
                 WHERE slot_name IN ('%s') AND plugin='mppdb_decoding' AND slot_type='logical'
                   AND NOT dummy_standby
                   AND datoid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database())
-                """.formatted(String.join("','", slots));
+                """.formatted(extraColumns, String.join("','", slots));
         return "EXECUTE DIRECT ON DATANODES '" + read.replace("'", "''") + "'";
     }
 
@@ -434,15 +506,11 @@ public final class GaussDbCnSlots {
         return fallback;
     }
 
-    PGReplicationStream stream(Connection wire, long durable, String selectedRelations) throws SQLException {
-        return stream(wire,durable,selectedRelations,true);
-    }
-
-    PGReplicationStream stream(Connection wire, long durable, String selectedRelations, boolean ddl) throws SQLException {
+    PGReplicationStream stream(Connection wire, long durable, String selectedRelations, boolean ddl, boolean skipEmpty) throws SQLException {
         return wire.unwrap(PGConnection.class).getReplicationAPI().replicationStream().logical()
                 .withSlotName(slot).withStartPosition(LogSequenceNumber.valueOf(durable))
                 .withSlotOption("include-xids", true).withSlotOption("include-user", false)
-                .withSlotOption("include-timestamp", false).withSlotOption("skip-empty-xacts", ddl)
+                .withSlotOption("include-timestamp", false).withSlotOption("skip-empty-xacts", skipEmpty)
                 .withSlotOption("parallel-decode-num", 2).withSlotOption("decode-style", "j")
                 .withSlotOption("sending-batch", 0).withSlotOption("enable-heartbeat", true)
                 .withSlotOption("auto-advance", false).withSlotOption("enable-ddl-decoding", ddl)

@@ -48,6 +48,11 @@ public final class GaussDdlWorkflow implements SourceSchemaMigrationProvider {
         report.put("gaussDdlPolicy", JdbcGaussDdlReplay.automaticPolicy(config) ? "AUTO" : "REVIEW");
         if (observation.checkpoint() == null || !"DDL".equals(observation.phase())
                 || "CLAIMED".equals(observation.state().get("captureLeaseState"))) return;
+        // Opening a CN stream here competes with replay and repeats the plan's source scan.
+        if (observation.checkpoint().getPayload().containsKey("csn")) {
+            report.put("gaussCnReviewDeferred",true);
+            return;
+        }
         try {
             var ddl = GaussDbDdlBatch.observeBoundary(JdbcGaussDdlReplay.captureSettings(config),
                     (String) observation.state().get("generation"), observation.checkpoint(), observation.schemaHistory().read());

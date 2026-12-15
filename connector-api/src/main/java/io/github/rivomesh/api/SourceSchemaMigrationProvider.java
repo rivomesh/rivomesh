@@ -58,6 +58,7 @@ public interface SourceSchemaMigrationProvider {
     record Command(String name, int argumentCount, String usage, boolean prettyPrint, Cli operation) {}
 
     interface Task {
+        default void reportProgress(String stage, int attempt) {}
         String pipelineId();
         String fingerprint();
         boolean externalSchemaRecovery();
