@@ -49,13 +49,14 @@ try{
   launch(process.env.JAVA_HOME?join(process.env.JAVA_HOME,'bin','java'):'java',
          ['-Xmx256m','-jar',artifact,'serve',config],{...process.env,RM_BROWSER_TOKEN:auth});
   await waitFor(async()=>(await fetch(url+'/healthz')).ok,'actual console server');
-  await accept(await fetch(url+'/api/tasks',{method:'POST',headers:{Authorization:'Bearer '+auth,
-    'Content-Type':'application/json','X-Request-ID':'browser_smoke_create'},body:JSON.stringify({config:{
-      formatVersion:1,pipelineId:'browser-smoke',nodeId:'browser-smoke',databases:['demo'],
-      source:{type:'MYSQL',clusterId:'browser-source',username:'fixture',serverId:910099},
+  const createFixture=async(id,serverId)=>accept(await fetch(url+'/api/tasks',{method:'POST',headers:{Authorization:'Bearer '+auth,
+    'Content-Type':'application/json','X-Request-ID':'create-'+id},body:JSON.stringify({config:{
+      formatVersion:1,pipelineId:id,nodeId:id,databases:['demo'],
+      source:{type:'MYSQL',clusterId:id+'-source',username:'fixture',serverId},
       targets:[{id:'warehouse',product:'POSTGRESQL',url:'jdbc:postgresql://fixture.invalid/warehouse',
-                username:'fixture',mappings:{demo:'browser_copy'}}]}})}));
+                username:'fixture',mappings:{demo:'browser_copy_'+serverId}}]}})}));
 
+  await createFixture('browser-smoke',910099);
   const profile=join(fixture,'chrome');
   launch(chrome,['--headless','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','about:blank']);
   const debugPort=(await waitFor(()=>readFile(join(profile,'DevToolsActivePort'),'utf8'),'Chrome DevTools')).split('\n')[0];
@@ -137,6 +138,27 @@ try{
   await waitFor(()=>evaluate('!!document.querySelector(".task-card") && !document.querySelector("#login-dialog")?.open'),
                 'cookie session restored after reload');
   passed('Actual token sign-in issues a cookie, clears the form, and restores the task after reload');
+  await waitFor(()=>evaluate('typeof lastFrame === "number" && lastFrame > 0 && busy === null'),'live console ready');
+  assert(await evaluate('liveSocket?.readyState===WebSocket.OPEN'),'WebSocket handshake and authenticated first frame');
+  await evaluate(`window.liveModes=[];const originalSend=liveSocket.send.bind(liveSocket);
+    liveSocket.send=value=>{window.liveModes.push(value);originalSend(value)};
+    document.querySelector('#nodes-nav').click();document.querySelector('#tasks-nav').click();`);
+  await waitFor(()=>evaluate("window.liveModes.includes('alerts') && window.liveModes.at(-1)==='tasks' && busy===null"),'switch live subscription');
+  await delay(2500);
+  await evaluate("performance.clearResourceTimings()");
+  await delay(6700);
+  const idle=await evaluate(`performance.getEntriesByType('resource').map(r=>new URL(r.name).pathname)
+    .filter(path=>['/api/session','/api/tasks'].includes(path))`);
+  assert.deepEqual(idle,[]);
+  await evaluate("document.querySelector('#inbox-toggle').click()");
+  assert(await evaluate("document.querySelector('#inbox-dialog').open"),'change inbox opens');
+  await key('Escape',27);
+  await evaluate("window.savedWS=window.WebSocket;window.WebSocket=class {constructor(){throw Error('upgrade blocked')}};liveRequest.abort()");
+  await waitFor(()=>evaluate('lastFrame > 0 && !liveRequest?.signal.aborted && liveSocket===null'),'SSE fallback');
+  await evaluate('window.WebSocket=window.savedWS;delete window.savedWS;liveRequest.abort()');
+  await waitFor(()=>evaluate('lastFrame > 0 && liveSocket?.readyState===WebSocket.OPEN'),'WebSocket reconnect');
+  passed('An idle console skips two polling cycles and restores the stream after disconnect');
+
   assert(await evaluate('!!window.RivomeshHandoff&&!document.querySelector("[data-handoff-task]")'));
   passed('Packaged handoff assessment UI loads while its task action remains hidden in standalone mode');
 
@@ -166,7 +188,10 @@ try{
   await waitFor(()=>evaluate('document.querySelector(".validation-panel")?.textContent.includes("暂无留存报告")'),
                 'native validation report catalog');
   await evaluate('window.reportSearchBeforeRefresh=document.querySelector("[data-validation-search]");window.reportSearchBeforeRefresh.focus()');
-  await waitFor(()=>evaluate('!window.reportSearchBeforeRefresh.isConnected'),'ordinary polling refreshes the focused report control');
+  await createFixture('external-update',910100);
+  await waitFor(()=>evaluate("!!document.querySelector('[data-task-id=external-update]')"),'external task appeared');
+  passed('A task created outside the browser appears through the real-time channel');
+  await waitFor(()=>evaluate('!window.reportSearchBeforeRefresh.isConnected'),'an external task event refreshes the focused report control');
   assert(await evaluate('document.activeElement===document.querySelector("[data-validation-search]")'));
   await key('Enter',13);
   await waitFor(()=>evaluate('document.querySelector(".validation-report-search")?.open'),'report ID lookup dialog');
@@ -179,7 +204,7 @@ try{
                 'invalid ID remains local to the lookup form');
   await key('Escape',27);
   assert(await evaluate('!document.querySelector(".validation-report-search")'));
-  passed('Report lookup retains keyboard focus through polling, has an accessible dialog, validates typed input and closes with Escape');
+  passed('Report lookup retains keyboard focus through a live update, has an accessible dialog, validates typed input and closes with Escape');
   await evaluate('[...document.querySelectorAll(".validation-catalog-actions button")].find(button=>button.textContent==="返回最新报告").click()');
   passed('The workbench opens the real stored validation report catalog and returns to recent jobs');
 

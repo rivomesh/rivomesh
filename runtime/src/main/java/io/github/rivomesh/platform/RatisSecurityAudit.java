@@ -107,6 +107,10 @@ final class RatisSecurityAudit implements AutoCloseable {
             saved.originSequence = next;
             saved.originHash = previous;
             changes.addAll(audit.append(saved));
+            if ("WORKSPACE_WRITE_FINISHED".equals(saved.kind)) {
+                var signal = store.value(RatisInbox.SIGNAL);
+                changes.add(new Change(RatisInbox.SIGNAL, signal.revision(), "changed"));
+            }
         }
         // A concurrent append or cursor change leaves both the event and cursor unapplied.
         store.mutate(new Mutation(UUID.randomUUID(), changes));

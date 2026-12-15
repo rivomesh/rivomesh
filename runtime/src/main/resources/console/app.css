@@ -2388,3 +2388,9 @@ body.operations-manual { display: block; }
 .managed-file-examples{padding:1rem 1.125rem 0}
 .managed-file-examples li{margin-block:.5rem}
 .managed-file-examples code,.connection-ca-example code{overflow-wrap:anywhere}
+
+#inbox-dialog { width: min(520px, 94vw); padding: 20px; }
+.inbox-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#inbox-title { margin: 0 auto 0 0; }
+#inbox-items { display: grid; gap: 8px; margin-top: 16px; max-height: 60vh; overflow: auto; }
+#inbox-items button { display: grid; gap: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; }

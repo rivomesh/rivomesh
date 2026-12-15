@@ -9,7 +9,7 @@ import java.io.IOException;
 /** Commands that can transit the cluster. Profile credentials stay on the local endpoint. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode input, String requestId) {
-    enum Kind { PROFILE, DDL_PROFILE, PAGE, INTENT, SUBMIT, SUBMIT_DDL, DECIDE, EXECUTE_DIRECT }
+    enum Kind { NOTICES, PROFILE, DDL_PROFILE, PAGE, INTENT, SUBMIT, SUBMIT_DDL, DECIDE, EXECUTE_DIRECT }
 
     @Override public String toString() { return "WorkspaceWriteRequest[" + kind + "]"; }
 
@@ -30,7 +30,9 @@ record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode in
             case PAGE -> history();
             default -> { }
         }
-        if (kind == Kind.PAGE) {
+        if (kind == Kind.NOTICES) {
+            if (reference != null || limit != 0) throw invalid();
+        } else if (kind == Kind.PAGE) {
             if (limit < 1 || limit > 50 || reference == null || !reference.isEmpty() && !WorkspaceWrites.uuid(reference))
                 throw invalid();
         } else if (limit != 0 || (submitted ? reference != null : !WorkspaceWrites.uuid(reference))) {
@@ -44,6 +46,7 @@ record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode in
         Object result = switch (kind) {
             case PROFILE -> writes.profile(connection, reference, principal);
             case DDL_PROFILE -> writes.ddlProfile(connection, reference, principal);
+            case NOTICES -> writes.notifications(principal, connection);
             case PAGE -> writes.page(connection, reference, limit, history(), principal);
             case INTENT -> writes.intent(connection, reference, principal);
             case SUBMIT -> writes.propose(connection, input, principal, requestId, guard);

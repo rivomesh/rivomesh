@@ -1,0 +1,89 @@
+{
+  "specId": "RM-SDD-017",
+  "version": "1.0",
+  "requirements": [
+    {
+      "id": "RT-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "会话与断线恢复",
+        "en": "Session and reconnect"
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/017-realtime/acceptance.md",
+      "acceptance": {
+        "zh-CN": "同源 Cookie，撤销或变权后重新认证，心跳不延期。断线补取，故障降级。",
+        "en": "Same-origin cookie. Revalidate revocation and permissions without extending idle time. Resync on reconnect, fall back on failure."
+      }
+    },
+    {
+      "id": "RT-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务更新",
+        "en": "Tasks"
+      },
+      "dependsOn": [
+        "RT-01"
+      ],
+      "verification": "docs/sdd/017-realtime/acceptance.md",
+      "acceptance": {
+        "zh-CN": "空闲不循环查询会话和任务。仅可见任务变化触发合并刷新。",
+        "en": "No idle session or task loop. Coalesce updates for visible tasks."
+      }
+    },
+    {
+      "id": "RT-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "审批通知",
+        "en": "Approval inbox"
+      },
+      "dependsOn": [
+        "RT-01"
+      ],
+      "verification": "docs/sdd/017-realtime/acceptance.md",
+      "acceptance": {
+        "zh-CN": "只展示本人结果和有权处理的他人待办。离线补取，按版本已读，点击定位。禁止推送 SQL。",
+        "en": "Only own outcomes and authorized pending reviews. Recover offline, read by version, open details. Never push SQL."
+      }
+    },
+    {
+      "id": "RT-04",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "集群与告警",
+        "en": "Cluster and alerts"
+      },
+      "dependsOn": [
+        "RT-01"
+      ],
+      "verification": "docs/sdd/017-realtime/acceptance.md",
+      "acceptance": {
+        "zh-CN": "验证跨节点投递、去重、接管、任务异常与节点告警。",
+        "en": "Verify cross-node delivery, deduplication, failover and worker and node alerts."
+      }
+    },
+    {
+      "id": "RT-05",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "双向通道",
+        "en": "Bidirectional transport"
+      },
+      "dependsOn": [
+        "RT-01"
+      ],
+      "verification": "docs/sdd/017-realtime/acceptance.md",
+      "acceptance": {
+        "zh-CN": "验证同端口 WebSocket 升级、动态订阅和代理兼容。",
+        "en": "Verify same-port WebSocket upgrade, dynamic subscriptions and proxy compatibility."
+      }
+    }
+  ]
+}

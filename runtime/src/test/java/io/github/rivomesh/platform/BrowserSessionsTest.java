@@ -39,6 +39,65 @@ class BrowserSessionsTest {
         }
     }
     static Reply login(ConsoleServer server,String token)throws Exception{return request(server,"POST","/api/session","Authorization","Bearer "+token,"Origin","http://127.0.0.1:"+server.port());}
+    @Test @Timeout(20) void readFromAnotherBrowserUpdatesOpenStreamWithoutReturningSql() throws Exception {
+        var config = config();
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks);
+             var client = java.net.http.HttpClient.newHttpClient()) {
+            var ledger = new WorkspaceWriteStore(Path.of(config.dataDirectory, "workspace-writes"),
+                    Objects.toString(tasks.workspaceMetricsNodeId(), "local"));
+            var id = UUID.randomUUID().toString();
+            ledger.put("intent-orders!" + id, Map.of("id", id, "connectionId", "orders",
+                    "proposer", Map.of("id", "alice"), "state", "PROPOSED", "version", 1,
+                    "proposedAt","2026-01-01T00:00:00Z", "expiresAt","2099-01-01T00:00:00Z",
+                    "change",Map.of("operation","INSERT","values",Map.of("field","private-value"),"expected",Map.of())));
+            server.start();
+            var first = login(server, TOKEN);
+            var second = login(server, TOKEN);
+            var origin = "http://127.0.0.1:" + server.port();
+            var get = java.net.http.HttpRequest.newBuilder(URI.create(origin + "/api/realtime"))
+                    .header("Cookie", first.cookie()).header("X-CSRF-Token", first.csrf()).build();
+            var stream = client.send(get, java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+            try (var reader = new BufferedReader(new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
+                String ready = reader.readLine();
+                assertTrue(ready.contains(id));
+                assertFalse(ready.contains("private-value"));
+                assertEquals("", reader.readLine());
+                var key = id + "@PROPOSED";
+                var result = requestJson(server, "POST", "/api/notifications/read", Map.of("keys",List.of(key)),
+                        "Cookie", second.cookie(), "Origin", origin, "X-CSRF-Token", second.csrf(),
+                        "X-Request-ID", UUID.randomUUID().toString());
+                assertEquals(200, result.status, result.text);
+                assertTrue(reader.readLine().contains(key));
+            }
+        }
+    }
+    @Test @Timeout(15) void streamRequiresCookieAndCsrfAndStopsAtLogout() throws Exception {
+        var config = config();
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks);
+             var client = java.net.http.HttpClient.newHttpClient()) {
+            server.start();
+            var login = login(server, TOKEN);
+            var origin = "http://127.0.0.1:" + server.port();
+            assertEquals(403, request(server, "GET", "/api/realtime", "Cookie", login.cookie()).status);
+            assertEquals(403, request(server, "GET", "/api/realtime", "Cookie", login.cookie(),
+                    "Origin", "https://other.invalid", "X-CSRF-Token", login.csrf()).status);
+            var get = java.net.http.HttpRequest.newBuilder(URI.create(origin + "/api/realtime"))
+                    .header("Cookie", login.cookie()).header("X-CSRF-Token", login.csrf()).build();
+            var stream = client.send(get, java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+            assertEquals(200, stream.statusCode());
+            try (var reader = new BufferedReader(new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
+                assertTrue(reader.readLine().contains("ready"));
+                assertEquals(200, request(server, "POST", "/api/session/logout", "Cookie", login.cookie(),
+                        "Origin", origin, "X-CSRF-Token", login.csrf()).status);
+                assertEquals("", reader.readLine());
+                assertTrue(reader.readLine().contains("reauth"));
+                assertEquals("", reader.readLine());
+                assertNull(reader.readLine());
+            }
+        }
+    }
     @Test void reloadUsesCookieAndLogoutRevokesCredentialWithoutLeakingSecrets()throws Exception{
         PlatformConfig config=config();String id,csrf;
         try(TaskService tasks=new TaskService(config,new PlatformTest.Backend(),new PlatformTest.Workers());ConsoleServer server=new ConsoleServer(config,tasks)){

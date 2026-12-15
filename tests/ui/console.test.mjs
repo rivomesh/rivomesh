@@ -7460,7 +7460,7 @@ test('session actions stay in the header across views and the task list offers t
   await flush();
   const byId=id=>ui.d.getElementById(id);
   const button=byId('import-task');
-  const sessionActions=()=>[...ui.d.querySelectorAll('.workspace-header button')].map(action=>action.id);
+  const sessionActions=()=>[...ui.d.querySelectorAll('.workspace-header button:not([hidden])')].map(action=>action.id);
   for(const view of ['connections','adapters','nodes','tasks']){
    byId(view+'-nav').click();
    await flush();
@@ -9644,4 +9644,45 @@ test('each single feature grant opens just the matching console menu',async()=>{
    assert.deepEqual(visible,[expected],permission);
   }finally{ui.w.close();}
  }
+});
+
+test('live approval inbox deduplicates frames, resolves the authorized connection and clears handled items',async()=>{
+ const ui=setup(),original=ui.w.fetch;
+ let stream,opened;
+ try{
+  ui.w.TextDecoderStream=TextDecoderStream;
+  Object.defineProperty(ui.d,'hidden',{value:false});
+  ui.w.RivomeshWorkspaceWrites={stateLabel:state=>state,openIntent:(entry,id)=>{opened=[entry.name,id];},render(){},reset(){}};
+  ui.w.fetch=async(path,options)=>{
+   if(path==='/api/realtime'){
+    assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
+    return new Response(new ReadableStream({start(controller){stream=controller;}}),{headers:{'Content-Type':'text/event-stream'}});
+   }
+   if(path==='/api/notifications/read'){
+    assert.equal(options.method,'POST');
+    assert.deepEqual(JSON.parse(options.body),{keys:['change@PROPOSED']});
+    return {ok:true,json:async()=>({seen:['change@PROPOSED']})};
+   }
+   if(path.startsWith('/api/workspace-write-connections?'))return{ok:true,json:async()=>({connections:[{id:'orders',name:'Warehouse'}]})};
+   const reply=await original(path,options);
+   return path==='/api/session'&&reply.ok?{...reply,json:async()=>({...await reply.json(),workspaceWritesAvailable:true,realtime:true})}:reply;
+  };
+  await login(ui);
+  const frame=(inbox,seen=[],faults=[],offline=[],certificates=[])=>stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({inbox,seen,faults,offline,certificates})+'\n\n'));
+  const notice={connectionId:'orders',id:'change',proposer:'other',state:'PROPOSED',proposedAt:'2026-01-01T00:00:00Z'};
+  frame([notice]);frame([notice]);await flush();
+  const toggle=ui.d.querySelector('#inbox-toggle');
+  assert.equal(toggle.textContent,'消息通知 · 1');
+  toggle.click();
+  assert.equal(ui.d.querySelectorAll('#inbox-items button').length,1);
+  ui.d.querySelector('#inbox-items button').click();await flush();
+  assert.deepEqual(opened,['Warehouse','change']);
+  frame([notice],['change@PROPOSED']);await flush();assert.equal(toggle.textContent,'消息通知');
+  frame([],[],['sync-1']);await flush();toggle.click();
+  assert.equal(ui.d.querySelector('#inbox-items button').textContent,'任务异常 · sync-1');
+  frame([],[],[],['worker-b'],[{name:'root.crt',version:1,expiresAt:'2020-01-01'}]);await flush();
+  assert.match(ui.d.querySelector('#inbox-items').textContent,/节点离线 · worker-b.*CA 已过期 · root.crt/);
+  frame([]);await flush();
+  assert.equal(ui.d.querySelector('#inbox-items').textContent,'暂无通知');
+ }finally{stream?.close();ui.dom.window.close();}
 });

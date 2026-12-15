@@ -250,6 +250,9 @@ class ManagedFilesTest {
                 .findFirst().orElseThrow();
         var file = files.upload(null, csv("").put("name", "root.crt").put("kind", "CA")
                 .put("base64", Base64.getEncoder().encodeToString(ca.getEncoded())), null);
+        var expiry = ca.getNotAfter().toInstant();
+        assertTrue(files.certificateAlerts(expiry.minusSeconds(31L * 86400)).isEmpty());
+        assertEquals(file.id(), files.certificateAlerts(expiry.minusSeconds(29L * 86400)).getFirst().id());
         var uri = "rivomesh://files/" + file.id() + "@1";
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {}, files)) {
             var kafka = registry.save(null, Model.JSON.valueToTree(Map.of("id","source","name","Kafka","product","KAFKA",

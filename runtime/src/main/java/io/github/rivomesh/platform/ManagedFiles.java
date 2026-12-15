@@ -60,6 +60,30 @@ final class ManagedFiles {
         this.requireIdentity = requireIdentity;
     }
 
+    record CertificateAlert(String id, String name, int version, String expiresAt) {}
+    private List<CertificateAlert> alerts = List.of();
+    private Instant nextCheck = Instant.MIN;
+
+    synchronized List<CertificateAlert> certificateAlerts(Instant now) throws IOException {
+        if (now.isBefore(nextCheck)) return alerts;
+        var result = new ArrayList<CertificateAlert>();
+        String cursor = "";
+        do {
+            var page = list(cursor);
+            for (var file : page.files()) {
+                if (file.archived() || file.kind() != Kind.CA) continue;
+                String expiry = content(file, file.version()).metadata().expiresAt();
+                if (expiry != null && !Instant.parse(expiry).isAfter(now.plusSeconds(30L * 86400)))
+                    result.add(new CertificateAlert(file.id(), file.name(), file.version(), expiry));
+            }
+            cursor = page.next();
+        } while (cursor != null);
+        result.sort(java.util.Comparator.comparing(CertificateAlert::expiresAt));
+        alerts = List.copyOf(result);
+        nextCheck = now.plusSeconds(300);
+        return alerts;
+    }
+
     synchronized Page list(String after) throws IOException {
         if (!after.isEmpty()) requireId(after);
         requireIdentity.run();
@@ -125,6 +149,7 @@ final class ManagedFiles {
             PrivateFiles.write(local(contentKey), Model.JSON.writeValueAsBytes(content));
             PrivateFiles.write(local(HEAD + id), Model.JSON.writeValueAsBytes(head));
         }
+        nextCheck = Instant.MIN;
         return head;
     }
 
@@ -138,6 +163,7 @@ final class ManagedFiles {
         var archived = new Entry(id, prior.name(), prior.kind(), prior.version(), true, Instant.now().toString());
         if (ratis == null) PrivateFiles.write(local(key), Model.JSON.writeValueAsBytes(archived));
         else mutate(List.of(change(key, saved.revision(), archived)), authority);
+        nextCheck = Instant.MIN;
         return archived;
     }
 

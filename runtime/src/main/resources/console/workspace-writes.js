@@ -587,5 +587,5 @@
     return available() && administrator();
   }
 
-  window.RivomeshWorkspaceWrites = {open, openIntent, canReview, close, reset, render, reviewSql, renderSqlFailure};
+  window.RivomeshWorkspaceWrites = {open, openIntent, stateLabel: state => t('writingState_' + state), canReview, close, reset, render, reviewSql, renderSqlFailure};
 })();

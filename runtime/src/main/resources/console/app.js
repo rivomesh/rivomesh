@@ -496,7 +496,7 @@ for(const option of document.querySelectorAll('[data-default-jdbc-workspace]')){
  option.value=defaultJdbcWorkspace||'';
  option.textContent=legacyJdbcProfiles[defaultJdbcWorkspace]?.workspace?.name||'';
 }
-function forgetSession(){closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function forgetSession(){stopRealtime();closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
 const catalogObjectPaths = {
   DATABASE:'M3 5c0-4 14-4 14 0s-14 4-14 0Zm0 0v10c0 4 14 4 14 0V5M3 10c0 4 14 4 14 0',
@@ -1450,6 +1450,7 @@ function render(){
  mountClusterTaskCatalog();
  const managedNavigation=session?.managedNavigation===true;
  const auditReader=auditOnly();
+ syncRealtime();
  $('tasks-nav').classList.toggle('hidden',auditReader);
  for(const id of ['nodes','connections','adapters','accounts','operations'])
   $(id+'-nav').classList.toggle('hidden',auditReader);
@@ -4537,6 +4538,7 @@ function installBrokerOptions(select,role){
 for(const [product,profile] of Object.entries(legacyMessageProfiles)){
  if(profile.source)messageSourceCatalog[product]=[profile.source.namespace,profile.source.requirements];
 }
+ updateSubscription();
 function messageSource(type=wizardSource()){return Boolean(providedMessageSource(type))||Object.hasOwn(messageSourceCatalog,type);}
 function legacyMessageOptions(select,role){
  for(const [product,profile] of Object.entries({...legacyMessageProfiles,...fixedDataProfiles})){
@@ -5758,7 +5760,198 @@ function loadOrganizationLogin(){
   .then(profile=>$('login-oidc').classList.toggle('hidden',profile?.enabled!==true))
   .catch(()=>{});
 }
-setInterval(pollConsole,3000);
+let liveSocket,liveRequest,liveToken,liveRetry=0,nextRetry=0,lastFrame=0,taskDirty=false;
+let offlineNodes=[],inboxUnavailable=false,certificates=[],taskFaults=[],inboxItems=[],seenNotices=new Set();
+const noticeKey=item=>item.id+'@'+item.state;
+
+function stopRealtime(){
+ liveRequest?.abort();liveRequest=null;liveToken=null;lastFrame=nextRetry=liveRetry=0;
+ taskDirty=false;offlineNodes=[];inboxUnavailable=false;certificates=[];taskFaults=[];inboxItems=[];seenNotices.clear();
+ if($('inbox-dialog').open)$('inbox-dialog').close();$('inbox-toggle').hidden=true;
+}
+async function markRead(items){
+ const token=liveToken,keys=items.map(noticeKey).filter(key=>!seenNotices.has(key));
+ if(!keys.length)return;
+ try{
+  const result=await api('/notifications/read',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({keys})});
+  if(token!==liveToken)return;
+  for(const key of result.seen)seenNotices.add(key);
+  renderInbox();
+ }catch(error){if(token===liveToken)notify(error.message);}
+}
+function renderInbox(){
+ const toggle=$('inbox-toggle'),zh=lang==='zh';
+ const warnings=taskFaults.length+certificates.length+offlineNodes.length+Number(inboxUnavailable);
+ toggle.hidden=!session?.realtime||(!session.workspaceWritesAvailable&&!warnings);
+ if(toggle.hidden)return;
+ const unread=inboxItems.filter(item=>!seenNotices.has(noticeKey(item))).length;
+ const title=zh?'消息通知':'Notifications';
+ toggle.textContent=title+(unread?' · '+unread:'')+(warnings?' ⚠ '+warnings:'');
+ if(!$('inbox-dialog').open)return;
+ $('inbox-title').textContent=title;
+ $('inbox-read').textContent=zh?'全部标为已读':'Mark all read';
+ $('inbox-read').disabled=!unread;
+ $('inbox-close').textContent=zh?'关闭':'Close';
+ const list=$('inbox-items');list.replaceChildren();
+ if(!lastFrame)list.append(text('p',zh?'正在重新连接…':'Reconnecting…','subtle'));
+ else if(!inboxItems.length&&!warnings)list.append(text('p',zh?'暂无通知':'No notifications','subtle'));
+ if(inboxUnavailable)list.append(text('p',zh?'审批状态暂不可用，正在重试。':'Approval status unavailable. Retrying.','subtle'));
+ for(const id of offlineNodes){
+  const row=text('button',(zh?'节点离线':'Node offline')+' · '+id,'quiet');
+  row.onclick=()=>{$('inbox-dialog').close();$('nodes-nav').click();};
+  list.append(row);
+ }
+ for(const file of certificates){
+  const expiry=new Date(file.expiresAt),expired=expiry<=new Date();
+  const title=expired?(zh?'CA 已过期':'CA expired'):(zh?'CA 即将到期':'CA expiring');
+  const row=text('button',title+' · '+file.name+' v'+file.version+' · '+expiry.toLocaleDateString(),'quiet');
+  row.onclick=()=>{$('inbox-dialog').close();$('managed-files-nav').click();};
+  list.append(row);
+ }
+ for(const id of taskFaults){
+  const alert=text('button',(zh?'任务异常':'Task failure')+' · '+id,'quiet');
+  alert.onclick=async()=>{
+   $('inbox-dialog').close();
+   const token=liveToken;
+   try{
+    clearTaskPages();clearTaskFilters();
+    $('task-filter').elements.q.value=id;
+    if(await loadTaskPage('',{archive:'ACTIVE',q:id})&&token===liveToken){
+     if(latest.tasks.some(task=>task.id===id))openTaskDetail(id);
+     else showTaskList();
+    }
+   }catch(error){if(token===liveToken)notify(error.message);}
+  };
+  list.append(alert);
+ }
+ for(const item of inboxItems){
+  const row=text('button','','quiet');
+  row.append(text('strong',(seenNotices.has(noticeKey(item))?'':'● ')+window.RivomeshWorkspaceWrites.stateLabel(item.state)),
+    text('span',[item.connectionId,item.proposer,new Date(item.proposedAt).toLocaleString()].join(' · '),'subtle'));
+  row.onclick=()=>{
+   markRead([item]);$('inbox-dialog').close();
+   void openNotice(item);
+  };
+  list.append(row);
+ }
+}
+async function openNotice(item){
+ const generation=sessionGeneration;
+ try{
+  for(const suffix of ['', '&archive=ARCHIVED']){
+   let cursor='';
+   do{
+    const page=await api('/workspace-write-connections?limit=50'+suffix+(cursor?'&after='+encodeURIComponent(cursor):''));
+    if(generation!==sessionGeneration)return;
+    const entry=page.connections.find(row=>row.id===item.connectionId);
+    if(entry){window.RivomeshWorkspaceWrites.openIntent(entry,item.id);return;}
+    cursor=page.next;
+   }while(cursor);
+  }
+  notify(lang==='zh'?'当前账号无法访问此连接。':'Connection unavailable to this account.');
+ }catch(error){if(generation===sessionGeneration)notify(error.message);}
+}
+$('inbox-toggle').onclick=()=>{showManagedDialog($('inbox-dialog'));renderInbox();};
+$('inbox-close').onclick=()=>$('inbox-dialog').close();
+$('inbox-read').onclick=()=>markRead(inboxItems);
+
+function syncRealtime(){
+ if(!session?.realtime||!session.csrfToken||!window.TextDecoderStream){
+  if(liveToken)stopRealtime();
+  return;
+ }
+ if(liveToken!==session.csrfToken){
+  stopRealtime();liveToken=session.csrfToken;
+
+ }
+ renderInbox();
+ if(!liveRequest&&Date.now()>=nextRetry&&!document.hidden)void connectRealtime();
+}
+function updateSubscription(){
+ if(liveSocket?.readyState===1)liveSocket.send(activeView==='tasks'&&!document.hidden?'tasks':'alerts');
+}
+document.addEventListener('visibilitychange',updateSubscription);
+function openLiveSocket(request,receive){
+ return new Promise(resolve=>{
+  const url=new URL(publicPath('/api/realtime'),location.origin);
+  url.protocol=location.protocol==='https:'?'wss:':'ws:';
+  let socket,ready=false;
+  try{socket=liveSocket=new WebSocket(url);}catch{return resolve(false);}
+  const timer=setTimeout(()=>{if(!ready)socket.close();},5000);
+  request.signal.addEventListener('abort',()=>socket.close(),{once:true});
+  socket.onopen=()=>{
+   if(request!==liveRequest||request.signal.aborted)return socket.close();
+   socket.send(liveToken);updateSubscription();
+  };
+  socket.onmessage=message=>{
+   if(request!==liveRequest||request.signal.aborted)return;
+   try{ready=true;receive(JSON.parse(message.data));}catch{socket.close();}
+  };
+  socket.onclose=()=>{
+   clearTimeout(timer);
+   if(liveSocket===socket)liveSocket=null;
+   resolve(ready);
+  };
+ });
+}
+async function connectRealtime(){
+ const request=liveRequest=new AbortController();
+ const timeout=setTimeout(()=>request.abort(),15000);
+ let reauth=false;
+ function receive(event){
+    if(event.reauth){reauth=true;request.abort();return;}
+    clearTimeout(timeout);lastFrame=Date.now();liveRetry=0;
+    if(event.offline)offlineNodes=event.offline;
+    if(event.nodes&&activeView==='nodes')void loadNodes();
+    if(event.inboxUnavailable||event.inbox)inboxUnavailable=!!event.inboxUnavailable;
+    if(event.certificates)certificates=event.certificates;
+    if(event.faults)taskFaults=event.faults;
+    if(event.inbox){inboxItems=event.inbox;seenNotices=new Set(event.seen);}
+    if(event.offline||event.inboxUnavailable||event.certificates||event.faults||event.inbox)renderInbox();
+    if(event.tasks||event.ready)taskDirty=true;
+    flushLiveTasks();
+ }
+ try{
+  if(session.webSocket&&window.WebSocket&&await openLiveSocket(request,receive))return;
+  if(request.signal.aborted)return;
+  const response=await fetch(publicPath('/api/realtime'),{credentials:'same-origin',signal:request.signal,
+   headers:{'X-CSRF-Token':liveToken,Accept:'text/event-stream'}});
+  if(!response.ok||!response.headers.get('content-type')?.startsWith('text/event-stream')){
+   reauth=[401,403,409].includes(response.status);return;
+  }
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer='';
+  while(liveRequest===request){
+   const {done,value}=await reader.read();
+   if(done||liveRequest!==request)break;
+   const frames=(buffer+value).split('\n\n');buffer=frames.pop();
+   for(const frame of frames){
+    receive(JSON.parse(frame.slice(6)));
+   }
+  }
+ }catch{
+  // A broken stream falls back to authenticated snapshots until reconnect.
+ }finally{
+  clearTimeout(timeout);request.abort();
+  if(liveRequest===request){
+   liveRequest=null;lastFrame=0;
+   nextRetry=Date.now()+Math.min(30000,1000*2**liveRetry++);
+   if(reauth){inboxItems=[];offlineNodes=[];inboxUnavailable=false;certificates=[];taskFaults=[];void refresh();}
+   renderInbox();
+  }
+ }
+}
+function flushLiveTasks(){
+ if(!taskDirty||activeView!=='tasks'||document.hidden||busy!==null||taskLoading||accountMutations)return;
+ taskDirty=false;void refresh(true);
+}
+setInterval(()=>{
+ if(!session?.realtime||!window.TextDecoderStream){pollConsole();return;}
+ if(lastFrame&&Date.now()-lastFrame>30000)liveRequest?.abort();
+ if(!lastFrame&&Date.now()>=nextRetry)pollConsole();
+ if(!liveRequest)syncRealtime();
+ flushLiveTasks();
+},3000);
 document.addEventListener('visibilitychange',pollConsole);
 
 let activitySession,lastActivitySent=0;

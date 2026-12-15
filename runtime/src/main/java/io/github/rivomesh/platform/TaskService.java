@@ -3535,9 +3535,37 @@ public final class TaskService implements AutoCloseable {
         return Map.of("id", id, "revision", state.revision, "desired", state.desired, "deletedAt", state.deletedAt);
     }
 
+    // The existing worker observation cycle publishes one immutable snapshot for all tabs.
+    record ConsoleTask(boolean failed, List<?> fields) {}
+    private volatile Map<String, ConsoleTask> consoleSnapshot = Map.of();
+
+    Map<String, ConsoleTask> consoleSnapshot() { return consoleSnapshot; }
+
+    private void publishConsoleSnapshot() {
+        var next = new HashMap<String, ConsoleTask>();
+        entries.forEach((id, entry) -> {
+            if (deleted(id)) return;
+            var task = registry.tasks.get(id);
+            var db = entry.database;
+            var op = task.operations.isEmpty() ? null : task.operations.getLast();
+            boolean failed = task.archivedAt == null && ("ERROR".equals(db.get("run_state"))
+                    || "CRASH_LOOP".equals(entry.workerState) || "START_BLOCKED".equals(entry.workerState));
+            next.put(id, new ConsoleTask(failed, Arrays.asList(task.revision, task.desired, task.archivedAt, entry.workerState,
+                    entry.problem, entry.statusAvailable, op == null ? null : op.id, op == null ? null : op.status,
+                    db.get("run_state"), db.get("phase"), db.get("error_code"), db.get("applied_sequence"),
+                    db.get("captured_sequence"), db.get("snapshot_rows"), db.get("completed_tables"))));
+        });
+        unavailableConnectors.forEach((id, entry) -> {
+            if (!deleted(id)) next.put(id, new ConsoleTask(false, List.of()));
+        });
+        if (!next.equals(consoleSnapshot)) consoleSnapshot = Map.copyOf(next);
+    }
+
     private void schedule() {
         List<Map.Entry<String,Entry>> tasks;
-        synchronized(this){if(closed)return;try{flushAudit();}catch(AuditStore.Unavailable ignored){}tasks=entries.entrySet().stream().filter(task->!deleted(task.getKey())).toList();}
+        synchronized(this){if(closed)return;try{flushAudit();}catch(AuditStore.Unavailable ignored){}tasks=entries.entrySet().stream().filter(task->!deleted(task.getKey())).toList();
+            publishConsoleSnapshot();
+        }
         observeWorkspaceNode();
         for(Map.Entry<String,Entry> task:tasks)if(task.getValue().busy.compareAndSet(false,true)) {
             try {

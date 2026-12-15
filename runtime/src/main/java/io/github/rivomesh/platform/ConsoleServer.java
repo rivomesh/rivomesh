@@ -12,7 +12,12 @@ import io.github.rivomesh.cdc.MessageConnectorV1;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.sun.net.httpserver.*;
+import com.sun.net.httpserver.Headers;
+import io.undertow.Undertow;
+import io.undertow.server.HttpServerExchange;
+import io.undertow.websockets.WebSocketConnectionCallback;
+import io.undertow.websockets.WebSocketProtocolHandshakeHandler;
+import io.undertow.websockets.core.*;
 import io.github.rivomesh.Model;
 import java.io.*;
 import java.net.*;
@@ -20,9 +25,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Java 8 console with explicit Bearer authentication and revocable browser sessions. */
+/** Console with explicit Bearer authentication and revocable browser sessions. */
 public final class ConsoleServer implements AutoCloseable {
-    private final HttpServer server;
+    private final Undertow server;
     private final ExecutorService executor;
     private final TaskService tasks;
     private final boolean standaloneAuthorization;
@@ -34,6 +39,7 @@ public final class ConsoleServer implements AutoCloseable {
     private final BrowserSessions sessions;
     private final BrowserSessionPolicy browserSessionPolicy;
     private final ConnectionRegistry connections;
+    private RatisInbox routedInbox;
     private final ManagedFiles managedFiles;
     private final ConnectionExplorer connectionExplorer;
     private final WorkspaceWrites workspaceWrites;
@@ -90,9 +96,16 @@ public final class ConsoleServer implements AutoCloseable {
         this.oidcTransport = oidcTransport == null
                 ? java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4))
                     .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build() : oidcTransport;
-        server=HttpServer.create(new InetSocketAddress(config.bind,config.port),32);
+
         executor=new ThreadPoolExecutor(2,8,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{Thread t=new Thread(r,"rivomesh-http");t.setDaemon(true);return t;},new ThreadPoolExecutor.CallerRunsPolicy());
-        server.setExecutor(executor);server.createContext("/",this::handle);
+        server=Undertow.builder().addHttpListener(config.port, config.bind).setIoThreads(2).setWorkerThreads(8)
+                .setServerOption(io.undertow.UndertowOptions.NO_REQUEST_TIMEOUT, 30000)
+                .setHandler(raw -> raw.dispatch(executor, request -> {
+                    try { handle(new HttpExchange(request)); }
+                    catch (IllegalArgumentException invalid) {
+                        if (!request.isResponseStarted()) request.setStatusCode(400);
+                    }
+                })).build();
         NodeDirectory selected = null;
         GlobalControl shared = null;
         BrowserSessions browser = null;
@@ -142,7 +155,7 @@ public final class ConsoleServer implements AutoCloseable {
             if (browser != null) browser.close();
             if (shared != null) shared.close();
             if (selected != null) selected.close();
-            server.stop(0);
+
             executor.shutdownNow();
             throw failure;
         }
@@ -152,6 +165,7 @@ public final class ConsoleServer implements AutoCloseable {
             nodes.start(this::probeSavedConnection, this::browseSavedConnection, this::previewRoutedDraft,
                     this::readMountedFiles, workspaceWrites);
             if (global != null) global.start();
+            routedInbox = nodes.inbox(connections);
             server.start();
             tasks.recordManagementReady();
         } catch (Exception failure) {
@@ -160,8 +174,35 @@ public final class ConsoleServer implements AutoCloseable {
             throw failure;
         }
     }
-    public int port(){return server.getAddress().getPort();}
+    public int port(){return ((InetSocketAddress)server.getListenerInfo().getFirst().getAddress()).getPort();}
+
+    private static final class HttpExchange implements AutoCloseable {
+        final HttpServerExchange raw;
+        final URI uri;
+        final Headers headers = new Headers();
+        HttpExchange(HttpServerExchange raw) {
+            this.raw = raw;
+            uri = URI.create(raw.getRequestURI() + (raw.getQueryString().isEmpty() ? "" : "?" + raw.getQueryString()));
+            if (uri.getRawAuthority()!=null || uri.getRawFragment()!=null || uri.isAbsolute()) throw new IllegalArgumentException();
+        }
+        InetSocketAddress getRemoteAddress(){ return raw.getSourceAddress(); }
+        URI getRequestURI(){ return uri; }
+        String getRequestMethod(){ return raw.getRequestMethod().toString(); }
+        io.undertow.util.HeaderMap getRequestHeaders(){ return raw.getRequestHeaders(); }
+        Headers getResponseHeaders(){ return headers; }
+        InputStream getRequestBody(){ if (!raw.isBlocking()) raw.startBlocking(); return raw.getInputStream(); }
+        OutputStream getResponseBody(){ if (!raw.isBlocking()) raw.startBlocking(); return raw.getOutputStream(); }
+        void sendResponseHeaders(int status,long size) {
+            headers.forEach((name,values)->raw.getResponseHeaders().putAll(new io.undertow.util.HttpString(name),values));
+            raw.setStatusCode(status);
+            if (size != 0) raw.setResponseContentLength(Math.max(0,size));
+        }
+        public void close(){ raw.endExchange(); }
+    }
+    private final Semaphore streams = new Semaphore(128);
+
     private void handle(HttpExchange exchange) throws IOException {
+        boolean streaming = false;
         try {
             Headers headers=exchange.getResponseHeaders();
             headers.set("X-Content-Type-Options","nosniff");headers.set("X-Frame-Options","DENY");
@@ -312,6 +353,41 @@ public final class ConsoleServer implements AutoCloseable {
             } else if (cookieAuth && !sessionView && sessions.permissionRefreshRequired(cookieId, principal)
                     && nodes.browserPermissionRolloutReady()) {
                 error(exchange, 409, "SESSION_REFRESH_REQUIRED");
+                return;
+            }
+            if ((standaloneAuthorization || routedInbox != null) && path.equals("/api/notifications/read") && method.equals("POST")) {
+                var actor = tasks.currentPrincipal(principal);
+                if (!cookieAuth || workspaceWrites == null || !actor.administers() && !canUseDelegatedWrites(actor))
+                    throw new SecurityException("FORBIDDEN");
+                var keys = body(exchange, 8192).path("keys");
+                json(exchange, 200, Map.of("seen", routedInbox == null ? workspaceWrites.markRead(actor, keys) : routedInbox.markRead(actor, keys)));
+                return;
+            }
+            if (path.equals("/api/realtime") && method.equals("GET")) {
+                boolean socket = "websocket".equalsIgnoreCase(singleHeader(exchange,"Upgrade"));
+                if (!cookieAuth || browser == null || !(socket ? sessionOrigin(exchange,origin)
+                        : BrowserSessions.csrf(browser, singleHeader(exchange,"X-CSRF-Token")))) {
+                    error(exchange,403,"CSRF_REJECTED"); return;
+                }
+                if (!streams.tryAcquire()) { error(exchange,429,"REALTIME_BUSY"); return; }
+                try {
+                    finishAudit(200,null);
+                    String credential = cookieId;
+                    if (socket) {
+                        upgrade(exchange.raw, credential, principal, browser);
+                    } else {
+                        headers.set("Content-Type","text/event-stream; charset=utf-8");
+                        headers.set("X-Accel-Buffering","no");
+                        exchange.sendResponseHeaders(200,0);
+                        exchange.raw.dispatch(Thread::startVirtualThread, (Runnable) () -> {
+                            try (exchange) { stream(exchange.getResponseBody(), null, credential, principal); }
+                            finally { streams.release(); }
+                        });
+                    }
+                    streaming = true;
+                } finally {
+                    if (!streaming) streams.release();
+                }
                 return;
             }
             if (!accountRoute(principal, path, method)) {
@@ -1603,8 +1679,155 @@ public final class ConsoleServer implements AutoCloseable {
         }
         catch(com.fasterxml.jackson.core.JsonProcessingException e){error(exchange,400,"CONFIG_INVALID");}
         catch(Exception e){error(exchange,500,TaskService.safeCode(e));}
-        finally{auditScope.remove();exchange.close();}
+        finally{auditScope.remove();if(!streaming)exchange.close();}
     }
+    private static final class Subscription extends AbstractReceiveListener {
+        final CompletableFuture<Boolean> authorized = new CompletableFuture<>();
+        final BrowserSessions.Session session;
+        final WebSocketChannel channel;
+        volatile boolean tasks;
+        Subscription(WebSocketChannel channel, BrowserSessions.Session session) {
+            this.channel = channel;
+            this.session = session;
+        }
+        @Override protected long getMaxTextBufferSize() { return 256; }
+        @Override protected long getMaxBinaryBufferSize() { return 1; }
+        @Override protected void onFullTextMessage(WebSocketChannel channel, BufferedTextMessage message) throws IOException {
+            String value = message.getData();
+            if (!authorized.isDone()) {
+                authorized.complete(session != null && BrowserSessions.csrf(session, value));
+            } else if ("tasks".equals(value) || "alerts".equals(value)) {
+                tasks = "tasks".equals(value);
+            } else channel.close();
+        }
+    }
+
+    private void upgrade(HttpServerExchange raw, String credential, AccessControl.Principal actor, BrowserSessions.Session browser) throws Exception {
+        WebSocketConnectionCallback callback = (handshake, channel) -> {
+            var subscription = new Subscription(channel, browser);
+            channel.getReceiveSetter().set(subscription);
+            channel.resumeReceives();
+            Thread.startVirtualThread(() -> {
+                try (channel) {
+                    if (subscription.authorized.orTimeout(5,TimeUnit.SECONDS).exceptionally(f -> false).join())
+                        stream(null, subscription, credential, actor);
+                } catch (IOException ignored) {
+                    // Peer disconnected.
+                } finally { streams.release(); }
+            });
+        };
+        new WebSocketProtocolHandshakeHandler(callback).handleRequest(raw);
+        if (raw.getStatusCode() != 101) streams.release();
+    }
+
+    private void stream(OutputStream output, Subscription socket, String credential, AccessControl.Principal actor) {
+        try {
+            boolean subscribed = false;
+            boolean inbox = (standaloneAuthorization || routedInbox != null) && workspaceWrites != null && (actor.administers() || canUseDelegatedWrites(actor));
+            long revision = -1, expiry = Long.MAX_VALUE;
+            List<WorkspaceWrites.Notice> previous = null;
+            Set<String> previousReads = null;
+            Map<String, TaskService.ConsoleTask> versions = null;
+            List<String> faults = null;
+            Map<String, String> nodeStates = null;
+            boolean unavailableInbox = false;
+            List<ManagedFiles.CertificateAlert> certificates = null;
+            int tick = 0;
+            while (!closed.get() && (socket == null || socket.channel.isOpen())) {
+                var session = sessions.find(credential);
+                var current = session == null ? null : tasks.browserSessionPrincipal(actor.id, actor.browserSecurityRevision);
+                if (current == null || !Objects.equals(actor.authorizationRevision, current.authorizationRevision)
+                        || sessions.permissionRefreshRequired(credential, current)
+                        || session.oidcSession != null && tick >= 15) {
+                    sendEvent(output, socket, Map.of("reauth",true));
+                    return;
+                }
+                var event = new LinkedHashMap<String,Object>();
+                if (tick == 0) event.put("ready",true);
+                if (current.administers() && managedFiles != null && tick % 6 == 0) {
+                    var warnings = managedFiles.certificateAlerts(java.time.Instant.now());
+                    if (!warnings.equals(certificates)) event.put("certificates", warnings);
+                    certificates = warnings;
+                }
+                Map<String, TaskService.ConsoleTask> next = tasks.nodeAllowed(current) ? tasks.consoleSnapshot() : Map.of();
+                if (!standaloneAuthorization && (current.readsNodes() || current.readsTasks())) {
+                    next = new HashMap<>(next);
+                    var states = nodes.consoleNodes(current, next);
+                    if (!states.equals(nodeStates)) {
+                        event.put("offline", states.keySet().stream().filter(id -> !"HEALTHY".equals(states.get(id))).toList());
+                        event.put("nodes", true);
+                        nodeStates = states;
+                    }
+                }
+                if (current.readsTasks()) {
+                    boolean requested = socket == null || socket.tasks;
+                    if (requested && !subscribed) event.put("tasks",true);
+                    subscribed = requested;
+                    if (versions != next && !next.equals(versions)) {
+                        if (subscribed && versions != null && changed(versions, next, current)) event.put("tasks",true);
+                        var active = next.entrySet().stream().filter(e -> e.getValue().failed() && current.task(e.getKey()))
+                                .map(Map.Entry::getKey).sorted().limit(100).toList();
+                        if (!active.equals(faults)) event.put("faults", active);
+                        faults = active;
+                    }
+                    versions = next;
+                }
+                long signal = !inbox ? -1 : routedInbox == null ? workspaceWrites.inboxRevision() : routedInbox.revision(current);
+                if (inbox && (revision != signal || System.currentTimeMillis() >= expiry)) {
+                    revision = signal;
+                    List<WorkspaceWrites.Notice> items;
+                    try {
+                        items = routedInbox == null ? workspaceWrites.notifications(current) : routedInbox.notifications(current);
+                    } catch (Exception unavailable) {
+                        expiry = System.currentTimeMillis() + 12000;
+                        unavailableInbox = true;
+                        event.put("inboxUnavailable", true);
+                        sendEvent(output, socket, event);
+                        Thread.sleep(2000);
+                        tick++;
+                        continue;
+                    }
+                    expiry = items.stream().filter(n -> n.state() == WorkspaceWrites.State.PROPOSED
+                            || n.state() == WorkspaceWrites.State.APPROVED)
+                            .mapToLong(n -> java.time.Instant.parse(n.expiresAt()).toEpochMilli()).min().orElse(Long.MAX_VALUE);
+                    var seen = routedInbox == null ? workspaceWrites.readNotices(current, items) : routedInbox.seen(current, items);
+                    if (unavailableInbox || !items.equals(previous) || !seen.equals(previousReads)) {
+                        unavailableInbox = false;
+                        event.put("inbox", items);
+                        event.put("seen", seen);
+                    }
+                    previousReads = seen;
+                    previous = items;
+                }
+                if (!event.isEmpty() || tick % 6 == 0) sendEvent(output, socket,event);
+                Thread.sleep(2000);
+                tick++;
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException disconnected) {
+            // Closing a tab or changing networks terminates the response.
+        } catch (Exception unavailable) {
+            // Reconnect with fresh credentials and a new directory snapshot.
+            if (!closed.get()) System.getLogger(ConsoleServer.class.getName()).log(System.Logger.Level.WARNING,
+                    "Realtime snapshot unavailable: " + unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private static boolean changed(Map<String, TaskService.ConsoleTask> before, Map<String, TaskService.ConsoleTask> after, AccessControl.Principal actor) {
+        for (var id : before.keySet()) if (actor.task(id) && !Objects.equals(before.get(id), after.get(id))) return true;
+        return after.keySet().stream().anyMatch(id -> actor.task(id) && !before.containsKey(id));
+    }
+
+    private static void sendEvent(OutputStream output, Subscription socket, Map<String,Object> event) throws IOException {
+        if (socket != null) {
+            WebSockets.sendTextBlocking(Model.JSON.writeValueAsString(event),socket.channel);
+            return;
+        }
+        output.write(("data: " + Model.JSON.writeValueAsString(event) + "\n\n").getBytes(StandardCharsets.UTF_8));
+        output.flush();
+    }
+
     private void accessSetup(HttpExchange exchange, String path, String method) throws Exception {
         boolean setup = path.equals("/api/setup");
         boolean managed = tasks.ratisManagedAccess();
@@ -1704,6 +1927,8 @@ public final class ConsoleServer implements AutoCloseable {
 
     private Map<String, Object> consoleIdentity(Map<String, Object> identity, AccessControl.Principal actor) {
         identity.putAll(actor.view());
+        identity.put("realtime", true);
+        identity.put("webSocket", true);
         identity.put("nodeId", tasks.nodeId());
         identity.put("nodeRole", tasks.nodeRole());
         identity.put("taskControlScope", control.localOnly() ? "LOCAL" : "GLOBAL");
@@ -3081,6 +3306,8 @@ public final class ConsoleServer implements AutoCloseable {
         if ("/api/session/revocation".equals(path))
             return method.equals("POST") ? "POST_SESSION_REVOCATION" : "GET_SESSION_REVOCATION";
         if ("/api/session/settings".equals(path)) return method.equals("PUT") ? "PUT_SESSION_POLICY" : "GET_SESSION_POLICY";
+        if ("/api/notifications/read".equals(path)) return "NOTIFICATION_READ";
+        if ("/api/realtime".equals(path)) return "SESSION";
         if ("/api/session/activity".equals(path)) return "POST_SESSION_ACTIVITY";
         if (path.equals("/api/query-connections")) return "GET_GRANTED_QUERY_CONNECTIONS";
         if (path.equals("/api/connection-status")) return "GET_GRANTED_CONNECTION_STATUS";
@@ -3204,7 +3431,7 @@ public final class ConsoleServer implements AutoCloseable {
         byte[] bytes=Model.JSON.writeValueAsBytes(value);e.getResponseHeaders().set("Content-Type","application/json; charset=utf-8");
         e.sendResponseHeaders(status,bytes.length);e.getResponseBody().write(bytes);
     }
-    @Override public void close(){if(closed.compareAndSet(false,true)){server.stop(1);executor.shutdownNow();if(global!=null)global.close();nodes.close();if(sessions!=null)sessions.close();if(connectionQuery!=null)connectionQuery.close();if(connections!=null)connections.close();if(connectionExplorer!=null)connectionExplorer.close();if(connectionMetrics!=null)connectionMetrics.close();}}
+    @Override public void close(){if(closed.compareAndSet(false,true)){server.stop();executor.shutdownNow();if(global!=null)global.close();nodes.close();if(sessions!=null)sessions.close();if(connectionQuery!=null)connectionQuery.close();if(connections!=null)connections.close();if(connectionExplorer!=null)connectionExplorer.close();if(connectionMetrics!=null)connectionMetrics.close();}}
     private void connectorLogo(HttpExchange exchange, io.github.rivomesh.cdc.MessageConnectors.Logo logo) throws IOException {
         var body = logo.bytes();
         var headers = exchange.getResponseHeaders();

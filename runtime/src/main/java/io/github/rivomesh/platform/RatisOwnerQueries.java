@@ -81,6 +81,8 @@ final class RatisOwnerQueries implements AutoCloseable {
     private final Supplier<ControlStore.Lease> lease;
     private final Semaphore waitSlot = new Semaphore(1);
     private final Semaphore connectionWaitSlot = new Semaphore(1);
+    // Background inbox refreshes must never occupy the interactive connection slot.
+    private final Semaphore noticeWaitSlot = new Semaphore(1, true);
     private final ConnectionProbe connectionProbe;
     private final ConnectionBrowse connectionBrowse;
     private final DraftPreflight draftPreflight;
@@ -260,7 +262,11 @@ final class RatisOwnerQueries implements AutoCloseable {
         request.connectionProbeExecutor = reviewExecutor(request, target);
         request.validate();
         var scope = request.connectionProbeExecutor;
-        if (!connectionWaitSlot.tryAcquire()) throw new TaskService.Conflict(nodeReviewCapacity(request));
+        boolean notices = request.kind == TaskRequest.Kind.WORKSPACE_WRITE
+                && request.workspaceWrite.kind() == WorkspaceWriteRequest.Kind.NOTICES;
+        var slot = notices ? noticeWaitSlot : connectionWaitSlot;
+        if (!(notices ? slot.tryAcquire(4, TimeUnit.SECONDS) : slot.tryAcquire()))
+            throw new TaskService.Conflict(nodeReviewCapacity(request));
         try {
             if (queuedMillis == 0 && target.equals(lease.get().nodeId)) {
                 return executeNodeReview(request, principal, System.currentTimeMillis() + CONNECTION_PROBE_TIMEOUT_MILLIS);
@@ -271,7 +277,7 @@ final class RatisOwnerQueries implements AutoCloseable {
             requireReviewRegistration(request, scope);
             return verifyNodeReviewResult(request, result);
         } finally {
-            connectionWaitSlot.release();
+            slot.release();
         }
     }
 

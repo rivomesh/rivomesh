@@ -1222,14 +1222,52 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         check("c", intents, submit_update | {"expectedProfileRevision": profile["profileRevision"]},
               actor=reviewer, status=403)
         assert intent["executor"] == "b"
+
+        def browser_actor(token):
+            session, headers = check("c", "/api/session", {}, actor=token)
+            return {"Cookie": headers["Set-Cookie"].split(";", 1)[0], "X-CSRF-Token": session["csrfToken"]}
+
+        approval_browser, writer_browser = browser_actor(reviewer), browser_actor(writer)
+
+        def live(node, actor):
+            query = Request(f"http://127.0.0.1:{controllers[node]}/api/realtime",
+                            headers={**actor, "Origin": origin})
+            with opener.open(query, timeout=30) as response:
+                frame = json.loads(response.readline().decode().removeprefix("data: "))
+                assert frame.get("ready") and "inbox" in frame, list(frame)
+                for notice in frame["inbox"]:
+                    assert set(notice) <= {"id", "connectionId", "state", "proposedAt", "expiresAt", "proposer"}
+                return frame
+
+        key = intent["id"] + "@PROPOSED"
+        pending = live("c", approval_browser)
+        assert [n["id"] for n in pending["inbox"]].count(intent["id"]) == 1
+        check("a", "/api/notifications/read", {"keys": [key]}, actor=approval_browser)
+        assert key in live("c", approval_browser)["seen"] and key not in live("a", writer_browser)["seen"]
         assert propose("cluster-original", "cluster-written", "c", request_id="cluster_proposal_first")["id"] == intent["id"]
         assert propose("cluster-original", "mismatched-body", "c", request_id="cluster_proposal_first", status=409)["code"] == "REQUEST_ID_REUSED"
         assert [row["id"] for row in check("c", intents, actor=writer)[0]["intents"]] == [intent["id"]]
         check("c", intents + "/" + intent["id"], actor=wrong_node, status=403)
         decide(intent, "APPROVE", wrong_node, "c", status=403)
         decide(intent, "APPROVE", writer, "a", status=403)
-        approved = decide(intent, "APPROVE", reviewer, "c")
-        assert approved["state"] == "APPROVED"
+        query = Request(f"http://127.0.0.1:{controllers['a']}/api/realtime",
+                        headers={**writer_browser, "Origin": origin})
+        with opener.open(query, timeout=30) as feed:
+            assert json.loads(feed.readline().decode().removeprefix("data: "))["ready"]
+            approved = decide(intent, "APPROVE", reviewer, "c")
+            assert approved["state"] == "APPROVED"
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                line = feed.readline()
+                assert line, "approval stream closed"
+                if not line.startswith(b"data: "):
+                    continue
+                event = json.loads(line[6:])
+                if any(n["id"] == intent["id"] and n["state"] == "APPROVED" for n in event.get("inbox", [])):
+                    break
+            else:
+                raise AssertionError("remote approval did not reach open stream")
+        assert not any(n["id"] == intent["id"] for n in live("c", approval_browser)["inbox"])
         decide(approved, "EXECUTE", reviewer, "c", status=403)
 
         stop("b")
@@ -1239,6 +1277,7 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         start("b")
         ready("b")
         assert check("c", intents + "/" + intent["id"], actor=writer)[0] == approved
+        assert [n["id"] for n in live("c", writer_browser)["inbox"]].count(intent["id"]) == 1
         committed = decide(approved, "EXECUTE", writer, "a")
         assert committed["state"] == "COMMITTED"
         decide(approved, "EXECUTE", writer, "c", status=409)

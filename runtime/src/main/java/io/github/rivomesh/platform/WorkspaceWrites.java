@@ -159,6 +159,94 @@ final class WorkspaceWrites {
     record Page(List<IntentView> intents, String next) {}
 
     private final WorkspaceWriteStore store;
+    record Notice(String id, String connectionId, String proposer, State state, String proposedAt, String expiresAt) {}
+    record Reads(Set<String> keys) {}
+
+    private static String readKey(AccessControl.Principal actor) {
+        return "reads-" + AccountDirectory.hash(actor.id);
+    }
+
+    synchronized Set<String> readNotices(AccessControl.Principal actor, List<Notice> items) throws IOException {
+        if (items.isEmpty()) return Set.of();
+        return visibleReads(store.read(readKey(actor), Reads.class), items);
+    }
+
+    static Set<String> visibleReads(Reads saved, List<Notice> items) {
+        if (saved == null) return Set.of();
+        var result = new HashSet<String>();
+        for (var item : items) {
+            var key = item.id() + "@" + item.state();
+            if (saved.keys().contains(key)) result.add(key);
+        }
+        return result;
+    }
+
+    synchronized Set<String> markRead(AccessControl.Principal actor, JsonNode input) throws IOException {
+        var items = notifications(actor);
+        var previous = readNotices(actor, items);
+        var seen = mergeReads(previous, input, items);
+        if (!seen.equals(previous)) {
+            store.put(readKey(actor), new Reads(seen));
+            inboxRevision++;
+        }
+        return seen;
+    }
+
+    static Set<String> mergeReads(Set<String> previous, JsonNode input, List<Notice> items) {
+        if (!input.isArray() || input.isEmpty() || input.size() > 100) throw invalid();
+        var allowed = new HashSet<String>();
+        for (var item : items) allowed.add(item.id() + "@" + item.state());
+        var seen = new HashSet<>(previous);
+        for (var value : input) {
+            if (!value.isTextual() || !allowed.contains(value.textValue())) throw invalid();
+            seen.add(value.textValue());
+        }
+        return seen;
+    }
+
+    private Map<String, Notice> inbox;
+    private volatile long inboxRevision;
+    long inboxRevision() { return inboxRevision; }
+
+    private Notice notice(Intent intent) {
+        return new Notice(intent.id(), intent.connectionId(), intent.proposer().id(), state(intent),
+                intent.proposedAt(), intent.expiresAt());
+    }
+
+    private synchronized void remember(Intent intent) {
+        if (intent.direct() || intent.operation().ddl()) return;
+        if (inbox != null) inbox.put(intent.id(), notice(intent));
+        inboxRevision++;
+    }
+
+    List<Notice> notifications(AccessControl.Principal actor) throws IOException {
+        return notifications(actor, null);
+    }
+
+    synchronized List<Notice> notifications(AccessControl.Principal actor, String connection) throws IOException {
+        if (!actor.node(executor)) return List.of();
+        if (inbox == null) {
+            var loaded = new HashMap<String, Notice>();
+            for (var key : store.list("intent-", "intent-")) {
+                var item = store.read(key, Intent.class);
+                if (item != null && !item.direct() && !item.operation().ddl()) loaded.put(item.id(), notice(item));
+            }
+            inbox = loaded;
+        }
+        var now = clock.instant();
+        return inbox.values().stream().filter(item -> connection == null || connection.equals(item.connectionId()))
+            .filter(item -> actor.id.equals(item.proposer())
+                ? canWriteSql(actor, item.connectionId(), WORKSPACE_WRITE_SUBMIT) && item.state() != State.PROPOSED
+                : item.state() == State.PROPOSED && canWriteSql(actor, item.connectionId(), WORKSPACE_WRITE_APPROVE))
+            .map(item -> (item.state() == State.PROPOSED || item.state() == State.APPROVED)
+                    && !Instant.parse(item.expiresAt()).isAfter(now)
+                    ? new Notice(item.id(), item.connectionId(), item.proposer(), State.EXPIRED, item.proposedAt(), item.expiresAt())
+                    : item)
+            .filter(item -> item.state() != State.EXPIRED || actor.id.equals(item.proposer()))
+            .sorted(java.util.Comparator.comparing((Notice n) -> Instant.parse(n.proposedAt())).reversed()
+                    .thenComparing(Notice::id))
+            .limit(100).toList();
+    }
     private final String executor;
     private final ConnectionRegistry connections;
     private final CredentialGuard credentialGuard;
@@ -616,6 +704,7 @@ final class WorkspaceWrites {
                 // A restart that sees an admitted write without a terminal receipt must never submit it a second time.
                 store.put(intentKey(connectionId, id), started);
                 executing.add(id);
+                remember(started);
             }
             try {
                 long began = System.nanoTime();
@@ -630,6 +719,10 @@ final class WorkspaceWrites {
             } finally {
                 synchronized (this) {
                     executing.remove(id);
+                    if (inbox != null && inbox.containsKey(id) && inbox.get(id).state() == State.EXECUTING) {
+                        inbox = null;
+                        inboxRevision++;
+                    }
                 }
             }
         } finally {
@@ -730,6 +823,7 @@ final class WorkspaceWrites {
                 table == null || intent.operation().ddl() ? null : intent.changes().size(), actor.displayName());
         var pending = intent.withAudit(event);
         store.put(key, pending);
+        remember(pending);
         return publishAudit(key, pending);
     }
 

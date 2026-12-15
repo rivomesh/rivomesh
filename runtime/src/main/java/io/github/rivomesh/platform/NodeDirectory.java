@@ -417,6 +417,52 @@ final class NodeDirectory implements AutoCloseable {
             throw new TaskService.Conflict("WORKSPACE_WRITE_ROUTING_DISABLED");
     }
 
+    private record LiveNode(String state, List<ControlStore.Task> tasks) {}
+    private volatile Map<String, LiveNode> liveNodes = Map.of();
+    private long nextSample = System.nanoTime();
+
+    // Share a single directory scan across streams. Never hold the heartbeat lock during I/O.
+    private final Object sampleLock = new Object();
+    Map<String, String> consoleNodes(AccessControl.Principal actor, Map<String, TaskService.ConsoleTask> visible) throws Exception {
+        synchronized (sampleLock) {
+            if (System.nanoTime() - nextSample >= 0) {
+                var snapshot = new TreeMap<String, LiveNode>();
+                String cursor = "";
+                do {
+                    var page = store.page(cursor, 50);
+                    for (var item : (List<?>) page.get("nodes")) {
+                        var row = (Map<?, ?>) item;
+                        var tasks = new ArrayList<ControlStore.Task>();
+                        if (row.get("tasks") instanceof List<?> entries)
+                            for (var entry : entries) if (entry instanceof ControlStore.Task task) tasks.add(task);
+                        snapshot.put((String) row.get("id"), new LiveNode((String) row.get("state"), tasks));
+                    }
+                    cursor = (String) page.get("next");
+                } while (cursor != null && !cursor.isEmpty());
+                liveNodes = snapshot;
+                nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+            }
+        }
+        var states = new TreeMap<String, String>();
+        liveNodes.forEach((id, row) -> {
+            if (actor.readsNode(id)) states.put(id, row.state);
+            if (!actor.readsTasks() || !actor.node(id) || node.id.equals(id)) return;
+            for (var task : row.tasks) if (actor.task(task.id)) {
+                boolean failed = "ERROR".equals(task.workerState) || "CRASH_LOOP".equals(task.workerState)
+                        || "START_BLOCKED".equals(task.workerState);
+                visible.put(task.id, new TaskService.ConsoleTask(failed,
+                        Arrays.asList(id, row.state, task.revision, task.desired, task.workerState)));
+            }
+        });
+        return states;
+    }
+
+    RatisInbox inbox(ConnectionRegistry connections) {
+        if (!workspaceWriteRouting()) return null;
+        var cipher = new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "inbox");
+        return new RatisInbox(this, connections, ((RatisNodeDirectory) store).controlStore(), cipher, tasks);
+    }
+
     RatisWorkspaceWriteRoutes.Owner workspaceWriteOwner(String connection) throws IOException {
         requireRatisIdentity();
         return workspaceWriteRoutes.owner(connection);
