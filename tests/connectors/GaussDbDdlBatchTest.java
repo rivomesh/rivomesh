@@ -247,6 +247,34 @@ final class GaussDbDdlBatchTest {
                 () -> GaussDbDdlBatch.historicalTransitions(changes,List.of(before))).getMessage());
     }
 
+    @Test void pairsSevenNativeFramesWithoutLosingTheCommentOrChangingThePriorShape() throws Exception {
+        var sql = List.of(
+                "CREATE   INDEX  idx_code ON app.provider USING ubtree (code) WITH (storage_type=USTORE)",
+                "DROP INDEX app.uk_code RESTRICT",
+                "CREATE INDEX idx_model ON app.model (code)",
+                "ALTER TABLE  app.model DROP CONSTRAINT  uk_model ",
+                "CREATE INDEX idx_route ON app.route (code)",
+                "ALTER TABLE app.route DROP CONSTRAINT uk_route",
+                "COMMENT ON COLUMN app.provider.code IS 'it''s changed'");
+        var history = List.of(schema("provider"),schema("model"),schema("route"));
+        history.forEach(table -> addVarchar(table,"code",100));
+        var commit = GaussDbDdlBatch.firstDdl(frames(sql),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of(),history);
+        assertEquals(3,changes.size());
+        var provider = changes.stream().filter(c -> c.table().equals("provider")).findFirst().orElseThrow();
+        assertEquals(GaussDbDdlBatch.ActionKind.INDEX_REPLACE,provider.action().kind());
+        assertEquals("uk_code",provider.action().replacement());
+        assertEquals("it's changed",provider.comment());
+        assertNull(GaussDbDdlBatch.targetIndex(provider).renameTo());
+        for (var member : GaussDbDdlBatch.historicalTransitions(changes,history)) {
+            assertTrue(member.before().indexes.isEmpty());
+            assertFalse(member.after().indexes.getFirst().unique);
+            assertEquals(member.before().version+1,member.after().version);
+        }
+        var foreign = GaussDbDdlBatch.firstDdl(frames(List.of(sql.getFirst(),"DROP INDEX other.uk_code")),0x10,20);
+        assertThrows(IllegalStateException.class,() -> GaussDbDdlBatch.historicalChanges(foreign,Map.of(),history));
+    }
+
     @Test void plansTrackedIndexLifecycleFromTheRetainedTableVersions() throws Exception {
         var table = schema("orders");
         addVarchar(table,"code",100);

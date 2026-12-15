@@ -46,6 +46,7 @@ final class DecodedDdlTarget {
         var indexAction = GaussDbDdlBatch.targetIndex(change);
         if (indexAction != null) {
             var indexed = participant.review(before,after,indexAction,original,sequence,applying,completed);
+            if (change.pairedIndex()) return reviewPair(c,before,change,indexed,completed,approved);
             return new Cut(indexed.path("relation").asText(),indexed.path("nativeCutSha256").asText(),null,null,
                     null,null,null,null,indexed);
         }
@@ -165,21 +166,45 @@ final class DecodedDdlTarget {
         };
     }
 
+    private Cut reviewPair(Connection c,TableSchema table,GaussDbDdlBatch.Change change,JsonNode indexed,
+                           boolean completed,Cut approved) throws SQLException {
+        String conflict = "GAUSSDB_DDL_TARGET_CUT_CHANGED";
+        var ddl = sink.nativeSchemaChanges();
+        var relation = sink.maintenanceRelation(table);
+        String former = change.action().replacement();
+        ddl.requireUniqueConstraintRemoved(c,relation,former,change.column(),"GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED");
+        JsonNode old = null;
+        String identity = null;
+        if (change.action().kind()==GaussDbDdlBatch.ActionKind.INDEX_REPLACE) {
+            old = uniqueProjection(table,former,change.column());
+            if (!"DOWNGRADE_UNIQUE".equals(old.path("action").asText())) throw new IllegalStateException(conflict);
+            identity = sink.verifyReviewedIndex(c,table,old,!completed);
+        }
+        String comment = change.comment()==null ? null : ddl.comment(c,relation,change.column(),conflict);
+        if (completed && !Objects.equals(change.comment(),comment)) throw new IllegalStateException(conflict);
+        String evidence = completed ? approved.actionBeforeHash() : Codec.sha256(Codec.encode(Arrays.asList(identity,comment)));
+        return new Cut(indexed.path("relation").asText(),indexed.path("nativeCutSha256").asText(),old,
+                null,null,null,null,evidence,indexed);
+    }
+
     private JsonNode reviewGaussDdlIndex(Connection c, TableSchema before, TableSchema after,
                                                      GaussDbDdlBatch.Change change,
                                                      boolean completed) throws SQLException {
         sink.nativeSchemaChanges().requireUniqueConstraintRemoved(c, sink.maintenanceRelation(before), change.formerConstraint(),
                 change.baseColumn(), "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED");
-        var indexModel = Codec.decode(Codec.encode(after),TableSchema.class);
-        var newIndex = new TableSchema.Index();
-        newIndex.name=change.index();
-        newIndex.columns.add(change.column());
-        newIndex.unique=true;
-        indexModel.indexes.add(newIndex);
-        JsonNode projection = sink.schemaIndexes(indexModel)
-                .getLast();
+        JsonNode projection = uniqueProjection(after,change.index(),change.column());
         sink.verifyReviewedIndex(c, before, projection, completed);
         return projection;
+    }
+
+    private JsonNode uniqueProjection(TableSchema after,String name,String column) {
+        var indexModel = Codec.decode(Codec.encode(after),TableSchema.class);
+        var newIndex = new TableSchema.Index();
+        newIndex.name=name;
+        newIndex.columns.add(column);
+        newIndex.unique=true;
+        indexModel.indexes.add(newIndex);
+        return sink.schemaIndexes(indexModel).getLast();
     }
 
     private void verifyGaussDdlColumn(Connection c, TableSchema after,
@@ -216,6 +241,14 @@ final class DecodedDdlTarget {
         sink.verifySchemaDependencies(c,before);
         if (destination.indexAction()!=null) {
             participant.apply(before,after,GaussDbDdlBatch.targetIndex(change),destination.indexAction());
+            if (change.pairedIndex()) {
+                var ddl = sink.nativeSchemaChanges();
+                var target = sink.maintenanceRelation(before);
+                if (destination.index()!=null)
+                    ddl.alter(c,target,Alteration.INDEX_DROP,destination.index().path("targetName").asText(),null);
+                if (change.comment()!=null) ddl.alter(c,target,Alteration.COMMENT,change.column(),change.comment());
+                reviewPair(c,before,change,destination.indexAction(),true,destination);
+            }
             return;
         }
         var lifecycle = GaussDbDdlBatch.targetLifecycle(change);

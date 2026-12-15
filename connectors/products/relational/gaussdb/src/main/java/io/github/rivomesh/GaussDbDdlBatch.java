@@ -108,19 +108,24 @@ public final class GaussDbDdlBatch {
         public boolean constantAddition() { return defaultInteger != null; }
         public boolean varcharTypeChange() { return width > 0 && baseColumn == null && !nullableAddition(); }
         public boolean columnRemoval() { return Boolean.TRUE.equals(dropColumn); }
+        public boolean pairedIndex() {
+            return action!=null && (action.kind()==ActionKind.INDEX_REPLACE || action.kind()==ActionKind.INDEX_AFTER_CONSTRAINT);
+        }
         Change withComment(String value) {
             return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action);
         }
     }
     public enum ActionKind { COLUMN_RENAME, COLUMN_COMMENT, COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL,
         TABLE_COMMENT, TABLE_TRUNCATE, TABLE_RENAME, TABLE_DROP,
-        INDEX_CREATE, INDEX_DROP, INDEX_RENAME, INDEX_REBUILD }
+        INDEX_CREATE, INDEX_DROP, INDEX_RENAME, INDEX_REBUILD, INDEX_REPLACE, INDEX_AFTER_CONSTRAINT }
     public record Action(ActionKind kind, String name, String replacement, List<String> columns, boolean unique) {}
 
     public static JdbcTargetSchemaChanges.IndexChange targetIndex(Change change) {
         if (change.action() == null) return null;
         var action = change.action();
         return switch (action.kind()) {
+            case INDEX_REPLACE, INDEX_AFTER_CONSTRAINT -> new JdbcTargetSchemaChanges.IndexChange(
+                    action.name(),action.columns(),false,false,null);
             case INDEX_CREATE, INDEX_DROP, INDEX_RENAME -> new JdbcTargetSchemaChanges.IndexChange(action.name(),
                     action.columns(), action.unique(), action.kind() == ActionKind.INDEX_DROP, action.replacement());
             default -> null;
@@ -272,7 +277,7 @@ public final class GaussDbDdlBatch {
                         && !table.identityKey.contains(column.name),"COLUMN_NULLABILITY_UNSUPPORTED");
                 column.nullable = action.kind()==ActionKind.COLUMN_DROP_NOT_NULL;
             }
-            case INDEX_CREATE -> {
+            case INDEX_CREATE, INDEX_REPLACE, INDEX_AFTER_CONSTRAINT -> {
                 require(table.indexes.stream().noneMatch(index -> action.name().equals(index.name)), "CATALOG_CHANGED");
                 action.columns().forEach(table::column);
                 var index = new TableSchema.Index();
@@ -378,13 +383,43 @@ public final class GaussDbDdlBatch {
         return historicalChanges(commit,tables,List.of());
     }
 
+    // Adjacency only identifies a candidate. The replay ledger must attest the old index before planning.
+    private static Change pairIndex(Change create,String statement,List<TableSchema> history) {
+        var index = MODIFY_INDEX.matcher(statement);
+        var constraint = DROP.matcher(statement);
+        String old;
+        ActionKind kind;
+        if (index.matches() && index.group(1).matches("(?i)DROP\\s+INDEX") && index.group(4)==null
+                && create.schema().equals(unquote(index.group(2)))) {
+            old = unquote(index.group(3));
+            kind = ActionKind.INDEX_REPLACE;
+        } else if (constraint.matches() && create.schema().equals(constraint.group(1))
+                && create.table().equals(constraint.group(2))) {
+            old = constraint.group(3);
+            kind = ActionKind.INDEX_AFTER_CONSTRAINT;
+        } else return null;
+        var next = create.action();
+        if (old.equals(next.name()) || history.stream().anyMatch(t -> create.schema().equals(t.database)
+                && t.indexes.stream().anyMatch(i -> old.equals(i.name)))) return null;
+        return action(create.schema(),create.table(),next.columns().getFirst(),null,kind,next.name(),old,next.columns(),false);
+    }
+
     static List<Change> historicalChanges(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> tables,
                                            List<TableSchema> history) throws Exception {
         if (commit.mixed() || commit.frames().isEmpty() || commit.frames().size()>MAX_BATCH_STATEMENTS) return List.of();
         var changes = new TreeMap<String,Change>();
+        Change pendingIndex = null;
         for (var frame : commit.frames()) {
             String statement = Codec.JSON.readTree(frame.data()).path("TDDL").asText();
             if (statement.length() > 8192) return List.of();
+            if (pendingIndex != null) {
+                var paired = pairIndex(pendingIndex,statement,history);
+                pendingIndex = null;
+                if (paired != null) {
+                    changes.put(paired.schema()+"."+paired.table(),paired);
+                    continue;
+                }
+            }
             var simple = simpleAction(statement,history);
             if (simple == null && (ADD.matcher(statement).matches() || ADD_SCALAR.matcher(statement).matches()))
                 simple = parseNullableAddition(statement);
@@ -392,6 +427,8 @@ public final class GaussDbDdlBatch {
                 if (!ordinaryIdentifier(simple.schema(),simple.table(),simple.column()==null ? simple.table() : simple.column()))
                     return List.of();
                 if (excludedTable(tables,simple.schema(),simple.table())) continue;
+                if (simple.action()!=null && simple.action().kind()==ActionKind.INDEX_CREATE
+                        && !simple.action().unique() && simple.action().columns().size()==1) pendingIndex = simple;
                 if (changes.putIfAbsent(simple.schema()+"."+simple.table(),simple) != null) return List.of();
                 continue;
             }
@@ -453,7 +490,7 @@ public final class GaussDbDdlBatch {
                         ActionKind.COLUMN_COMMENT,null,null,List.of(),false));
                 continue;
             }
-            if ((!change.constantAddition() && !change.varcharTypeChange() && !change.nullableAddition())
+            if ((!change.constantAddition() && !change.pairedIndex() && !change.varcharTypeChange() && !change.nullableAddition())
                     || change.comment()!=null || value==null || !change.column().equals(comment.group(3))) return List.of();
             changes.put(table,change.withComment(value));
         }

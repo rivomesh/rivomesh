@@ -185,6 +185,8 @@ public final class JdbcGaussDdlReplay {
                 require(!participant.alreadyApplied(member.before(),member.after()),"TARGET_CUT_CHANGED");
                 var destination = new DecodedDdlTarget(participant).review(remote,member.before(),member.after(),snapshot,sequence,
                         false,false,member.change(),null,null);
+                if (member.change().action()!=null && member.change().action().kind()==GaussDbDdlBatch.ActionKind.INDEX_REPLACE)
+                    requirePriorIndex(journal,config.pipelineId(),generation,failureGeneration,target.id(),member,destination);
                 require(relations.add(destination.relation()),"TARGET_SCOPE_INVALID");
                 plans.add(new ColumnPlan(member.change(),hash(member.before()),hash(member.after()),snapshot.snapshotId,destination));
             }
@@ -194,6 +196,35 @@ public final class JdbcGaussDdlReplay {
                 failureGeneration,sequence,null,cursor(checkpoint),cursor(batch.position()),batch.transactionDigest(),
                 hash(checkpoint),hash(batch.position()),null,null,null,null,Map.of(),List.copyOf(plans));
         return new Intent(request,plan,null,null,batch.position(),automatic,batch.columns());
+    }
+
+    private static void requirePriorIndex(Session journal,String pipeline,String generation,long failure,String target,
+                                          GaussDbDdlBatch.ColumnChange member,DecodedDdlTarget.Cut destination) throws Exception {
+        int matches = 0;
+        try (var query = journal.connection().prepareStatement("SELECT error_generation FROM "+journal.table(LEDGER)
+                +" WHERE pipeline_id=? AND applied=TRUE AND error_generation<?")) {
+            query.setString(1,pipeline);
+            query.setLong(2,failure);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    var previous = stored(journal,pipeline,rows.getLong(1));
+                    if (previous==null || !previous.applied()) continue;
+                    var intent = previous.intent();
+                    var plan = intent.plan();
+                    var old = plan.change();
+                    if (!generation.equals(plan.generation()) || old==null
+                            || !member.change().action().replacement().equals(old.index())
+                            || !member.change().schema().equals(old.schema())) continue;
+                    var cut = plan.destinations().get(target);
+                    require(member.change().table().equals(old.table()) && member.change().column().equals(old.column())
+                            && member.before().id.equals(intent.after().id) && member.before().version>=intent.after().version
+                            && cut!=null && destination.relation().equals(cut.relation())
+                            && destination.index().equals(cut.index()),"INDEX_NOT_TRACKED");
+                    matches++;
+                }
+            }
+        }
+        require(matches==1,"INDEX_NOT_TRACKED");
     }
 
     private static Map<String,Object> finish(Session journal, Task config,
