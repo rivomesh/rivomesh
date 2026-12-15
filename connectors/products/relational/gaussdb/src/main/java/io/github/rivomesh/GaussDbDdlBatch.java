@@ -69,7 +69,7 @@ public final class GaussDbDdlBatch {
             + "\\s+(?:SET\\s+DEFAULT\\s+([+-]?[0-9]{1,19})|DROP\\s+DEFAULT)");
     private static final String VARCHAR = "(?:pg_catalog\\s*\\.\\s*)?(?:\"varchar\"|varchar|character\\s+varying)";
     private static final String WIDTH = "\\s*\\(\\s*([1-9][0-9]{0,3})\\s*\\)";
-    private static final Pattern ALTER_VARCHAR = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
+    static final Pattern ALTER_VARCHAR = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
             + "\\s+(?:SET\\s+DATA\\s+)?TYPE\\s+" + VARCHAR + WIDTH
             + "(?:\\s+USING(?:\\s+" + ID + "|\\s*\\(\\s*" + ID + "\\s*\\)"
             + "(?:\\s*::\\s*" + VARCHAR + WIDTH + ")?))?");
@@ -84,12 +84,22 @@ public final class GaussDbDdlBatch {
                          Long defaultInteger,
                          @JsonInclude(JsonInclude.Include.NON_NULL) ColumnDefault columnDefault,
                          @JsonInclude(JsonInclude.Include.NON_NULL) Boolean dropColumn,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) Action action) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Action action,
+                         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Widen> additionalWidths) {
+        public Change {
+            additionalWidths = additionalWidths == null ? List.of() : List.copyOf(additionalWidths);
+        }
+        public List<Widen> widenings() {
+            var result = new ArrayList<Widen>();
+            result.add(new Widen(column,width,comment));
+            result.addAll(additionalWidths);
+            return result;
+        }
         public Change(String schema, String table, String baseColumn, String column, int width,
                       String index, String formerConstraint, String comment, String nullableType,
                       Long defaultInteger, ColumnDefault columnDefault, Boolean dropColumn) {
             this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,
-                    columnDefault,dropColumn,null);
+                    columnDefault,dropColumn,null,null);
         }
         public Change(String schema, String table, String baseColumn, String column, int width,
                       String index, String formerConstraint, String comment, String nullableType,
@@ -112,9 +122,10 @@ public final class GaussDbDdlBatch {
             return action!=null && (action.kind()==ActionKind.INDEX_REPLACE || action.kind()==ActionKind.INDEX_AFTER_CONSTRAINT);
         }
         Change withComment(String value) {
-            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action);
+            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action,additionalWidths);
         }
     }
+    public record Widen(String column, int width, String comment) {}
     public enum ActionKind { COLUMN_RENAME, COLUMN_COMMENT, COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL,
         TABLE_COMMENT, TABLE_TRUNCATE, TABLE_RENAME, TABLE_DROP,
         INDEX_CREATE, INDEX_DROP, INDEX_RENAME, INDEX_REBUILD, INDEX_REPLACE, INDEX_AFTER_CONSTRAINT }
@@ -151,7 +162,7 @@ public final class GaussDbDdlBatch {
     private static Change action(String schema, String table, String column, String comment, ActionKind kind,
                                  String name, String replacement, List<String> columns, boolean unique) {
         return new Change(schema,table,null,column,0,null,null,comment,null,null,null,null,
-                new Action(kind,name,replacement,columns,unique));
+                new Action(kind,name,replacement,columns,unique),null);
     }
     public record ColumnDefault(@JsonInclude(JsonInclude.Include.NON_NULL) String integerValue) {
         public ColumnDefault {
@@ -242,7 +253,9 @@ public final class GaussDbDdlBatch {
                         "TABLE_RENAME_SCOPE_CONFLICT");
             if (change.action() != null) applyAction(after,change);
             else if (change.columnDefault() != null) verifyIntegerDefault(before,change);
-            else if (change.varcharTypeChange()) setVarcharWidth(after,change);
+            else if (change.varcharTypeChange()) {
+                for (var widening : change.widenings()) setVarcharWidth(after,widening);
+            }
             else if (change.columnRemoval()) removeColumn(after,change.column());
             else if (change.nullableAddition()) appendNullableColumn(after,change);
             else appendConstantColumn(after,change);
@@ -367,7 +380,7 @@ public final class GaussDbDdlBatch {
         }, "DEFAULT_TYPE_UNSUPPORTED");
     }
 
-    private static void setVarcharWidth(TableSchema after, Change change) {
+    private static void setVarcharWidth(TableSchema after, Widen change) {
         var column = after.columns.stream().filter(candidate -> candidate.name.equals(change.column()))
                 .findFirst().orElseThrow(() -> rejected("CATALOG_CHANGED"));
         require(column.type == TableSchema.Type.STRING && column.generationKind == null
@@ -460,7 +473,17 @@ public final class GaussDbDdlBatch {
                 if (width > 4000 || usingColumn != null && !column.equals(usingColumn)
                         || castWidth != null && !varchar.group(4).equals(castWidth)) return List.of();
                 var change = new Change(varchar.group(1),varchar.group(2),null,varchar.group(3),width,null,null,null,null);
-                if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
+                String key = change.schema()+"."+change.table();
+                var first = changes.putIfAbsent(key,change);
+                if (first != null) {
+                    // One schema version and one target receipt per relation in this transaction.
+                    if (!first.varcharTypeChange() || first.widenings().stream().anyMatch(w -> w.column().equals(column)))
+                        return List.of();
+                    var more = new ArrayList<>(first.additionalWidths());
+                    more.add(new Widen(column,width,null));
+                    changes.put(key,new Change(first.schema(),first.table(),null,first.column(),first.width(),
+                            null,null,first.comment(),null,null,null,null,null,more));
+                }
                 continue;
             }
             var drop = DROP_COLUMN.matcher(statement);

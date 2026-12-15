@@ -49,6 +49,7 @@ public final class GaussWorkerDiagnostics implements WorkerDiagnosticProvider {
                 copyText(example,item,"format","TDDL|JDDL");
                 copyText(example,item,"operation","[A-Z_]{1,16}");
                 copyText(example,item,"kind","[A-Z_]{1,20}");
+                copyText(example,item,"shape","T[1-8][.]C[1-8] VARCHAR[(][1-9][0-9]{0,3}[)]");
             }
         }
     }

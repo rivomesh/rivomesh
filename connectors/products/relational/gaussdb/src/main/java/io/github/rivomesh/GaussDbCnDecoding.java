@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.SourceDiagnostic;
 import io.github.rivomesh.cdc.SourceColumnFailure;
 
 import java.io.IOException;
@@ -13,8 +14,12 @@ import java.util.regex.Pattern;
 
 /** Frames the coordinator's ordered, unbatched JSON stream. */
 final class GaussDbCnDecoding {
-    private static final Pattern BEGIN = Pattern.compile("BEGIN CSN: ([1-9][0-9]{0,19}) first_lsn: [0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}");
-    private static final Pattern COMMIT = Pattern.compile("COMMIT XID: ([1-9][0-9]{0,19})");
+    private static final Pattern BEGIN = Pattern.compile("BEGIN[ \\t]+CSN:[ \\t]*([1-9][0-9]{0,19})[ \\t]+first_lsn:[ \\t]*[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}");
+    private static final Pattern COMMIT = Pattern.compile("COMMIT[ \\t]+XID:[ \\t]*([1-9][0-9]{0,19})");
+    private static final String LSN = "[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}";
+    private static final Pattern HEARTBEAT = Pattern.compile("HeartBeat: latest_decode_lsn: " + LSN
+            + ", latest_flush_lsn: " + LSN + ", latest_decoded_wal_time: "
+            + "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?[+-][0-9]{2}(?::[0-9]{2})?");
     private static final int MAX_FRAME_BYTES = 4 * 1024 * 1024;
     private static final int MAX_TRANSACTION_BYTES = 32 * 1024 * 1024;
     private static final Set<String> QUOTED = Set.of("text", "varchar", "character varying", "json", "jsonb",
@@ -78,6 +83,28 @@ final class GaussDbCnDecoding {
         return candidate;
     }
 
+    static final class BoundaryFailure extends IllegalStateException implements SourceDiagnostic.Evidence {
+        private final java.util.Map<String, String> fields;
+
+        BoundaryFailure(String boundary, int size, long wirePosition, long currentCsn) {
+            super("GAUSSDB_CDC_TRANSACTION_INVALID");
+            String kind;
+            if (boundary.startsWith("BEGIN")) kind = "INVALID_BEGIN";
+            else if (boundary.startsWith("COMMIT"))
+                kind = COMMIT.matcher(boundary).matches() ? "ORPHAN_COMMIT" : "INVALID_COMMIT";
+            else if (boundary.startsWith("{") || boundary.startsWith("[")) kind = "ORPHAN_JSON";
+            else if (boundary.startsWith("h") || boundary.startsWith("HeartBeat")) kind = "HEARTBEAT_CANDIDATE";
+            else kind = "UNKNOWN";
+            fields = java.util.Map.of("kind", kind, "bytes", Integer.toString(size),
+                    "wirePosition", Long.toUnsignedString(wirePosition),
+                    "currentCsn", Long.toUnsignedString(currentCsn));
+        }
+
+        @Override public String contextKey() { return "gaussCnFrame"; }
+        @Override public Object contextValue() { return fields; }
+        @Override public String failureCode() { return getMessage(); }
+    }
+
     Commit accept(ByteBuffer bytes, long wirePosition) throws IOException {
         int size = bytes.remaining();
         if (size == 0 || size > MAX_FRAME_BYTES) throw invalid("GAUSSDB_CDC_FRAME_INVALID");
@@ -89,7 +116,11 @@ final class GaussDbCnDecoding {
         } catch (CharacterCodingException error) {
             throw new IOException("GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8", error);
         }
-        var begin = BEGIN.matcher(data);
+        // Only normalize framing whitespace. Never trim or split the row payload.
+        String boundary = data.strip();
+        // Text control frames carry no commit and must never move the durable CSN.
+        if (HEARTBEAT.matcher(boundary).matches()) return null;
+        var begin = BEGIN.matcher(boundary);
         if (begin.matches()) {
             long next = csn(begin.group(1));
             if (currentCsn != 0 || Long.compareUnsigned(next, lastCsn) <= 0)
@@ -97,8 +128,11 @@ final class GaussDbCnDecoding {
             currentCsn = next;
             return null;
         }
-        if (currentCsn == 0) throw invalid("GAUSSDB_CDC_TRANSACTION_INVALID");
-        var commit = COMMIT.matcher(data);
+        var commit = COMMIT.matcher(boundary);
+        if (currentCsn == 0 || boundary.startsWith("HeartBeat") || boundary.startsWith("BEGIN") ||
+                (boundary.startsWith("COMMIT") && !commit.matches())) {
+            throw new BoundaryFailure(boundary, size, wirePosition, currentCsn);
+        }
         if (commit.matches()) {
             if (wirePosition != currentCsn) throw invalid("GAUSSDB_CDC_COMMIT_CSN_MISMATCH");
             String xid = commit.group(1);

@@ -226,9 +226,13 @@ final class DecodedDdlTarget {
 
     private String gaussDdlVarcharEvidence(Connection c, TableSchema table, GaussDbDdlBatch.Change change,
                                            boolean completed) throws SQLException {
-        long width = table.columns.get(table.column(change.column())).length;
-        return sink.nativeSchemaChanges().varcharEvidence(c, sink.maintenanceRelation(table), change.column(), width,
-                completed ? change.comment() : null, "GAUSSDB_DDL_TARGET_CUT_CHANGED");
+        var evidence = new java.util.ArrayList<String>();
+        for (var column : change.widenings()) {
+            long width = table.columns.get(table.column(column.column())).length;
+            evidence.add(sink.nativeSchemaChanges().varcharEvidence(c, sink.maintenanceRelation(table), column.column(), width,
+                    completed ? column.comment() : null, "GAUSSDB_DDL_TARGET_CUT_CHANGED"));
+        }
+        return evidence.size()==1 ? evidence.getFirst() : Codec.sha256(Codec.encode(evidence));
     }
 
     String gaussDdlDropEvidence(Connection c, TableSchema table, String column) throws SQLException {
@@ -267,10 +271,13 @@ final class DecodedDdlTarget {
             return;
         }
         if (change.varcharTypeChange()) {
-            var previous = before.columns.get(before.column(change.column()));
-            var updated = after.columns.get(after.column(change.column()));
-            changes.widenColumn(c, relation, change.column(),
-                    previous.length < updated.length ? sink.type(updated) : null, change.comment());
+            for (var widening : change.widenings()) {
+                String name = widening.column();
+                var previous = before.columns.get(before.column(name));
+                var updated = after.columns.get(after.column(name));
+                changes.widenColumn(c, relation, name,
+                        previous.length < updated.length ? sink.type(updated) : null, widening.comment());
+            }
             gaussDdlVarcharEvidence(c,after,change,true);
             sink.validateShape(c,after);
             sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");

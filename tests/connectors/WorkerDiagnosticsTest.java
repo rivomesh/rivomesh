@@ -15,6 +15,40 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkerDiagnosticsTest {
+    @Test void exportsJdbcChainAndSuppressedErrorsWithoutMessages() throws Exception {
+        Path log = directory.resolve("batch.log");
+        var batch = new java.sql.BatchUpdateException("private-row","23000",1,new int[0]);
+        var next = new java.sql.SQLException("private-value","23502",7);
+        batch.setNextException(next);
+        batch.addSuppressed(new java.net.SocketTimeoutException("private-host"));
+        next.initCause(batch);
+        WorkerDiagnostics.recordFailure(log,"TARGET_PAUSED","SQL_23000_1","target-1",batch);
+        var context = WorkerDiagnostics.failureContexts(log,java.util.Set.of("target-1")).getFirst();
+        assertEquals(3,context.path("causes").size());
+        assertEquals("CONSTRAINT",context.at("/causes/1/category").asText());
+        assertEquals("TIMEOUT",context.at("/causes/2/category").asText());
+        var exported = WorkerDiagnostics.bundleEvents(log,java.util.Set.of("target-1"));
+        assertTrue(exported.toString().contains("23502"));
+        assertFalse(exported.toString().contains("private"));
+        assertEquals("JDBC_NEXT",context.at("/causes/1/relation").asText());
+        assertEquals("23502",context.at("/causes/1/sqlState").asText());
+        assertEquals("SUPPRESSED",context.at("/causes/2/relation").asText());
+        assertFalse(context.toString().contains("private"));
+    }
+
+    @Test void exportsOnlySafeCoordinatorFrameMetadata() throws Exception {
+        Path log = directory.resolve("gauss-frame.log");
+        WorkerDiagnostics.observeFailure(log, """
+                {"at":"2026-12-07T02:12:14Z","phase":"SOURCE_DECODE","code":"GAUSSDB_CDC_TRANSACTION_INVALID",
+                 "gaussCnFrame":{"kind":"ORPHAN_JSON","bytes":"128","wirePosition":"31107058778",
+                 "currentCsn":"0","payload":"secret"}}
+                """);
+        var context = WorkerDiagnostics.failureContexts(log, java.util.Set.of()).getFirst();
+        assertEquals("ORPHAN_JSON", context.path("gaussCnFrame").path("kind").textValue());
+        assertEquals(4, context.path("gaussCnFrame").size());
+        assertFalse(context.toString().contains("secret"));
+    }
+
     @Test void controlHistoryBoundsTransitionsAndNeverExportsExceptionText() {
         var history = new WorkerDiagnostics.ControlEvents();
         for (long epoch=1;epoch<=30;epoch++) history.record("HEARTBEAT",null,epoch);

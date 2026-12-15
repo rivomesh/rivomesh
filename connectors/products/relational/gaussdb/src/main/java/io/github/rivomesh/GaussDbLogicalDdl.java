@@ -21,7 +21,10 @@ final class GaussDbLogicalDdl {
         VIEW, MATERIALIZED_VIEW, PACKAGE, SCHEMA, COLUMN, DATABASE, TYPE, OTHER
     }
 
-    record Statement(Format format, Operation operation, Kind kind) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Statement(Format format, Operation operation, Kind kind, String shape) {
+        Statement(Format format, Operation operation, Kind kind) { this(format,operation,kind,null); }
+    }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Observation(String commitLsn, String commitCsn, String transactionDigest, int statements, boolean mixed,
                        List<Statement> examples) {}
@@ -101,9 +104,24 @@ final class GaussDbLogicalDdl {
 
     private static Observation observe(GaussDbSqlDecoding.DdlCommit commit, String lsn, String csn) {
         var examples = new ArrayList<Statement>();
+        var tables = new java.util.HashMap<String,Integer>();
+        var columns = new java.util.HashMap<String,Integer>();
         for (var frame : commit.frames().stream().limit(8).toList()) {
             try {
-                var command = identify(Codec.JSON.readTree(frame.data()));
+                var decoded = Codec.JSON.readTree(frame.data());
+                var command = identify(decoded);
+                String ddl = decoded.path("TDDL").asText();
+                if (command != null && ddl.length() <= 8192) {
+                    var width = GaussDbDdlBatch.ALTER_VARCHAR.matcher(ddl);
+                    if (width.matches()) {
+                        // Per-observation ordinals reveal repeated relations without exporting identifiers.
+                        String key = width.group(1)+"."+width.group(2);
+                        int table = tables.computeIfAbsent(key,k -> tables.size()+1);
+                        int column = columns.computeIfAbsent(key+"."+width.group(3),k -> columns.size()+1);
+                        command = new Statement(command.format(),command.operation(),command.kind(),
+                                "T"+table+".C"+column+" VARCHAR("+width.group(4)+")");
+                    }
+                }
                 if (command != null) examples.add(command);
             } catch (IOException invalid) {
                 // The reader already rejects a malformed envelope; omit a detail if it cannot be described.

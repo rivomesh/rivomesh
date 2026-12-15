@@ -7,7 +7,7 @@ function appendGaussDdlObservation(parent,ddl,{text,t}){
   ddl.mixed?t('gaussDdlMixed'):null].filter(Boolean).join(' · ')));
  if(!ddl.examples?.length)return;
  const statements=text('ul');
- for(const item of ddl.examples)statements.append(text('li',item.format+' · '+item.operation+' '+item.kind));
+ for(const item of ddl.examples)statements.append(text('li',item.format+' · '+item.operation+' '+item.kind+(item.shape?' · '+item.shape:'')));
  parent.append(statements);
 }
 function recoveryDetails({text,t,explain}){
@@ -664,6 +664,10 @@ views.GAUSSDB={
   if(item.gaussDnReplicationAccess){
    const {node,port}=item.gaussDnReplicationAccess;
    details.append(text('p',[t('gaussDnReplicationEndpoint'),[node,port].filter(Boolean).join(':')].filter(Boolean).join(' · ')));
+  }
+  if(item.gaussCnFrame){
+   const {kind,bytes,wirePosition,currentCsn}=item.gaussCnFrame;
+   details.append(text('p',[kind,bytes+' B','wirePosition='+wirePosition,'CSN='+currentCsn].join(' · ')));
   }
   if(item.gaussCnSnapshot)appendGaussSnapshot(details,item.gaussCnSnapshot);
   if(Number.isSafeInteger(item.gaussSlotQueryTimeoutSeconds))

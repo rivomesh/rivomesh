@@ -401,9 +401,17 @@ final class WorkerDiagnostics {
         if (productEvidence != null) productEvidence.copy(input, context);
         var causes = context.putArray("causes");
         for (var source : input.path("causes")) {
-            if (causes.size() >= 4) break;
+            if (causes.size() >= 6) break;
             var cause = causes.addObject();
+            int parent = source.path("parent").asInt(-1);
+            if (parent >= 0 && parent < causes.size()-1) {
+                copyText(source,cause,"relation","CAUSE|JDBC_NEXT|SUPPRESSED");
+                if (cause.has("relation")) cause.put("parent",parent);
+            }
             copyText(source,cause,"type","[A-Za-z0-9_.$]{1,160}");
+            String category = source.path("category").asText();
+            for (var value : FailureDiagnostics.Category.values())
+                if (value.name().equals(category)) cause.put("category",category);
             copyText(source,cause,"sqlState","[A-Z0-9]{5}");
             if (source.path("vendorCode").isInt()) cause.put("vendorCode",source.get("vendorCode").intValue());
             var frames = cause.putArray("frames");

@@ -219,6 +219,28 @@ final class GaussDbDdlBatchTest {
         assertTrue(GaussDbDdlBatch.historicalChanges(expression,Map.of()).isEmpty());
     }
 
+    @Test void widensTwoDistinctColumnsInOneRelationVersion() throws Exception {
+        String sql = "ALTER TABLE app.orders ALTER COLUMN code SET DATA TYPE pg_catalog.\"varchar\"(1500) USING (code)::character varying(1500)";
+        var commit = GaussDbDdlBatch.firstDdl(frames(List.of(sql,sql.replace("code","remark"))),0x10,20);
+        var evidence = GaussDbLogicalDdl.observe(commit);
+        assertEquals("T1.C1 VARCHAR(1500)",evidence.examples().getFirst().shape());
+        assertEquals("T1.C2 VARCHAR(1500)",evidence.examples().getLast().shape());
+        assertFalse(Codec.encode(evidence).contains("remark"));
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of());
+        assertEquals(1,changes.size());
+        assertEquals(changes.getFirst(),Codec.decode(Codec.encode(changes.getFirst()),GaussDbDdlBatch.Change.class));
+        var before = schema("orders");
+        addVarchar(before,"code",50);
+        addVarchar(before,"remark",100);
+        var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(before)).getFirst().after();
+        assertEquals(before.version+1,after.version);
+        assertEquals(1500,after.columns.get(after.column("code")).length);
+        assertEquals(1500,after.columns.get(after.column("remark")).length);
+        assertEquals(100,before.columns.getLast().length);
+        var duplicate = GaussDbDdlBatch.firstDdl(frames(List.of(sql,sql)),0x10,20);
+        assertTrue(GaussDbDdlBatch.historicalChanges(duplicate,Map.of()).isEmpty());
+    }
+
     @Test void widensVarcharWithItsColumnCommentAndIgnoresOnlyExcludedTableComments() throws Exception {
         String widen = "ALTER TABLE app.orders ALTER COLUMN code SET DATA TYPE pg_catalog.\"varchar\"(100) "
                 + "USING (code)::character varying(100)";

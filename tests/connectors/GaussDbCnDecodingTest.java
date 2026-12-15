@@ -13,6 +13,47 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GaussDbCnDecodingTest {
+    @Test void textHeartbeatIsNotATransactionOrAnAcknowledgement() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        String heartbeat = "HeartBeat: latest_decode_lsn: 123/0, latest_flush_lsn: 123/ABCDEF12, "
+                + "latest_decoded_wal_time: 2026-12-15 16:10:00.12345+08";
+        assertNull(decoder.accept(frame(heartbeat), 1000));
+        decoder.accept(frame("BEGIN CSN: 3 first_lsn: 0/1"), 1);
+        assertNull(decoder.accept(frame(heartbeat), 1001));
+        assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> decoder.accept(frame(heartbeat+" extra"), 1002));
+        assertEquals(3,decoder.accept(frame("COMMIT XID: 2"),3).csn());
+    }
+
+    @Test void acceptsPaddedBoundariesWithoutChangingRowsOrCommitChecks() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        assertNull(decoder.accept(frame(" \tBEGIN  CSN:\t31107058778  first_lsn: 908/6A7DB0D8\r\n"), 12));
+        assertNull(decoder.accept(frame(insert("orders", "'  unchanged  '")), 13));
+        var commit = decoder.accept(frame("\tCOMMIT  XID:  15504\n"), 31107058778L);
+        assertEquals(31107058778L, commit.csn());
+        assertEquals("  unchanged  ", commit.changes().getFirst().columns().getFirst().value());
+    }
+
+    @Test void rejectsUnframedDataWithoutExportingItsContents() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        for (var entry : Map.of("BEGIN CSN: 1 first_lsn: 0/1\nsecret", "INVALID_BEGIN",
+                "COMMIT XID: 2", "ORPHAN_COMMIT", insert("orders", "'secret'"), "ORPHAN_JSON",
+                "hsecret", "HEARTBEAT_CANDIDATE", "secret", "UNKNOWN").entrySet()) {
+            var failure = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                    () -> decoder.accept(frame(entry.getKey()), -1L));
+            assertEquals("GAUSSDB_CDC_TRANSACTION_INVALID", failure.getMessage());
+            var context = FailureDiagnostics.context("SOURCE_DECODE", failure.failureCode(), null, failure);
+            assertEquals(Map.of("kind", entry.getValue(), "currentCsn", "0",
+                    "wirePosition", "18446744073709551615", "bytes", "" + frame(entry.getKey()).remaining()),
+                    context.sourceDiagnostics().get("gaussCnFrame"));
+        }
+        decoder.accept(frame("BEGIN CSN: 3 first_lsn: 0/1"), 1);
+        var failure = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> decoder.accept(frame("COMMIT XID: 2 secret"), 3));
+        assertTrue(failure.contextValue().toString().contains("INVALID_COMMIT"));
+        assertEquals(3, decoder.accept(frame("COMMIT XID: 2"), 3).csn());
+    }
+
     @Test void selectsTheHighestUnsignedConfirmedCsnOnlyFromCompleteIdlePrimarySlots() {
         var left = new GaussDbCnSlots.PrimarySlot("dn1", "9223372036854775810", false, "1/11", false);
         var right = new GaussDbCnSlots.PrimarySlot("dn2", "9223372036854775811", false, "2/11", true);
@@ -172,7 +213,7 @@ class GaussDbCnDecodingTest {
         assertEquals(2,evidence.statements());
         assertTrue(evidence.mixed());
         assertEquals(List.of(
-                new GaussDbLogicalDdl.Statement(GaussDbLogicalDdl.Format.TDDL,GaussDbLogicalDdl.Operation.ALTER,GaussDbLogicalDdl.Kind.TABLE),
+                new GaussDbLogicalDdl.Statement(GaussDbLogicalDdl.Format.TDDL,GaussDbLogicalDdl.Operation.ALTER,GaussDbLogicalDdl.Kind.TABLE,"T1.C1 VARCHAR(100)"),
                 new GaussDbLogicalDdl.Statement(GaussDbLogicalDdl.Format.JDDL,GaussDbLogicalDdl.Operation.COMMENT,GaussDbLogicalDdl.Kind.COLUMN)),
                 evidence.examples());
         assertTrue(evidence.transactionDigest().matches("[a-f0-9]{64}"));

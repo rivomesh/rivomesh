@@ -61,6 +61,15 @@
     "GAUSSDB_SQL_DECODING"
   ],
   "evidence": {
+    "GAUSSDB_CDC_TRANSACTION_INVALID": {
+      "key": "gaussCnFrame",
+      "fields": {
+        "kind": "INVALID_BEGIN|INVALID_COMMIT|ORPHAN_COMMIT|ORPHAN_JSON|HEARTBEAT_CANDIDATE|UNKNOWN",
+        "bytes": "[1-9][0-9]{0,6}",
+        "wirePosition": "[0-9]{1,20}",
+        "currentCsn": "[0-9]{1,20}"
+      }
+    },
     "GAUSSDB_CDC_SNAPSHOT_BEFORE_SLOT": {
       "key": "gaussCnSnapshot",
       "fields": {

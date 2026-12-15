@@ -2255,8 +2255,8 @@ function diagnosticFailureContexts(contexts,sourceType){
   sourceRecoveryViews[sourceType]?.diagnostic?.(details,item,{text,t,explain});
   const sqlStates=[...new Set((item.causes||[]).map(cause=>cause.sqlState).filter(Boolean))];
   if(sqlStates.length)details.append(text('p',sqlStates.map(state=>'SQLSTATE '+state).join(' · '),'diagnostics-probe-result'));
-  const frames=(item.causes||[]).flatMap(cause=>[
-   [cause.type,cause.sqlState?'SQLSTATE '+cause.sqlState:null,cause.vendorCode!==undefined?'#'+cause.vendorCode:null].filter(Boolean).join(' · '),
+  const frames=(item.causes||[]).flatMap((cause,i)=>[
+   ['['+i+']',cause.relation?cause.relation+' ['+cause.parent+']':null,cause.category,cause.type,cause.sqlState?'SQLSTATE '+cause.sqlState:null,cause.vendorCode!==undefined?'#'+cause.vendorCode:null].filter(Boolean).join(' · '),
    ...(cause.frames||[]).map(frame=>[frame.type,frame.method].filter(Boolean).join('.')+(frame.line>0?':'+frame.line:''))
   ]).filter(Boolean);
   if(frames.length){
