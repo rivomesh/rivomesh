@@ -4723,6 +4723,9 @@ public final class TaskService implements AutoCloseable {
         return entry.config;
     }
 
+    // Heartbeats must not wait on the task service monitor or write raw exception messages.
+    final WorkerDiagnostics.ControlEvents controlEvents = new WorkerDiagnostics.ControlEvents();
+
     synchronized Map<String,Object> nodeDiagnostics(TaskRequest request, AccessControl.Principal supplied) throws IOException {
         ensureOpen();
         request.validate();
@@ -4739,6 +4742,8 @@ public final class TaskService implements AutoCloseable {
         } else {
             result=WorkerDiagnostics.nodePage(logDirectory,request.cursor,request.limit,request.diagnosticTaskId,
                     request.diagnosticSince,actor::task);
+            if (request.diagnosticTaskId==null && request.diagnosticSince==null && request.cursor.isEmpty())
+                result.put("controlEvents",controlEvents.snapshot());
         }
         result.put("nodeId",node);
         result.put("coverage","NODE_LOCAL");

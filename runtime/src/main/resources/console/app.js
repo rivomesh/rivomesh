@@ -1064,6 +1064,10 @@ function renderNodeOverview(standalone,ratis){
  }
  const collected=text('p','','subtle nodes-collected');
  collected.append(t('nodesRefreshed')+' · ',nodeTime(nodePage.observedAt,true));
+ if(!standalone&&can('ACCOUNT_ADMIN')){
+  const button=text('button',t('clusterLogs'),'quiet');button.type='button';
+  button.onclick=openClusterDiagnostics;line.append(button);
+ }
  root.replaceChildren(line,collected);
  const help=standalone?'nodesStandaloneHelp':nodePage.ratisTaskCommands?'ratisNodeCommands':globalTasks()?'globalNodesHelp':'nodesHelp';
  $('nodes-help').textContent=t(help);
@@ -2266,6 +2270,7 @@ function diagnosticFailureContexts(contexts,sourceType){
 }
 
 Object.assign(messages.zh,{
+ clusterLogs:'集群诊断',clusterLogsHelp:'每个可访问节点最多显示最近 25 条任务事件和本次进程的 25 条心跳、投票成员状态变化。下载前请核对节点和任务标识，分享给 AI 前请按需脱敏。',clusterLogsMore:'更多记录请查看节点日志',clusterLogsStatus:'仅节点状态',
  nodeDiagnostics:'节点日志',diagnosticsTaskId:'任务 ID',diagnosticsDownloadHistory:'导出筛选后的日志',
  diagnosticsPrune:'清理历史日志',diagnosticsPruneDays:'保留天数',
  diagnosticsPruneHelp:'仅删除早于所选保留期限且已轮转的诊断日志段。运行中的日志、同步断点和安全审计会保留。',
@@ -2276,6 +2281,7 @@ Object.assign(messages.zh,{
  DIAGNOSTICS_PAGE_INVALID:'诊断筛选条件或保留期限无效。'
 });
 Object.assign(messages.en,{
+ clusterLogs:'Cluster diagnostics',clusterLogsHelp:'Up to 25 recent task events and 25 heartbeat or voter transitions since process start per accessible node. Review node and task identifiers and redact as needed before sharing with AI.',clusterLogsMore:'See node logs for older events',clusterLogsStatus:'Node status only',
  nodeDiagnostics:'Node logs',diagnosticsTaskId:'Task ID',diagnosticsDownloadHistory:'Export filtered logs',
  diagnosticsPrune:'Clean up logs',diagnosticsPruneDays:'Days to retain',
  diagnosticsPruneHelp:'Remove rotated diagnostic segments older than this period. Active logs, sync checkpoints, and security audit are retained.',
@@ -2345,6 +2351,75 @@ function diagnosticCleanup(dialog,route,refresh){
   finally{submit.disabled=false;}
  };
  container.append(label,submit,result);return container;
+}
+
+async function openClusterDiagnostics(){
+ closeWorkerDiagnostics();
+ const dialog=text('dialog','','failure-review-dialog worker-diagnostics'),content=text('section');
+ const close=text('button',t('diagnosticsClose')),download=text('button',t('diagnosticsDownload'),'quiet');
+ close.type=download.type='button';close.onclick=closeWorkerDiagnostics;download.disabled=true;
+ dialog.setAttribute('aria-label',t('clusterLogs'));
+ dialog.addEventListener('cancel',event=>{event.preventDefault();closeWorkerDiagnostics();});
+ const actions=text('div');actions.append(download);
+ layoutDialog(dialog,text('h2',t('clusterLogs')),close,[text('p',t('clusterLogsHelp'),'subtle'),content],actions);
+ workerDiagnosticsDialog=dialog;document.body.append(dialog);showManagedDialog(dialog);
+ const report={formatVersion:1,exportedAt:new Date().toISOString(),limitPerNode:25,nodes:[]};
+ const seen=new Set();
+ let cursor='';
+ content.append(text('p',t('pending')));
+ try{
+  do{
+   const page=await api('/nodes?limit=20'+(cursor?'&after='+encodeURIComponent(cursor):''));
+   if(workerDiagnosticsDialog!==dialog)return;
+   if(!cursor){
+    const {clusterId,controlBackend,observedAt,raft,voterConfiguration}=page;
+    Object.assign(report,{clusterId,controlBackend,observedAt});
+    content.replaceChildren(text('p',[clusterId,controlBackend,observedAt].filter(Boolean).join(' · '),'subtle'));
+    if(raft){
+     const {voters,requiredQuorum,transport}=raft;
+     report.raft={voters,requiredQuorum,transport,configurationIndex:voterConfiguration?.index};
+     content.append(text('p',t('nodesVoters')+' '+voters+' · '+t('nodesQuorum')+' '+requiredQuorum+' · '+transport));
+    }
+   }else if(page.clusterId!==report.clusterId)throw new Error(t('DIAGNOSTICS_CURSOR_EXPIRED'));
+   for(const node of page.nodes){
+    const {id,role,state,epoch,lastHeartbeat,version,artifactSha256}=node;
+    if(session?.nodeScope&&!session.nodeScope.includes(id))continue;
+    const row={id,role,state,epoch,lastHeartbeat,version,artifactSha256,coverage:'STATUS_ONLY'};
+    report.nodes.push(row);
+    const section=text('details','','diagnostic-details'),heading=text('summary',[id,role,state,version,lastHeartbeat].filter(Boolean).join(' · '));
+    section.append(heading);content.append(section);
+    if(id!==page.localNodeId&&!(page.ratisNodeMetrics&&state==='HEALTHY')){
+     heading.append(' · '+t('clusterLogsStatus'));continue;
+    }
+    try{
+     const logs=await api('/nodes/'+encodeURIComponent(id)+'/diagnostics?limit=25');
+     if(workerDiagnosticsDialog!==dialog)return;
+     if(logs.nodeId!==id)throw new Error();
+     const list=text('ol','','diagnostic-timeline'),expanded=new Set();
+     for(const item of diagnosticTimeline(logs.events,null,-Infinity,logs.nextCursor,id,{},null))
+      list.append(diagnosticRow(item,expanded));
+     Object.assign(row,{coverage:'RECENT_EVENTS',observedAt:logs.observedAt,events:logs.events,truncated:!!logs.nextCursor});
+     row.controlEvents=logs.controlEvents;
+     heading.append(' · '+row.events.length);
+     for(const event of row.controlEvents||[])
+      section.append(text('p',[event.at,event.phase,event.code,event.epoch].filter(Boolean).join(' · '),event.code==='OK'?'subtle':'callout warning'));
+     section.append(row.events.length?list:text('p',t('diagnosticsEmpty')));
+     if(row.truncated)section.append(text('p',t('clusterLogsMore'),'subtle'));
+    }catch{
+     if(workerDiagnosticsDialog!==dialog)return;
+     row.coverage='UNAVAILABLE';heading.append(' · '+t('DIAGNOSTICS_NODE_UNAVAILABLE'));
+    }
+   }
+   cursor=page.next;
+   if(cursor&&seen.has(cursor))throw new Error(t('DIAGNOSTICS_CURSOR_EXPIRED'));
+   seen.add(cursor);
+  }while(cursor);
+ }catch(error){
+  if(workerDiagnosticsDialog!==dialog)return;
+  report.directoryIncomplete=true;content.append(text('p',error.message,'callout warning'));
+ }
+ download.disabled=!report.nodes.length;
+ download.onclick=()=>downloadDiagnosticJson('rivomesh-cluster-diagnostics.json',report);
 }
 
 function openNodeDiagnostics(nodeId){

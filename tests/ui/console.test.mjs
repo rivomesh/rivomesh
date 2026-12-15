@@ -7681,6 +7681,42 @@ test('standalone overview shows readable times and preserves expanded technical 
  }finally{ui.dom.window.close();}
 });
 
+test('cluster diagnostics export recent events across pages with partial coverage and no task inventory',async()=>{
+ const ui=setupNodes(),fallback=ui.w.fetch;
+ let blob;
+ ui.w.URL.createObjectURL=value=>{blob=value;return 'blob:cluster';};
+ ui.w.URL.revokeObjectURL=()=>{};
+ ui.w.HTMLAnchorElement.prototype.click=function(){};
+ ui.w.fetch=async(path,options)=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path.startsWith('/api/nodes?')){
+   const next=path.includes('after=');
+   return reply({clusterId:'cluster',mode:'SHARED_REGISTRY',controlBackend:'RATIS',ratisNodeMetrics:true,
+    raft:{voters:3,requiredQuorum:2,transport:'MTLS'},next:next?null:'a',
+    nodes:[{id:next?'b':'a',role:'AGENT',state:'HEALTHY',tasks:[{id:'private-inventory'}]}]});
+  }
+  if(path.startsWith('/api/nodes/a/diagnostics'))return reply({nodeId:'a',nextCursor:'cursor',controlEvents:[{at:'2026-11-27T09:00:00Z',phase:'HEARTBEAT',code:'CONTROL_STORE_UNAVAILABLE'}],
+   events:[{id:'event-id',event:'SNAPSHOT_COMPLETE',at:'2026-11-27T10:00:00Z',taskId:'orders'}]});
+  if(path.startsWith('/api/nodes/b/diagnostics'))throw new Error('private-error');
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('nodes-nav').click();await flush();
+  ui.d.querySelector('#nodes-state button').click();await flush();
+  const dialog=ui.d.querySelector('dialog.worker-diagnostics');
+  assert.match(dialog.textContent,/orders/);
+  dialog.querySelector('.dialog-footer button').click();
+  const raw=await new Promise(resolve=>{const r=new ui.w.FileReader();r.onload=()=>resolve(r.result);r.readAsText(blob);});
+  assert.doesNotMatch(raw,/private-|cursor/);
+  const report=JSON.parse(raw);
+  assert.equal(report.raft.requiredQuorum,2);
+  assert.equal(report.nodes[0].truncated,true);
+  assert.match(dialog.textContent,/CONTROL_STORE_UNAVAILABLE/);
+  assert.equal(report.nodes[0].controlEvents[0].phase,'HEARTBEAT');
+  assert.equal(report.nodes[1].coverage,'UNAVAILABLE');
+ }finally{ui.dom.window.close();}
+});
+
 test('node logs filter by task and keep cleanup scoped to the selected node',async()=>{
  const ui=setupNodes(),fallback=ui.w.fetch,requests=[];
  ui.w.fetch=async(path,options)=>{

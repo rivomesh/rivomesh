@@ -15,6 +15,17 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkerDiagnosticsTest {
+    @Test void controlHistoryBoundsTransitionsAndNeverExportsExceptionText() {
+        var history = new WorkerDiagnostics.ControlEvents();
+        for (long epoch=1;epoch<=30;epoch++) history.record("HEARTBEAT",null,epoch);
+        history.record("VOTER","private-message",null);
+        history.record("VOTER","private-message",null);
+        assertEquals(25,history.snapshot().size());
+        assertEquals("CONTROL_CONFLICT",history.snapshot().getFirst().get("code"));
+        assertEquals("30",history.snapshot().get(1).get("epoch"));
+        assertFalse(history.snapshot().toString().contains("private-message"));
+    }
+
     @TempDir Path directory;
 
     @Test void rateBudgetCapsBurstsAndRefillsAtTheOwner(){

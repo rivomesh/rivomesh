@@ -633,6 +633,27 @@ final class WorkerDiagnostics {
         return directory.resolve("node-diagnostics.jsonl");
     }
 
+    static final class ControlEvents {
+        private final java.util.ArrayDeque<Map<String,String>> events = new java.util.ArrayDeque<>();
+
+        synchronized void record(String phase,String problem,Long epoch) {
+            String code = problem==null ? "OK" : switch (problem) {
+                case "NODE_REGISTRATION_FENCED","NODE_ID_IN_USE","CONTROL_VOTER_NOT_ADMITTED",
+                     "CONTROL_STORE_UNAVAILABLE","CONTROL_VOTER_CHANGE_PENDING",
+                     "CONTROL_VOTER_RECONCILIATION_FAILED" -> problem;
+                default -> "CONTROL_CONFLICT";
+            };
+            var event = Map.of("phase",phase,"code",code,"epoch",java.util.Objects.toString(epoch,""));
+            if (!events.isEmpty() && events.getFirst().entrySet().containsAll(event.entrySet())) return;
+            var row = new java.util.HashMap<>(event);
+            row.put("at",Instant.now().toString());
+            events.addFirst(Map.copyOf(row));
+            if (events.size()>25) events.removeLast();
+        }
+
+        synchronized List<Map<String,String>> snapshot() { return List.copyOf(events); }
+    }
+
     static synchronized Map<String,Object> nodePage(Path directory, String cursor, int limit, String taskId,
                                                      String since, java.util.function.Predicate<String> allowed)
             throws IOException {

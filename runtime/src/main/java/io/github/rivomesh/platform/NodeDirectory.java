@@ -173,6 +173,7 @@ final class NodeDirectory implements AutoCloseable {
     private void beat() {
         if (closed.get() || fenced) return;
         Confirmation previous = confirmation;
+        String priorProblem = problem;
         try {
             if (store instanceof RatisNodeDirectory ratis) ratis.requireVoter();
             tasks.checkAccessAuthority();
@@ -200,6 +201,10 @@ final class NodeDirectory implements AutoCloseable {
                     || !Set.of("NODE_ID_IN_USE", "CONTROL_VOTER_NOT_ADMITTED").contains(problem);
         } catch (Exception unavailable) {
             problem = "CONTROL_STORE_UNAVAILABLE";
+        } finally {
+            if (previous==null || !java.util.Objects.equals(priorProblem,problem)
+                    || confirmation!=null && previous.lease().epoch!=confirmation.lease().epoch)
+                tasks.controlEvents.record("HEARTBEAT",problem,confirmation==null ? null : confirmation.lease().epoch);
         }
     }
 
@@ -243,6 +248,7 @@ final class NodeDirectory implements AutoCloseable {
     }
 
     private void advanceVoters() {
+        String priorProblem = voterProblem;
         try {
             currentLease();
             ((RatisNodeDirectory) store).reconcileMembership();
@@ -253,6 +259,9 @@ final class NodeDirectory implements AutoCloseable {
             voterProblem = "CONTROL_VOTER_CHANGE_PENDING";
         } catch (RuntimeException invalid) {
             voterProblem = "CONTROL_VOTER_RECONCILIATION_FAILED";
+        } finally {
+            if (!java.util.Objects.equals(priorProblem,voterProblem))
+                tasks.controlEvents.record("VOTER",voterProblem,null);
         }
     }
 
@@ -408,15 +417,6 @@ final class NodeDirectory implements AutoCloseable {
         return commands.taskCatalog(cursor, limit, actor);
     }
 
-    boolean workspaceWriteRouting() {
-        return workspaceWriteRoutes != null && ownerQueries != null && config.cluster.ratis.workspaceWriteRouting;
-    }
-
-    void requireUnroutedWorkspaceWrite(String connection) throws IOException {
-        if (workspaceWriteRoutes != null && workspaceWriteOwner(connection) != null)
-            throw new TaskService.Conflict("WORKSPACE_WRITE_ROUTING_DISABLED");
-    }
-
     private record LiveNode(String state, List<ControlStore.Task> tasks) {}
     private volatile Map<String, LiveNode> liveNodes = Map.of();
     private long nextSample = System.nanoTime();
@@ -461,6 +461,15 @@ final class NodeDirectory implements AutoCloseable {
         if (!workspaceWriteRouting()) return null;
         var cipher = new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "inbox");
         return new RatisInbox(this, connections, ((RatisNodeDirectory) store).controlStore(), cipher, tasks);
+    }
+
+    boolean workspaceWriteRouting() {
+        return workspaceWriteRoutes != null && ownerQueries != null && config.cluster.ratis.workspaceWriteRouting;
+    }
+
+    void requireUnroutedWorkspaceWrite(String connection) throws IOException {
+        if (workspaceWriteRoutes != null && workspaceWriteOwner(connection) != null)
+            throw new TaskService.Conflict("WORKSPACE_WRITE_ROUTING_DISABLED");
     }
 
     RatisWorkspaceWriteRoutes.Owner workspaceWriteOwner(String connection) throws IOException {
