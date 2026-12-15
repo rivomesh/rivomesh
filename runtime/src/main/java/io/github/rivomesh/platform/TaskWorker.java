@@ -154,6 +154,11 @@ public interface TaskWorker {
             if (trustFile != null) process.onExit().thenRun(() -> {
                 try { PrivateFiles.delete(trustFile); }
                 catch (IOException cleanup) { trustFile.toFile().deleteOnExit(); }
+                for (String reference : trust.certificates().keySet()) {
+                    Path pem = WorkerJdbcTrust.brokerPath(trustFile, reference);
+                    try { PrivateFiles.delete(pem); }
+                    catch (IOException cleanup) { pem.toFile().deleteOnExit(); }
+                }
             });
             output = new Thread(() -> {
                 try (InputStream in = process.getInputStream()) {

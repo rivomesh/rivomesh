@@ -57,7 +57,7 @@ public final class RabbitOfflineAppend implements PreparedMessageTarget.WriteExc
             throw refused("RABBIT_OFFLINE_BROKER_HOST_REQUIRED");
         deadline=Math.min(callerDeadline,System.nanoTime()+NATIVE_BUDGET_NANOS);
         remainingMillis();
-        audit=new RabbitOfflineOriginReview.Audit(URI.create(target.adminUrl()),auditor,password,deadline);
+        audit=new RabbitOfflineOriginReview.Audit(URI.create(target.adminUrl()),auditor,password,deadline,target.ca());
         try{writer=factory.newConnection(challenge);}
         catch(Exception unavailable){audit.close();throw unavailable;}
         if(!"4.3.8".equals(String.valueOf(writer.getServerProperties().get("version")))){

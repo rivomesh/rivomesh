@@ -7,7 +7,7 @@
       "exactFieldCount": 2, "fields": {"brokerName": {"limit": 128, "required": true}, "adminUrl": {"limit": 4096, "required": true}}},
     "probeCodes": {"CLASSIC_AUTHORIZATION_REJECTED": "CONNECTION_AUTHENTICATION_FAILED"},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "ALWAYS", "missingProfileCode": "CONNECTION_CLASSIC_SOURCE_PROFILE_REQUIRED"},
-    "savedRoleFields": {"source": ["username", "credential", "classic"]},
+    "savedRoleFields": {"source": ["classic"]},
     "targetOperations": {
       "namespaceClaim": {
         "dedicatedPrefix": "classic-publication:"
@@ -60,6 +60,7 @@
       ]
     },
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "adminUrl": "adminUrl",
       "maxMessageBytes": "maxMessageBytes",
       "queuePrefix": "stream",

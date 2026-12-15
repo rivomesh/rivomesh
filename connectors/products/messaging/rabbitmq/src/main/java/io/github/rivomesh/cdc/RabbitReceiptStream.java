@@ -47,7 +47,9 @@ final class RabbitReceiptStream {
         authorization = "Basic " + Base64.getEncoder().encodeToString(
                 (settings.username() + ":" + settings.password()).getBytes(StandardCharsets.UTF_8));
         timeout = Duration.ofMillis(Math.min(5000, settings.requestTimeoutMillis()));
-        http = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(
+        var builder = HttpClient.newBuilder();
+        if (settings.ca() != null) builder.sslContext(io.github.rivomesh.api.BrokerCa.context(settings.ca()));
+        http = builder.connectTimeout(Duration.ofMillis(
                 Math.min(3000, settings.connectTimeoutMillis()))).build();
     }
 

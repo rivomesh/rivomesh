@@ -40,6 +40,10 @@ public final class RedisConnections {
     }
 
     public static Jedis direct(URI uri, String username, String password, int connectMillis, int socketMillis) {
+        return direct(uri, username, password, connectMillis, socketMillis, null);
+    }
+
+    public static Jedis direct(URI uri, String username, String password, int connectMillis, int socketMillis, String ca) {
         String path = uri.getPath();
         int database = path == null || path.isEmpty() ? 0 : Integer.parseInt(path.substring(1));
         var config = DefaultJedisClientConfig.builder().database(database).autoNegotiateProtocol(false)
@@ -50,6 +54,10 @@ public final class RedisConnections {
         var ssl = new SSLParameters();
         ssl.setEndpointIdentificationAlgorithm("HTTPS");
         config.sslParameters(ssl);
+        if (ca != null && !ca.isEmpty()) {
+            if (!"rediss".equals(uri.getScheme())) throw new IllegalArgumentException("CONNECTION_MANAGED_CA_INVALID");
+            config.sslSocketFactory(io.github.rivomesh.api.BrokerCa.context(ca).getSocketFactory());
+        }
         var options = config.build();
         var address = new HostAndPort(uri.getHost(), uri.getPort() < 0 ? 6379 : uri.getPort());
         var sockets = new DefaultJedisSocketFactory(address, options);

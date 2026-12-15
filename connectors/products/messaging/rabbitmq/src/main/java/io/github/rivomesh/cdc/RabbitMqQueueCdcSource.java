@@ -14,7 +14,7 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
     private static final String DATABASE = "rabbitmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
     public record Settings(String sourceId, String username, String password,
-                           String url, String adminUrl, String queue) {}
+                           String url, String adminUrl, String queue, String ca) {}
 
     private final Settings settings;
     private final String generation;

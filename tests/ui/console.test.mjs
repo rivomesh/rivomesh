@@ -4852,7 +4852,7 @@ test('the connection editor explains locked fields and preserves or explicitly c
  const ui=setup(),fallback=ui.w.fetch,writes=[];
  const entry={id:'warehouse',name:'Warehouse',product:'POSTGRESQL',revision:'r1',
   endpoint:'jdbc:postgresql://db.example:5432/warehouse',username:'app',credentialConfigured:true,
-  roles:{SINK:{username:'writer',credentialConfigured:true,credentialOverride:true}}};
+  roles:{SINK:{}}};
  ui.w.fetch=async(path,options)=>{
   const response=value=>({ok:true,status:200,json:async()=>value});
   if(path==='/api/connection-products')return response([{id:'POSTGRESQL',
@@ -4893,11 +4893,10 @@ test('the connection editor explains locked fields and preserves or explicitly c
   const sink=form.querySelector('[data-connection-role=SINK]');
   assert.match(sink.querySelector('[data-role-status]').textContent,/已启用/);
   assert.equal(sink.querySelector('[data-role-enabled]').getAttribute('aria-controls'),'connection-sink-fields');
-  sink.querySelector('[data-role-clear]').click();
-  assert.equal(sink.querySelector('[data-role-value=credential]').disabled,true);
+  assert.equal(sink.querySelector('[data-role-value=credential],[data-role-value=username]'),null);
   submit();await flush();
   assert.equal(writes[1].credential,null);
-  assert.equal(writes[1].roles.SINK.credential,null);
+  assert.equal(writes[1].roles.SINK.credential,undefined);
 
   edit();fields.credential.value='discard-me';get('connection-cancel').click();
   assert.equal(fields.credential.value,'');
@@ -4909,11 +4908,11 @@ test('the connection editor explains locked fields and preserves or explicitly c
 test('the synchronization wizard pins a saved source and destination without reading the password',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
  const rows=[
-  {id:'orders',name:'Orders',product:'MYSQL',endpoint:'jdbc:mysql://db.example:3308',username:'shared',revision:'mysql-pinned',
-   roles:{SOURCE:{username:'capture'}}},
+  {id:'orders',name:'Orders',product:'MYSQL',endpoint:'jdbc:mysql://db.example:3308',username:'capture',revision:'mysql-pinned',
+   roles:{SOURCE:{}}},
   {id:'mysql-target-only',name:'Target',product:'MYSQL',roles:{SINK:{}}},
-  {id:'warehouse',name:'Warehouse',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg.example:5432/wh',username:'shared',revision:'pg-pinned',
-   roles:{SINK:{username:'writer'}}}
+  {id:'warehouse',name:'Warehouse',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg.example:5432/wh',username:'writer',revision:'pg-pinned',
+   roles:{SINK:{}}}
  ];
  ui.w.fetch=async(path,options)=>path==='/api/connections?limit=50'
   ?{ok:true,status:200,json:async()=>({connections:rows,next:null})}:fallback(path,options);
@@ -4960,7 +4959,7 @@ test('the wizard binds an openGauss source and Oracle journal through saved role
    roles:{SOURCE:{database:'sales',expectedVersion:'7.0.0-RC3'}}},
   {id:'pg',name:'Destination',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/warehouse',revision:'pg-pin',roles:{SINK:{}}},
   {id:'journal',name:'Journal',product:'ORACLE',endpoint:'jdbc:oracle:thin:@//oracle:1521/SYNC',revision:'ora-pin',
-   username:'SHARED',roles:{SINK:{username:'rm_journal'}}}
+   username:'rm_journal',roles:{SINK:{}}}
  ];
  ui.w.fetch=async(path,options)=>path==='/api/connections?limit=50'
   ?{ok:true,status:200,json:async()=>({connections:rows,next:null})}:fallback(path,options);
@@ -6635,9 +6634,10 @@ test('connection role fields and preflight follow the enabled role without expos
   if(path.startsWith('/api/connections?'))return response({connections:saved?[saved]:[],next:null});
   if(path==='/api/connections'&&options.method==='POST'){
    const body=JSON.parse(options.body);
-   assert.deepEqual(body.roles,{SINK:{username:'writer',credential:'write-only',managementSchema:'receipts'}});
+   assert.equal(body.username,'writer');assert.equal(body.credential,'write-only');
+   assert.deepEqual(body.roles,{SINK:{managementSchema:'receipts'}});
    saved={id:body.id,product:body.product,endpoint:body.endpoint,name:body.name,username:body.username,revision:'r1',
-    status:'UNTESTED',roles:{SINK:{username:'writer',credentialConfigured:true,credentialOverride:true,managementSchema:'receipts'}}};
+    status:'UNTESTED',roles:{SINK:{managementSchema:'receipts'}}};
    return response(saved);
   }
   if(path==='/api/connections/warehouse/preflight'){
@@ -6659,11 +6659,11 @@ test('connection role fields and preflight follow the enabled role without expos
   sink.querySelector('[data-role-enabled]').click();
   source.querySelector('[data-role-value=database]').value='stale-source';
   source.querySelector('[data-role-enabled]').click();
-  sink.querySelector('[data-role-value=username]').value='writer';
-  sink.querySelector('[data-role-value=credential]').value='write-only';
+  fields.username.value='writer';
+  fields.credential.value='write-only';
   sink.querySelector('[data-role-value=managementSchema]').value='receipts';
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
-  assert.equal(sink.querySelector('[data-role-value=credential]').value,'');
+  assert.equal(fields.credential.value,'');
   assert.equal(ui.d.querySelector('[data-connection-check=SOURCE]'),null);
   ui.d.querySelector('[data-connection-check=SINK]').click();await flush();
   assert.deepEqual(request,{expectedRevision:'r1',role:'SINK'});
@@ -6712,13 +6712,58 @@ test('openGauss readiness shows separate verify and change instructions, then re
  }finally{ui.dom.window.close();}
 });
 
+for(const [product,endpoint] of Object.entries({
+ KAFKA:'kafka://broker:9093',PULSAR:'pulsar+ssl://broker:6651',
+ EMQX:'mqtts://broker:8883',REDIS_STREAMS:'rediss://broker:6379/0',NATS_JETSTREAM:'tls://broker:4222',
+ RABBITMQ:'amqps://broker:5671/%2F',RABBITMQ_QUEUE:'amqps://broker:5671/%2F',
+ RABBITMQ_STREAM:'rabbitmq-stream+tls://broker:5551/%2F',ACTIVEMQ_CLASSIC:'activemqs://broker:61617',
+ ACTIVEMQ_ARTEMIS:'artemiss://broker:61616',IBM_MQ:'ibmmqs://broker:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dbroker'
+}))test('connection UI pins a CA version without changing the '+product+' destination',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const id='22222222-2222-4222-8222-222222222222';
+ let saved;
+ ui.w.fetch=async(path,options)=>{
+  const response=value=>({ok:true,status:200,json:async()=>value});
+  if(path==='/api/session'){
+   const session=await fallback(path,options);
+   return response({...await session.json(),managedFilesAvailable:true,managedBrokerCaSchemes:['KAFKA','PULSAR'].includes(product)?{}:{[product]:endpoint.split('://')[0]+'://'}});
+  }
+  if(path==='/api/managed-files')return response({files:[{id,kind:'CA',name:'root.pem'}]});
+  if(path==='/api/managed-files/'+id+'/versions')return response([{version:2},{version:1}]);
+  const entry={id:'mqtt',name:'Factory',product,revision:'r1',endpoint,
+   status:'UNTESTED',username:'publisher',roles:{SINK:{}}};
+  if(path==='/api/connection-products')return response([{id:product,roles:[{role:'SOURCE'},{role:'SINK'}]}]);
+  if(path.startsWith('/api/connections?'))return response({connections:[entry]});
+  if(path==='/api/connections/mqtt'){saved=JSON.parse(options.body);return response({...entry,revision:'r2',roles:saved.roles});}
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('connections-nav').click();await flush();
+  ui.d.querySelector('[data-connection-action="edit"]').click();
+  const role=ui.d.querySelector('[data-connection-role="SINK"]');
+  if(product==='KAFKA'){
+   const protocol=[...role.querySelectorAll('select')].find(select=>[...select.options].some(option=>option.value==='SASL_SSL'));
+   protocol.value='SASL_SSL';protocol.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+   ui.d.getElementById('connection-form').elements.credential.value='publisher-credential';
+  }
+  const button=role.querySelector('[data-connections-i18n="managedFileInsertCa"]:not([hidden])');
+  assert.ok(button);button.click();await flush();
+  ui.d.getElementById('connection-ca-version').value='1';
+  ui.d.getElementById('connection-ca-insert').click();
+  ui.d.getElementById('connection-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal((product==='KAFKA'?saved.roles.SINK.kafka:saved.roles.SINK).tlsTrustCertsFilePath,'rivomesh://files/'+id+'@1');
+  assert.equal(saved.endpoint,endpoint);
+  assert.equal(saved.roles.SOURCE,undefined);
+ }finally{ui.dom.window.close();}
+});
+
 test('message connections can test the destination role and save independent Kafka TLS settings',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
  let savedBody,testBody;
  ui.w.fetch=async(path,options)=>{
   const response=value=>({ok:true,status:200,json:async()=>value});
   const entry={id:'secure-kafka',name:'Secure Kafka',product:'KAFKA',revision:'r1',
-   endpoint:'kafka://kafka.example:9093',status:'UNTESTED',roles:{SINK:{username:'publisher'}}};
+   endpoint:'kafka://kafka.example:9093',status:'UNTESTED',username:'publisher',roles:{SINK:{}}};
   if(path==='/api/connection-products')return response([{id:'KAFKA',roles:[{role:'SOURCE'},{role:'SINK'}],
    connectionProbe:'LOCAL_KAFKA_SOURCE',connectionProbeRoles:['SOURCE','SINK']}]);
   if(path.startsWith('/api/connections?'))return response({connections:[entry]});
@@ -6729,7 +6774,7 @@ test('message connections can test the destination role and save independent Kaf
   }
   if(path==='/api/connections/secure-kafka'){
    savedBody=JSON.parse(options.body);
-   return response({...entry,revision:'r2',roles:{SINK:{username:'publisher',credentialConfigured:true,kafka:savedBody.roles.SINK.kafka}}});
+   return response({...entry,revision:'r2',credentialConfigured:true,roles:{SINK:{kafka:savedBody.roles.SINK.kafka}}});
   }
   return fallback(path,options);
  };
@@ -6744,11 +6789,11 @@ test('message connections can test the destination role and save independent Kaf
   protocol.value='SASL_SSL';protocol.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
   const certificate=role.querySelector('[data-connections-i18n="kafkaSourceCa"]').parentElement.querySelector('input');
   certificate.value='/trust/broker.pem';
-  role.querySelector('[data-role-value="credential"]').value='publisher-credential';
+  ui.d.getElementById('connection-form').elements.credential.value='publisher-credential';
   ui.d.getElementById('connection-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.equal(savedBody.roles.SINK.kafka.securityProtocol,'SASL_SSL');
   assert.equal(savedBody.roles.SINK.kafka.tlsTrustCertsFilePath,'/trust/broker.pem');
-  assert.equal(savedBody.roles.SINK.credential,'publisher-credential');
+  assert.equal(savedBody.credential,'publisher-credential');
   assert.equal(savedBody.roles.SOURCE,undefined);
  }finally{ui.dom.window.close();}
 });
@@ -8287,7 +8332,7 @@ test('workspace readers only see their authorized connection picker',async()=>{
   assert.equal(byId('query-workspace-nav').classList.contains('hidden'),false);
   assert.equal(byId('query-workspace-view').classList.contains('hidden'),false);
   assert.equal(byId('query-workspace-nav').textContent,'数据工作区');
-  assert.equal(byId('sql-account-field').hidden,true);
+  assert.equal(byId('sql-account-field'),null);
   assert.match(byId('sql-connection').textContent,/Authorized reports/);
   assert.ok(requests.includes('/api/connections/reports/query-profile?revision=report-revision'));
   assert.ok(requests.includes('/api/connections/reports/query-catalog?revision=report-revision'));
@@ -8556,7 +8601,7 @@ test('SQL workspace shows connection marks and distinguishes generated fields, i
  const ui=setup(),fallback=ui.w.fetch;
  const conn='workspace-saved',reply=value=>({ok:true,status:200,json:async()=>value});
  const directory={connections:[{
-  id:conn,name:'Saved database',product:'POSTGRESQL',revision:'fixture-rev',roles:{SOURCE:{username:'reader'}}
+  id:conn,name:'Saved database',product:'POSTGRESQL',revision:'fixture-rev',username:'reader',roles:{SOURCE:{}}
  }]};
  let delayDirectory=false, completeDirectory;
 
@@ -8743,7 +8788,7 @@ test('SQL workspace qualifies and escapes catalog snapshot tables using the prov
    id:catalogFixtureProduct,nativeSql:true,catalogSnapshot:catalogFixtureDescriptor
   }]);
   if(path==='/api/v1/connections?limit=50')return reply({connections:[{
-   id:'warehouse',name:'Warehouse',product:catalogFixtureProduct,revision:'catalog-pin',roles:{SQL:{username:'reader'}}
+   id:'warehouse',name:'Warehouse',product:catalogFixtureProduct,revision:'catalog-pin',username:'reader',roles:{SQL:{}}
   }]});
   if(path.includes('/sql-databases?'))return reply({databases:[catalog]});
   if(path.includes('/sql-catalog?'))return reply({kind:'TABLE',items:[{name:table,type:'BASE TABLE'}]});
@@ -8823,7 +8868,7 @@ test('SQL workspace lists discovered databases for each saved account and execut
   if(path==='/api/connection-products')return reply([{id:'GAUSSDB',nativeSql:true}]);
   if(path==='/api/v1/connections?limit=50')return reply({connections:[{
    id:'workspace-saved',name:'Saved GaussDB',product:'GAUSSDB',revision:'fixture-rev',
-   roles:{SOURCE:{username:'reader'},SINK:{username:'writer'}}
+   username:'reader',roles:{SOURCE:{},SINK:{}}
   }]});
   const params=new URL(path,'https://example.com').searchParams;
   if(path.includes('/sql-databases?'))return reply(params.get('role')==='SOURCE'
@@ -8870,13 +8915,7 @@ test('SQL workspace lists discovered databases for each saved account and execut
   assert.equal(executions[0].database,'data warehouse');
   assert.equal(byId('sql-results').querySelector('td').textContent,'data warehouse');
 
-  role.value='SINK';
-  role.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
-  await new Promise(resolve=>setTimeout(resolve,15));await flush();
-  assert.deepEqual(names(),['reporting']);
-  assert.equal(database.value,'reporting');
-  assert.ok(observedCatalog.some(request=>request.join('/')==='SINK/reporting'));
-  assert.equal(byId('sql-results-panel').hidden,true);
+  assert.equal(role,null);
  }finally{ui.dom.window.close();}
 });
 
@@ -8895,7 +8934,7 @@ test('SQL results collapse large values and format JSON details without changing
   }
   if(path==='/api/connection-products')return reply([{id:'POSTGRESQL',nativeSql:true}]);
   if(path==='/api/v1/connections?limit=50')return reply({connections:[{
-   id:'workspace-saved',name:'Saved database',product:'POSTGRESQL',revision:'fixture-rev',roles:{SOURCE:{username:'reader'}}
+   id:'workspace-saved',name:'Saved database',product:'POSTGRESQL',revision:'fixture-rev',username:'reader',roles:{SOURCE:{}}
   }]});
   if(path.includes('/sql-databases?'))return reply({databases:['inventory']});
   if(path.includes('/sql-catalog?'))return reply({kind:'SCHEMA',items:[{name:'public'}]});
@@ -9484,7 +9523,7 @@ test('credential rotation uses the granted JDBC role and redacted revision',asyn
  const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
  const reply=body=>({ok:true,status:200,json:async()=>body});
  const entry={id:'reporting',name:'Reporting',product:'POSTGRESQL',roles:['SOURCE','SINK'],
-  status:'UNTESTED',credentialRevision:'connection-r1',credentialRoles:['SOURCE','SINK']};
+  status:'UNTESTED',credentialRevision:'connection-r1'};
  ui.w.fetch=async(path,options={})=>{
   if(path==='/api/session'){
    const response=await fallback(path,options);
@@ -9501,12 +9540,12 @@ test('credential rotation uses the granted JDBC role and redacted revision',asyn
   await login(ui);await flush();
   ui.d.querySelector('[data-connection-action=rotate-credential]').click();
   const form=ui.d.getElementById('connection-rotation-form');
-  form.querySelector('select').value='SINK';
+  assert.equal(form.querySelector('select'),null);
   const password=form.querySelector('input');
   assert.equal(password.type,'password');
   password.value='test-only-rotation';
   form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
-  assert.deepEqual(requests,[{method:'PUT',body:{expectedRevision:'connection-r1',role:'SINK',credential:'test-only-rotation'}}]);
+  assert.deepEqual(requests,[{method:'PUT',body:{expectedRevision:'connection-r1',credential:'test-only-rotation'}}]);
  }finally{ui.dom.window.close();}
 });
 

@@ -243,17 +243,18 @@ def main():
                 docker("exec", rabbit_name, "rabbitmqctl", "set_permissions", "-p", "/", "queue-writer", "^$", ".*", "^$")
                 amqp = docker("port", rabbit_name, "5672/tcp")
                 admin = docker("port", rabbit_name, "15672/tcp")
-                result, shared = api("/api/connections", {
-                    "id": "shared-amqp", "name": "Shared AMQP", "product": "RABBITMQ", "endpoint": f"amqp://{amqp}/%2F",
-                    "roles": {
-                        "SOURCE": {"username": "fixture", "credential": rabbit_password,
-                                   "rabbitQueue": {"adminUrl": f"http://{admin}"}},
-                        "SINK": {"username": "queue-writer", "credential": writer_password},
-                    },
-                })
-                assert result == 201 and set(shared["roles"]) == {"SOURCE", "SINK"}, shared
-                for role in ("SOURCE", "SINK"):
-                    result, login = api("/api/connections/shared-amqp/test", {"role": role, "expectedRevision": shared["revision"]})
+                for role, username, password, settings in (
+                    ("SOURCE", "fixture", rabbit_password, {"rabbitQueue": {"adminUrl": f"http://{admin}"}}),
+                    ("SINK", "queue-writer", writer_password, {}),
+                ):
+                    connection_id = "amqp-" + role.lower()
+                    result, saved = api("/api/connections", {
+                        "id": connection_id, "name": connection_id, "product": "RABBITMQ",
+                        "endpoint": f"amqp://{amqp}/%2F", "username": username, "credential": password,
+                        "roles": {role: settings},
+                    })
+                    assert result == 201 and set(saved["roles"]) == {role}, saved
+                    result, login = api(f"/api/connections/{connection_id}/test", {"role": role, "expectedRevision": saved["revision"]})
                     assert result == 200 and login["lastTest"]["status"] == "REACHABLE", login
                     assert login["lastTest"]["role"] == role, login
 

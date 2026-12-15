@@ -107,7 +107,6 @@ try {
   }
 
   await select('sql-connection', connection);
-  await select('sql-role', 'SINK');
   await waitFor(() => evaluate(`[...document.querySelector('#sql-database').options].some(option=>option.value===${JSON.stringify(database)})`),
     'workspace database');
   await select('sql-database', database);

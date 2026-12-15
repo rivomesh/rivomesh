@@ -15,7 +15,7 @@ const bindings = configuration + '/connections';
 const firstPage = '/connections?limit=50';
 
 function entry(id, product, roles, revision = 'rev-' + id) {
-  return {id, revision, name: id, product, roles: Object.fromEntries(roles.map(role => [role, {credentialConfigured: true}]))};
+  return {id, revision, name: id, product, credentialConfigured: true, roles: Object.fromEntries(roles.map(role => [role, {}]))};
 }
 
 function fixture(context, taskConfig, catalog, options = {}) {

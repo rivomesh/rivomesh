@@ -39,6 +39,12 @@ final class SavedConnectionV1 {
         var legacy = MessageConnectorV1.source(product);
         for (var role : document.path("roles")) {
             if (!(role instanceof ObjectNode fields)) continue;
+            // Never silently change an existing login when reading a record from an older node.
+            for (String field : java.util.List.of("username", "credential")) {
+                var override = fields.remove(field);
+                if (override != null && !override.isNull() && !override.equals(document.get(field)))
+                    throw new IOException("CONNECTION_IDENTITY_MIGRATION_REQUIRED");
+            }
             if (membersField != null) {
                 var members = fields.remove(membersField);
                 if (members != null) fields.set("sourceMembers", members);
@@ -68,6 +74,11 @@ final class SavedConnectionV1 {
                     else if (!rule.showNull() && saved.has(name) && saved.get(name).isNull()) saved.remove(name);
                 });
                 options.set(group, saved);
+            }
+            var trust = fields.remove("tlsTrustCertsFilePath");
+            if (trust != null) {
+                if (!("PULSAR".equals(product) || io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(product)) || !trust.isTextual()) throw new IOException("CONNECTION_STORAGE_INVALID");
+                options.set("tlsTrustCertsFilePath", trust);
             }
             for (String option : BrokerMessageBindings.savedProviderOptionFields()) {
                 var stored = fields.remove(option);

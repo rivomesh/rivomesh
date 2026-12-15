@@ -75,7 +75,7 @@ class ConnectionRoleBindingsTest {
                 var roles = request.putObject("roles");
                 for (var capability : product.path("roles")) {
                     String role = capability.path("role").asText();
-                    roles.putObject(role).put("credential", "fixture-private-" + role);
+                    roles.putObject(role);
                 }
                 MessageConnectionFixtures.customize(request, product);
                 if (List.of("MYSQL", "POSTGRESQL", "ORACLE", "SQLSERVER").contains(id))
@@ -130,7 +130,7 @@ class ConnectionRoleBindingsTest {
             String revision = registry.save(null, request).get("revision").toString();
             var workspace = registry.binding("db2-sql", revision);
             for (var role : java.util.List.of(SOURCE, SINK)) {
-                assertThrows(TaskService.Conflict.class, () -> workspace.forRole(role));
+                assertThrows(TaskService.Conflict.class, () -> workspace.roleSettings(role));
             }
             request.put("id", "db2-unsafe").put("endpoint", "jdbc:db2://db.example:50000/APPDB:sslConnection=true;user=app;");
             assertEquals("CONNECTION_ENDPOINT_INVALID", assertThrows(IllegalArgumentException.class,
@@ -142,15 +142,15 @@ class ConnectionRoleBindingsTest {
         try (var registry = registry()) {
             String source = registry.save(null, object("""
                     {"id":"db2-source","name":"Db2 source","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50000/APPDB",
-                     "roles":{"SOURCE":{"username":"snapshot_reader","credential":"fixture-source"}}}
+                     "username":"snapshot_reader","credential":"fixture-source","roles":{"SOURCE":{}}}
                     """)).get("revision").toString();
             String target = registry.save(null, object("""
                     {"id":"db2-target","name":"Db2 target","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50000/DESTDB",
-                     "roles":{"SINK":{"username":"sink_writer","credential":"fixture-target"}}}
+                     "username":"sink_writer","credential":"fixture-target","roles":{"SINK":{}}}
                     """)).get("revision").toString();
             String journal = registry.save(null, object("""
                     {"id":"db2-log","name":"Db2 log","product":"IBM_DB2","endpoint":"jdbc:db2://db.example:50001/LOGDB:sslConnection=true;",
-                     "roles":{"SINK":{"username":"journal_writer","credential":"fixture-log"}}}
+                     "username":"journal_writer","credential":"fixture-log","roles":{"SINK":{}}}
                     """)).get("revision").toString();
             var task = object("""
                     {"formatVersion":1,"source":{"type":"IBM_DB2","database":"APPDB"},"databases":["SALES"],
@@ -193,35 +193,52 @@ class ConnectionRoleBindingsTest {
         assertEquals(endpoint, PipelineConfig.parse(task.toString(), directory).targets.getFirst().url);
     }
 
-    @Test void roleCredentialsAndDatabaseScopesSurviveRestartWithoutExposingSecrets() throws Exception {
+    @Test void savedIdentityMigrationRemovesOnlyRedundantValues() throws Exception {
+        try (var registry = registry()) {
+            var saved = registry.save(null,object("""
+                    {"id":"login","name":"Login","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
+                     "username":"shared","credential":"fixture","roles":{"SOURCE":{},"SINK":{}}}
+                    """));
+            var definition = registry.binding("login",saved.get("revision").toString());
+            var stored = object(SavedConnectionV1.encode(definition));
+            var role = (ObjectNode) stored.at("/roles/SOURCE");
+            assertFalse(role.has("username") || role.has("credential"));
+            role.put("username","shared").put("credential","fixture");
+            assertEquals(definition,SavedConnectionV1.decode("login",stored.toString()));
+            role.put("credential","different");
+            assertThrows(java.io.IOException.class,() -> SavedConnectionV1.decode("login",stored.toString()));
+            role.putNull("credential").put("username","other");
+            assertThrows(java.io.IOException.class,() -> SavedConnectionV1.decode("login",stored.toString()));
+        }
+    }
+
+    @Test void connectionCredentialAndDatabaseScopesSurviveRestartWithoutExposingSecrets() throws Exception {
         String revision;
         try (var registry = registry()) {
             var created = registry.save(null, object("""
                     {"id":"orders","name":"Orders","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
                       "username":"team","credential":"team-password","roles":{
-                        "SOURCE":{"username":"capture","credential":"capture-password","database":"sales"},
+                        "SOURCE":{"database":"sales"},
                         "SINK":{"businessSchema":"new sales","managementSchema":"receipts"}}}
                     """));
             JsonNode view = Model.JSON.valueToTree(created);
             revision = view.path("revision").asText();
-            assertEquals("capture", view.at("/roles/SOURCE/username").asText());
+            assertEquals("team", view.path("username").asText());
             assertEquals("sales", view.at("/roles/SOURCE/database").asText());
-            assertTrue(view.at("/roles/SOURCE/credentialOverride").asBoolean());
-            assertTrue(view.at("/roles/SINK/credentialConfigured").asBoolean());
-            assertFalse(view.at("/roles/SINK/credentialOverride").asBoolean());
+            assertTrue(view.path("credentialConfigured").asBoolean());
+            assertTrue(view.at("/roles/SOURCE/username").isMissingNode());
+            assertTrue(view.at("/roles/SINK/credentialOverride").isMissingNode());
             assertTrue(view.at("/roles/SINK/username").isMissingNode());
             assertFalse(view.toString().contains("team-password"));
-            assertFalse(view.toString().contains("capture-password"));
-            assertFalse(Files.readString(directory.resolve("orders.connection")).contains("capture-password"));
+            assertFalse(Files.readString(directory.resolve("orders.connection")).contains("team-password"));
         }
         try (var registry = registry()) {
             var definition = registry.binding("orders", revision);
-            assertEquals("capture-password", definition.forRole(SOURCE).credential());
-            assertEquals("team-password", definition.forRole(SINK).credential());
+            assertEquals("team-password", definition.credential());
             assertEquals("new sales", definition.roleSettings(SINK).businessSchema());
             var revised = registry.save("orders", update(revision));
             var stored = registry.binding("orders", revised.get("revision").toString());
-            assertEquals("capture-password", stored.forRole(SOURCE).credential());
+            assertEquals("team-password", stored.credential());
             assertEquals("receipts", stored.roleSettings(SINK).managementSchema());
         }
     }
@@ -231,28 +248,29 @@ class ConnectionRoleBindingsTest {
             var initial = registry.save(null, object("""
                     {"id":"orders","name":"Orders","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
                       "username":"team","credential":"team-password",
-                      "roles":{"SOURCE":{"username":"capture","credential":"capture-password","database":"sales"}}}
+                      "roles":{"SOURCE":{"database":"sales"}}}
                     """));
             String revision = initial.get("revision").toString();
-            var changedAccount = update(revision);
-            changedAccount.putObject("roles").putObject("SOURCE").put("username", "other-capture");
+            var invalid = update(revision);
+            invalid.putObject("roles").putObject("SOURCE").put("username","other").put("credential","secret");
+            assertThrows(IllegalArgumentException.class, () -> registry.save("orders", invalid));
+            var changedAccount = update(revision).put("username", "other-capture");
             assertEquals("CONNECTION_REENTER_CREDENTIAL", assertThrows(TaskService.Conflict.class,
                     () -> registry.save("orders", changedAccount)).getMessage());
 
-            var changedEndpoint = update(revision).put("endpoint", "jdbc:mysql://other.example:3306")
-                    .put("credential", "fresh-team-password");
+            var changedEndpoint = update(revision).put("endpoint", "jdbc:mysql://other.example:3306");
             assertEquals("CONNECTION_REENTER_CREDENTIAL", assertThrows(TaskService.Conflict.class,
                     () -> registry.save("orders", changedEndpoint)).getMessage());
 
             var reset = update(revision);
-            reset.putObject("roles").putObject("SOURCE").putNull("username").putNull("credential").putNull("database");
+            reset.putObject("roles").putObject("SOURCE").putNull("database");
             var saved = registry.save("orders", reset);
             var connection = registry.binding("orders", saved.get("revision").toString());
-            assertEquals("team", connection.forRole(SOURCE).username());
-            assertEquals("team-password", connection.forRole(SOURCE).credential());
+            assertEquals("team", connection.username());
+            assertEquals("team-password", connection.credential());
             assertNull(connection.roleSettings(SOURCE).database());
             assertEquals("CONNECTION_ROLE_DISABLED", assertThrows(TaskService.Conflict.class,
-                    () -> connection.forRole(SINK)).getMessage());
+                    () -> connection.roleSettings(SINK)).getMessage());
         }
     }
 
@@ -260,8 +278,8 @@ class ConnectionRoleBindingsTest {
         try (var registry = registry()) {
             String revision = registry.save(null, object("""
                     {"id":"orders","name":"Orders","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
-                      "username":"base","roles":{"SOURCE":{"username":"capture","credential":"source-password",
-                      "database":"another_database"},"SINK":{"username":"apply","credential":"sink-password",
+                      "username":"base","credential":"shared-password","roles":{"SOURCE":{
+                      "database":"another_database"},"SINK":{
                       "businessSchema":"target_scope","managementSchema":"receipt_scope"}}}
                     """)).get("revision").toString();
             JsonNode bindings = Model.JSON.valueToTree(Map.of("source", Map.of("id", "orders", "revision", revision),
@@ -271,11 +289,11 @@ class ConnectionRoleBindingsTest {
                      "targets":[{"id":"target","product":"MYSQL"}]}
                     """);
             var resolved = ConnectionTaskBindings.materialize(task, bindings, registry);
-            assertEquals("capture", resolved.at("/source/username").asText());
-            assertEquals("source-password", resolved.at("/source/password").asText());
+            assertEquals("base", resolved.at("/source/username").asText());
+            assertEquals("shared-password", resolved.at("/source/password").asText());
             assertTrue(resolved.at("/source/database").isMissingNode());
-            assertEquals("apply", resolved.at("/targets/0/username").asText());
-            assertEquals("sink-password", resolved.at("/targets/0/password").asText());
+            assertEquals("base", resolved.at("/targets/0/username").asText());
+            assertEquals("shared-password", resolved.at("/targets/0/password").asText());
             assertEquals("target_scope", resolved.at("/targets/0/mappings/sales").asText());
             assertEquals("receipt_scope", resolved.at("/targets/0/metadataSchema").asText());
             assertEquals("SOURCE", resolved.at("/connectionBindings/source/role").asText());
@@ -293,7 +311,7 @@ class ConnectionRoleBindingsTest {
             assertEquals("CONNECTION_BINDING_ROLE_MISMATCH", assertThrows(TaskService.Conflict.class,
                     () -> ConnectionTaskBindings.materialize(task, invalidRole, registry)).getMessage());
 
-            var sourceOnly = update(revision);
+            var sourceOnly = update(revision).put("username","base");
             sourceOnly.putObject("roles").putObject("SOURCE");
             String latest = registry.save("orders", sourceOnly).get("revision").toString();
             var freshTargets = Model.JSON.valueToTree(Map.of("targets", Map.of("target", Map.of("id", "orders", "revision", latest))));
@@ -306,7 +324,7 @@ class ConnectionRoleBindingsTest {
         try (var registry = registry()) {
             String revision = registry.save(null, object("""
                     {"id":"kingbase-log","name":"Kingbase log","product":"KINGBASE","endpoint":"jdbc:kingbase8://db.example:54321/logs",
-                     "roles":{"SINK":{"username":"journal_writer","credential":"fixture-journal-secret"}}}
+                     "username":"journal_writer","credential":"fixture-journal-secret","roles":{"SINK":{}}}
                     """)).get("revision").toString();
             var task = object("""
                     {"formatVersion":1,"source":{"type":"MYSQL"},"databases":["sales"],"targets":[{"id":"warehouse","product":"POSTGRESQL"}],
@@ -351,7 +369,7 @@ class ConnectionRoleBindingsTest {
         try (var registry = registry()) {
             var created = registry.save(null, object("""
                     {"id":"pg","name":"PostgreSQL","product":"POSTGRESQL","endpoint":"jdbc:postgresql://127.0.0.1:1/private?connectTimeout=1",
-                     "roles":{"SOURCE":{"username":"capture","credential":"role-secret","database":"private"}}}
+                     "username":"capture","credential":"role-secret","roles":{"SOURCE":{"database":"private"}}}
                     """));
             String revision = created.get("revision").toString();
             var result = registry.preflight("pg", Model.JSON.valueToTree(Map.of("role", "SOURCE", "expectedRevision", revision)), "node-a");
@@ -405,7 +423,7 @@ class ConnectionRoleBindingsTest {
 
     private static Map<String, Object> saveOpenGauss(ConnectionRegistry registry, String id, String endpoint) throws Exception {
         return registry.save(null, object("""
-                {"name":"Known openGauss","product":"OPENGAUSS","roles":{"SINK":{"username":"writer", "credential":"private"}}}
+                {"name":"Known openGauss","product":"OPENGAUSS","username":"writer", "credential":"private","roles":{"SINK":{}}}
                 """).put("id", id).put("endpoint", endpoint));
     }
 

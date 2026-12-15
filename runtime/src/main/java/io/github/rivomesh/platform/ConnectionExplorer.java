@@ -347,8 +347,8 @@ final class ConnectionExplorer implements AutoCloseable {
                     || after != null && !provider.validResourceName(after)) throw invalid();
             var selection = new MessageSourceProvider.ResourcePage(after, limit + 1);
             return execute(() -> {
-                var selectedRole = externalMessage && role != null ? definition.forRole(role) : definition;
-                var items = messageResources.browse(provider, ConnectionRegistry.messageLogin(selectedRole), selection).stream()
+                if (externalMessage && role != null) definition.roleSettings(role);
+                var items = messageResources.browse(provider, ConnectionRegistry.messageLogin(definition), selection).stream()
                         .map(name -> new Item(name, null, null)).toList();
                 return page(definition, executor, Kind.STREAM, items, limit);
             });
@@ -365,7 +365,8 @@ final class ConnectionExplorer implements AutoCloseable {
             if (catalog != null || schema != null || table != null || limit < 1 || limit > PAGE_LIMIT
                     || after != null && !after.matches(legacyMessage.resourceName())) throw invalid();
             return execute(() -> {
-                var streams = MessageSourceTasks.listStreams(ConnectionRegistry.v1StreamSource(definition.forRole(role)));
+                definition.roleSettings(role);
+                var streams = MessageSourceTasks.listStreams(ConnectionRegistry.v1StreamSource(definition));
                 if (streams.size() > legacyMessage.maxResources())
                     throw new TaskService.Conflict("CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE");
                 var items = streams.stream().filter(name -> name != null && name.matches(legacyMessage.resourceName())).distinct().sorted()
@@ -641,7 +642,7 @@ final class ConnectionExplorer implements AutoCloseable {
 
     private <T> T execute(Callable<T> read) {
         try {
-            var attempt = reads.submit(read);
+            var attempt = reads.submit(() -> WorkerJdbcTrust.withFiles(managedFiles, read));
             try {
                 return attempt.get(REQUEST_SECONDS, TimeUnit.SECONDS);
             } catch (TimeoutException timeout) {

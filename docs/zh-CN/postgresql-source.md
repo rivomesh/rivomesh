@@ -124,7 +124,7 @@ PostgreSQL 17.12 和 18.7 已验证原逻辑槽仍可见、所需 WAL 已回收�
 
 验证 PostgreSQL 17.12 直连源和目标的 TLS 档案时，给实库夹具追加 `--source-image postgres:17.12 --tls`。夹具使用临时 CA 和服务端证书，查询真实 TLS 会话，并验证源域名或目标 CA 不匹配时预检会拒绝连接。[PostgreSQL TLS 统计](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-SSL-VIEW)
 
-使用已保存连接时，在 JDBC 地址中配置 TLS 参数，在源用途和目标用途分别填写对应账号。执行目录查询或权限预检的控制节点和连接 PostgreSQL 的 Worker 都需挂载同一路径的公开 CA。轮换密码后保存新的连接修订，暂停受影响的任务，将任务改绑到新修订后重新启动，从保留的位点继续同步。PostgreSQL 17.12 实库夹具可追加 `--verify-tls` 验证证书与主机名校验、独立轮换用途凭据，以及 Worker 重启后原逻辑复制槽的 LSN 继续推进。[已保存连接实库夹具](../../tests/ratis-connection-binding-native.py)
+使用已保存连接时，在 JDBC 地址中配置 TLS 参数，为所有启用的用途填写同一套账号和凭据。执行目录查询或权限预检的控制节点和连接 PostgreSQL 的 Worker 都需挂载同一路径的公开 CA。轮换密码后保存新的连接修订，暂停受影响的任务，将任务改绑到新修订后重新启动，从保留的位点继续同步。PostgreSQL 17.12 实库夹具可追加 `--verify-tls` 验证证书与主机名校验、连接凭据轮换对两个用途同时生效，以及 Worker 重启后原逻辑复制槽的 LSN 继续推进。[已保存连接实库夹具](../../tests/ratis-connection-binding-native.py)
 
 ## 同步槽与备库提升
 

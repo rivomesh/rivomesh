@@ -13,7 +13,7 @@ import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 
 import java.net.URI;
-import java.nio.file.Path;
+import io.github.rivomesh.api.BrokerCa;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,7 +66,7 @@ public final class KafkaCdcSource implements SourceAdapter {
                 || settings.securityProtocol.startsWith("SASL_") && (settings.username == null
                     || settings.username.isBlank() || settings.password == null || settings.password.isEmpty())
                 || settings.tlsTrustCertsFilePath != null && (!settings.securityProtocol.endsWith("SSL")
-                    || !Path.of(settings.tlsTrustCertsFilePath).isAbsolute()))
+                    || !BrokerCa.valid(settings.tlsTrustCertsFilePath)))
             throw new IllegalArgumentException("KAFKA_SOURCE_SECURITY_INVALID");
     }
 

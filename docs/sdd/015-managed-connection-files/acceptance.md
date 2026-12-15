@@ -30,3 +30,24 @@
 ```sh
 python3 tests/ratis-worker-recovery.py --managed-auto-failover --with-managed-ca --isolated-controllers
 ```
+
+## 消息连接 CA
+
+页面测试覆盖 11 种连接配置。选择 CA 版本后，验证保存的引用包含版本且连接地址保持不变。使用 `node --test --test-name-pattern="connection UI pins" tests/ui/console.test.mjs` 复测。
+
+本机 Docker 验收中，EMQX、Redis Streams、NATS JetStream、RabbitMQ Queue 和 Stream、ActiveMQ Classic 和 Artemis、IBM MQ 的源端和目标端均接受正确 CA，拒绝错误 CA。NATS 单地址、ActiveMQ Classic 和 Artemis 的源端、目标端均已验证，错误 CA 返回证书校验失败，端口不可达返回网络不可用。ActiveMQ 驱动仅返回网络错误时，连接检查会对同一地址额外发起一次不带凭据的 TLS 握手。此处验证的是连接检查，未覆盖每种产品的全链路同步。
+
+Kafka 验证了 TLS 多副本分区接管和回执恢复。Pulsar 验证了错误 CA、错误主机名、JWT、消息读写与重启后历史一致性。Docker 存储不足时可为 `tests/pulsar-tls-run.py` 追加 `--host-data`，使用宿主机临时目录保存此次测试数据。
+
+使用 JDK 21 和完整发布包复测主机名不匹配与端口不可达。测试仅监听本机回环地址。
+
+```sh
+(
+  set -e
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  jar=runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+  javac -cp "$jar" -d "$work" tests/messaging/BrokerTlsDiagnostics.java
+  java -cp "$jar:$work" io.github.rivomesh.platform.BrokerTlsDiagnostics "$work"
+)
+```

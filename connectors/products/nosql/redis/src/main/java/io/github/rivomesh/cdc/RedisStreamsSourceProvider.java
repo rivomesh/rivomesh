@@ -86,6 +86,7 @@ public final class RedisStreamsSourceProvider implements MessageSourceProvider {
         } catch (IllegalArgumentException | IllegalStateException unsupported) {
             return "CONNECTION_PROFILE_MISMATCH";
         } catch (Exception unavailable) {
+            if (io.github.rivomesh.api.BrokerCa.tlsRejected(unavailable)) return "CONNECTION_TLS_REJECTED";
             return "CONNECTION_PROBE_FAILED";
         }
     }

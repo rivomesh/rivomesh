@@ -16,7 +16,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
     public record Settings(String sourceId, String username, String password,
-                           String url, String queue, String brokerName, int maxMessageBytes) {}
+                           String url, String queue, String brokerName, int maxMessageBytes, String ca) {}
 
     private final Settings settings;
     private final ArtemisTransport.Ingress transport;
@@ -35,6 +35,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
     private static ArtemisTransport.Settings transportSettings(Settings settings) {
         var profile = new ArtemisTransport.Settings();
         profile.url = settings.url;
+        profile.ca = settings.ca;
         profile.username = settings.username;
         profile.password = settings.password;
         profile.brokerName = settings.brokerName;
@@ -61,7 +62,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
     static void validateEndpoint(String url) {
         try {
             URI endpoint = URI.create(url);
-            if ("artemis".equals(endpoint.getScheme()) && endpoint.getHost() != null && endpoint.getPort() != 0
+            if (("artemis".equals(endpoint.getScheme()) || "artemiss".equals(endpoint.getScheme())) && endpoint.getHost() != null && endpoint.getPort() != 0
                     && endpoint.getPort() <= 65535 && endpoint.getRawUserInfo() == null && endpoint.getRawQuery() == null
                     && endpoint.getRawFragment() == null && endpoint.getRawPath().isEmpty()) return;
         } catch (IllegalArgumentException | NullPointerException invalid) {

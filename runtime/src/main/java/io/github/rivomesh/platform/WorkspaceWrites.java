@@ -319,7 +319,8 @@ final class WorkspaceWrites {
             throw new SecurityException("FORBIDDEN");
         var definition = connection(id, revision);
         var role = executionRole(definition, requestedRole, authorized);
-        return new SqlTarget(address(definition).database(), role.name(), definition.forRole(role).username());
+        definition.roleSettings(role);
+        return new SqlTarget(address(definition).database(), role.name(), definition.username());
     }
 
     void requireReviewedSqlConnection(String id, JsonNode input) throws IOException {
@@ -804,8 +805,8 @@ final class WorkspaceWrites {
     }
 
     private WorkspaceWriter.ReviewedTarget reviewedTarget(ConnectionRegistry.Definition definition, ConnectionRegistry.Role role) {
-        var login = definition.forRole(role);
-        return writer.reviewedTarget(address(definition), login.username(), login.credential());
+        definition.roleSettings(role);
+        return writer.reviewedTarget(address(definition), definition.username(), definition.credential());
     }
 
     private static ConnectionRegistry.Role executionRole(ConnectionRegistry.Definition definition, String requestedRole,

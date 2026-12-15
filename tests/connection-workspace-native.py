@@ -125,15 +125,14 @@ CREATE TABLE commerce."Orders & mail"(id integer, note text);
 INSERT INTO commerce."Orders & mail" VALUES (1,'fixture <markup> & ''quoted''');
 CREATE UNIQUE INDEX report_note_unique ON commerce."Orders & mail"(note);
 CREATE TABLE commerce.private_items(id integer);
-GRANT USAGE ON SCHEMA commerce TO reader;
+GRANT USAGE ON SCHEMA commerce TO reader, capture;
 GRANT SELECT ON commerce."Orders & mail" TO reader;
-GRANT USAGE ON SCHEMA commerce TO capture;
 GRANT SELECT ON commerce."Orders & mail" TO capture;
 ALTER TABLE commerce."Orders & mail" REPLICA IDENTITY FULL;
 CREATE PUBLICATION fixture_publication FOR TABLE commerce."Orders & mail";
 CREATE SCHEMA permission_target;
 CREATE TABLE permission_target."Orders & mail"(id integer, note text);
-GRANT USAGE ON SCHEMA permission_target TO reader;
+GRANT USAGE ON SCHEMA permission_target TO reader, capture;
 {query_fixture}
 """)
             assert "ERROR:" not in seed.stdout + seed.stderr, "PostgreSQL seed failed"
@@ -196,15 +195,15 @@ GRANT USAGE ON SCHEMA permission_target TO reader;
                     base = "/api/connections/disposable-postgres"
                     status, saved = request("/api/connections", "POST", {
                         "id": "disposable-postgres", "name": "Disposable PostgreSQL", "product": "POSTGRESQL",
-                        "endpoint": jdbc, "username": "reader",
-                        "credential": secret,
+                        "endpoint": jdbc, "username": "capture",
+                        "credential": capture_secret,
                         "roles": {
-                            "SOURCE": {"username": "capture", "credential": capture_secret, "database": "postgres"},
+                            "SOURCE": {"database": "postgres"},
                             "SINK": {"businessSchema": "commerce", "managementSchema": "unprovisioned"},
                         },
                     })
                     assert status == 201 and all(value not in json.dumps(saved) for value in (secret, capture_secret))
-                    assert saved["roles"]["SOURCE"]["credentialOverride"] and saved["roles"]["SINK"]["credentialConfigured"]
+                    assert saved["credentialConfigured"] and saved["username"] == "capture"
                     revision = saved["revision"]
 
                     def preflight(role):
@@ -219,7 +218,7 @@ GRANT USAGE ON SCHEMA permission_target TO reader;
                     assert sink["DESTINATION_MANAGED_SCHEMA"] != "VERIFIED" and sink["DESTINATION_WRITE"] == "NOT_CHECKED", sink
                     status, failure = request(base + "/preflight", "POST", {"expectedRevision": "stale", "role": "SOURCE"})
                     assert status == 409 and failure["code"] == "CONNECTION_REVISION_CHANGED"
-                    accepted("Readiness uses separate credentials and scopes and distinguishes observations from untested writes")
+                    accepted("Readiness uses one account with separate role scopes and distinguishes observations from untested writes")
 
                     status, tested = request(base + "/test", "POST", {"expectedRevision": revision})
                     assert status == 200 and tested["status"] == "REACHABLE", tested.get("lastTest")
@@ -251,13 +250,13 @@ COMMENT ON COLUMN commerce."Orders & mail".note IS 'Display <literal>';
 ALTER TABLE commerce."Orders & mail" ALTER COLUMN id SET DEFAULT 42;
 ALTER TABLE commerce."Orders & mail" ADD CONSTRAINT orders_id_positive CHECK (id > 0);
 CREATE VIEW commerce."Visible view" AS SELECT id FROM commerce."Orders & mail";
-GRANT SELECT ON commerce."Visible view" TO reader;
+GRANT SELECT ON commerce."Visible view" TO reader, capture;
 CREATE TABLE commerce."Visible columns" (
     id INTEGER,
     doubled INTEGER GENERATED ALWAYS AS (id * 2) STORED,
     private_note TEXT
 );
-GRANT SELECT (id, doubled) ON commerce."Visible columns" TO reader;
+GRANT SELECT (id, doubled) ON commerce."Visible columns" TO reader, capture;
 """)
                     versioned = "/api/v1/connections/disposable-postgres"
                     pinned = {"revision": revision, "role": "SINK", "catalog": "postgres", "schema": "commerce"}
@@ -291,32 +290,39 @@ CREATE DATABASE "workspace peer" OWNER workspace_writer;
 CREATE DATABASE "workspace private" OWNER workspace_writer;
 REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
 """)
+                    status, read_connection = request("/api/connections", "POST", {
+                        "id": "workspace-native-reader", "name": "Native workspace reader", "product": "POSTGRESQL",
+                        "endpoint": jdbc, "username": "reader", "credential": secret,
+                        "roles": {"SOURCE": {}},
+                    })
+                    assert status == 201 and secret not in json.dumps(read_connection), read_connection
                     status, direct = request("/api/connections", "POST", {
                         "id": "workspace-native", "name": "Native workspace", "product": "POSTGRESQL",
-                        "endpoint": jdbc, "username": "reader", "credential": secret,
-                        "roles": {"SOURCE": {}, "SINK": {"username": "workspace_writer", "credential": writer_secret}},
+                        "endpoint": jdbc, "username": "workspace_writer", "credential": writer_secret,
+                        "roles": {"SINK": {}},
                     })
                     assert status == 201 and writer_secret not in json.dumps(direct), direct
                     workspace = "/api/v1/connections/workspace-native"
-                    read_pin = {"revision": direct["revision"], "role": "SOURCE"}
-                    write_pin = read_pin | {"role": "SINK", "database": "workspace peer"}
-                    status, directory = request(workspace + "/sql-databases?" + urlencode(read_pin))
+                    read_workspace = workspace + "-reader"
+                    read_pin = {"revision": read_connection["revision"], "role": "SOURCE"}
+                    write_pin = {"revision": direct["revision"], "role": "SINK", "database": "workspace peer"}
+                    status, directory = request(read_workspace + "/sql-databases?" + urlencode(read_pin))
                     assert status == 200 and {"postgres", "workspace peer"} <= set(directory["databases"]), directory
                     assert directory["currentDatabase"] == "postgres", directory
                     assert not {"template0", "template1", "workspace private"}.intersection(directory["databases"]), directory
-                    status, writer_directory = request(workspace + "/sql-databases?" + urlencode(read_pin | {"role": "SINK"}))
+                    status, writer_directory = request(workspace + "/sql-databases?" + urlencode({"revision": direct["revision"], "role": "SINK"}))
                     assert status == 200 and "workspace private" in writer_directory["databases"], writer_directory
                     assert writer_directory["currentDatabase"] == "postgres", writer_directory
 
                     def native_sql(pin, sql, limit=2, actor=auth):
-                        return request(workspace + "/sql", "POST", pin | {"sql": sql, "limit": limit}, actor=actor)
+                        return request((read_workspace if pin["role"] == "SOURCE" else workspace) + "/sql", "POST", pin | {"sql": sql, "limit": limit}, actor=actor)
 
                     status, selected_rows = native_sql(read_pin, 'SELECT id FROM commerce."Orders & mail"')
                     assert status == 200 and selected_rows["results"][0]["rows"] == [["1"]], selected_rows
                     execution_id = uuid4().hex
                     with ThreadPoolExecutor(max_workers=1) as execution:
                         pending = execution.submit(native_sql, read_pin | {"executionId": execution_id}, "SELECT pg_sleep(8)")
-                        cancel_path = workspace + "/sql/cancel"
+                        cancel_path = read_workspace + "/sql/cancel"
                         def running():
                             check = pg("psql", "-AtX", "-h", str(socket_dir), "-p", str(postgres), "-U", "admin",
                                        "-d", "postgres", sql="SELECT count(*) FROM pg_stat_activity WHERE usename='reader' "
@@ -377,11 +383,11 @@ REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
                         target_scope | {"schema": "public", "table": "items"}))
                     assert status == 200 and structure["relation"]["columns"][0]["name"] == "id", (status, structure)
                     assert structure["relation"]["constraintsAndIndexes"]["indexes"], structure
-                    status, structure = request(workspace + "/sql-relation?" + urlencode(
+                    status, structure = request(read_workspace + "/sql-relation?" + urlencode(
                         read_pin | {"catalog": "postgres", "schema": "commerce", "table": "Visible view"}))
                     assert status == 200 and structure["relation"]["type"] == "VIEW", (status, structure)
                     assert "SELECT" in structure["relation"]["viewDefinition"].upper(), structure
-                    accepted("Database discovery uses each saved role, selects the live default and opens the chosen database")
+                    accepted("Database discovery uses each saved connection, selects the live default and opens the chosen database")
                     status, audit = request("/api/audit")
                     assert status == 200 and any(event.get("action") == "EXECUTE_NATIVE_SQL"
                                                  and event.get("subjectId") == "workspace-native"
@@ -425,7 +431,7 @@ REVOKE CONNECT ON DATABASE "workspace private" FROM PUBLIC;
                     status, saved = request(history_path + urlencode(write_pin))
                     assert status == 200 and any(entry.get("affectedRows") == 5 for entry in saved["entries"]), saved
                     assert "public.items" not in json.dumps(saved) and "updated" not in json.dumps(saved), saved
-                    status, source_history = request(history_path + urlencode(read_pin))
+                    status, source_history = request(read_workspace + "/sql/history?" + urlencode(read_pin))
                     assert status == 200 and any(entry["outcome"] == "CANCELLED"
                                                 for entry in source_history["entries"]), source_history
                     assert request(history_path + urlencode(write_pin), actor=other_admin) == (200, {"entries": []})
@@ -749,7 +755,7 @@ SELECT (SELECT count(*) FROM pg_replication_slots), to_regnamespace('permission_
                         status, rejected = request(base + "/query", "POST", {
                             **submission, "queryId": str(uuid4()), "sql": "DELETE FROM reporting.report_rows", "parameters": [],
                         })
-                        assert status == 400 and rejected["code"] == "CONNECTION_QUERY_INVALID", rejected
+                        assert status == 403 and rejected["code"] == "CONNECTION_QUERY_READ_ONLY", rejected
                         status, audit = request("/api/audit?limit=1000")
                         assert status == 200 and submission["queryId"] in json.dumps(audit)
                         restricted_sql = [event["sql"] for event in audit["events"] if event.get("sql")

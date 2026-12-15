@@ -19,8 +19,8 @@ final class ConnectionTaskRebindingTest {
         try (var registry = registry()) {
             var saved = object("""
                     {"id":"primary","name":"Primary","product":"POSTGRESQL",
-                     "endpoint":"jdbc:postgresql://target.example:5432/orders","username":"owner","credential":"base-password",
-                     "roles":{"SINK":{"username":"loader","credential":"first-password",
+                     "endpoint":"jdbc:postgresql://target.example:5432/orders","username":"loader","credential":"first-password",
+                     "roles":{"SINK":{
                                       "businessSchema":"registry_business","managementSchema":"registry_metadata"}}}
                     """);
             String first = create(registry, saved);
@@ -47,7 +47,7 @@ final class ConnectionTaskRebindingTest {
 
             saved.remove(java.util.Set.of("id", "product"));
             saved.put("expectedRevision", first);
-            ((ObjectNode) saved.at("/roles/SINK")).put("credential", "rotated-password");
+            saved.put("credential", "rotated-password");
             String latest = registry.save("primary", saved).get("revision").toString();
             var rebound = ConnectionTaskBindings.rebind(visible, targetBinding("a", "primary", latest), registry);
             assertEquals(before, visible);
@@ -90,11 +90,11 @@ final class ConnectionTaskRebindingTest {
         try (var registry = registry()) {
             String root = create(registry, object("""
                     {"id":"root","name":"Root","product":"ORACLE","endpoint":"jdbc:oracle:thin:@//server:1521/database",
-                     "roles":{"SOURCE":{"username":"archive_reader","credential":"root-rotated"}}}
+                     "username":"archive_reader","credential":"root-rotated","roles":{"SOURCE":{}}}
                     """));
             String pdb = create(registry, object("""
                     {"id":"pdb","name":"PDB","product":"ORACLE","endpoint":"jdbc:oracle:thin:@//server:1521/pdb",
-                     "roles":{"SOURCE":{"username":"pdb_reader","credential":"pdb-rotated"}}}
+                     "username":"pdb_reader","credential":"pdb-rotated","roles":{"SOURCE":{}}}
                     """));
             var current = object("""
                     {"formatVersion":1,"pipelineId":"oracle-copy","source":{
@@ -127,7 +127,7 @@ final class ConnectionTaskRebindingTest {
         try (var registry = registry()) {
             String same = create(registry, object("""
                     {"id":"same","name":"Same","product":"MYSQL","endpoint":"jdbc:mysql://127.0.0.1",
-                     "roles":{"SOURCE":{"username":"capture","credential":"rotated"}}}
+                     "username":"capture","credential":"rotated","roles":{"SOURCE":{}}}
                     """));
             String moved = create(registry, object("""
                     {"id":"moved","name":"Moved","product":"MYSQL","endpoint":"jdbc:mysql://other.example:3307"}

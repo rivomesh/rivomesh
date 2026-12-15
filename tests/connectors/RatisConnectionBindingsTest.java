@@ -30,15 +30,13 @@ final class RatisConnectionBindingsTest {
     private static final String STORE_KEY = "connections/" + CONNECTION;
     private static final String ENDPOINT = "jdbc:postgresql://database.example:5432/warehouse";
     private static final String BASE_CREDENTIAL = "synthetic-base-credential";
-    private static final String SOURCE_CREDENTIAL = "synthetic-source-credential";
-    private static final String SINK_CREDENTIAL = "synthetic-sink-credential";
     private static final String ROTATED_CREDENTIAL = "synthetic-rotated-source-credential";
 
     @TempDir Path directory;
 
     @Test
     @Timeout(20)
-    void resolvesAndRebindsExactRoleCredentialsAcrossRatisControllers() throws Exception {
+    void resolvesAndRebindsConnectionCredentialsAcrossRatisControllers() throws Exception {
         var peers = loopbackPeers();
         var group = RaftGroup.valueOf(RaftGroupId.randomId(), peers);
         String key = Base64.getEncoder().encodeToString(new byte[32]);
@@ -53,8 +51,8 @@ final class RatisConnectionBindingsTest {
                         .put("product", "POSTGRESQL").put("endpoint", ENDPOINT)
                         .put("username", "shared_login").put("credential", BASE_CREDENTIAL);
                 var roles = create.putObject("roles");
-                roles.putObject("SOURCE").put("username", "capture_login").put("credential", SOURCE_CREDENTIAL);
-                roles.putObject("SINK").put("username", "writer_login").put("credential", SINK_CREDENTIAL);
+                roles.putObject("SOURCE");
+                roles.putObject("SINK");
                 var created = creator.save(null, create);
                 String initialRevision = created.get("revision").toString();
                 assertEquals(created, observer.get(CONNECTION));
@@ -89,10 +87,9 @@ final class RatisConnectionBindingsTest {
                         () -> creator.grantStatus(account, grant)).getMessage());
 
                 var pinned = observer.binding(CONNECTION, initialRevision);
-                assertEquals("capture_login", pinned.forRole(SOURCE).username());
-                assertEquals(SOURCE_CREDENTIAL, pinned.forRole(SOURCE).credential());
-                assertEquals("writer_login", pinned.forRole(SINK).username());
-                assertEquals(SINK_CREDENTIAL, pinned.forRole(SINK).credential());
+                assertTrue(pinned.roleEnabled(SOURCE) && pinned.roleEnabled(SINK));
+                assertEquals("shared_login", pinned.username());
+                assertEquals(BASE_CREDENTIAL, pinned.credential());
 
                 var draft = Model.JSON.readTree("""
                         {"formatVersion":1,"pipelineId":"reporting","source":{"type":"POSTGRESQL","database":"warehouse"},
@@ -103,15 +100,16 @@ final class RatisConnectionBindingsTest {
                 var bindings = sourceBinding(initialRevision);
                 bindings.putObject("targets").set("analytics", pin(initialRevision, SINK));
                 var materialized = ConnectionTaskBindings.materialize(draft, bindings, observer);
-                assertEquals(SOURCE_CREDENTIAL, materialized.at("/source/password").textValue());
-                assertEquals(SINK_CREDENTIAL, materialized.at("/targets/0/password").textValue());
+                assertEquals(BASE_CREDENTIAL, materialized.at("/source/password").textValue());
+                assertEquals(BASE_CREDENTIAL, materialized.at("/targets/0/password").textValue());
                 assertEquals(initialRevision, materialized.at("/connectionBindings/source/revision").textValue());
                 assertEquals(initialRevision, materialized.at("/connectionBindings/targets/analytics/revision").textValue());
 
                 var change = Model.JSON.createObjectNode().put("name", "Rotated Warehouse").put("endpoint", ENDPOINT)
                         .put("username", "shared_login").put("expectedRevision", initialRevision);
                 var updatedRoles = change.putObject("roles");
-                updatedRoles.putObject("SOURCE").put("credential", ROTATED_CREDENTIAL);
+                updatedRoles.putObject("SOURCE");
+                change.put("credential", ROTATED_CREDENTIAL);
                 updatedRoles.putObject("SINK");
                 String latest = observer.save(CONNECTION, change).get("revision").toString();
                 assertNotEquals(initialRevision, latest);
@@ -123,7 +121,7 @@ final class RatisConnectionBindingsTest {
 
                 var rebound = ConnectionTaskBindings.rebind(materialized, sourceBinding(latest), creator);
                 assertEquals(ROTATED_CREDENTIAL, rebound.at("/source/password").textValue());
-                assertEquals(SINK_CREDENTIAL, rebound.at("/targets/0/password").textValue());
+                assertEquals(BASE_CREDENTIAL, rebound.at("/targets/0/password").textValue());
                 assertEquals(latest, rebound.at("/connectionBindings/source/revision").textValue());
                 assertEquals(materialized.at("/connectionBindings/targets"), rebound.at("/connectionBindings/targets"));
                 assertEquals(materialized.path("journal"), rebound.path("journal"));
@@ -155,7 +153,7 @@ final class RatisConnectionBindingsTest {
     }
 
     private static void assertPrivate(String output) {
-        for (String secret : List.of(BASE_CREDENTIAL, SOURCE_CREDENTIAL, SINK_CREDENTIAL, ROTATED_CREDENTIAL)) {
+        for (String secret : List.of(BASE_CREDENTIAL, ROTATED_CREDENTIAL)) {
             assertFalse(output.contains(secret));
         }
     }

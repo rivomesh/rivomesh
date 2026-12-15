@@ -16,7 +16,7 @@ public final class ClassicCdcSource implements SourceAdapter {
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
     public record Settings(String sourceId, String username, String password,
-                           String url, String adminUrl, String queue, String brokerName, int maxMessageBytes) {}
+                           String url, String adminUrl, String queue, String brokerName, int maxMessageBytes, String ca) {}
 
     private final Settings settings;
     private final ClassicTransport.Ingress transport;
@@ -36,6 +36,7 @@ public final class ClassicCdcSource implements SourceAdapter {
     private static ClassicTransport.Settings transportSettings(Settings settings) {
         var profile = new ClassicTransport.Settings();
         profile.url = settings.url;
+        profile.ca = settings.ca;
         profile.username = settings.username;
         profile.password = settings.password;
         profile.maxMessageBytes = settings.maxMessageBytes;
@@ -46,7 +47,7 @@ public final class ClassicCdcSource implements SourceAdapter {
 
     private static ClassicAdminClient management(Settings settings, ClassicTransport.Settings profile) throws Exception {
         return new ClassicAdminClient(settings.adminUrl, settings.username, settings.password, settings.brokerName,
-                profile.connectTimeoutMillis, profile.requestTimeoutMillis);
+                profile.connectTimeoutMillis, profile.requestTimeoutMillis, settings.ca);
     }
 
     public static void validateConnection(Settings settings) {
@@ -54,8 +55,9 @@ public final class ClassicCdcSource implements SourceAdapter {
                 || settings.username == null || settings.username.isBlank() || settings.username.contains(":")
                 || settings.password == null || settings.password.isEmpty())
             throw new IllegalArgumentException("CLASSIC_SOURCE_CONNECTION_INVALID");
-        endpoint(settings.url, "activemq", List.of(""));
-        endpoint(settings.adminUrl, "http", List.of("/api/jolokia", "/api/jolokia/"));
+        boolean tls = settings.url != null && settings.url.startsWith("activemqs://");
+        endpoint(settings.url, tls ? "activemqs" : "activemq", List.of(""));
+        endpoint(settings.adminUrl, tls ? "https" : "http", List.of("/api/jolokia", "/api/jolokia/"));
     }
 
     public static void probeConnection(Settings settings) throws Exception {

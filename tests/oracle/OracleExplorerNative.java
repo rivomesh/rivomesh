@@ -85,9 +85,8 @@ public final class OracleExplorerNative {
     }
 
     private static ConnectionRegistry.Definition connection(String id, String url, String user, String password) {
-        var role = ConnectionRegistry.Role.SOURCE;
         return new ConnectionRegistry.Definition(id, REVISION, id, "ORACLE", url, user, password,
-                "", "", null).forRole(role);
+                "", "", null);
     }
 
     private static void verifyScope(ConnectionExplorer explorer, ConnectionRegistry.Definition connection,

@@ -86,7 +86,7 @@ public final class MessageSourceTasks {
                 options.put(field.getKey(), field.getValue().textValue());
             }
         }
-        var login = new MessageSourceProvider.Login(config.url, source.username, source.password, List.of());
+        var login = new MessageSourceProvider.Login(config.url, source.username, source.password, List.of(), source.brokerCa);
         return new MessageSourceProvider.Settings(login, source.clusterId,
                 MessageConnectors.options(profile.options(), options, "MESSAGE_SOURCE"));
     }
@@ -108,7 +108,7 @@ public final class MessageSourceTasks {
         var settings = source.messageSource(source.type);
         if (settings == null || settings.endpoints == null || settings.endpoints.contains(null))
             throw new IllegalArgumentException(profile.invalidCode());
-        return new MessageSourceProvider.Login(settings.url, source.username, source.password, settings.endpoints);
+        return new MessageSourceProvider.Login(settings.url, source.username, source.password, settings.endpoints, source.brokerCa);
     }
 
     public static void fingerprintV1(PipelineConfig config, Map<String, Object> identity) {

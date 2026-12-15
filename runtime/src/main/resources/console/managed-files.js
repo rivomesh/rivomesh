@@ -212,6 +212,8 @@ const editor = $('connection-dialog'), caTools = $('connection-ca-tools');
 const caFields = $('connection-ca-fields'), caFiles = $('connection-ca-file'), caVersions = $('connection-ca-version');
 const caMessage = $('connection-ca-message'), browseCa = $('connection-ca-select');
 const caUpload = $('connection-ca-upload'), form = $('connection-form');
+const caHome = caTools.parentNode, caNext = caTools.nextSibling;
+let brokerInput = null;
 let editorRequest = 0;
 function caVisible(open) {
  caFields.hidden = !open;
@@ -256,6 +258,15 @@ function connectionAddress(product, value) {
 }
 function insert(id, version, name) {
  if (!id || !version) throw new Error(t('managedFileChooseCa'));
+ if (brokerInput) {
+  if (brokerInput.disabled || !editor.open) return;
+  brokerInput.value = 'rivomesh://files/' + id + '@' + version;
+  brokerInput.dispatchEvent(new Event('input', {bubbles:true}));
+  caMessage.textContent = name + ' · v' + version;
+  caVisible(false);
+  brokerInput.focus();
+  return;
+ }
  const {endpoint:input, product} = form.elements;
  const parameter = bridge.session()?.managedCaParameters?.[product.value];
  if (!parameter) throw new Error(t('CONNECTION_MANAGED_CA_UNSUPPORTED'));
@@ -302,7 +313,7 @@ $('connection-ca-insert').onclick = () => {
 };
 $('connection-ca-new').onclick = () => {
  try {
-  connectionAddress(form.elements.product.value, form.elements.endpoint.value);
+  if (!brokerInput) connectionAddress(form.elements.product.value, form.elements.endpoint.value);
   caMessage.textContent = '';
   caUpload.click();
  } catch (failure) { caMessage.textContent = failure.message; }
@@ -326,7 +337,28 @@ editor.addEventListener('close', () => {
 window.RivomeshManagedFiles = {
  render,
  endpointWithoutCa,
+ chooseBrokerCa(input, button) {
+  if (input.disabled || !bridge.session()?.managedFilesAvailable) return;
+  editorRequest++;
+  brokerInput = input;
+  button.parentNode.insertBefore(caTools,button.nextSibling);
+  caTools.hidden = false;
+  caTools.querySelector('details').hidden = true;
+  browseCa.hidden = true;
+  caMessage.textContent = '';
+  caVisible(false);
+  browseCa.onclick();
+ },
  showConnectionTools(product) {
+  if (brokerInput) {
+   editorRequest++;
+   brokerInput = null;
+   caHome.insertBefore(caTools,caNext);
+   caTools.querySelector('details').hidden = false;
+   browseCa.hidden = false;
+   caVisible(false);
+   caMessage.textContent = '';
+  }
   const example = connectionExample(product);
   caTools.hidden = !example;
   $('connection-ca-example').textContent = example;

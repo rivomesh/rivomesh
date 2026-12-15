@@ -36,6 +36,7 @@ public final class ClassicSourceProvider implements MessageSourceProvider {
             return "CONNECTION_REACHABLE";
         } catch (ClassicTransport.Failure rejected) {
             return switch (rejected.code) {
+                case "CLASSIC_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
                 case "CLASSIC_AUTHORIZATION_REJECTED" -> "CONNECTION_AUTHENTICATION_FAILED";
                 case "CLASSIC_ADMIN_AUTHORIZATION_REJECTED" -> "CONNECTION_AUTHORIZATION_FAILED";
                 default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROFILE_MISMATCH";
@@ -56,7 +57,7 @@ public final class ClassicSourceProvider implements MessageSourceProvider {
     private static ClassicCdcSource.Settings profile(Login login, String sourceId, Map<String, String> options) {
         return new ClassicCdcSource.Settings(sourceId, login.username(), login.credential(),
                 login.endpoint(), options.get("adminUrl"), options.get("queue"), options.get("brokerName"),
-                maximumBytes(options));
+                maximumBytes(options), login.brokerCa());
     }
 
     private static int maximumBytes(Map<String, String> options) {

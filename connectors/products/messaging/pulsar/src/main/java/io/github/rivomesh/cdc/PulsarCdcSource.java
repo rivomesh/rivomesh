@@ -7,7 +7,7 @@ import io.github.rivomesh.transport.pulsar.PulsarIngressTransport.Id;
 import io.github.rivomesh.transport.pulsar.PulsarTransport;
 
 import java.net.URI;
-import java.nio.file.Path;
+import io.github.rivomesh.api.BrokerCa;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,7 +45,7 @@ public final class PulsarCdcSource implements SourceAdapter {
         boolean secureBroker = endpoint(settings.url, "pulsar", "pulsar+ssl", false);
         if (secureBroker != endpoint(settings.adminUrl, "http", "https", true)
                 || settings.listenerName != null && !PulsarTransport.validListenerName(settings.listenerName)
-                || settings.tlsTrustCertsFilePath != null && (!secureBroker || !Path.of(settings.tlsTrustCertsFilePath).isAbsolute()))
+                || settings.tlsTrustCertsFilePath != null && (!secureBroker || !BrokerCa.valid(settings.tlsTrustCertsFilePath)))
             throw new IllegalArgumentException("PULSAR_SOURCE_CONNECTION_PROFILE_INVALID");
     }
 

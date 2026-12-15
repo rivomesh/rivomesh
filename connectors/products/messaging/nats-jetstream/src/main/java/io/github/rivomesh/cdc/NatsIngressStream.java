@@ -39,7 +39,7 @@ final class NatsIngressStream implements AutoCloseable {
         this.durable = durable;
         this.generation = generation;
         connection = JetStreamPublisher.connect(new ConnectorProvider.Settings(login.endpoint(), login.username(),
-                login.credential(), token, login.fallbackEndpoints(), java.util.Set.of(), Map.of(), 3_000, 4_000, false));
+                login.credential(), token, login.fallbackEndpoints(), java.util.Set.of(), login.brokerCa() == null ? Map.of() : Map.of("tlsTrustCertsFilePath", login.brokerCa()), 3_000, 4_000, false));
         try {
             var js = JetStreamOptions.builder().requestTimeout(TIMEOUT).build();
             management = connection.jetStreamManagement(js);

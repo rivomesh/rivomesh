@@ -155,11 +155,7 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         ]
       ]
     },
-    "revisionSource": true,
-    "sourceCredentialLabels": {
-      "username": "connectionRocketAccessKey",
-      "credential": "connectionRocketSecretKey"
-    }
+    "revisionSource": true
   }
 });
 
@@ -205,7 +201,7 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "rocketBroker": "RocketMQ Broker 名称",
   "rocketCluster": "RocketMQ 集群名称",
   "rocketTopicPrefix": "专用 Topic 前缀（自动追加任务代次标识）",
-  "rocketmqQueues": "单 Broker 队列数（可选，2–24）",
+  "rocketmqQueues": "每个主题的队列数（可选，2–24）",
   "ROCKETMQ_QUEUE_PROFILE_INVALID": "多队列需要单 Broker、2–24 个队列并关闭缺口通知。",
   "rocketRetention": "要求的最短历史保留小时数",
   "ROCKETMQ_SYNCHRONOUS_DISK_REQUIRED": "Broker 必须同步刷盘并关闭暂存池。",
@@ -214,8 +210,6 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "ROCKETMQ_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": "已确认消息不存在，请核验目标备份/保留策略并制定重建计划。",
   "ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED": "已确认消息的位置或内容改变，目标可能回退或被替换，需要重建核验。",
   "ROCKETMQ_PROGRESS_INVALID": "原生回执格式或目标绑定不符，请核验版本和元数据。",
-  "connectionRocketAccessKey": "独立 AccessKey（ACL 2.0）",
-  "connectionRocketSecretKey": "独立 SecretKey（ACL 2.0）",
   "rocketSourceEndpoints": "其他 NameServer（可选，逗号分隔）"
 });
 
@@ -233,7 +227,7 @@ Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "rocketBroker": "RocketMQ broker name",
   "rocketCluster": "RocketMQ cluster name",
   "rocketTopicPrefix": "Dedicated topic prefix (generation suffix added)",
-  "rocketmqQueues": "Single-broker queues (optional, 2–24)",
+  "rocketmqQueues": "Queues per topic (optional, 2–24)",
   "ROCKETMQ_QUEUE_PROFILE_INVALID": "Use 2–24 queues on one broker with gap notices disabled.",
   "rocketRetention": "Minimum required retention hours",
   "ROCKETMQ_SYNCHRONOUS_DISK_REQUIRED": "Broker must use synchronous disk flush and disable the transient pool.",
@@ -242,7 +236,5 @@ Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "ROCKETMQ_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": "A confirmed message is missing. Verify backup/retention and create a rebuild plan.",
   "ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED": "Confirmed message position or content changed. Verify destination rollback/replacement before rebuilding.",
   "ROCKETMQ_PROGRESS_INVALID": "Native receipt format or resource binding differs; verify version and metadata.",
-  "connectionRocketAccessKey": "Separate AccessKey (ACL 2.0)",
-  "connectionRocketSecretKey": "Separate SecretKey (ACL 2.0)",
   "rocketSourceEndpoints": "Additional NameServers (optional, comma-separated)"
 });

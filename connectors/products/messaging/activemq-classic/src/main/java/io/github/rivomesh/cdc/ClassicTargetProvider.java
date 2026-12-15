@@ -48,6 +48,7 @@ public final class ClassicTargetProvider implements ConnectorProvider {
     @Override public String probeFailureCode(Throwable failure) {
         if (!(failure instanceof ClassicTransport.Failure rejected)) return null;
         return switch (rejected.code) {
+            case "CLASSIC_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
             case "CLASSIC_AUTHORIZATION_REJECTED" -> "CONNECTION_AUTHENTICATION_FAILED";
             default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROFILE_MISMATCH";
         };
@@ -66,6 +67,7 @@ public final class ClassicTargetProvider implements ConnectorProvider {
     private static ClassicTransport.Settings profile(Settings settings) {
         var profile = new ClassicTransport.Settings();
         profile.url = settings.endpoint();
+        profile.ca = settings.options().get("tlsTrustCertsFilePath");
         profile.username = settings.username();
         profile.password = settings.credential();
         profile.queuePrefix = settings.options().get("queuePrefix");
@@ -78,6 +80,6 @@ public final class ClassicTargetProvider implements ConnectorProvider {
 
     private static ClassicAdminClient management(Settings settings) throws Exception {
         return new ClassicAdminClient(settings.options().get("adminUrl"), settings.username(), settings.credential(),
-                settings.options().get("brokerName"), settings.connectTimeoutMillis(), settings.requestTimeoutMillis());
+                settings.options().get("brokerName"), settings.connectTimeoutMillis(), settings.requestTimeoutMillis(), settings.options().get("tlsTrustCertsFilePath"));
     }
 }

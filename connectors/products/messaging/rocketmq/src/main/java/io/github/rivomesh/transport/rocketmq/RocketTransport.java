@@ -98,7 +98,7 @@ public final class RocketTransport implements AutoCloseable {
         if(confirmedHash==null)return null;MessageExt message;
         try{message=api.viewMessage(master,topic,confirmedPhysical,settings.requestTimeoutMillis);}
         catch(MQBrokerException unavailable){if(unavailable.getResponseCode()==ResponseCode.SYSTEM_ERROR||unavailable.getResponseCode()==ResponseCode.QUERY_NOT_FOUND)throw reject("ROCKETMQ_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED");throw unavailable;}
-        if(!matches(message,confirmedPhysical,confirmedOffset,confirmedHash))throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
+        if(!matches(message,0,confirmedPhysical,confirmedOffset,confirmedHash))throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
         return message;
     }
 
@@ -131,8 +131,8 @@ public final class RocketTransport implements AutoCloseable {
             throw classify(failure);
         }
     }
-    private boolean matches(MessageExt message,long physical,long offset,String hash)throws Exception{
-        return message!=null&&topic.equals(message.getTopic())&&message.getQueueId()==0&&message.getQueueOffset()==offset
+    private boolean matches(MessageExt message,int index,long physical,long offset,String hash)throws Exception{
+        return message!=null&&topic.equals(message.getTopic())&&message.getQueueId()==index&&message.getQueueOffset()==offset
                 &&message.getCommitLogOffset()==physical&&message.getBody()!=null&&hash.equals(contentHash(message));
     }
     public static String physicalTopic(String prefix,String binding){
@@ -142,7 +142,7 @@ public final class RocketTransport implements AutoCloseable {
     public RocketTransport(Settings settings,String binding)throws Exception{
         this.settings=settings;this.binding=binding;topic=binding==null?null:physicalTopic(settings.topicPrefix,binding);
         if(settings.nameservers==null||settings.nameservers.isEmpty()||settings.cluster==null||!settings.cluster.matches("[A-Za-z0-9_-]{1,127}")||settings.broker==null||!settings.broker.matches("[A-Za-z0-9_-]{1,127}")||settings.minimumRetentionHours<1||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000||settings.maxMessageBytes<1024||settings.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("ROCKETMQ_CONFIG_INVALID");
-        if (settings.queues < 1 || settings.queues > 24 || settings.queues > 1 && !settings.controllerEndpoints.isEmpty())
+        if (settings.queues < 1 || settings.queues > 24)
             throw new IllegalArgumentException("ROCKETMQ_QUEUE_PROFILE_INVALID");
         controller=settings.controllerEndpoints.isEmpty()?null:new RocketControllerSafety(settings);
         startProducer();
@@ -229,7 +229,7 @@ public final class RocketTransport implements AutoCloseable {
         if(verified)return;if(binding==null)throw new IllegalStateException("PUBLICATION_BINDING_REQUIRED");
         try{
             capabilities();
-            if (settings.queues > 1 && (offlineStart || !singleBroker)) throw reject("ROCKETMQ_QUEUE_PROFILE_INVALID");
+            if (settings.queues > 1 && (offlineStart || controller == null && !singleBroker)) throw reject("ROCKETMQ_QUEUE_PROFILE_INVALID");
             if(offlineStart&&!singleBroker)throw reject("ROCKETMQ_OFFLINE_SINGLE_BROKER_REQUIRED");
             if(controller==null)verifyProgress();
             TopicConfigAndQueueMapping config=configuration(master);
@@ -237,8 +237,12 @@ public final class RocketTransport implements AutoCloseable {
                 if(controller!=null){
                     if(!allowCreate||restoredProgress)throw metadataPending();
                     for(RocketControllerSafety.Replica replica:controllerRoute.members()){
-                        if(configuration(replica.address())!=null
-                                ||api.getMaxOffset(replica.address(),queue,settings.requestTimeoutMillis)!=0)throw metadataPending();
+                        if (configuration(replica.address()) != null) throw metadataPending();
+                        for (int i = 0; i < settings.queues; i++) {
+                            var lane = new MessageQueue(topic, settings.broker, i);
+                            if (api.getMaxOffset(replica.address(), lane, settings.requestTimeoutMillis) != 0)
+                                throw metadataPending();
+                        }
                     }
                     requireSameControllerRoute(controllerRoute);
                 }else if(!allowCreate||restoredProgress)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");
@@ -302,12 +306,15 @@ public final class RocketTransport implements AutoCloseable {
         long physical=marker.getCommitLogOffset();
         String hash=contentHash(marker);
         MessageExt stored=api.viewMessage(master,topic,physical,settings.requestTimeoutMillis);
-        if(!matches(stored,physical,0,hash)||!instance.equals(stored.getUserProperty(OFFLINE_INSTANCE))
+        if(!matches(stored,0,physical,0,hash)||!instance.equals(stored.getUserProperty(OFFLINE_INSTANCE))
                 ||!binding.equals(stored.getUserProperty("rivomesh_publication_manifest")))
             throw reject("ROCKETMQ_OFFLINE_MANIFEST_CHANGED");
         return new OfflineMarker(instance,physical,hash);
     }
     private Receipt[] inspectQueues(boolean create, Receipt[] previous) throws Exception {
+        var route = controllerRoute;
+        if (route != null) verifyControllerTopic();
+        else verifyTopic(configuration(master));
         var result = new Receipt[settings.queues];
         if (create) requireDispatchedOfflineStart();
         for (int index = 0; index < settings.queues; index++) {
@@ -327,19 +334,33 @@ public final class RocketTransport implements AutoCloseable {
                 throw reject("DESTINATION_ALREADY_OWNED");
             long manifest = marker.getCommitLogOffset();
             var saved = previous == null ? new Receipt(manifest, 0, manifest, contentHash(marker)) : previous[index];
-            var record = api.viewMessage(master, topic, saved.physical(), settings.requestTimeoutMillis);
-            if (saved.manifest() != manifest || record == null || !topic.equals(record.getTopic())
-                    || record.getQueueId() != index || record.getQueueOffset() != saved.offset()
-                    || record.getCommitLogOffset() != saved.physical() || !saved.hash().equals(contentHash(record)))
-                throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
+            if (saved.manifest() != manifest) throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
+            if (route == null) {
+                verifyQueueRecord(master, index, saved.physical(), saved.offset(), saved.hash());
+            } else {
+                for (var replica : route.members()) {
+                    if (saved.offset() != 0)
+                        verifyQueueRecord(replica.address(), index, manifest, 0, contentHash(marker));
+                    verifyQueueRecord(replica.address(), index, saved.physical(), saved.offset(), saved.hash());
+                }
+            }
             result[index] = saved;
         }
+        if (route != null) requireSameControllerRoute(route);
         return result;
     }
 
     private Receipt sendQueue(MessageQueue lane, Message message, Receipt previous) throws Exception {
         message.setWaitStoreMsgOK(true);
-        var result = producer.send(message, lane, settings.requestTimeoutMillis);
+        SendResult result;
+        if (controller == null) {
+            result = producer.send(message, lane, settings.requestTimeoutMillis);
+        } else {
+            var route = controllerRoute;
+            requireSameControllerRoute(route);
+            result = sendToMaster(message, route.master(), lane.getQueueId());
+            requireSameControllerRoute(route);
+        }
         if (result.getSendStatus() != SendStatus.SEND_OK)
             throw new Failure("ROCKETMQ_" + result.getSendStatus().name(), true, null);
         if (!lane.equals(result.getMessageQueue()) || result.getOffsetMsgId() == null)
@@ -363,14 +384,7 @@ public final class RocketTransport implements AutoCloseable {
             if(confirmedHash!=null)ownership();
             sentRoute=controllerRoute;
             requireSameControllerRoute(sentRoute);
-            try{
-                result=sendToMaster(message,sentRoute.master());
-            }catch(MQBrokerException rejected){
-                if(rejected.getResponseCode()==ResponseCode.NOT_LEADER_FOR_QUEUE
-                        ||rejected.getResponseCode()==ResponseCode.TOPIC_NOT_EXIST)
-                    throw RocketControllerSafety.routeRetry();
-                throw rejected;
-            }
+            result=sendToMaster(message,sentRoute.master(),0);
         }
         if(result.getSendStatus()!=SendStatus.SEND_OK)throw new Failure("ROCKETMQ_"+result.getSendStatus().name(),true,null);
         MessageQueue confirmed=result.getMessageQueue();
@@ -380,7 +394,7 @@ public final class RocketTransport implements AutoCloseable {
         if(offset<=confirmedOffset||physical<=confirmedPhysical)throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
         String hash=contentHash(message);
         if(sentRoute!=null){
-            verifyControllerReceipt(sentRoute,physical,offset,hash);
+            verifyQueueRecord(sentRoute.master(),0,physical,offset,hash);
             verifyControllerTopic();
             requireSameControllerRoute(sentRoute);
         }
@@ -394,20 +408,25 @@ public final class RocketTransport implements AutoCloseable {
         if(!expected.equals(controllerRoute))throw RocketControllerSafety.routeRetry();
     }
 
-    private void verifyControllerReceipt(RocketControllerSafety.Route route,long physical,long offset,String hash)throws Exception{
+    private Failure missingReceipt(MQBrokerException cause) {
+        return controller == null ? reject("ROCKETMQ_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED")
+                : new Failure("ROCKETMQ_CONTROLLER_RECEIPT_RETRY", true, cause);
+    }
+
+    private void verifyQueueRecord(String address,int index,long physical,long offset,String hash)throws Exception{
         try{
-            MessageExt stored=api.viewMessage(route.master(),topic,physical,settings.requestTimeoutMillis);
-            if(stored==null)throw new Failure("ROCKETMQ_CONTROLLER_RECEIPT_RETRY",true,null);
-            if(!matches(stored,physical,offset,hash))throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
+            MessageExt stored=api.viewMessage(address,topic,physical,settings.requestTimeoutMillis);
+            if(stored==null)throw missingReceipt(null);
+            if(!matches(stored,index,physical,offset,hash))throw reject("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");
         }catch(MQBrokerException unavailable){
             int response=unavailable.getResponseCode();
             if(response==ResponseCode.QUERY_NOT_FOUND||response==ResponseCode.SYSTEM_ERROR)
-                throw new Failure("ROCKETMQ_CONTROLLER_RECEIPT_RETRY",true,unavailable);
+                throw missingReceipt(unavailable);
             throw unavailable;
         }
     }
 
-    private SendResult sendToMaster(Message message,String address)throws Exception{
+    private SendResult sendToMaster(Message message,String address,int index)throws Exception{
         Validators.checkMessage(message,producer);
         MessageClientIDSetter.setUniqID(message);
         SendMessageRequestHeader request=new SendMessageRequestHeader();
@@ -415,7 +434,7 @@ public final class RocketTransport implements AutoCloseable {
         request.setTopic(topic);
         request.setDefaultTopic(producer.getCreateTopicKey());
         request.setDefaultTopicQueueNums(producer.getDefaultTopicQueueNums());
-        request.setQueueId(0);
+        request.setQueueId(index);
         request.setSysFlag(0);
         request.setBornTimestamp(System.currentTimeMillis());
         request.setFlag(message.getFlag());
@@ -424,8 +443,15 @@ public final class RocketTransport implements AutoCloseable {
         request.setUnitMode(false);
         request.setBatch(false);
         request.setBrokerName(settings.broker);
-        return api.sendMessage(address,settings.broker,message,request,settings.requestTimeoutMillis,
-                CommunicationMode.SYNC,null,producer.getDefaultMQProducerImpl());
+        try {
+            return api.sendMessage(address,settings.broker,message,request,settings.requestTimeoutMillis,
+                    CommunicationMode.SYNC,null,producer.getDefaultMQProducerImpl());
+        } catch (MQBrokerException rejected) {
+            if (rejected.getResponseCode() == ResponseCode.NOT_LEADER_FOR_QUEUE
+                    || rejected.getResponseCode() == ResponseCode.TOPIC_NOT_EXIST)
+                throw RocketControllerSafety.routeRetry();
+            throw rejected;
+        }
     }
     public void publish(List<Publication> messages)throws Exception{
         if(!verified)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
@@ -434,7 +460,6 @@ public final class RocketTransport implements AutoCloseable {
             Receipt[] next = null;
             if (settings.queues > 1) {
                 capabilities();
-                verifyTopic(configuration(master));
                 next = inspectQueues(false, receipts);
             } else if(controller==null){
                 capabilities();verifyTopic(configuration(master));verifyProgress();
@@ -457,7 +482,6 @@ public final class RocketTransport implements AutoCloseable {
                 }
             }
             if (next != null) {
-                verifyTopic(configuration(master));
                 receipts = inspectQueues(false, next);
             }
         }catch(Exception failure){throw classify(failure);}

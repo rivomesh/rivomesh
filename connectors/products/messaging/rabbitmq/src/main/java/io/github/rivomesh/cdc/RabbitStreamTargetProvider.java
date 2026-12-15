@@ -12,7 +12,7 @@ public final class RabbitStreamTargetProvider implements ConnectorProvider {
     }
 
     @Override public void validateConnection(String endpoint, String username, String credential) {
-        RabbitStreamMessagePublisher.settings(endpoint, username, credential, "rivomesh", 1048576);
+        RabbitStreamMessagePublisher.settings(endpoint, username, credential, "rivomesh", 1048576, null);
     }
 
     @Override public void validate(Settings settings) {
@@ -53,7 +53,7 @@ public final class RabbitStreamTargetProvider implements ConnectorProvider {
     private static RabbitStreamIngress.Settings profile(Settings settings) {
         var options = settings.options();
         return RabbitStreamMessagePublisher.settings(settings.endpoint(), settings.username(), settings.credential(),
-                options.get("stream"), Integer.parseInt(options.getOrDefault("maxMessageBytes", "1048576")));
+                options.get("stream"), Integer.parseInt(options.getOrDefault("maxMessageBytes", "1048576")), options.get("tlsTrustCertsFilePath"));
     }
 
     private static int partitions(Settings settings) {

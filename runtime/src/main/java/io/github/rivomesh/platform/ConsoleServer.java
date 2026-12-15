@@ -1715,6 +1715,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (managedFiles != null && actor.administers()) {
             identity.put("managedFilesAvailable", true);
             identity.put("managedCaParameters", ConnectionRegistry.managedCaParameters());
+            identity.put("managedBrokerCaSchemes", io.github.rivomesh.api.BrokerCa.BROKER_TLS);
         }
         if (canCreateConnection(actor)) identity.put("connectionCreateAvailable", true);
         if (canCreateTask(actor)) {
@@ -2684,7 +2685,8 @@ public final class ConsoleServer implements AutoCloseable {
             if (!selection.keySet().equals(Set.of("revision", "role")))
                 throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
             var role = ConnectionRegistry.role(selection.get("role"));
-            var selected = connections.jdbcBinding(parts[4], selection.get("revision")).forRole(role);
+            var selected = connections.jdbcBinding(parts[4], selection.get("revision"));
+            selected.roleSettings(role);
             NativeSqlWorkspace.DatabasePage databases;
             if (NativeSqlWorkspace.listsDatabases(selected.product())) {
                 databases = sqlWorkspace.databases(selected);
@@ -2733,7 +2735,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (remote != null && !actor.node(remote)) throw new SecurityException("FORBIDDEN");
         var role = query.containsKey("role") ? ConnectionRegistry.role(query.get("role")) : null;
         var selected = connections.jdbcBinding(id, revision);
-        if (role != null) selected = selected.forRole(role);
+        if (role != null) selected.roleSettings(role);
         String executor = tasks.nodeId() == null ? "local" : tasks.nodeId();
         String catalog = query.get("catalog"), schema = query.get("schema"), table = query.get("table");
         if (workspace || businessOnly) {
@@ -2786,7 +2788,8 @@ public final class ConsoleServer implements AutoCloseable {
         String executionId=input.has("executionId")?sqlExecutionId(input):null;
         var role = ConnectionRegistry.role(input.path("role").textValue());
         String revision = input.path("revision").textValue(), database = input.path("database").textValue();
-        var selected = connections.jdbcBinding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision);
+        selected.roleSettings(role);
         if (selected.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         auditConnectionVersion(id,input.path("revision").textValue());
         if (executionId!=null&&!NativeSqlWorkspace.supportsCancellation(selected.product()))
@@ -2846,7 +2849,8 @@ public final class ConsoleServer implements AutoCloseable {
         String revision=selection.get("revision"), database=selection.get("database");
         if (revision==null || !selection.containsKey("role")) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         var role = ConnectionRegistry.role(selection.get("role"));
-        var selected = connections.jdbcBinding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision);
+        selected.roleSettings(role);
         NativeSqlWorkspace.database(selected,database);
         var entries = tasks.workspaceHistory(tasks.workspaceHistoryScope(actor,id,revision,role.name(),database));
         connections.jdbcBinding(id,revision);
@@ -2879,7 +2883,8 @@ public final class ConsoleServer implements AutoCloseable {
                                                           String executor, ConnectionExplorer.BrowseSelection selection,
                                                           ConnectionRegistry.ProbeGuard guard) throws IOException {
         if (connectionExplorer == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
-        var selected = connections.jdbcBinding(id, revision).forRole(role);
+        var selected = connections.jdbcBinding(id, revision);
+        selected.roleSettings(role);
         guard.check();
         var page = connectionExplorer.catalog(selected, executor, selection, role);
         connections.jdbcBinding(id, revision);

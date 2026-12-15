@@ -45,6 +45,12 @@ final class RabbitIngressQueue implements AutoCloseable {
                 .getBytes(StandardCharsets.UTF_8));
         var factory = new ConnectionFactory();
         factory.setUri(settings.url());
+        var httpBuilder = HttpClient.newBuilder();
+        if (settings.ca() != null) {
+            var context = io.github.rivomesh.api.BrokerCa.context(settings.ca());
+            factory.useSslProtocol(context);
+            httpBuilder.sslContext(context);
+        }
         factory.setUsername(settings.username());
         factory.setPassword(settings.password());
         factory.setAutomaticRecoveryEnabled(false);
@@ -55,7 +61,7 @@ final class RabbitIngressQueue implements AutoCloseable {
         factory.setChannelRpcTimeout(4_000);
         if (settings.url().startsWith("amqps:")) factory.enableHostnameVerification();
         vhost = factory.getVirtualHost();
-        http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        http = httpBuilder.connectTimeout(Duration.ofSeconds(3)).build();
         try {
             broker = factory.newConnection("rivomesh-rabbit-queue-source");
         } catch (Exception failure) {

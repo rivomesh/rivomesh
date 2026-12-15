@@ -11,3 +11,11 @@ The file page provides CA reference examples for PostgreSQL, openGauss, MySQL, S
 ## Available operations
 
 Connection tests, object browsing, administrator SQL, and applicable restricted queries and controlled writes use a pinned CA. Restricted queries verify login, grants and catalog scope. Controlled writes verify the submitter, approver and current revision. Tasks use a saved connection revision to pin the CA for PostgreSQL, openGauss, MySQL and SQL Server sources, the five JDBC destinations, and PostgreSQL and MySQL external journals. The execution node grants its Worker access to the pinned version for the authorized task projection. The Worker removes the grant file after reading it. MySQL binlog uses the same trust root and verifies server identity. Unresolved references are rejected before JDBC use. Archive retains existing references.
+
+## Choose a CA for a broker connection
+
+In Connections, add or edit a connection, enable the source or destination role and enter a TLS endpoint. For Kafka select SSL or SASL_SSL. Choose a CA file and version or upload one, insert the reference, then save and test the connection. Select the saved connection in the task. Each role pins a version independently. Uploading a new version leaves existing pins unchanged. Re-enter credentials when changing trust.
+
+Kafka, Pulsar (`pulsar+ssl://`), RabbitMQ (`amqps://`, `rabbitmq-stream+tls://`), NATS JetStream (`tls://`), EMQX (`mqtts://`), ActiveMQ Classic (`activemqs://`), Artemis (`artemiss://`), Redis Streams (`rediss://`), IBM MQ (`ibmmqs://`).
+
+Use `rivomesh://files/<UUID>@<version>` for server trust only. Do not upload client private keys.

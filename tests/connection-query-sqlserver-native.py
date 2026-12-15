@@ -247,10 +247,13 @@ def console_api(args, folder, port, trust, report, env):
             endpoint = f"jdbc:sqlserver://localhost:{port};databaseName=query_fixture"
             base, revision, _ = profile("query-sqlserver", endpoint, 200)
             native_endpoint = endpoint + (";encrypt=false" if args.without_tls_trust else ";encrypt=true;trustServerCertificate=true")
-            status, saved = request("/api/connections", {"id": "native-sqlserver", "product": "SQLSERVER",
-                "name": "Native SQL Server", "endpoint": native_endpoint, "username": "query_reader",
+            status, reader = request("/api/connections", {"id": "native-sqlserver-reader", "product": "SQLSERVER",
+                "name": "Native SQL Server reader", "endpoint": native_endpoint, "username": "query_reader",
                 "credential": env["RM_SQL_QUERY_PASSWORD"],
-                "roles": {"SOURCE": {}, "SINK": {"username": "sa", "credential": env["MSSQL_SA_PASSWORD"]}}})
+                "roles": {"SOURCE": {}}})
+            assert status == 201, (status, reader)
+            status, saved = request("/api/connections", {"id": "native-sqlserver", "product": "SQLSERVER",
+                "name": "Native SQL Server", "endpoint": native_endpoint, "username": "sa", "credential": env["MSSQL_SA_PASSWORD"], "roles": {"SINK": {}}})
             assert status == 201, (status, saved)
             native_route = "/api/v1/connections/native-sqlserver"
             native_pin = {"revision": saved["revision"], "database": "query_fixture", "limit": 2}
@@ -258,6 +261,8 @@ def console_api(args, folder, port, trust, report, env):
             assert status == 200 and "query_fixture" in databases["databases"], databases
 
             def native(statement, role="SINK"):
+                if role == "SOURCE":
+                    return request(native_route + "-reader/sql", native_pin | {"revision": reader["revision"], "role": role, "sql": statement})
                 return request(native_route + "/sql", native_pin | {"role": role, "sql": statement})
 
             status, created = native("CREATE TABLE dbo.native_workspace (id INT)")

@@ -32,7 +32,7 @@ public final class RocketTargetProvider implements ConnectorProvider {
         validateConnection(settings.endpoint(), settings.username(), settings.credential());
         String controllers = options.get("controllerEndpoints");
         int queues = Integer.parseInt(options.getOrDefault("queues", "0"));
-        if (queues == 0 && Boolean.parseBoolean(options.get("routeByKey")) || queues < 0 || queues == 1 || queues > 24 || queues > 1 && (controllers != null || Boolean.parseBoolean(options.get("gapNotice"))))
+        if (queues == 0 && Boolean.parseBoolean(options.get("routeByKey")) || queues < 0 || queues == 1 || queues > 24 || queues > 1 && Boolean.parseBoolean(options.get("gapNotice")))
             throw new IllegalArgumentException("ROCKETMQ_QUEUE_PROFILE_INVALID");
         String requiredReplicas = controllers == null ? "1" : "2";
         if (!requiredReplicas.equals(options.getOrDefault("replicas", "1"))

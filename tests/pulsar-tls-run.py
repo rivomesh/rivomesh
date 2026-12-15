@@ -17,6 +17,7 @@ parser.add_argument('--artifact', required=True, type=Path)
 parser.add_argument('--test-classes', required=True, type=Path)
 parser.add_argument('--output', required=True, type=Path)
 parser.add_argument('--openssl', default='openssl')
+parser.add_argument('--host-data', action='store_true', help='Use temporary host storage when Docker lacks BookKeeper space')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 name = 'rivomesh-pulsar-tls-' + secrets.token_hex(5)
@@ -96,7 +97,12 @@ with tempfile.TemporaryDirectory(prefix=name+'-',dir=args.output.resolve().paren
     try:
         docker('network','create',name)
         environment = [item for key,value in config.items() for item in ('-e','PULSAR_PREFIX_'+key+'='+value)]
-        docker('run','-d','--name',broker,'--network',name,'--network-alias','pulsar','--network-alias','pulsar-other',
+        storage = []
+        if args.host_data:
+            data = folder / 'broker-data'
+            data.mkdir()
+            storage = ['-v', str(data) + ':/pulsar/data']
+        docker('run','-d','--name',broker,*storage,'--network',name,'--network-alias','pulsar','--network-alias','pulsar-other',
                '--user','0','-e','PULSAR_MEM=-Xms256m -Xmx512m -XX:MaxDirectMemorySize=256m',
                *environment,'-v',str(materials)+':/fixture:ro',image,'bash','-c',
                'bin/apply-config-from-env.py conf/standalone.conf && exec bin/pulsar standalone --no-functions-worker --no-stream-storage')

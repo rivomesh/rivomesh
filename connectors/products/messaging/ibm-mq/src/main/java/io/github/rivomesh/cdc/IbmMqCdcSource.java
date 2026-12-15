@@ -17,7 +17,7 @@ public final class IbmMqCdcSource implements SourceAdapter {
     private static final String DATABASE = "ibmmq";
     private static final String TABLE = TableSchema.identity(DATABASE, "", "messages");
 
-    public record Settings(String url, String username, String password, String sourceId, String queue, int maxMessageBytes) {
+    public record Settings(String url, String username, String password, String sourceId, String queue, int maxMessageBytes, String ca) {
         @Override public String toString() { return "Broker source settings"; }
     }
 
@@ -39,7 +39,7 @@ public final class IbmMqCdcSource implements SourceAdapter {
         if (transport == null) {
             try {
                 requireDriver();
-                IbmMqTransport.probe(settings.url(), settings.username(), settings.password());
+                IbmMqTransport.probe(settings.url(), settings.username(), settings.password(), settings.ca());
             } catch (IbmMqTransport.Failure failure) {
                 throw translated(failure, "SOURCE_CONNECT");
             }
@@ -77,7 +77,7 @@ public final class IbmMqCdcSource implements SourceAdapter {
         requireDriver();
         try {
             transport = new IbmMqTransport(settings.url(), settings.username(), settings.password(), settings.queue(), true,
-                    settings.maxMessageBytes());
+                    settings.maxMessageBytes(), false, settings.ca());
             queueIdentity = Codec.sha256(Codec.encode(transport.identity()));
         } catch (IbmMqTransport.Failure failure) {
             throw translated(failure, "SOURCE_CONNECT");

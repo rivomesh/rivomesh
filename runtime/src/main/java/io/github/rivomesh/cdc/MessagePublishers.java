@@ -50,6 +50,7 @@ public final class MessagePublishers {
     public static ConnectorProvider.Settings streamSettings(PipelineConfig.Target target) {
         var messaging = target.messaging;
         var options = new TreeMap<String,String>();
+        if (messaging.tlsTrustCertsFilePath != null) options.put("tlsTrustCertsFilePath", messaging.tlsTrustCertsFilePath);
         if (messaging.stream != null) options.put("stream",messaging.stream);
         options.put("replicas",Integer.toString(messaging.replicas));
         return new ConnectorProvider.Settings(target.url,target.username,target.password,messaging.token,messaging.endpoints,

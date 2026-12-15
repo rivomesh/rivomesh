@@ -49,7 +49,7 @@ final class KafkaIngressTransport {
     static void pemTrust(Properties properties, String path) {
         if (path != null) {
             properties.setProperty(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, "PEM");
-            properties.setProperty(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, path);
+            properties.setProperty(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, io.github.rivomesh.api.BrokerCa.resolve(path));
         }
     }
 

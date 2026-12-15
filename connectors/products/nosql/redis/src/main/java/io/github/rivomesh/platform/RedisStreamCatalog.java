@@ -62,7 +62,7 @@ public final class RedisStreamCatalog {
         URI uri = address(login.endpoint());
         if (login.username() != null && !login.username().isEmpty() && login.credential() == null)
             throw rejected("AUTHENTICATION_REJECTED");
-        return RedisConnections.direct(uri, login.username(), login.credential(), SOCKET_MILLIS, SOCKET_MILLIS);
+        return RedisConnections.direct(uri, login.username(), login.credential(), SOCKET_MILLIS, SOCKET_MILLIS, login.brokerCa());
     }
 
     public static List<String> browse(Login login, ResourcePage page) {

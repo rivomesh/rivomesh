@@ -71,6 +71,7 @@ final class ConnectionTaskBindings {
         requireComplete(template, template.get(METADATA));
         ObjectNode source = object(template.get("source"));
         source.remove(SOURCE_FIELDS);
+        source.remove("brokerCa");
         for (String group : sourceUrlGroups())
             if (source.get(group) instanceof ObjectNode settings) settings.remove("url");
         for (var profile : BrokerMessageBindings.sourceConnectionsForReferences())
@@ -84,7 +85,11 @@ final class ConnectionTaskBindings {
         for (JsonNode node : template.path("targets")) {
             ObjectNode target = object(node);
             target.remove(ENDPOINT_FIELDS);
-            if (target.get("messaging") instanceof ObjectNode messaging) messaging.remove("token");
+            if (target.get("messaging") instanceof ObjectNode messaging) {
+                messaging.remove("token");
+                if (ManagedJdbcTrust.broker(messaging.path("tlsTrustCertsFilePath").textValue()) != null)
+                    messaging.remove("tlsTrustCertsFilePath");
+            }
         }
         if (template.get("journal") instanceof ObjectNode journal) {
             journal.remove(ENDPOINT_FIELDS);
@@ -199,13 +204,14 @@ final class ConnectionTaskBindings {
             String profile = product.toLowerCase(java.util.Locale.ROOT);
             same(savedSource.path(profile), resolvedSource.path(profile), "url");
         }
+        same(savedSource, resolvedSource, "brokerCa");
         if (endpoints == null) same(savedSource, resolvedSource, "username");
         var targets = saved.path("targets");
         for (int index = 0; index < targets.size(); index++) {
             var target = targets.get(index);
             var resolvedTarget = resolved.path("targets").get(index);
             same(target, resolvedTarget, "url", "username", "metadataSchema", "mappings");
-            same(target.path("messaging"), resolvedTarget.path("messaging"), "listenerName");
+            same(target.path("messaging"), resolvedTarget.path("messaging"), "listenerName", "tlsTrustCertsFilePath");
             var profile = BrokerMessageBindings.targetConnection(target.path("product").asText());
             if (profile != null)
                 same(target.path("messaging"), resolvedTarget.path("messaging"),
@@ -352,6 +358,9 @@ final class ConnectionTaskBindings {
         }
         if (definition != null) {
             if (!existing) applySourceVersion(task, source, definition);
+            source.remove("brokerCa");
+            if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(definition.product()) && definition.brokerTrust(SOURCE) != null)
+                source.put("brokerCa", definition.brokerTrust(SOURCE));
             provenance.set("source", reference(definition, SOURCE));
         }
     }
@@ -428,6 +437,10 @@ final class ConnectionTaskBindings {
             var settings = definition.roleSettings(SINK);
             if (!existing) targetDefaults(task, target, settings);
             targetCredentials(target, product, definition, existing);
+            if (ManagedJdbcTrust.broker(target.path("messaging").path("tlsTrustCertsFilePath").textValue()) != null)
+                ((ObjectNode) target.get("messaging")).remove("tlsTrustCertsFilePath");
+            if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(definition.product()) && definition.brokerTrust(SINK) != null)
+                nested(target, "messaging").put("tlsTrustCertsFilePath", definition.brokerTrust(SINK));
             bindMessageTarget(target, product, settings);
             pins.set(id, reference(definition, SINK));
         }
@@ -437,7 +450,7 @@ final class ConnectionTaskBindings {
     private static void bindMessageTarget(ObjectNode target, String product, ConnectionRegistry.RoleSettings settings) {
         var profile = BrokerMessageBindings.targetConnection(product);
         if (profile == null) return;
-        JsonNode role = Model.JSON.valueToTree(settings.view(null, null));
+        JsonNode role = Model.JSON.valueToTree(settings.view(null));
         if (profile.roleGroup() != null) role = role.path(profile.roleGroup());
         if (role.isMissingNode()) return;
         for (var entry : profile.fields().entrySet()) {
@@ -592,7 +605,8 @@ final class ConnectionTaskBindings {
                                                          boolean allowArchived, boolean nativeSnapshot)
             throws IOException {
         requireReference(node, role);
-        var connection = registry.jdbcBinding(node.get("id").textValue(), node.get("revision").textValue()).forRole(role);
+        var connection = registry.jdbcBinding(node.get("id").textValue(), node.get("revision").textValue());
+        connection.roleSettings(role);
         if (!allowArchived && connection.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         if (nativeSnapshot || NativeSnapshots.supports(connection.product())) NativeSnapshots.require(connection.product());
         if (CatalogSnapshots.hasCatalogProfile(connection.product())) {

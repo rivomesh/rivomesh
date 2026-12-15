@@ -32,10 +32,10 @@ public final class EmqxMessagePublisher implements ConfirmedPublisher {
     private final int timeout;
 
     public EmqxMessagePublisher(String endpoint, String username, String password, String topic,
-                                int connectTimeoutMillis, int requestTimeoutMillis, String binding) throws Exception {
+                                int connectTimeoutMillis, int requestTimeoutMillis, String binding, String ca) throws Exception {
         this.topic = topic;
         timeout = requestTimeoutMillis;
-        client = connect(endpoint, username, password, connectTimeoutMillis, "rm-" + Codec.sha256(binding).substring(0, 20));
+        client = connect(endpoint, username, password, connectTimeoutMillis, "rm-" + Codec.sha256(binding).substring(0, 20), ca);
     }
 
     public static String address(String endpoint) {
@@ -67,11 +67,11 @@ public final class EmqxMessagePublisher implements ConfirmedPublisher {
     }
 
     private static MqttAsyncClient connect(String endpoint, String username, String password,
-                                           int connectTimeoutMillis, String clientId) throws Exception {
+                                           int connectTimeoutMillis, String clientId, String ca) throws Exception {
         validateConnection(endpoint, username, password);
+        var options = options(username, password, connectTimeoutMillis, ca);
         var client = new MqttAsyncClient(address(endpoint), clientId, new MemoryPersistence());
         try {
-            var options = options(username, password, connectTimeoutMillis);
             options.setCleanStart(true);
             options.setSessionExpiryInterval(0L);
             client.connect(options).waitForCompletion(connectTimeoutMillis);
@@ -82,8 +82,9 @@ public final class EmqxMessagePublisher implements ConfirmedPublisher {
         }
     }
 
-    static MqttConnectionOptions options(String username, String password, int timeoutMillis) {
+    static MqttConnectionOptions options(String username, String password, int timeoutMillis, String ca) {
         var options = new MqttConnectionOptions();
+        if (ca != null) options.setSocketFactory(io.github.rivomesh.api.BrokerCa.context(ca).getSocketFactory());
         options.setAutomaticReconnect(false);
         options.setHttpsHostnameVerificationEnabled(true);
         options.setConnectionTimeout(Math.ceilDiv(timeoutMillis, 1000));
@@ -93,10 +94,10 @@ public final class EmqxMessagePublisher implements ConfirmedPublisher {
         return options;
     }
 
-    public static void probe(String endpoint, String username, String password, int connectTimeoutMillis)
+    public static void probe(String endpoint, String username, String password, int connectTimeoutMillis, String ca)
             throws Exception {
         var client = connect(endpoint, username, password, connectTimeoutMillis,
-                "rm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20));
+                "rm-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20), ca);
         disconnect(client);
     }
 

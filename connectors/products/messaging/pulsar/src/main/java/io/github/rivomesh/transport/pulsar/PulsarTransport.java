@@ -1,5 +1,7 @@
 package io.github.rivomesh.transport.pulsar;
 
+import io.github.rivomesh.api.BrokerCa;
+
 import org.apache.pulsar.client.admin.*;
 import org.apache.pulsar.client.admin.TopicPolicies;
 import org.apache.pulsar.client.api.*;
@@ -89,7 +91,7 @@ public final class PulsarTransport implements AutoCloseable {
                     .ioThreads(1).listenerThreads(1).statsInterval(0,TimeUnit.SECONDS)
                     .memoryLimit(16,org.apache.pulsar.client.api.SizeUnit.MEGA_BYTES);
         if(settings.token!=null&&!settings.token.isEmpty())builder.authentication(AuthenticationFactory.token(settings.token));
-        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
+        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(BrokerCa.resolve(settings.tlsTrustCertsFilePath));
         if(settings.listenerName!=null)builder.listenerName(settings.listenerName);
         return builder.build();
     }
@@ -112,7 +114,7 @@ public final class PulsarTransport implements AutoCloseable {
         if(s.tlsTrustCertsFilePath!=null){
             Path ca;
             try{
-                ca=Paths.get(s.tlsTrustCertsFilePath);
+                ca=Paths.get(BrokerCa.resolve(s.tlsTrustCertsFilePath));
                 if(!ca.isAbsolute()||!service.getScheme().equals("pulsar+ssl"))throw new IllegalArgumentException();
             }catch(IllegalArgumentException invalid){throw reject("PULSAR_TLS_TRUST_CONFIG_INVALID");}
             if(!Files.isRegularFile(ca)||!Files.isReadable(ca))throw reject("PULSAR_TLS_TRUST_FILE_UNAVAILABLE");
@@ -122,7 +124,7 @@ public final class PulsarTransport implements AutoCloseable {
         try{
         PulsarAdminBuilder builder=PulsarAdmin.builder().serviceHttpUrl(url).connectionTimeout(settings.connectTimeoutMillis,TimeUnit.MILLISECONDS).readTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS).requestTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS).enableTlsHostnameVerification(true).allowTlsInsecureConnection(false);
         if(settings.token!=null&&!settings.token.isEmpty())builder.authentication(AuthenticationFactory.token(settings.token));
-        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
+        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(BrokerCa.resolve(settings.tlsTrustCertsFilePath));
         return builder.build();
         }catch(Exception failure){throw classify(failure);}
     }

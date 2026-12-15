@@ -188,14 +188,13 @@ final class ConnectionQueryProfilesTest {
             String revision = registry.save(null, Model.JSON.readTree("""
                     {"id":"reporting","name":"Reporting","product":"POSTGRESQL","endpoint":"jdbc:postgresql://db.example/reporting",
                      "username":"base","credential":"base-password",
-                     "roles":{"SOURCE":{"username":"capture","credential":"capture-password"},
-                              "SINK":{"username":"writer","credential":"writer-password"}}}
+                     "roles":{"SOURCE":{},"SINK":{}}}
                     """)).get("revision").toString();
             var profiles = profiles(registry, NODE, ca);
-            for (String login : List.of("base", "capture", "writer", "InvalidSqlUsername")) {
+            for (String login : List.of("base", "InvalidSqlUsername")) {
                 assertCredentialsInvalid(() -> profiles.provision("reporting", revision, null, login, DEDICATED_PASSWORD, RULES));
             }
-            for (String password : List.of("base-password", "capture-password", "writer-password", "", "a".repeat(4097))) {
+            for (String password : List.of("base-password", "", "a".repeat(4097))) {
                 assertCredentialsInvalid(() -> profiles.provision("reporting", revision, null, "reader", password, RULES));
             }
             assertNull(profiles.view("reporting", revision));

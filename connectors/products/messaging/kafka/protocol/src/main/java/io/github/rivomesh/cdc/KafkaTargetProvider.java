@@ -11,7 +11,7 @@ import org.apache.kafka.common.errors.AuthorizationException;
 import org.apache.kafka.common.errors.SslAuthenticationException;
 import org.apache.kafka.common.errors.TimeoutException;
 
-import java.nio.file.Path;
+import io.github.rivomesh.api.BrokerCa;
 import java.util.function.Supplier;
 import java.util.Set;
 import java.util.List;
@@ -38,7 +38,7 @@ public final class KafkaTargetProvider implements ConnectorProvider, NativeMessa
         String trustFile = options.get("tlsTrustCertsFilePath");
         if (trustFile != null) {
             try {
-                if (!"SSL".equals(protocol) && !"SASL_SSL".equals(protocol) || !Path.of(trustFile).isAbsolute())
+                if (!"SSL".equals(protocol) && !"SASL_SSL".equals(protocol) || !BrokerCa.valid(trustFile))
                     throw new IllegalArgumentException();
             } catch (IllegalArgumentException invalid) {
                 throw new IllegalArgumentException("KAFKA_TLS_TRUST_CONFIG_INVALID");

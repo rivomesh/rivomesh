@@ -55,7 +55,7 @@ public final class ArtemisSourceProvider implements MessageSourceProvider {
 
     private static ArtemisCdcSource.Settings profile(Login login, String sourceId, Map<String, String> options) {
         return new ArtemisCdcSource.Settings(sourceId, login.username(), login.credential(),
-                login.endpoint(), options.get("queue"), options.get("brokerName"), maximumBytes(options));
+                login.endpoint(), options.get("queue"), options.get("brokerName"), maximumBytes(options), login.brokerCa());
     }
 
     private static int maximumBytes(Map<String, String> options) {

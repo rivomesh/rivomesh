@@ -437,7 +437,7 @@ ssl.quorum.trustStore.type=PKCS12
             raise RuntimeError('Pulsar Java assertions failed')
         logs = docker('logs', runner)
         self.manifest['checks'] = [line[5:] for line in (logs.stdout + logs.stderr).splitlines() if line.startswith('PASS ')]
-        if len(self.manifest['checks']) != (8 if self.credentials else 6):
+        if len(self.manifest['checks']) != (9 if self.credentials else 7):
             raise RuntimeError('Expected all native assertions for the selected profile')
 
     def second_broker(self):

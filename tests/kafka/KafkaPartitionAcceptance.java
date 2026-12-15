@@ -48,6 +48,10 @@ class KafkaPartitionAcceptance {
         target.messaging.topic = TOPIC;
         target.messaging.autoCreate = false;
         target.messaging.setLegacyBrokerOption("kafkaPartitions", Codec.JSON.getNodeFactory().numberNode(2));
+        if (args.length == 3 && "replicated-tls".equals(args[2])) {
+            replicatedTls(target, args[0], Path.of(args[1]));
+            return;
+        }
         try (var admin = Admin.create(Map.of("bootstrap.servers", args[0]))) {
             create(admin);
             var config = new JdbcJournal.Settings();
@@ -103,6 +107,57 @@ class KafkaPartitionAcceptance {
             verifyMaximumReceipt(admin, target, args[0]);
         }
         System.out.println("PASS MC-05 Kafka transaction and snapshot routing, independent groups, group work sharing and takeover, stable replay, persisted cut, missing predecessor, expansion and replacement refusal");
+    }
+
+    private static void replicatedTls(PipelineConfig.Target target, String endpoints, Path home) throws Exception {
+        String ca = home.resolve("ca.pem").toString();
+        String[] brokers = endpoints.split(",");
+        target.url = "kafka://" + brokers[0];
+        target.messaging.endpoints = List.of("kafka://" + brokers[1], "kafka://" + brokers[2]);
+        target.messaging.securityProtocol = "SSL";
+        target.messaging.tlsTrustCertsFilePath = "rivomesh://files/11111111-1111-4111-8111-111111111111@2";
+        io.github.rivomesh.api.BrokerCa.install(Map.of(target.messaging.tlsTrustCertsFilePath, ca));
+        target.messaging.replicas = 3;
+        target.messaging.requestTimeoutMillis = 30000;
+        var config = Map.<String,Object>of("bootstrap.servers", endpoints, "security.protocol", "SSL",
+                "ssl.truststore.type", "PEM", "ssl.truststore.location", ca);
+        String binding = MessagePublishers.binding(PIPELINE, target.id, GENERATION);
+        try (var admin = Admin.create(config)) {
+            var topic = new NewTopic(TOPIC, Map.of(0, List.of(1,2,3), 1, List.of(2,3,1)))
+                    .configs(Map.of("cleanup.policy","delete","retention.ms","-1","retention.bytes","-1",
+                            "min.insync.replicas","2","unclean.leader.election.enable","false","max.message.bytes","2097152"));
+            admin.createTopics(List.of(topic)).all().get(60, TimeUnit.SECONDS);
+            String cut = null;
+            for (int stage = 0; stage < 3; stage++) {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+                while (true) {
+                    var layout = admin.describeTopics(List.of(TOPIC)).allTopicNames().get().get(TOPIC).partitions();
+                    if (layout.stream().allMatch(p -> p.leader() != null && p.leader().id() > 0
+                            && p.isr().size() >= 2) && (stage == 0 ? layout.get(0).leader().id() == 1
+                            : layout.stream().noneMatch(p -> p.leader().id() == 1))) break;
+                    require(System.nanoTime() < deadline, "Leader transfer timed out");
+                    Thread.sleep(250);
+                }
+                try (var publisher = (ConfirmedPublisher.InitialProgress) MessagePublishers.open(target, binding)) {
+                    publisher.resumeProgress(cut);
+                    publisher.prepareInitialProgress();
+                    if (cut != null) require(cut.equals(publisher.confirmedProgress()), "Changed TLS receipt");
+                    if (stage == 2) break;
+                    var event = new ConfirmedPublisher.Message();
+                    event.id = "schema-" + stage;
+                    event.destination = "orders.__schema";
+                    event.key = TABLE.id;
+                    event.headers.put("rivomesh_kind", "SCHEMA");
+                    event.headers.put("rivomesh_event_id", event.id);
+                    event.body = Codec.JSON.writeValueAsBytes(Map.of("id", event.id, "kind", "SCHEMA"));
+                    publisher.publish(List.of(event));
+                    require(!publisher.confirmedProgress().equals(cut), "TLS receipt did not advance");
+                    cut = publisher.confirmedProgress();
+                }
+                if (stage == 0) java.nio.file.Files.createFile(home.resolve("kill-leader"));
+            }
+            System.out.println("PASS Kafka TLS replicated partition failover and receipt recovery");
+        }
     }
 
     private static void refuse(JdbcJournal journal, Journal.Lease lease, PipelineConfig.Target target,

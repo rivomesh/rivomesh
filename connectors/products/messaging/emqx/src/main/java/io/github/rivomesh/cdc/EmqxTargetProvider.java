@@ -27,11 +27,11 @@ public final class EmqxTargetProvider implements ConnectorProvider {
 
     @Override public void probe(Settings settings) throws Exception {
         EmqxMessagePublisher.probe(settings.endpoint(), settings.username(), settings.credential(),
-                settings.connectTimeoutMillis());
+                settings.connectTimeoutMillis(), settings.options().get("tlsTrustCertsFilePath"));
     }
 
     @Override public ConfirmedPublisher open(Settings settings, String binding) throws Exception {
         return new EmqxMessagePublisher(settings.endpoint(), settings.username(), settings.credential(),
-                settings.options().get("topic"), settings.connectTimeoutMillis(), settings.requestTimeoutMillis(), binding);
+                settings.options().get("topic"), settings.connectTimeoutMillis(), settings.requestTimeoutMillis(), binding, settings.options().get("tlsTrustCertsFilePath"));
     }
 }

@@ -228,10 +228,9 @@ public final class NatsIngressAcceptance {
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
             await(() -> request(http, "GET", "/api/v1/connections", token, null).statusCode() == 200, "console API");
             var nats = Map.of("id", "nats-source", "name", "JetStream Source", "product", "NATS_JETSTREAM",
-                    "endpoint", "nats://nats:4222", "roles", Map.of("SOURCE", Map.of("credential", TOKEN)));
+                    "endpoint", "nats://nats:4222", "credential", TOKEN, "roles", Map.of("SOURCE", Map.of()));
             var pg = Map.of("id", "pg-target", "name", "PostgreSQL Target", "product", "POSTGRESQL",
-                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "roles", Map.of("SINK",
-                            Map.of("username", "postgres", "credential", "fixture")));
+                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "username", "postgres", "credential", "fixture", "roles", Map.of("SINK", Map.of()));
             var savedNats = request(http, "POST", "/api/connections", token, nats);
             var savedPg = request(http, "POST", "/api/connections", token, pg);
             require(savedNats.statusCode() == 201 && savedPg.statusCode() == 201 && !savedNats.body().contains(TOKEN),
@@ -244,9 +243,8 @@ public final class NatsIngressAcceptance {
                     .at("/lastTest/status").asText()), "JetStream source probe failed: " + probe.statusCode());
             var denied = request(http, "POST", "/api/connections", token,
                     Map.of("id", "nats-denied", "name", "Invalid JetStream credentials", "product", "NATS_JETSTREAM",
-                            "endpoint", "nats://nats:4222", "roles",
-                            Map.of("SOURCE", Map.of("credential", "invalid-fixture-token"),
-                                   "SINK", Map.of("credential", "invalid-fixture-token"))));
+                            "endpoint", "nats://nats:4222", "credential", "invalid-fixture-token", "roles", Map.of("SOURCE", Map.of(),
+                                   "SINK", Map.of())));
             require(denied.statusCode() == 201, "JetStream authentication fixture was not saved");
             String deniedRevision = Codec.JSON.readTree(denied.body()).path("revision").asText();
             for (String role : List.of("SOURCE", "SINK")) {

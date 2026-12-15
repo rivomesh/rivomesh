@@ -2,7 +2,7 @@
   {
     "product": "IBM_MQ",
     "probeCodes": {"IBM_MQ_SDK_UNAVAILABLE": "IBM_MQ_SDK_UNAVAILABLE"},
-    "savedRoleFields": {"source": ["username", "credential"], "sink": ["username", "credential"]},
+    "savedRoleFields": {"source": [], "sink": []},
     "targetOperations": {
       "namespaceClaim": {
         "field": "stream",
@@ -40,6 +40,7 @@
     },
     "canonicalTargetAddress": true,
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "queue": "stream",
       "topic": "topic",
       "maxMessageBytes": "maxMessageBytes"
@@ -62,7 +63,6 @@
         "rabbitReceiptStream",
         "rabbitOfflineOrigin",
         "rocketmqControllerEndpoints",
-        "tlsTrustCertsFilePath",
         "rabbitOfflineOwnerNode",
         "superStreamPartitions",
         "physicalTopic",

@@ -14,7 +14,7 @@ import java.util.*;
 /** Java-8 Core protocol boundary. Management uses a temporary, non-durable reply channel. */
 public final class ArtemisTransport implements AutoCloseable {
     public static final class Settings {
-        public String url,username,password,queuePrefix,brokerName,multicastAddress;
+        public String ca,url,username,password,queuePrefix,brokerName,multicastAddress;
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,maxMessageBytes=1024*1024;
     }
     public static final class Publication {public String id,channel,key;public byte[] body;public Map<String,String> headers=new LinkedHashMap<>();}
@@ -54,10 +54,30 @@ public final class ArtemisTransport implements AutoCloseable {
                 + (settings.multicastAddress == null ? "" : ".receipts");
         URI uri=URI.create(settings.url);if(!Arrays.asList("artemis","artemiss").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty()||settings.username==null||settings.username.isEmpty()||settings.password==null||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000||settings.maxMessageBytes<1024||settings.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("ARTEMIS_CONFIG_INVALID");
         Map<String,Object> parameters=new HashMap<>();parameters.put("host",uri.getHost());parameters.put("port",uri.getPort()<0?61616:uri.getPort());parameters.put(TransportConstants.NETTY_CONNECT_TIMEOUT,settings.connectTimeoutMillis);parameters.put("useEpoll",false);parameters.put("useKQueue",false);parameters.put("nioRemotingThreads",1);if(uri.getScheme().equals("artemiss")){parameters.put("sslEnabled",true);parameters.put("verifyHost",true);parameters.put("trustAll",false);parameters.put("useDefaultSslContext",true);parameters.put("sslProvider","JDK");}
+        // The locator has no reconnects. The native client reads this private trust store at handshake.
+        java.nio.file.Path store = null;
+        try {
+        if (settings.ca != null && uri.getScheme().equals("artemiss")) {
+            var trust = io.github.rivomesh.api.BrokerCa.trustStore(settings.ca);
+            var password = java.util.UUID.randomUUID().toString();
+            store = java.nio.file.Files.createTempFile("rivomesh-artemis-", ".p12");
+            try (var out = java.nio.file.Files.newOutputStream(store)) { trust.store(out, password.toCharArray()); }
+            parameters.put("useDefaultSslContext", false);
+            parameters.put("forceSSLParameters", true);
+            parameters.put("trustStoreType", "PKCS12");
+            parameters.put("trustStorePath", store.toString());
+            parameters.put("trustStorePassword", password);
+        }
         locator=ActiveMQClient.createServerLocatorWithoutHA(new TransportConfiguration(NettyConnectorFactory.class.getName(),parameters));locator.setUseGlobalPools(false).setThreadPoolMaxSize(2).setScheduledThreadPoolMaxSize(1).setUseTopologyForLoadBalancing(false).setReconnectAttempts(0).setInitialConnectAttempts(1).setCallTimeout(settings.requestTimeoutMillis).setCallFailoverTimeout(settings.requestTimeoutMillis).setBlockOnDurableSend(true).setBlockOnNonDurableSend(true).setBlockOnAcknowledge(true).setConsumerWindowSize(0).setMinLargeMessageSize(settings.maxMessageBytes+8192);
         ClientSessionFactory opened=null;ClientSession admin=null,sender=null;ClientRequestor requests=null;
         try{opened=locator.createSessionFactory();admin=opened.createSession(settings.username,settings.password,false,true,true,false,0);admin.start();requests=new ClientRequestor(admin,"activemq.management");sender=opened.createSession(settings.username,settings.password,false,false,autoCommitAcknowledgements,false,0);sender.start();factory=opened;management=admin;requestor=requests;data=sender;}
         catch(Exception failure){if(requests!=null)try{requests.close();}catch(Exception ignored){}if(admin!=null)try{admin.close();}catch(Exception ignored){}if(sender!=null)try{sender.close();}catch(Exception ignored){}if(opened!=null)opened.close();locator.close();throw classify(failure);}
+        } finally {
+            if (store != null) {
+                try { java.nio.file.Files.deleteIfExists(store); }
+                catch (java.io.IOException retained) { store.toFile().deleteOnExit(); }
+            }
+        }
     }
     private static Failure reject(String code){return new Failure(code,false,null);}
     private Object reply(ClientMessage message)throws Exception{ClientMessage response=requestor.request(message,settings.requestTimeoutMillis);if(response==null)throw new Failure("ARTEMIS_MANAGEMENT_TIMEOUT",true,null);if(!ManagementHelper.hasOperationSucceeded(response))throw reject("ARTEMIS_MANAGEMENT_REJECTED");return ManagementHelper.getResult(response);}

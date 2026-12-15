@@ -32,8 +32,7 @@ try {
       field.dispatchEvent(new Event('change'));
     })()`);
   }
-  async function database(role, name) {
-    await select('sql-role', role);
+  async function database(name) {
     await waitFor(() => evaluate(`[...document.querySelector('#sql-database').options].some(option=>option.value===${JSON.stringify(name)})`),
       'selectable database '+name);
     await select('sql-database', name);
@@ -58,7 +57,7 @@ try {
     return picker.value==='postgres' && names.includes('workspace peer') && !names.includes('') &&
       !names.includes('workspace private') && !names.includes('template1');
   })()`), 'source database discovery');
-  await database('SINK', 'workspace peer');
+  await database('workspace peer');
   await waitFor(() => evaluate(`(() => {
     const field = document.getElementById('sql-database');
     const branch = [...document.querySelectorAll('#sql-object-tree details')]
@@ -145,7 +144,8 @@ try {
   await key('Tab',9);
   assert.equal(await evaluate("document.querySelector('#sql-input').value"),'SELECT "id"');
 
-  await database('SOURCE', 'postgres');
+  await select('sql-connection', 'workspace-native-reader');
+  await database('postgres');
   await expand('postgres');
   await expand('commerce', 'postgres');
   await expand('Visible view', 'postgres');
@@ -328,7 +328,7 @@ try {
     await waitFor(()=>evaluate("!document.getElementById('connection-dialog').open"),'close add connection');
   }
   await cdp('Emulation.clearDeviceMetricsOverride');
-  console.log('PASS Chrome runs native SQL as the saved role, exposes database objects and fits the mobile viewport');
+  console.log('PASS Chrome runs native SQL as the saved account, exposes database objects and fits the mobile viewport');
 } finally {
   if (browser) await browser.closeGracefully();
   await rm(profile, {recursive: true, force: true});

@@ -28,15 +28,22 @@ public final class JetStreamPublisher implements ConfirmedPublisher {
         Options.Builder options=new Options.Builder().servers(servers.toArray(new String[0]))
                 .ignoreDiscoveredServers().noRandomize()
                 .connectionTimeout(Duration.ofMillis(settings.connectTimeoutMillis())).maxReconnects(0);
+        var diagnostics = new VerifiedNatsTlsPort.Diagnostics();
         if(settings.endpoint().startsWith("tls:")){
+            options.errorListener(diagnostics);
             // Resolve for the TCP dial without replacing the TLS peer name with its address.
+            options.sslContext(io.github.rivomesh.api.BrokerCa.context(settings.options().get("tlsTrustCertsFilePath")));
             options.hostnameResolveMode(Options.HostnameResolveMode.HappyEyeballs)
                     .dataPortType(VerifiedNatsTlsPort.class.getName());
         }
         if(settings.token()!=null&&!settings.token().isEmpty())options.token(settings.token().toCharArray());
         else if(settings.username()!=null&&!settings.username().isEmpty())
             options.userInfo(settings.username(),settings.credential()==null?"":settings.credential());
-        return Nats.connect(options.build());
+        try { return Nats.connect(options.build()); }
+        catch (java.io.IOException failure) {
+            if (servers.size() == 1 && diagnostics.rejection != null) throw diagnostics.rejection;
+            throw failure;
+        }
     }
 
     private String streamName() { return settings.options().get("stream"); }

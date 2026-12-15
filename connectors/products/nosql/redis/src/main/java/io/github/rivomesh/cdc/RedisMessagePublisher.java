@@ -32,11 +32,11 @@ public final class RedisMessagePublisher implements ConfirmedPublisher.RetainedC
     }
     static Jedis connect(Settings settings)throws Exception{
         return connect(settings.endpoint(), settings.username(), settings.credential(), settings.connectTimeoutMillis(),
-                settings.requestTimeoutMillis());
+                settings.requestTimeoutMillis(), settings.options().get("tlsTrustCertsFilePath"));
     }
-    static Jedis connect(String endpoint,String username,String credential,int connectMillis,int requestMillis)throws Exception{
+    static Jedis connect(String endpoint,String username,String credential,int connectMillis,int requestMillis,String ca)throws Exception{
         try {
-            return RedisConnections.direct(new URI(endpoint), username, credential, connectMillis, requestMillis + 1000);
+            return RedisConnections.direct(new URI(endpoint), username, credential, connectMillis, requestMillis + 1000, ca);
         } catch (Exception initializationFailure) {
             throw failure(initializationFailure);
         }

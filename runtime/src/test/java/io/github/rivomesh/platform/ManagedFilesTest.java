@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
@@ -237,6 +238,74 @@ class ManagedFilesTest {
             var invalid = assertThrows(IllegalArgumentException.class, () ->
                     PipelineConfig.parse("formatVersion: " + PipelineConfig.FORMAT_VERSION + "\n" + config, directory));
             assertEquals("CONNECTION_MANAGED_CA_PATH_UNSUPPORTED", invalid.getMessage());
+        }
+    }
+
+    @Test void brokerTrustRequiresPinnedRoleAndConvertsDerForBothDrivers() throws Exception {
+        var files = new ManagedFiles(directory, null, null, () -> {});
+        var factory = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+        factory.init((java.security.KeyStore) null);
+        var ca = java.util.Arrays.stream(((javax.net.ssl.X509TrustManager) factory.getTrustManagers()[0]).getAcceptedIssuers())
+                .filter(cert -> cert.getBasicConstraints() >= 0 && cert.getNotAfter().after(new java.util.Date()))
+                .findFirst().orElseThrow();
+        var file = files.upload(null, csv("").put("name", "root.crt").put("kind", "CA")
+                .put("base64", Base64.getEncoder().encodeToString(ca.getEncoded())), null);
+        var uri = "rivomesh://files/" + file.id() + "@1";
+        try (var registry = new ConnectionRegistry(directory, null, null, () -> {}, files)) {
+            var kafka = registry.save(null, Model.JSON.valueToTree(Map.of("id","source","name","Kafka","product","KAFKA",
+                    "endpoint","kafka://broker:9093","roles", Map.of("SOURCE", Map.of("kafka",Map.of(
+                            "securityProtocol","SSL","tlsTrustCertsFilePath",uri))))));
+            var pulsar = registry.save(null, Model.JSON.valueToTree(Map.of("id","sink","name","Pulsar","product","PULSAR",
+                    "endpoint","pulsar+ssl://broker:6651","roles", Map.of("SINK", Map.of("tlsTrustCertsFilePath",uri)))));
+            assertEquals(2, registry.managedFileReferences(file.id()).size());
+            for (String product : List.of("ACTIVEMQ_ARTEMIS", "ACTIVEMQ_CLASSIC", "IBM_MQ", "REDIS_STREAMS")) {
+                var role = Model.JSON.createObjectNode()
+                        .put("tlsTrustCertsFilePath", uri);
+                if ("ACTIVEMQ_ARTEMIS".equals(product)) role.putObject("artemis").put("brokerName", "primary");
+                if ("ACTIVEMQ_CLASSIC".equals(product)) role.putObject("classic").put("brokerName", "primary")
+                        .put("adminUrl", "https://broker:8161/api/jolokia/");
+                String address = switch (product) {
+                    case "IBM_MQ" -> "ibmmqs://broker:1414/QM1/DEV.APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dbroker";
+                    case "REDIS_STREAMS" -> "rediss://broker:6379/0";
+                    default -> io.github.rivomesh.api.BrokerCa.BROKER_TLS.get(product) + "broker:61616";
+                };
+                registry.save(null, Model.JSON.valueToTree(Map.of("id",product.toLowerCase(java.util.Locale.ROOT),
+                        "name",product,"product",product,"endpoint",address,"username","fixture","credential","fixture","roles",Map.of("SOURCE",role))));
+            }
+            assertEquals(6, registry.managedFileReferences(file.id()).size());
+            Path temporary = WorkerJdbcTrust.withFiles(files, () -> {
+                assertEquals(1, io.github.rivomesh.api.BrokerCa.trustStore(uri).size());
+                return Path.of(io.github.rivomesh.api.BrokerCa.resolve(uri));
+            });
+            assertFalse(java.nio.file.Files.exists(temporary));
+            var draft = Model.JSON.readTree("""
+                    {"formatVersion":1,"source":{"type":"KAFKA","kafka":{"topic":"orders","groupId":"team","start":"LATEST"}},
+                     "targets":[{"id":"events","product":"PULSAR","messaging":{"topic":"orders"}}]}
+                    """);
+            var pins = Model.JSON.valueToTree(Map.of("source", Map.of("id","source","revision",kafka.get("revision")),
+                    "targets",Map.of("events",Map.of("id","sink","revision",pulsar.get("revision")))));
+            var task = ConnectionTaskBindings.materialize(draft, pins, registry);
+            assertEquals(uri, task.at("/source/kafka/tlsTrustCertsFilePath").asText());
+            assertEquals(uri, task.at("/targets/0/messaging/tlsTrustCertsFilePath").asText());
+            byte[] projection = Model.JSON.writeValueAsBytes(task);
+            var grant = WorkerJdbcTrust.prepare(task, projection, files);
+            assertEquals(1, grant.certificates().size());
+            var manifest = directory.resolve("broker-grant.json");
+            PrivateFiles.write(manifest, Model.JSON.writeValueAsBytes(grant));
+            String old = System.getProperty(WorkerJdbcTrust.PROPERTY);
+            try {
+                System.setProperty(WorkerJdbcTrust.PROPERTY, manifest.toString());
+                WorkerJdbcTrust.install(projection, task);
+                var pem = Path.of(io.github.rivomesh.api.BrokerCa.resolve(uri));
+                assertTrue(java.nio.file.Files.readString(pem).startsWith("-----BEGIN CERTIFICATE-----"));
+                assertThrows(IllegalArgumentException.class, () -> io.github.rivomesh.api.BrokerCa.resolve(uri + "2"));
+            } finally {
+                io.github.rivomesh.api.BrokerCa.install(Map.of());
+                if (old == null) System.clearProperty(WorkerJdbcTrust.PROPERTY);
+                else System.setProperty(WorkerJdbcTrust.PROPERTY, old);
+            }
+            ((com.fasterxml.jackson.databind.node.ObjectNode) task).remove("connectionBindings");
+            assertThrows(IllegalArgumentException.class, () -> WorkerJdbcTrust.validateTask(task));
         }
     }
 

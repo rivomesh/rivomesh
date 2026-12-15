@@ -2,7 +2,6 @@ package io.github.rivomesh.platform;
 
 
 import io.github.rivomesh.api.SavedConnectionCommand;
-import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding;
 import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding.Members;
 import io.github.rivomesh.api.JdbcConnectionReview;
 import io.github.rivomesh.api.JdbcSourceRoleReview.Check;
@@ -190,20 +189,17 @@ final class ConnectionRegistry implements AutoCloseable {
 
     enum Role { SOURCE, SINK, SQL }
 
-    record RoleSettings(String username, String credential, String database, String businessSchema,
+    record RoleSettings(String database, String businessSchema,
                         String managementSchema, Members sourceMembers, String expectedVersion,
                         Map<String, JsonNode> messageOptions) {
-        private static final RoleSettings SHARED = new RoleSettings(null, null, null, null, null, null, null, Map.of());
+        private static final RoleSettings DEFAULTS = new RoleSettings(null, null, null, null, null, Map.of());
 
         RoleSettings {
             messageOptions = messageOptions == null ? Map.of() : Map.copyOf(messageOptions);
         }
 
-        Map<String, Object> view(String sharedCredential, String membersField) {
+        Map<String, Object> view(String membersField) {
             var view = new LinkedHashMap<String, Object>();
-            if (username != null) view.put("username", username);
-            view.put("credentialConfigured", credential != null || sharedCredential != null);
-            view.put("credentialOverride", credential != null);
             if (database != null) view.put("database", database);
             if (businessSchema != null) view.put("businessSchema", businessSchema);
             if (managementSchema != null) view.put("managementSchema", managementSchema);
@@ -271,12 +267,23 @@ final class ConnectionRegistry implements AutoCloseable {
             return settings;
         }
 
-        Definition forRole(Role role) {
-            RoleSettings settings = roleSettings(role);
-            return new Definition(id, revision, name, product, endpoint,
-                    settings.username == null ? username : settings.username,
-                    settings.credential == null ? credential : settings.credential,
-                    createdAt, updatedAt, lastTest, roles, archivedAt, creatorAccess);
+        String brokerTrust(Role role) {
+            var settings = role == null ? null : enabledRoles().get(role);
+            if (settings == null) return null;
+            var options = settings.messageOptions();
+            var profile = BrokerMessageBindings.savedOptions(product);
+            if (options.containsKey("tlsTrustCertsFilePath")) return options.get("tlsTrustCertsFilePath").textValue();
+            if (profile == null) return null;
+            var group = options.get(profile.group());
+            JsonNode value = group == null ? null : group.get("tlsTrustCertsFilePath");
+            return value == null ? null : value.textValue();
+        }
+
+        java.util.stream.Stream<ManagedJdbcTrust.Selection> trustSelections() {
+            return java.util.stream.Stream.concat(
+                    java.util.stream.Stream.of(ManagedJdbcTrust.parse(product, endpoint)).filter(s -> s.reference() != null),
+                    enabledRoles().keySet().stream().map(this::brokerTrust).map(ManagedJdbcTrust::broker)
+                            .filter(Objects::nonNull));
         }
 
         Map<String, Object> view() {
@@ -287,9 +294,9 @@ final class ConnectionRegistry implements AutoCloseable {
             if (archivedAt != null) view.put("archivedAt", archivedAt);
             if (creatorAccess != null) view.put("creatorAccessActive", !creatorAccess.revoked());
             Map<Role, Map<String, Object>> enabled = new EnumMap<>(Role.class);
-            enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(credential, DatabaseSources.savedSourceMembersField(product))));
+            enabledRoles().forEach((role, settings) -> enabled.put(role, settings.view(DatabaseSources.savedSourceMembersField(product))));
             view.put("roles", enabled);
-            boolean managedTrust = JdbcConnections.hasManagedCaReference(endpoint);
+            boolean managedTrust = trustSelections().findAny().isPresent();
             if (managedTrust) view.put("managedCa", true);
             boolean workspaceWrites = WorkspaceWriter.supports(product);
             view.put("workspaceWrites", workspaceWrites);
@@ -307,12 +314,11 @@ final class ConnectionRegistry implements AutoCloseable {
 
     List<FileReference> managedFileReferences(String file) throws IOException {
         var references = new ArrayList<FileReference>();
-        for (var definition : matchingDefinitions("", 50, entry -> {
-            String endpoint = entry.endpoint;
-            return JdbcConnections.hasManagedCaReference(endpoint) && ManagedJdbcTrust.parse(entry.product, endpoint).id().equals(file);
-        })) {
-            var selected = ManagedJdbcTrust.parse(definition.product, definition.endpoint);
-            references.add(new FileReference(definition.id, definition.name, definition.revision, selected.version()));
+        for (var definition : matchingDefinitions("", 50, entry ->
+                entry.trustSelections().anyMatch(selected -> selected.id().equals(file)))) {
+            definition.trustSelections().filter(selected -> selected.id().equals(file))
+                    .map(ManagedJdbcTrust.Selection::version).distinct().forEach(version ->
+                            references.add(new FileReference(definition.id, definition.name, definition.revision, version)));
         }
         return List.copyOf(references);
     }
@@ -749,50 +755,69 @@ final class ConnectionRegistry implements AutoCloseable {
         }
         validateEndpoint(product, nativeAddress);
         String credential = request.has("credential") ? credential(request.get("credential")) : prior == null ? null : prior.credential;
-        if (prior != null && !request.has("credential") && prior.credential != null
-                && (!nativeAddress.equals(priorTrust.endpoint()) || !username.equals(prior.username)))
+        boolean reuseCredential = prior != null && !request.has("credential") && credential != null;
+        if (reuseCredential && (!nativeAddress.equals(priorTrust.endpoint()) || !username.equals(prior.username)))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         Map<Role, RoleSettings> roles = readRoles(product, request.get("roles"), prior);
         if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product) && (!username.isEmpty() || credential != null))
             throw new IllegalArgumentException("SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED");
-        if (prior != null) protectRoleCredentials(withEndpoint(prior, priorTrust.endpoint()),
-                nativeAddress, username, credential, roles, request);
         String now = Instant.now().toString();
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles, null,
                 prior == null ? creator : prior.creatorAccess);
+        if (reuseCredential && roles.keySet().stream().anyMatch(role -> !Objects.equals(prior.brokerTrust(role),changed.brokerTrust(role))))
+            throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         if (AnalyticalTargets.external(product)) {
-            var login = changed.forRole(Role.SINK);
+            changed.roleSettings(Role.SINK);
             AnalyticalTargets.require(product).provider().validateLogin(
-                    new AnalyticalTargetProvider.Login(login.endpoint,login.username,login.credential));
+                    new AnalyticalTargetProvider.Login(endpoint, username, credential));
         }
         if (MessageSources.external(product) && roles.containsKey(Role.SOURCE))
-            MessageSources.require(product).validateLogin(messageLogin(changed.forRole(Role.SOURCE)));
+            MessageSources.require(product).validateLogin(messageLogin(changed));
         if (MessageConnectors.externalProduct(product)
                 && (!MessageSources.external(product) || roles.containsKey(Role.SINK))) {
-            var login = changed.forRole(Role.SINK);
-            MessageConnectors.require(product).provider().validateConnection(login.endpoint(),login.username(),login.credential());
+            changed.roleSettings(Role.SINK);
+            MessageConnectors.require(product).provider().validateConnection(endpoint, username, credential);
         }
-        validateSavedBrokerRoles(changed, prior, request);
-        if (MessageConnectorV1.source(product) != null && roles.containsKey(Role.SOURCE)) validateLegacyStreamSource(changed, prior, request);
+        if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(product)) {
+            for (Role role : roles.keySet()) {
+                String ca = changed.brokerTrust(role);
+                if (ca != null && !ca.isEmpty() && (!endpoint.startsWith(io.github.rivomesh.api.BrokerCa.BROKER_TLS.get(product))
+                        || ManagedJdbcTrust.broker(ca) == null))
+                    throw new IllegalArgumentException("CONNECTION_MANAGED_CA_INVALID");
+            }
+        }
+        if ("PULSAR".equals(product) && !endpoint.startsWith("pulsar+ssl:")
+                && changed.brokerTrust(Role.SINK) != null && !changed.brokerTrust(Role.SINK).isEmpty())
+            throw new IllegalArgumentException("PULSAR_TLS_TRUST_CONFIG_INVALID");
+        for (Role role : roles.keySet()) {
+            var selected = ManagedJdbcTrust.broker(changed.brokerTrust(role));
+            if (selected == null) continue;
+            try {
+                ManagedJdbcTrust.validateFile(managedFiles, selected,
+                        prior != null && selected.endpoint().equals(prior.brokerTrust(role)));
+            } catch (NoSuchElementException absent) {
+                throw new IllegalArgumentException("CONNECTION_MANAGED_CA_INVALID");
+            }
+        }
+        validateSavedBrokerRoles(changed, request.hasNonNull("credential") ? null : prior);
+        if (MessageConnectorV1.source(product) != null && roles.containsKey(Role.SOURCE))
+            validateLegacyStreamSource(changed, reuseCredential ? prior : null);
         if (BrokerMessageBindings.simpleSourceConnection(product) && roles.containsKey(Role.SOURCE))
-            MessageSources.require(product).validateLogin(messageLogin(changed.forRole(Role.SOURCE)));
+            MessageSources.require(product).validateLogin(messageLogin(changed));
         if (BrokerMessageBindings.simpleTargetConnection(product) && roles.containsKey(Role.SINK)) {
-            var login = changed.forRole(Role.SINK);
-            MessageConnectors.require(product).provider().validateConnection(login.endpoint(), login.username(), login.credential());
+            MessageConnectors.require(product).provider().validateConnection(endpoint, username, credential);
         }
         var sourceBinding = DatabaseSources.savedSourceBinding(product);
-        if (sourceBinding != null && roles.containsKey(Role.SOURCE))
-            validateSavedSourceBinding(withEndpoint(changed, nativeAddress),
-                    prior == null ? null : withEndpoint(prior, priorTrust.endpoint()), request, sourceBinding);
+        if (sourceBinding != null && roles.containsKey(Role.SOURCE)) {
+            var members = roles.get(Role.SOURCE).sourceMembers();
+            sourceBinding.validateEndpoint(nativeAddress, members);
+            if (reuseCredential && prior.roleEnabled(Role.SOURCE)
+                    && !Objects.equals(members, prior.roleSettings(Role.SOURCE).sourceMembers()))
+                throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
+        }
         store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED", authority);
         return changed.view();
-    }
-
-    private static Definition withEndpoint(Definition value, String endpoint) {
-        return new Definition(value.id, value.revision, value.name, value.product, endpoint, value.username,
-                value.credential, value.createdAt, value.updatedAt, value.lastTest, value.roles,
-                value.archivedAt, value.creatorAccess);
     }
 
     static boolean delegatedProduct(String product) {
@@ -977,13 +1002,8 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static void credentialRevision(Definition definition, Map<String, Object> view) {
         if (definition.archivedAt == null && delegatedProduct(definition.product)
-                && definition.endpoint.startsWith("jdbc:")) {
-            var roles = definition.enabledRoles().keySet().stream().sorted().toList();
-            if (!roles.isEmpty()) {
-                view.put("credentialRevision", definition.revision);
-                view.put("credentialRoles", roles);
-            }
-        }
+                && definition.endpoint.startsWith("jdbc:") && !definition.enabledRoles().isEmpty())
+            view.put("credentialRevision", definition.revision);
     }
 
     synchronized Map<String, Object> rotateDelegatedCredential(String id, JsonNode request,
@@ -991,10 +1011,9 @@ final class ConnectionRegistry implements AutoCloseable {
         requireDelegatedAuthority(authority);
         requireId(id);
         if (!scope.contains(id)) throw new NoSuchElementException("CONNECTION_NOT_FOUND");
-        if (!request.isObject() || request.size() != 3 || !request.hasNonNull("credential"))
+        if (!request.isObject() || request.size() != 2 || !request.hasNonNull("credential"))
             throw new IllegalArgumentException("CONNECTION_REQUEST_INVALID");
         String expected = text(request, "expectedRevision", 36, false);
-        var role = Role.valueOf(text(request, "role", 16, false));
         String secret = credential(request.get("credential"));
         if (secret.contains("${")) throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
 
@@ -1005,13 +1024,8 @@ final class ConnectionRegistry implements AutoCloseable {
         if (prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         if (!delegatedProduct(prior.product) || !prior.endpoint.startsWith("jdbc:"))
             throw new TaskService.Conflict("CONNECTION_DELEGATION_UNAVAILABLE");
-        var old = prior.roleSettings(role);
-        Map<Role, RoleSettings> roles = new EnumMap<>(Role.class);
-        roles.putAll(prior.enabledRoles());
-        roles.put(role, new RoleSettings(old.username, secret, old.database, old.businessSchema,
-                old.managementSchema, old.sourceMembers, old.expectedVersion, old.messageOptions));
         var changed = new Definition(id, UUID.randomUUID().toString(), prior.name, prior.product, prior.endpoint,
-                prior.username, prior.credential, prior.createdAt, Instant.now().toString(), null, roles, null, prior.creatorAccess);
+                prior.username, secret, prior.createdAt, Instant.now().toString(), null, prior.roles, null, prior.creatorAccess);
         store(changed, current.revision, "CONNECTION_REVISION_CHANGED", authority);
         var result = managedStatus(changed, null, false, false);
         credentialRevision(changed, result);
@@ -1097,25 +1111,25 @@ final class ConnectionRegistry implements AutoCloseable {
         requireId(id);
         guard.check();
         authorizeStore.run();
-        Definition defined = require(read(id));
-        if (creatorAccountKey != null && !owns(defined, creatorAccountKey)) throw new SecurityException("FORBIDDEN");
-        if (!defined.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
-        if (delegated && (role == null || !delegatedProbeRoles(defined).contains(role)))
+        Definition login = require(read(id));
+        if (creatorAccountKey != null && !owns(login, creatorAccountKey)) throw new SecurityException("FORBIDDEN");
+        if (!login.revision.equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
+        if (delegated && (role == null || !delegatedProbeRoles(login).contains(role)))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
-        String messageSourceProduct = BrokerMessageBindings.connectionSourceProduct(defined.product);
+        String messageSourceProduct = BrokerMessageBindings.connectionSourceProduct(login.product);
         var messageSource = role == Role.SOURCE ? BrokerMessageBindings.sourceConnection(messageSourceProduct) : null;
-        boolean externalMessageSource = MessageSources.external(defined.product)
+        boolean externalMessageSource = MessageSources.external(login.product)
                 && (role == null || role == Role.SOURCE);
-        boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(defined.product);
-        boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(defined.product);
-        boolean analyticalDestination = role == Role.SINK && AnalyticalTargets.external(defined.product);
-        boolean journalLogin = (role == null || role == Role.SINK) && journalOnlySink(defined.product);
-        boolean nativeSnapshot = NativeSnapshots.supports(defined.product);
+        boolean messageDestination = role == Role.SINK && MessageDestinationConnection.supports(login.product);
+        boolean jdbcDestination = role == Role.SINK && JdbcTargets.external(login.product);
+        boolean analyticalDestination = role == Role.SINK && AnalyticalTargets.external(login.product);
+        boolean journalLogin = (role == null || role == Role.SINK) && journalOnlySink(login.product);
+        boolean nativeSnapshot = NativeSnapshots.supports(login.product);
         if (!nativeSnapshot && !externalMessageSource && messageSource == null && !messageDestination && !jdbcDestination
-                && !analyticalDestination && !journalLogin && !jdbcProbe(defined.product) && !CatalogSnapshots.httpWorkspaceProfile(defined.product)
-                && !NativeDataWorkspace.supports(defined.product))
+                && !analyticalDestination && !journalLogin && !jdbcProbe(login.product) && !CatalogSnapshots.httpWorkspaceProfile(login.product)
+                && !NativeDataWorkspace.supports(login.product))
             throw new TaskService.Conflict("CONNECTION_PROBE_UNAVAILABLE");
-        Definition login = role == null ? defined : defined.forRole(role);
+        if (role != null) login.roleSettings(role);
 
         long started = System.nanoTime();
         ProbeResult result = observe(() -> {
@@ -1145,8 +1159,24 @@ final class ConnectionRegistry implements AutoCloseable {
             if (jdbcDestination) return jdbcTargetObservation(login);
             if (journalLogin) return journalObservation(login);
             if (analyticalDestination) return analyticalTargetObservation(login);
-            if (messageSource != null) return new ProbeResult(messageSourceObservation(login, messageSourceProduct, messageSource));
-            if (messageDestination) return new ProbeResult(MessageDestinationConnection.observe(login));
+            if (messageSource != null || messageDestination) {
+                java.util.function.Supplier<ProbeResult> check = () -> new ProbeResult(messageSource != null
+                        ? messageSourceObservation(login, messageSourceProduct, messageSource)
+                        : MessageDestinationConnection.observe(login));
+                var ca = ManagedJdbcTrust.broker(login.brokerTrust(role));
+                if (ca == null) return check.get();
+                try {
+                    return WorkerJdbcTrust.withFiles(managedFiles, () -> {
+                        var resultCode = check.get();
+                        if ("CONNECTION_NETWORK_UNAVAILABLE".equals(resultCode.code())
+                                && activeMqCertificateRejected(login, ca.endpoint()))
+                            return new ProbeResult("CONNECTION_TLS_REJECTED");
+                        return resultCode;
+                    });
+                } catch (Exception unavailable) {
+                    return new ProbeResult("CONNECTION_MANAGED_CA_UNAVAILABLE");
+                }
+            }
             return jdbcObservation(login);
         }, () -> new ProbeResult("CONNECTION_TIMEOUT"));
         String code = result.code();
@@ -1195,9 +1225,8 @@ final class ConnectionRegistry implements AutoCloseable {
             String problem = InstalledProductRoles.problem(defined.product, role.name());
             if (problem != null) throw new TaskService.Conflict(problem);
         }
-        var login = defined.forRole(role);
-        var checks = observe(() -> providedJournal ? providedJournalChecks(login, namespace)
-                : roleChecks(login, role, settings, namespace), () -> failedLogin("CONNECTION_TIMEOUT"));
+        var checks = observe(() -> providedJournal ? providedJournalChecks(defined, namespace)
+                : roleChecks(defined, role, settings, namespace), () -> failedLogin("CONNECTION_TIMEOUT"));
         binding(id, expected);
         Map<String, Object> result = new LinkedHashMap<>(Map.of("role", role, "nodeId", executor, "revision", expected,
                 "observedAt", Instant.now().toString(), "checks", checks));
@@ -1218,9 +1247,9 @@ final class ConnectionRegistry implements AutoCloseable {
                         @Override public String endpoint() { return definition.endpoint(); }
                         @Override public String revision() { return definition.revision(); }
                         @Override public Connection open(String endpoint, Map<String, String> properties) throws SQLException {
-                            var login = definition.forRole(Role.SOURCE);
+                            definition.roleSettings(Role.SOURCE);
                             return JdbcConnections.open(PipelineConfig.driver(TargetProduct.fromName(product()), product()), endpoint,
-                                    login.username().isEmpty() ? null : login.username(), login.credential(), properties);
+                                    definition.username().isEmpty() ? null : definition.username(), definition.credential(), properties);
                         }
                         @Override public String sqlError(SQLException error) {
                             return jdbcError(TargetProduct.fromName(product()), product(), error);
@@ -1324,6 +1353,32 @@ final class ConnectionRegistry implements AutoCloseable {
         } catch (ClassNotFoundException | LinkageError | IllegalArgumentException unavailable) {
             return false;
         }
+    }
+
+    // Both ActiveMQ drivers may discard the handshake cause. Only diagnose a
+    // failed saved-connection probe, without sending credentials or broker commands.
+    private static boolean activeMqCertificateRejected(Definition login, String ca) {
+        int defaultPort = switch (login.product()) {
+            case "ACTIVEMQ_CLASSIC" -> 61617;
+            case "ACTIVEMQ_ARTEMIS" -> 61616;
+            default -> -1;
+        };
+        if (defaultPort < 0) return false;
+        var address = java.net.URI.create(login.endpoint());
+        var factory = io.github.rivomesh.api.BrokerCa.context(ca).getSocketFactory();
+        try (var socket = (javax.net.ssl.SSLSocket) factory.createSocket()) {
+            var parameters = socket.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            socket.setSSLParameters(parameters);
+            socket.setSoTimeout(1500);
+            socket.connect(new java.net.InetSocketAddress(address.getHost(),
+                    address.getPort() < 0 ? defaultPort : address.getPort()), 1500);
+            socket.startHandshake();
+        } catch (IOException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause())
+                if (cause instanceof java.security.cert.CertificateException) return true;
+        }
+        return false;
     }
 
     private record ProbeResult(String code, String serverVersion, String serverTopology) {
@@ -1520,6 +1575,7 @@ final class ConnectionRegistry implements AutoCloseable {
         document.put("username", login.username());
         document.put("password", login.credential());
         document.set(group, options);
+        if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(login.product())) document.put("brokerCa", login.brokerTrust(Role.SOURCE));
         return Model.JSON.convertValue(document, Config.Source.class);
     }
 
@@ -1561,7 +1617,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     static MessageSourceProvider.Login messageLogin(Definition login) {
-        return new MessageSourceProvider.Login(login.endpoint(), login.username(), login.credential(), List.of());
+        return new MessageSourceProvider.Login(login.endpoint(), login.username(), login.credential(), List.of(), login.brokerTrust(Role.SOURCE));
     }
 
     static Config.Source v1StreamSource(Definition login) {
@@ -1569,6 +1625,7 @@ final class ConnectionRegistry implements AutoCloseable {
         var configured = login.roleSettings(Role.SOURCE).messageOptions().get(profile.group());
         var source = new Config.Source();
         source.type = login.product;
+        source.brokerCa = login.brokerTrust(Role.SOURCE);
         source.username = login.username;
         source.password = login.credential;
         var settings = source.initializeMessageSource(login.product);
@@ -1587,20 +1644,17 @@ final class ConnectionRegistry implements AutoCloseable {
         }
     }
 
-    private static void validateLegacyStreamSource(Definition changed, Definition prior, JsonNode request) {
-        var login = changed.forRole(Role.SOURCE);
-        var profile = MessageConnectorV1.source(login.product);
+    private static void validateLegacyStreamSource(Definition changed, Definition prior) {
+        var profile = MessageConnectorV1.source(changed.product);
         if (!profile.fallbackEndpoints()) {
-            MessageSources.require(login.product()).validateLogin(messageLogin(login));
+            MessageSources.require(changed.product()).validateLogin(messageLogin(changed));
             return;
         }
-        var configured = v1StreamSource(login);
+        var configured = v1StreamSource(changed);
         MessageSourceTasks.validateConnection(configured);
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE) || login.credential == null) return;
-        boolean explicitlyEntered = changed.roleSettings(Role.SOURCE).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        var original = v1StreamSource(prior.forRole(Role.SOURCE));
-        if (!explicitlyEntered && !original.messageSource(original.type).endpoints.equals(configured.messageSource(configured.type).endpoints))
+        if (prior == null || !prior.roleEnabled(Role.SOURCE)) return;
+        var original = v1StreamSource(prior);
+        if (!original.messageSource(original.type).endpoints.equals(configured.messageSource(configured.type).endpoints))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
     }
 
@@ -1614,61 +1668,49 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     static String structuredMessageSinkObservation(Definition login) {
-        return structuredMessageObservation(login, login.product(), BrokerMessageBindings.sourceConnection(login.product()).group());
+        var source = structuredMessageSource(login, BrokerMessageBindings.sourceConnection(login.product()).group());
+        source.brokerCa = login.brokerTrust(Role.SINK);
+        return MessageSources.require(login.product()).probeStatus(BrokerMessageBindings.savedSourceSettings(login.product(), source));
     }
 
-    private static void validateSavedBrokerRoles(Definition changed, Definition prior, JsonNode request) {
+    private static void validateSavedBrokerRoles(Definition changed, Definition prior) {
         var admission = BrokerMessageBindings.savedAdmission(changed.product());
         if (admission == null) return;
         var roles = changed.enabledRoles();
         String sourceProduct = BrokerMessageBindings.connectionSourceProduct(changed.product());
         String group = BrokerMessageBindings.sourceConnection(sourceProduct).group();
         if (admission.source() != null && roles.containsKey(Role.SOURCE)) {
-            var login = changed.forRole(Role.SOURCE);
             if (admission.source() == BrokerMessageBindings.SavedValidation.SECURITY_PROFILE) {
-                validateSecurityProfile(changed, prior, request, Role.SOURCE);
+                validateSecurityProfile(changed, prior, Role.SOURCE);
             } else {
-                var configured = structuredMessageSource(login, group);
+                var configured = structuredMessageSource(changed, group);
                 if (admission.source() == BrokerMessageBindings.SavedValidation.PROVIDER)
                     MessageSources.require(sourceProduct).validateConnection(BrokerMessageBindings.savedSourceSettings(sourceProduct, configured));
                 var guard = admission.credentialGuard();
-                if (guard != null && (guard == BrokerMessageBindings.CredentialGuard.ALWAYS || login.credential() != null))
-                    requireCredentialForChangedBrokerSettings(changed, prior, request, group);
+                if (guard != null && prior != null && prior.roleEnabled(Role.SOURCE)
+                        && (guard == BrokerMessageBindings.CredentialGuard.ALWAYS || changed.credential != null)
+                        && !Objects.equals(brokerRoleOptions(changed, Role.SOURCE, group), brokerRoleOptions(prior, Role.SOURCE, group)))
+                    throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
             }
         }
         if (admission.sink() != null && roles.containsKey(Role.SINK)) {
             if (admission.sink() == BrokerMessageBindings.SavedValidation.PARSE_SETTINGS)
-                structuredMessageSource(changed.forRole(Role.SINK), group);
+                structuredMessageSource(changed, group);
             else if (brokerRoleOptions(changed, Role.SINK, group) != null)
-                validateSecurityProfile(changed, prior, request, Role.SINK);
+                validateSecurityProfile(changed, prior, Role.SINK);
         }
     }
 
-    private static void requireCredentialForChangedBrokerSettings(Definition changed, Definition prior, JsonNode request, String group) {
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)) return;
-        var settings = changed.roleSettings(Role.SOURCE);
-        boolean credentialEntered = settings.credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path("SOURCE").hasNonNull("credential");
-        if (!credentialEntered && !Objects.equals(settings.messageOptions().get(group),
-                prior.roleSettings(Role.SOURCE).messageOptions().get(group)))
-            throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-    }
-
-    private static void validateSecurityProfile(Definition changed, Definition prior, JsonNode request, Role role) {
-        var login = changed.forRole(role);
-        var layout = BrokerMessageBindings.savedProjection(login.product()).bootstrap();
-        String group = BrokerMessageBindings.sourceConnection(login.product()).group();
-        var updated = securedMessageSettings(login, role, group, layout);
-        MessageSources.require(login.product()).validateConnection(updated);
+    private static void validateSecurityProfile(Definition changed, Definition prior, Role role) {
+        var layout = BrokerMessageBindings.savedProjection(changed.product()).bootstrap();
+        String group = BrokerMessageBindings.sourceConnection(changed.product()).group();
+        var updated = securedMessageSettings(changed, role, group, layout);
+        MessageSources.require(changed.product()).validateConnection(updated);
         if (role == Role.SINK && !updated.options().get(layout.protocolOption()).startsWith(layout.credentialProtocolPrefix())
-                && (!login.username().isEmpty() || login.credential() != null))
+                && (!changed.username().isEmpty() || changed.credential() != null))
             throw new IllegalArgumentException(layout.invalidProfileCode());
-        if (prior == null || !prior.enabledRoles().containsKey(role)) return;
-        var old = prior.forRole(role);
-        boolean explicitlyEntered = changed.roleSettings(role).credential() == null
-                ? request.hasNonNull("credential") : request.path("roles").path(role.name()).hasNonNull("credential");
-        if (login.credential == null || explicitlyEntered) return;
-        var previous = securedMessageSettings(old, role, group, layout);
+        if (prior == null || changed.credential == null || !prior.roleEnabled(role)) return;
+        var previous = securedMessageSettings(prior, role, group, layout);
         if (!previous.login().fallbackEndpoints().equals(updated.login().fallbackEndpoints())
                 || !previous.options().equals(updated.options()))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
@@ -1929,18 +1971,18 @@ final class ConnectionRegistry implements AutoCloseable {
     private static Map<Role, RoleSettings> defaultRoles(String product) {
         Map<Role, RoleSettings> roles = new EnumMap<>(Role.class);
         for (var profile : PRODUCT_ROLES.getOrDefault(product, List.of()))
-            roles.put(role(profile.get("role")), RoleSettings.SHARED);
+            roles.put(role(profile.get("role")), RoleSettings.DEFAULTS);
         return roles;
     }
 
     private static Map<Role, RoleSettings> implicitRoles(String product) {
         var relational = RelationalConnections.profile(product);
-        if (relational != null && relational.defaultSqlRole()) return Map.of(Role.SQL, RoleSettings.SHARED);
+        if (relational != null && relational.defaultSqlRole()) return Map.of(Role.SQL, RoleSettings.DEFAULTS);
         var admission = BrokerMessageBindings.savedAdmission(product);
         if (admission != null && admission.implicitRole() != null)
-            return Map.of(role(admission.implicitRole()), RoleSettings.SHARED);
+            return Map.of(role(admission.implicitRole()), RoleSettings.DEFAULTS);
         if (BrokerMessageBindings.implicitSink(product))
-            return Map.of(Role.SINK, RoleSettings.SHARED);
+            return Map.of(Role.SINK, RoleSettings.DEFAULTS);
         return defaultRoles(product);
     }
 
@@ -1959,13 +2001,14 @@ final class ConnectionRegistry implements AutoCloseable {
             JsonNode options = field.getValue();
             if (!options.isObject()) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
             Set<String> allowed = allowedRoleFields(product, role);
+            if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(product) && role != Role.SQL) {
+                allowed = new java.util.HashSet<>(allowed);
+                allowed.add("tlsTrustCertsFilePath");
+            }
             for (var keys = options.fieldNames(); keys.hasNext();)
                 if (!allowed.contains(keys.next())) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
-            RoleSettings settings = previous.getOrDefault(role, RoleSettings.SHARED);
+            RoleSettings settings = previous.getOrDefault(role, RoleSettings.DEFAULTS);
             result.put(role, new RoleSettings(
-                    !options.has("username") ? settings.username
-                            : options.hasNonNull("username") ? text(options, "username", 256, true) : null,
-                    options.has("credential") ? credential(options.get("credential")) : settings.credential,
                     scope(options, "database", settings.database, 128),
                     scope(options, "businessSchema", settings.businessSchema, 63),
                     scope(options, "managementSchema", settings.managementSchema, 63),
@@ -1978,19 +2021,19 @@ final class ConnectionRegistry implements AutoCloseable {
     private static Set<String> allowedRoleFields(String product, Role role) {
         if (SnapshotFiles.find(product) != null && !SnapshotFiles.legacy(product)) return Set.of();
         if (role == Role.SQL || role == Role.SINK && journalOnlySink(product))
-            return Set.of("username", "credential");
+            return Set.of();
         var brokerFields = BrokerMessageBindings.savedRoleFields(product, role == Role.SOURCE);
         if (brokerFields != null) return brokerFields;
         var legacy = MessageConnectorV1.source(product);
-        if (role == Role.SOURCE && legacy != null && legacy.fallbackEndpoints()) return Set.of("username", "credential", legacy.group());
+        if (role == Role.SOURCE && legacy != null && legacy.fallbackEndpoints()) return Set.of(legacy.group());
         if (role == Role.SOURCE) {
             String membersField = DatabaseSources.savedSourceMembersField(product);
             if (membersField != null && DatabaseSources.savedSourceBinding(product) != null)
-                return Set.of("username", "credential", "database", membersField, "expectedVersion");
-            if (sourceVersionPattern(product) != null) return Set.of("username", "credential", "database", "expectedVersion");
-            return Set.of("username", "credential", "database");
+                return Set.of("database", membersField, "expectedVersion");
+            if (sourceVersionPattern(product) != null) return Set.of("database", "expectedVersion");
+            return Set.of("database");
         }
-        return Set.of("username", "credential", "businessSchema", "managementSchema");
+        return Set.of("businessSchema", "managementSchema");
     }
 
     private static String sourceVersionPattern(String product) {
@@ -2019,21 +2062,15 @@ final class ConnectionRegistry implements AutoCloseable {
         return binding.members(options.get(field));
     }
 
-    private static void validateSavedSourceBinding(Definition changed, Definition prior, JsonNode request,
-                                                   SavedSourceBinding binding) {
-        var group = changed.roleSettings(Role.SOURCE).sourceMembers();
-        binding.validateEndpoint(changed.endpoint, group);
-        if (prior == null || !prior.enabledRoles().containsKey(Role.SOURCE)
-                || Objects.equals(group, prior.roleSettings(Role.SOURCE).sourceMembers())) return;
-        var login = changed.forRole(Role.SOURCE);
-        boolean entered = changed.roleSettings(Role.SOURCE).credential() == null ? request.hasNonNull("credential")
-                : request.path("roles").path("SOURCE").hasNonNull("credential");
-        if (login.credential() != null && !entered)
-            throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-    }
-
     private static Map<String, JsonNode> readMessageOptions(String product, JsonNode options, Map<String, JsonNode> previous) {
         var result = new LinkedHashMap<>(previous);
+        if (options.has("tlsTrustCertsFilePath")) {
+            String value = options.get("tlsTrustCertsFilePath").isNull() ? "" : text(options, "tlsTrustCertsFilePath", 4096, true);
+            if (!value.isEmpty() && !io.github.rivomesh.api.BrokerCa.valid(value))
+                throw new IllegalArgumentException("PULSAR_TLS_TRUST_CONFIG_INVALID");
+            if (value.isEmpty() && io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(product)) result.remove("tlsTrustCertsFilePath");
+            else result.put("tlsTrustCertsFilePath", Model.JSON.getNodeFactory().textNode(value));
+        }
         var providerOption = BrokerMessageBindings.savedProviderOption(product);
         if (providerOption != null && options.has(providerOption.field())) {
             // An empty string clears the task's option. An absent option leaves the task's value alone.
@@ -2116,24 +2153,6 @@ final class ConnectionRegistry implements AutoCloseable {
                 || value.getBytes(StandardCharsets.UTF_8).length > maxBytes || value.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("CONNECTION_ROLE_SCOPE_INVALID");
         return value;
-    }
-
-    private static void protectRoleCredentials(Definition prior, String endpoint, String username, String credential,
-                                               Map<Role, RoleSettings> roles, JsonNode request) {
-        var previous = prior.enabledRoles();
-        for (var entry : roles.entrySet()) {
-            RoleSettings settings = entry.getValue();
-            JsonNode requested = request.path("roles").path(entry.getKey().name());
-            boolean retainedSecret = settings.credential != null ? !requested.hasNonNull("credential")
-                    : credential != null && !request.has("credential");
-            RoleSettings old = previous.getOrDefault(entry.getKey(), RoleSettings.SHARED);
-            String oldUsername = old.username == null ? prior.username : old.username;
-            String newUsername = settings.username == null ? username : settings.username;
-            boolean sameLogin = settings.credential != null ? newUsername.equals(oldUsername)
-                    : newUsername.equals(prior.username) || old.credential == null && newUsername.equals(oldUsername);
-            if (retainedSecret && (!endpoint.equals(prior.endpoint) || !sameLogin))
-                throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
-        }
     }
 
     @Override public void close() { probes.shutdownNow(); }

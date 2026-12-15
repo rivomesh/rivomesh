@@ -11,3 +11,11 @@
 ## 当前开放范围
 
 连接测试、数据库对象、管理员 SQL、适用连接器的受限查询和受控写入使用固定 CA 版本。只读档案继续校验登录身份、授权范围及表定义，受控写入继续校验提交者、审批者和当前修订。已接入的同步任务通过连接修订引用固定 CA，可用于 PostgreSQL、openGauss、MySQL 和 SQL Server 源，五种数据库的 JDBC 目标，以及 PostgreSQL 和 MySQL 外置日志。执行节点在启动 Worker 前从文件目录读取指定版本，授权文件绑定任务配置投影，读取后删除。MySQL binlog 使用相同信任根并验证主机身份。任务配置和 JDBC 驱动入口会拒绝未解析的 CA 引用。归档保留既有引用。
+
+## 在连接中选择 CA 证书
+
+在「连接」中新增或编辑连接，启用源端或目标端，填写 TLS 地址。Kafka 请选择 SSL 或 SASL_SSL。点击「选择 CA 文件」，选择已有证书和版本或上传证书，点击「插入 CA 引用」，保存并测试连接。任务选择已保存的连接。每个角色单独绑定固定版本，上传新版本不会自动切换已有引用。更换 CA 时重新输入凭据。
+
+Kafka, Pulsar (`pulsar+ssl://`), RabbitMQ (`amqps://`, `rabbitmq-stream+tls://`), NATS JetStream (`tls://`), EMQX (`mqtts://`), ActiveMQ Classic (`activemqs://`), Artemis (`artemiss://`), Redis Streams (`rediss://`), IBM MQ (`ibmmqs://`).
+
+引用格式为 `rivomesh://files/<UUID>@<version>`。仅用于验证服务端证书。请勿上传客户端私钥。

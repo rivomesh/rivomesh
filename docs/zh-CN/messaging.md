@@ -2,6 +2,14 @@
 
 English: [Messaging targets](../en/messaging.md)。配置示例：[messaging-v1.yml](../../config/messaging-v1.yml)。通用源、日志和多目标操作见 [手册](pipeline.md)。
 
+## 在连接中选择 CA 证书
+
+在「连接」中新增或编辑连接，启用源端或目标端，填写 TLS 地址。Kafka 请选择 SSL 或 SASL_SSL。点击「选择 CA 文件」，选择已有证书和版本或上传证书，点击「插入 CA 引用」，保存并测试连接。任务选择已保存的连接。每个角色单独绑定固定版本，上传新版本不会自动切换已有引用。更换 CA 时重新输入凭据。
+
+Kafka, Pulsar (`pulsar+ssl://`), RabbitMQ (`amqps://`, `rabbitmq-stream+tls://`), NATS JetStream (`tls://`), EMQX (`mqtts://`), ActiveMQ Classic (`activemqs://`), Artemis (`artemiss://`), Redis Streams (`rediss://`), IBM MQ (`ibmmqs://`).
+
+引用格式为 `rivomesh://files/<UUID>@<version>`。仅用于验证服务端证书。请勿上传客户端私钥。
+
 ## 实现范围
 
 消息目标目前覆盖 Kafka、Pulsar、RabbitMQ、RocketMQ、ActiveMQ Classic、Artemis、Redis Streams 和 NATS JetStream。每个目标有独立投递线程、投递和快照断点、故障版本，可与多个 SQL 目标并行运行。一个目标阻塞时，其他目标继续投递。日志回收由全部订阅共同决定。
@@ -12,7 +20,7 @@ PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 已分别通过 8 种消息目标�
 
 ### 路由与顺序
 
-Kafka（2–32 分区）、Pulsar（2–30 分区）和单 Broker RocketMQ（2–24 队列）默认按事务 ID 或快照 ID 路由。勾选「按业务键路由」或设置 `messaging.routeByKey: true`，快照行和后续变更就会按包含表标识的行键路由。更新取新键，删除取旧键。改键可能跨分区。当前不支持自定义列表达式。
+Kafka（2–32 分区）、Pulsar（2–30 分区）和 RocketMQ（2–24 队列）默认按事务 ID 或快照 ID 路由。勾选「按业务键路由」或设置 `messaging.routeByKey: true`，快照行和后续变更就会按包含表标识的行键路由。更新取新键，删除取旧键。改键可能跨分区。当前不支持自定义列表达式。
 
 结构事件广播至所有分区。按业务键路由时，BEGIN、COMMIT 和快照边界也广播。副本和重投按事件 ID 去重。单个分区收到 COMMIT 时，其他分区的行可能还没到。需要原子处理时，下游应跨工作者按事务 ID、序号和预期行数重组。分区内发布有序，多工作者并发处理的完成顺序不保证。切换路由需在对账后的断点启用新代次。
 
@@ -35,11 +43,11 @@ Kafka（2–32 分区）、Pulsar（2–30 分区）和单 Broker RocketMQ（2�
 
 ## 配置与界面
 
-在「连接」和任务向导选择 **RabbitMQ**，再选 **AMQP 队列** 或 **原生 Stream**。每条连接可开启一个或两个角色，按需为源端和目标端分别设置账号。AMQP 消费使用源端角色的管理 API 设置。具体队列或 Stream 在任务中指定。现有 V1 YAML 的适配器标识继续有效。
+在「连接」和任务向导选择 **RabbitMQ**，再选 **AMQP 队列** 或 **原生 Stream**。每条连接可开启一个或两个角色，如需不同账号，请分别创建连接。AMQP 消费使用源端角色的管理 API 设置。具体队列或 Stream 在任务中指定。现有 V1 YAML 的适配器标识继续有效。
 
 在「连接」启用所需角色后，可以分别测试源端和目标端。九种消息目标都提供「测试目标端登录」。测试使用该角色的凭据，并记录执行节点和连接修订。RocketMQ 检查 NameServer 是否发现 Broker，Pulsar 验证二进制连接，ActiveMQ Classic 验证 OpenWire 登录。Redis Streams、NATS JetStream 和 Artemis 还检查相应的服务能力。测试期间不创建业务 Topic、队列或消费组。选定资源后，在任务预检中继续核对权限和资源配置。
 
-Kafka 目标连接可以保存安全协议、SASL 机制、备用 Broker 及 SSL/SASL_SSL 的 CA PEM 路径。CA 文件应挂载到执行节点的相同绝对路径。选择「在任务中配置」可保留旧任务中的 Kafka 安全参数。启用连接级设置后，绑定到该修订的任务使用连接参数，Topic 和路由仍在任务中配置。ActiveMQ 连接可保存使用 JVM 信任库的 `activemqs://`（Classic）和 `artemiss://`（Artemis）地址。
+Kafka 目标连接可以保存安全协议、SASL 机制、备用 Broker 及 SSL/SASL_SSL 的 CA PEM 路径。使用本地路径时，CA 文件应挂载到执行节点的相同绝对路径。选择「在任务中配置」可保留旧任务中的 Kafka 安全参数。启用连接级设置后，绑定到该修订的任务使用连接参数，Topic 和路由仍在任务中配置。ActiveMQ 连接可保存默认使用 JVM 信任库的 `activemqs://`（Classic）和 `artemiss://`（Artemis）地址。
 
 新建 任务时选择对应消息产品，逐个源 database 填写消息命名空间；可添加其他消息或数据库目标。界面提供 Topic、Stream、Kafka 认证协议/SASL 机制、令牌、副本数和消息上限，预览遮蔽密码/令牌，保存后仍需检查和启动。多地址、高级部署通过 YAML 导入。命名空间只能使用字母开头的字母、数字和下划线，最多 63 个字符。
 
@@ -55,7 +63,7 @@ Kafka 目标连接可以保存安全协议、SASL 机制、备用 Broker 及 SSL
 | Kafka `topic` | 此目标订阅的专用 Topic，所有映射库/表共用，避免海量表各建 Topic |
 | Kafka `securityProtocol` / `saslMechanism` | PLAINTEXT、SSL、SASL_PLAINTEXT、SASL_SSL；SASL 支持 PLAIN、SCRAM-SHA-256/512 |
 
-Rabbit 默认虚拟主机 `/` 使用 `amqp://host:5672` 或 `amqp://host:5672/%2f`。`amqp://host:5672/` 按 AMQP URI 规范表示空名字虚拟主机，通常不存在。额外入口必须使用相同协议和虚拟主机。`amqps://`、NATS `tls://` 使用 JVM 信任配置；当前只提供用户名/密码或令牌认证，NKey/JWT 文件、完整证书向导和 TLS 实测矩阵仍待完成。
+Rabbit 默认虚拟主机 `/` 使用 `amqp://host:5672` 或 `amqp://host:5672/%2f`。`amqp://host:5672/` 按 AMQP URI 规范表示空名字虚拟主机，通常不存在。额外入口必须使用相同协议和虚拟主机。`amqps://`、NATS `tls://` 默认使用 JVM 信任配置；当前只提供用户名/密码或令牌认证，NKey/JWT 文件、完整证书向导和 TLS 实测矩阵仍待完成。
 
 ## 资源与发布协议
 
@@ -262,7 +270,7 @@ python3 tests/rabbit-quorum-run.py --artifact runtime/target/rivomesh-app-0.1.0-
 
 IBM MQ 本地队列提供两个仅增量档案，**IBM MQ → PostgreSQL** 和 **MySQL → IBM MQ**。请将 IBM MQ Java 客户端 `com.ibm.mq.allclient.jar` 和其依赖安装到控制台及执行节点的 classpath。RivoMesh 发行包与镜像不内置此 SDK。开发容器从 `deploy/development/drivers` 挂载。Linux 用 `java -cp 'rivomesh-app.jar:drivers/*' io.github.rivomesh.Main serve platform.yml` 启动。Docker 和 Kubernetes 可把驱动目录以只读卷挂载，并通过同一 classpath 语法启动。
 
-在「连接」启用 IBM MQ 的源端、目标端或两种能力。地址 `ibmmq://host:1414/QM1/APP.SVRCONN` 依次包含主机、端口、队列管理器和通道。通过连接表单保存 MQCSP 用户和密码，可为两个角色设置独立凭据。TLS 用 `ibmmqs://host:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example`。证书由执行节点 JVM 信任库验证，`peerName` 是 URL 编码后的对端证书 DN。连接测试验证登录和 TLS。本机原生链路已通过 TCP 和 TLS 的双向同步、同卷 Broker 重启续传及错误对端 DN 拒绝。
+在「连接」启用 IBM MQ 的源端、目标端或两种能力。地址 `ibmmq://host:1414/QM1/APP.SVRCONN` 依次包含主机、端口、队列管理器和通道。通过连接表单保存 MQCSP 用户和密码，源端与目标端共用这套凭据。TLS 用 `ibmmqs://host:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example`。可在连接中选择 CA，未选择时使用执行节点 JVM 信任库，`peerName` 是 URL 编码后的对端证书 DN。连接测试验证登录和 TLS。本机原生链路已通过 TCP 和 TLS 的双向同步、同卷 Broker 重启续传及错误对端 DN 拒绝。
 
 请 IBM MQ 管理员预建任务专用的持久本地队列，并把队列描述 `DESCR` 设置为 `rivomesh:<新的随机 UUID>`。恢复原存储时保留原标识，重建队列时使用新标识。源角色需要队列管理器 `connect`、`inq` 和队列 `get`、`inq` 权限，目标角色需要队列管理器 `connect`、`inq` 和队列 `put`、`inq` 权限。已在 IBM MQ 9.4.5.1 和隔离 LDAP 实测同一连接的独立收发账号及权限隔离。任务配置分别使用 `source.ibmMq.queue` 和 `targets[].messaging.stream`，目标设置 `autoCreate: false`。
 
@@ -280,13 +288,13 @@ Worker 会核对队列管理器标识、队列创建时间和队列描述。发�
 
 #### 写入 EMQX MQTT 目标
 
-在「连接」添加 **EMQX (MQTT)**，开启目标端能力并保存有发布权限的用户名与密码。连接地址使用 `mqtt://broker.example:1883` 或 `mqtts://broker.example:8883`。MQTTS 使用执行节点的 JVM 信任库，并校验证书主机名。私有 CA 需由执行节点管理员加入对应信任库。
+在「连接」添加 **EMQX (MQTT)**，开启目标端能力并保存有发布权限的用户名与密码。连接地址使用 `mqtt://broker.example:1883` 或 `mqtts://broker.example:8883`。MQTTS 默认使用执行节点的 JVM 信任库，并校验证书主机名。可在连接中选择私有 CA。
 
 创建 MySQL 增量任务，选择 EMQX 目标连接，填写一个固定主题，例如 `rivomesh/orders/changes`。V1 YAML 对应 `product: EMQX`、`syncMode: INCREMENTAL_ONLY`、`messaging.topic` 和 `messaging.autoCreate: false`。启动任务前先建立匹配的 MQTT 订阅。Broker 返回无匹配订阅时，RivoMesh 保留同步日志位点并自动重试。
 
 RivoMesh 以 QoS 1 发布非保留的 JSON 事件信封，Broker 返回成功 PUBACK 后推进目标位点。PUBACK 表示 Broker 接收，消费端的业务处理确认由其自身管理。重放可能重复，下游可按 MQTT 用户属性 `rivomesh-event-id` 或 JSON 的 `id` 去重。已验收 MySQL 8.4.13 到 EMQX 5.8.8，并在 Broker 和 Worker 重启后补发原日志。 [原生测试](../../tests/emqx-target-native.py)
 
-同一主题可同时使用独立订阅和 Shared 组。直接订阅主题可独立收到一份，通过 `$share/<组名>/<主题>` 订阅可在组内分工。EMQX 5.8.8 开启持久会话后，离线的普通 QoS 1 订阅也可以匹配发布。会话过期前使用原 Client ID 重连，即可接续积压，Broker 使用原存储重启后也能恢复。Shared 组离线接管和多 Broker 持久性需按部署单独验收，单次成功的 PUBACK 无法证明这些条件。 [Shared 订阅](https://docs.emqx.com/en/cloud/latest/connect_to_deployments/shared_subscription.html) · [原生测试](../../tests/emqx-target-native.py)
+同一主题可同时使用独立订阅和 Shared 组。直接订阅主题可独立收到一份，通过 `$share/<组名>/<主题>` 订阅可在组内分工。EMQX 5.8.8 开启持久会话后，离线的普通 QoS 1 订阅也可以匹配发布。会话过期前使用原 Client ID 重连，即可接续积压，Broker 使用原存储重启后也能恢复。该配置下，会话过期时间为 120 秒的 Shared 订阅收到 SUBACK 0x9E。在线 Shared 工作者应将会话过期时间设为 0。离线积压请使用普通持久订阅。多 Broker 持久性需单独验收，单次成功的 PUBACK 无法证明这些条件。 [Shared 订阅](https://docs.emqx.com/en/cloud/latest/connect_to_deployments/shared_subscription.html) · [原生测试](../../tests/emqx-target-native.py)
 
 #### RabbitMQ 命名交换机
 
@@ -360,7 +368,7 @@ Oracle 作为源时，配置 CDB 根容器和 PDB 连接，并启用归档与所
 
 #### 使用 TLS 连接原生 Stream
 
-在「连接」选择 RabbitMQ 和原生 Stream，填写 `rabbitmq-stream+tls://broker.example:5551/%2F`。Broker 配置 TLS 监听器及公布的 TLS 地址。每个地址都必须与 Broker 证书中的 DNS 或 IP SAN 匹配。执行节点默认使用 JVM 信任库。使用私有 CA 时，在控制节点及可能执行任务的 Worker 或 Agent 挂载 CA PEM，并设置环境变量 `RIVOMESH_RABBIT_STREAM_CA_PEM` 指向各自可读的文件。直接使用源端 YAML 时，配置 `rabbitStream.tls: true` 和 TLS 端口。 [RabbitMQ Stream TLS 配置](https://www.rabbitmq.com/docs/stream#tls-support) · [源端夹具](../../tests/rabbit-stream-source-native.py) · [目标端夹具](../../tests/rabbit-stream-target-native.py)
+在「连接」选择 RabbitMQ 和原生 Stream，填写 `rabbitmq-stream+tls://broker.example:5551/%2F`。Broker 配置 TLS 监听器及公布的 TLS 地址。每个地址都必须与 Broker 证书中的 DNS 或 IP SAN 匹配。执行节点默认使用 JVM 信任库。使用本地 CA 文件时，在控制节点及可能执行任务的 Worker 或 Agent 挂载 CA PEM，并设置环境变量 `RIVOMESH_RABBIT_STREAM_CA_PEM` 指向各自可读的文件。直接使用源端 YAML 时，配置 `rabbitStream.tls: true` 和 TLS 端口。 [RabbitMQ Stream TLS 配置](https://www.rabbitmq.com/docs/stream#tls-support) · [源端夹具](../../tests/rabbit-stream-source-native.py) · [目标端夹具](../../tests/rabbit-stream-target-native.py)
 
 #### 原生 Stream 三 Broker 切换
 
@@ -473,7 +481,7 @@ NATS 使用 JetStream 发布确认和 `Nats-Msg-Id`。不使用易失 Core NATS�
 
 独立业务使用各自的持久 Pull Consumer，同一持久 Consumer 可由多个工作者分工。Interest 和 WorkQueue 策略可能因业务 ACK 删除原记录，影响发布端复核。WorkQueue 还拒绝同一 subject 上重叠的消费者。业务队列需要随 ACK 清除时，可用 JetStream Source 从 Limits 发布流派生独立的 WorkQueue。RivoMesh 绑定并确认原流，派生流 ACK 仅移除业务副本。派生流交付按 Broker 的异步复制运行。 [JetStream 保留策略](https://docs.nats.io/learn/jetstream/) · [原生验收](../../tests/nats-cluster-run.py)
 
-NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`，配置 `messaging.replicas: 3`，在 JVM 信任库中加入 Broker CA。客户端根据证书核验地址名，并按显式配置连接。实测覆盖 Leader 停止、失去多数派时拒绝确认、恢复后使用原事件 ID 重试。同一三节点夹具已验证路由端口双向 TLS。三个节点各使用独立证书，由同一私有路由 CA 签发，第四个未受信节点被拒绝且原路由保持。客户端端口核验服务端证书并使用 Token。夹具运行在单台主机。[路由 TLS 证据](../verification/README.md#nats-jetstream-private-route-mutual-tls)[JetStream 集群](https://docs.nats.io/learn/topologies/jetstream-in-a-cluster) · [验收记录](../verification/README.md#nats-jetstream-tls-and-quorum)
+NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`，配置 `messaging.replicas: 3`，在连接中选择 CA 或在 JVM 信任库中加入 Broker CA。客户端根据证书核验地址名，并按显式配置连接。实测覆盖 Leader 停止、失去多数派时拒绝确认、恢复后使用原事件 ID 重试。同一三节点夹具已验证路由端口双向 TLS。三个节点各使用独立证书，由同一私有路由 CA 签发，第四个未受信节点被拒绝且原路由保持。客户端端口核验服务端证书并使用 Token。夹具运行在单台主机。[路由 TLS 证据](../verification/README.md#nats-jetstream-private-route-mutual-tls)[JetStream 集群](https://docs.nats.io/learn/topologies/jetstream-in-a-cluster) · [验收记录](../verification/README.md#nats-jetstream-tls-and-quorum)
 
 隔离环境中的 PostgreSQL 同步夹具使用三个文件副本。JetStream 失去多数派时 SQL 目标继续同步，恢复一个原节点后，JetStream 保留已确认消息并补齐积压。Oracle 夹具验证单 Broker 原卷重启后的归档 SCN 续传。验收核对了原流序号和发布确认，消费位点由消费者维护。 [PostgreSQL 验收](../verification/README.md#postgresql-to-native-jetstream) · [Oracle 验收](../verification/README.md#oracle-to-native-jetstream)
 
@@ -483,7 +491,7 @@ Rivomesh 在每批发布前后核验流的创建身份。发送新批次前，�
 
 ### Redis Streams
 
-首个 Redis 档案支持 **Redis 7.2 及以上的直连独立主节点**。使用 `redis://host:6379/0` 或 `rediss://host:6379/0`、数据库编号、独立 ACL 用户名/密码和 `messaging.stream`。本档案尚不支持额外入口、Sentinel、Cluster 路由或代理故障切换。`rediss` 使用 JVM 信任配置校验服务端主机名。
+首个 Redis 档案支持 **Redis 7.2 及以上的直连独立主节点**。使用 `redis://host:6379/0` 或 `rediss://host:6379/0`、数据库编号、独立 ACL 用户名/密码和 `messaging.stream`。本档案尚不支持额外入口、Sentinel、Cluster 路由或代理故障切换。`rediss` 默认使用 JVM 信任配置校验服务端主机名。
 
 全部逻辑通道合并到一个物理 Stream。每条记录含 `body`、`rivomesh_event_id`、`rivomesh_channel`、可选 `rivomesh_key` 及传输 header。Redis 自动生成的 entry ID 只是传输位置，不是事件身份或 MySQL 顺序；消费者仍需按包络持久暂存和去重。保留消费者组 `_rivomesh_stream_marker_v1` 用于创建空 Stream，避免塞入伪业务记录；它不是消费者业务断点。
 
@@ -514,7 +522,7 @@ python3 tests/redis-promotion-run.py --artifact runtime/target/rivomesh-app-0.1.
 
 Pulsar 将所有映射的命名空间发布到一个持久 Topic。省略分区数时沿用现有的非分区模式。配置 `url: pulsar://host:6650`、`messaging.adminUrl: http://host:8080`、`cluster` 和 `topic: persistent://tenant/namespace/topic`。tenant/namespace 必须已经存在，且只属于配置的集群；跨地域复制需要单独计划。首个档案使用一个服务入口和原生 Broker 发现，拒绝额外 `endpoints` 和用户名/密码认证；令牌使用 `messaging.token`。TLS 要求同时使用 `pulsar+ssl://` 和 HTTPS 管理入口，并验证主机名。单 Broker 的令牌和 TLS 档案已核验 CA、主机名、认证和重启后的消息历史。另有两 Broker、三 BookKeeper 恢复档案。部署需提供故障后仍可访问的服务和管理入口，并让 Worker 可以访问 Broker 发现返回的地址。
 
-使用私有 CA 时，把 PEM 证书包挂载到 Worker 和执行检查的 Agent。在 `messaging.tlsTrustCertsFilePath` 填写绝对路径，数据连接和 HTTPS 管理连接共用同一 CA。Broker 公布的主机名须在相应证书的 SAN 中。Token 需要当前资源创建策略所用的集群、命名空间和 Topic 权限。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [Pulsar Token 认证](https://pulsar.apache.org/docs/4.0.x/security-token-admin/)
+使用本地路径时，把 PEM 证书包挂载到 Worker 和执行检查的 Agent。在 `messaging.tlsTrustCertsFilePath` 填写绝对路径，数据连接和 HTTPS 管理连接共用同一 CA。Broker 公布的主机名须在相应证书的 SAN 中。Token 需要当前资源创建策略所用的集群、命名空间和 Topic 权限。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [Pulsar Token 认证](https://pulsar.apache.org/docs/4.0.x/security-token-admin/)
 
 如果部署为数据连接配置了具名监听器，可在 **连接 → Pulsar → 作为同步目标** 填写监听器名称。连接 API 将名称存入 `roles.SINK.listenerName`，任务绑定该修订后使用这个值。清空后重新绑定可恢复默认的地址发现方式。手填连接地址的任务可设置 `messaging.listenerName`。管理 API 地址仍单独填写。 [Pulsar 多监听器配置](https://pulsar.apache.org/docs/4.0.x/concepts-multiple-advertised-listeners/)
 
@@ -653,7 +661,7 @@ messaging:
 
 同一 Broker 组须配置三个使用独立存储的数据副本，受信 Controller 采用干净选主。Controller 主节点和过半成员须对 leader 达成一致。填写 Controller 通告的主机名和端口。投递前，Broker 主节点地址、永久副本编号须与 NameServer 的活动路由及 Broker 实际角色一致。SyncStateSet 内成员须在线，且至少有两个。活动 Broker 角色为 `SYNC_MASTER`，配置 `SYNC_FLUSH`、`allAckInSyncStateSet=true`、`minInSyncReplicas=2`、`syncFromLastFile=false`、`asyncLearner=false`。所有副本应符合下文的保留策略、强制清理及自动建主题规则。数据路径使用 AutoSwitch CommitLog，停用 DLedger CommitLog。[RocketMQ Controller 部署说明](https://rocketmq.apache.org/zh/docs/deploymentOperations/03autofailover/)
 
-物理主题包含日志代次。首次初始化可在已确认的活动 Broker 创建主题，等活跃同步副本都能读取确切的单队列配置后才写入归属记录或事件。已经初始化的主题须保有元数据与原生历史。提升后，主题元数据或主节点路由未就绪时保持已有确认并重试。少于两个在线同步副本时停止继续投递。
+物理主题包含日志代次。首次初始化可在已确认的活动 Broker 创建主题，等活跃同步副本都能读取配置的队列数后才写入归属记录或事件。已经初始化的主题须保有元数据与原生历史。提升后，主题元数据或主节点路由未就绪时保持已有确认并重试。少于两个在线同步副本时停止继续投递。
 
 已确认的主节点或任期变化时，Rivomesh 关闭旧 SDK 连接，直接向已核验的活动地址发送。读取原生消息，并再次核对同一任期、主节点和同步集合后才接受回执。原主题代次和 `ROCKETMQ_OFFSET_V1` 坐标继续使用。确认丢失或不确定时仍可能以相同事件 ID 重放。已确认内容出现冲突时，恢复前须核实历史。Controller 档案有独立的配置指纹，切换持久性档案需明确迁移计划。
 
@@ -679,9 +687,9 @@ MySQL 8.4 实库演练验证了 Broker 主节点切换和 Rivomesh Worker 强杀
 
 每批发布成功后，日志先保存按代次绑定的原生回执，再推进结构、快照和事务回执。新增 `publication_transport` 表，每个目标订阅一行；旧日志打开时增量创建，不改写已有日志。更新校验租约并比较先前回执，旧 Worker 不能覆盖新回执。确认丢失或元数据提交结果不确定时，仍按稳定事件 ID 重放。
 
-新建单 Broker 目标时可将 `messaging.rocketmqQueues` 设为 2–24。每个队列的首条记录都是归属清单。结构事件发往全部队列，BEGIN、ROW、COMMIT 按事务 ID 进入同一队列，快照按快照 ID 路由。只保证队列内发布顺序。独立组各读一份，同组工作者可按队列分工。结构副本和重投按事件 ID 去重。消费位点与发布回执独立。
+新建单 Broker 或 Controller 目标时可将 `messaging.rocketmqQueues` 设为 2–24。每个队列的首条记录都是归属清单。结构事件发往全部队列，BEGIN、ROW、COMMIT 按事务 ID 进入同一队列，快照按快照 ID 路由。只保证队列内发布顺序。独立组各读一份，同组工作者可按队列分工。结构副本和重投按事件 ID 去重。消费位点与发布回执独立。
 
-`ROCKETMQ_QUEUES_V1` 逐队列记录归属清单位置、队列偏移、CommitLog 偏移和内容摘要。恢复时核对全部队列，整批成功才推进断点。变更布局需在事务边界停发并排空，保存消费位点和发布断点，初始化独立目标代次，对账完成前保留旧主题。Controller 副本、离线追加和缺口通知仍需单队列。
+`ROCKETMQ_QUEUES_V1` 逐队列记录归属清单位置、队列偏移、CommitLog 偏移和内容摘要。恢复时核对全部队列，整批成功才推进断点。变更布局需在事务边界停发并排空，保存消费位点和发布断点，初始化独立目标代次，对账完成前保留旧主题。Controller 模式下，发布端在同步副本上逐队列检查归属清单和已保存的回执，推进断点前复核主节点路由。离线追加和缺口通知仍需单队列。
 
 `ROCKETMQ_OFFSET_V1` 绑定物理 Topic、队列偏移、CommitLog 字节偏移，以及稳定事件 ID 和正文的 SHA-256。重连和每批投递前，通过原生 `viewMessage` 直接读取 CommitLog 记录核验，避免把异步 ConsumeQueue 索引暂未追平误判为已确认数据丢失。已确认记录丢失、位置或内容改变时，以 `ROCKETMQ_CONFIRMED_HISTORY_*_REBUILD_REQUIRED` 阻止该目标继续投递或创建资源。正常重启复用回执。已有投递状态却缺少原生回执时，报 `PUBLICATION_TRANSPORT_UPGRADE_REQUIRES_PLAN`，不能为旧任务猜测一个新基线。
 

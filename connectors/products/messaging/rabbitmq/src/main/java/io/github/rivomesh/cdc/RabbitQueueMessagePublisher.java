@@ -15,11 +15,14 @@ public final class RabbitQueueMessagePublisher implements ConfirmedPublisher {
     public record Settings(String endpoint, String username, String password, String targetId,
                            List<String> endpoints, String adminUrl, int connectTimeoutMillis,
                            int requestTimeoutMillis, boolean retainReceipts, boolean autoCreate,
-                           String queueType, int replicas, String offlineOrigin, String exchange, Set<String> terminalKinds) {}
+                           String queueType, int replicas, String offlineOrigin, String exchange, Set<String> terminalKinds, String ca) {}
 
     RabbitQueueMessagePublisher(Settings settings,String binding)throws Exception{
         this.settings=settings;ConnectionFactory factory=new ConnectionFactory();factory.setUri(settings.endpoint);factory.setUsername(settings.username);factory.setPassword(settings.password==null?"":settings.password);factory.setAutomaticRecoveryEnabled(false);factory.setTopologyRecoveryEnabled(false);factory.setConnectionTimeout(settings.connectTimeoutMillis);factory.setHandshakeTimeout(settings.connectTimeoutMillis);factory.setChannelRpcTimeout(settings.requestTimeoutMillis);factory.setRequestedHeartbeat(20);
-        if("amqps".equals(new URI(settings.endpoint).getScheme()))factory.enableHostnameVerification();
+        if ("amqps".equals(new URI(settings.endpoint).getScheme())) {
+            if (settings.ca != null) factory.useSslProtocol(io.github.rivomesh.api.BrokerCa.context(settings.ca));
+            factory.enableHostnameVerification();
+        }
         List<Address> addresses=new ArrayList<>();List<String> endpoints=new ArrayList<>();endpoints.add(settings.endpoint);endpoints.addAll(settings.endpoints);URI first=new URI(settings.endpoint);
         for(String endpoint:endpoints){URI uri=new URI(endpoint);if(!Objects.equals(first.getScheme(),uri.getScheme())||!Objects.equals(first.getRawPath(),uri.getRawPath()))throw new IllegalArgumentException("RABBIT_ENDPOINT_VHOST_OR_TLS_MISMATCH");addresses.add(new Address(uri.getHost(),uri.getPort()<0?("amqps".equals(uri.getScheme())?5671:5672):uri.getPort()));}
         receipts=settings.retainReceipts?new RabbitReceiptStream(settings,binding,factory.getVirtualHost()):null;

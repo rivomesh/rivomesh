@@ -25,12 +25,12 @@ public final class RabbitOfflineOriginReview {
     private static final String WRITE_GATE = "RABBIT_OFFLINE_APPEND_REQUIRES_ACTIVATION";
 
     record Profile(String url, String username, String password, String adminUrl, boolean retainReceipts,
-                   java.util.List<String> endpoints, int replicas, boolean incremental, String offlineOrigin) {
+                   java.util.List<String> endpoints, int replicas, boolean incremental, String offlineOrigin, String ca) {
         static Profile from(ConnectorProvider.Settings settings, boolean incremental) {
             var options = settings.options();
             return new Profile(settings.endpoint(), settings.username(), settings.credential(), options.get("adminUrl"),
                     Boolean.parseBoolean(options.get("retainReceipts")), settings.fallbackEndpoints(),
-                    Integer.parseInt(options.getOrDefault("replicas", "1")), incremental, options.get("offlineOrigin"));
+                    Integer.parseInt(options.getOrDefault("replicas", "1")), incremental, options.get("offlineOrigin"), options.get("tlsTrustCertsFilePath"));
         }
 
         @Override public String toString() { return "Prepared RabbitMQ destination"; }
@@ -56,7 +56,7 @@ public final class RabbitOfflineOriginReview {
             origin=expected(pipeline,targetId,generation,nonce);
             var factory=connectionFactory(target,origin,auditor,password);
             long until=System.nanoTime()+DEADLINE.toNanos();
-            try(var audit=new Audit(URI.create(target.adminUrl),auditor,password,until)){
+            try(var audit=new Audit(URI.create(target.adminUrl),auditor,password,until,target.ca())){
                 requireAcl(audit,target,origin);
                 requireQueue(audit,origin,nonce);
                 try(var writer=factory.newConnection("rivomesh-origin-review")){
@@ -91,7 +91,7 @@ public final class RabbitOfflineOriginReview {
         var wire=URI.create(target.url);
         if(!origin.virtualHost().equals(factory.getVirtualHost()))throw refused("RABBIT_OFFLINE_DEDICATED_VHOST_REQUIRED");
         if("amqps".equals(wire.getScheme())){
-            factory.useSslProtocol(javax.net.ssl.SSLContext.getDefault());
+            factory.useSslProtocol(io.github.rivomesh.api.BrokerCa.context(target.ca()));
             factory.enableHostnameVerification();
         }
         else if(!loopback(wire.getHost())||!loopback(management.getHost()))throw refused("RABBIT_OFFLINE_SECURE_ENDPOINT_REQUIRED");
@@ -211,11 +211,13 @@ public final class RabbitOfflineOriginReview {
     }
 
     static final class Audit implements AutoCloseable{
-        private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(1400)).build();
+        private final HttpClient http;
         private final URI endpoint;
         private final String authorization;
         private final long deadline;
-        Audit(URI endpoint,String username,String password,long deadline){
+        Audit(URI endpoint,String username,String password,long deadline,String ca){
+            http=HttpClient.newBuilder().connectTimeout(Duration.ofMillis(1400))
+                    .sslContext(io.github.rivomesh.api.BrokerCa.context(ca)).build();
             this.endpoint=endpoint;
             authorization="Basic "+Base64.getEncoder().encodeToString((username+":"+password).getBytes(StandardCharsets.UTF_8));
             this.deadline=deadline;

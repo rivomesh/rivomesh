@@ -75,18 +75,18 @@ public final class RabbitStreamIngress implements AutoCloseable {
     }
 
     public record Settings(List<Endpoint> endpoints, String username, String password,
-                           String stream, int maxMessageBytes) {
+                           String stream, int maxMessageBytes, String ca) {
         public Settings {
             endpoints = Endpoint.checked(endpoints);
         }
 
         public Settings(String host, int port, String vhost, String username, String password,
-                        String stream, int maxMessageBytes, boolean tls, List<String> extraEndpoints) {
-            this(fromSource(host, port, vhost, tls, extraEndpoints), username, password, stream, maxMessageBytes);
+                        String stream, int maxMessageBytes, boolean tls, List<String> extraEndpoints, String ca) {
+            this(fromSource(host, port, vhost, tls, extraEndpoints), username, password, stream, maxMessageBytes, ca);
         }
 
         public Settings forStream(String name) {
-            return new Settings(endpoints, username, password, name, maxMessageBytes);
+            return new Settings(endpoints, username, password, name, maxMessageBytes, ca);
         }
 
         private static List<Endpoint> fromSource(String host, int port, String vhost, boolean tls, List<String> extra) {
@@ -129,7 +129,7 @@ public final class RabbitStreamIngress implements AutoCloseable {
                             throw new IllegalStateException("RABBIT_STREAM_SOURCE_ADVERTISED_ENDPOINT_CHANGED");
                         return advertised;
                     });
-            if (first.tls()) builder.tls().sslContext(tlsContext());
+            if (first.tls()) builder.tls().sslContext(tlsContext(settings.ca()));
             environment = builder.build();
         } catch (SSLException invalid) {
             throw new Failure("RABBIT_STREAM_SOURCE_TLS_REJECTED", false, invalid);
@@ -138,10 +138,10 @@ public final class RabbitStreamIngress implements AutoCloseable {
         }
     }
 
-    private static SslContext tlsContext() throws SSLException {
+    private static SslContext tlsContext(String ca) throws SSLException {
         var context = SslContextBuilder.forClient().sslProvider(SslProvider.JDK)
                 .endpointIdentificationAlgorithm("HTTPS");
-        String authority = System.getenv(CA_PEM_ENV);
+        String authority = ca == null ? System.getenv(CA_PEM_ENV) : io.github.rivomesh.api.BrokerCa.resolve(ca);
         if (authority != null && !authority.isBlank()) context.trustManager(new File(authority));
         return context.build();
     }
@@ -160,7 +160,7 @@ public final class RabbitStreamIngress implements AutoCloseable {
                 var parameters = new Client.ClientParameters().host(endpoint.host()).port(endpoint.port())
                         .virtualHost(endpoint.vhost()).username(settings.username()).password(settings.password())
                         .rpcTimeout(Duration.ofSeconds(4)).requestedHeartbeat(Duration.ofSeconds(5));
-                if (endpoint.tls()) parameters.sslContext(tlsContext());
+                if (endpoint.tls()) parameters.sslContext(tlsContext(settings.ca()));
                 try (var client = new Client(parameters)) {
                     var actual = client.partitions(settings.stream());
                     if (actual.size() != expected.size() || !new HashSet<>(actual).equals(new HashSet<>(expected)))

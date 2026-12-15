@@ -23,7 +23,7 @@ public final class IbmMqSourceProvider implements MessageSourceProvider {
     }
 
     @Override public void probe(Login login) throws Exception {
-        IbmMqMessagePublisher.probe(login.endpoint(), login.username(), login.credential());
+        IbmMqMessagePublisher.probe(login.endpoint(), login.username(), login.credential(), login.brokerCa());
     }
 
     @Override public List<String> resources(Login login) { return List.of(); }
@@ -31,7 +31,7 @@ public final class IbmMqSourceProvider implements MessageSourceProvider {
     @Override public SourceAdapter open(Settings settings, String pipelineId, String generation) {
         var login = settings.login();
         return new IbmMqCdcSource(new IbmMqCdcSource.Settings(login.endpoint(), login.username(), login.credential(),
-                settings.sourceId(), settings.options().get("queue"), limit(settings)), generation);
+                settings.sourceId(), settings.options().get("queue"), limit(settings), login.brokerCa()), generation);
     }
 
     private static int limit(Settings settings) {

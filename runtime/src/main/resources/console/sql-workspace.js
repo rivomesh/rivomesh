@@ -19,7 +19,7 @@
     return quote === '`';
   };
   const controls = {
-    connection: $('sql-connection'), role: $('sql-role'), database: $('sql-database'), fileExecutor: $('sql-file-executor'),
+    connection: $('sql-connection'), database: $('sql-database'), fileExecutor: $('sql-file-executor'),
     tree: $('sql-object-tree'), input: $('sql-input'), error: $('sql-error'), filter: $('sql-object-filter'),
     relation: $('sql-relation'), results: $('sql-results'), execute: $('sql-execute'),
     status: $('sql-workspace-status')
@@ -47,7 +47,7 @@
     CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: '请输入独立的只读账号和新密码。',
     CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: '查询工作区需要单地址连接，地址须包含数据库名称且不能附带连接参数。',
     CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: '此连接不支持查询工作区。',
-    'query-workspace': '数据工作区', sqlScopedRead: '此连接允许查询单张授权表。请列出字段名，最多返回 32 行。', sqlConnection: '连接', sqlAccount: '数据库账号',
+    'query-workspace': '数据工作区', sqlScopedRead: '此连接允许查询单张授权表。请列出字段名，最多返回 32 行。', sqlConnection: '连接',
     sqlDatabase: '数据库', sqlRefresh: '刷新目录', sqlObjects: '数据库对象', sqlFilter: '筛选已加载对象',
     sqlEditor: 'SQL 编辑器', sqlRun: '执行 SQL', sqlResults: '执行结果', sqlStructure: '对象结构',
     sqlGenerate: '生成 SELECT', sqlSchemas: 'Schema', sqlTables: '表', sqlViews: '视图', sqlFields: '字段',
@@ -59,7 +59,6 @@
     sqlNativeMode: '使用所选数据库账号执行。每次执行使用新会话，变更由数据库提交。',
     sqlResultWaiting: '执行中…', sqlName: '名称', sqlType: '类型', sqlNullable: '可为空',
     sqlDefault: '默认值', sqlComment: '注释', sqlViewDefinition: '视图定义',
-    sqlRoleSource: '源端账号', sqlRoleSink: '目标端账号', sqlRoleSql: 'SQL 工作区账号',
     SQL_WORKSPACE_INVALID: '请检查连接、数据库和 SQL。',
     SQL_WORKSPACE_BUSY: '执行节点正在处理其他 SQL，请稍后重试。',
     SQL_WORKSPACE_RESPONSE_LIMIT: '返回数据过大，请缩小查询范围或添加 LIMIT。',
@@ -89,7 +88,7 @@
     CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: 'Enter a separate read-only login and password.',
     CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: 'Use a single-address connection with a database name and no URL parameters.',
     CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: 'The query workspace is unavailable for this connection.',
-    'query-workspace': 'Data workspace', sqlScopedRead: 'Select named columns from one authorized table. Up to 32 rows are returned.', sqlConnection: 'Connection', sqlAccount: 'Database account',
+    'query-workspace': 'Data workspace', sqlScopedRead: 'Select named columns from one authorized table. Up to 32 rows are returned.', sqlConnection: 'Connection',
     sqlDatabase: 'Database', sqlRefresh: 'Refresh catalog', sqlObjects: 'Database objects', sqlFilter: 'Filter loaded objects',
     sqlEditor: 'SQL editor', sqlRun: 'Run SQL', sqlResults: 'Results', sqlStructure: 'Object properties',
     sqlGenerate: 'Generate SELECT', sqlSchemas: 'Schemas', sqlTables: 'Tables', sqlViews: 'Views', sqlFields: 'Columns',
@@ -101,7 +100,6 @@
     sqlNativeMode: 'Runs as the selected database account. Each execution opens a session and the database commits changes.',
     sqlResultWaiting: 'Running…', sqlName: 'Name', sqlType: 'Type', sqlNullable: 'Nullable',
     sqlDefault: 'Default', sqlComment: 'Comment', sqlViewDefinition: 'View definition',
-    sqlRoleSource: 'Source account', sqlRoleSink: 'Destination account', sqlRoleSql: 'SQL workspace account',
     SQL_WORKSPACE_INVALID: 'Check the connection, database and SQL.',
     SQL_WORKSPACE_BUSY: 'This node is handling other SQL requests. Try again shortly.',
     SQL_WORKSPACE_RESPONSE_LIMIT: 'The result exceeds the response size limit. Narrow the query or add LIMIT.',
@@ -233,7 +231,7 @@
   }
 
   function params(scope = {}, extra = {}) {
-    return new URLSearchParams({revision: selected.revision, role: controls.role.value, ...scope, ...extra});
+    return new URLSearchParams({revision: selected.revision, role: workspaceRole(), ...scope, ...extra});
   }
 
   function current(ticket) {
@@ -366,7 +364,7 @@
   function renderExecutionHistory() {
     const panel=$('sql-history'), list=$('sql-history-list'), status=$('sql-history-status');
     let context = '';
-    if (visible && selected && !catalogLoading && controls.role.value && products.get(selected.product)?.nativeSql) {
+    if (visible && selected && !catalogLoading && workspaceRole() && products.get(selected.product)?.nativeSql) {
       if (!restricted()) context = route('sql/history') + '?' + params(controls.database.value ? {database: controls.database.value} : {});
       else if (queryProfile) context = route('query/history') + '?' + new URLSearchParams({
         revision: selected.revision, profileRevision: queryProfile.profileRevision
@@ -461,7 +459,6 @@
     $('sql-parameters-field').hidden = !readOnly || !controls.input.value.includes('?') && !parameters.value;
     parameters.disabled = waitingForDatabase;
     controls.execute.disabled = waitingForDatabase || !(write || executionReady);
-    controls.role.parentElement.hidden = Boolean(readOnly);
     controls.database.parentElement.hidden = file;
     controls.fileExecutor.parentElement.hidden = !routedFile;
     controls.fileExecutor.disabled = waitingForDatabase || !selected;
@@ -479,7 +476,6 @@
     renderExecutionHistory();
     $('sql-generate').disabled = controls.execute.disabled || !currentScope || nativeData || Boolean(readOnly && !queryFields().length);
     controls.connection.disabled = changingContext || !directory.size;
-    controls.role.disabled = changingContext || !selected;
     controls.database.disabled = waitingForDatabase || !selected || Boolean(readOnly);
     $('sql-reload').disabled = changingContext;
     window.RivomeshConnections?.decorateProduct(controls.connection, {
@@ -602,16 +598,13 @@
     }
   }
 
-  function accountLabel(role) {
-    if (role === 'QUERY') return '';
-    const name = selected.roles[role]?.username ?? selected.username;
-    const label = t(role === 'SQL' ? 'sqlRoleSql' : role === 'SOURCE' ? 'sqlRoleSource' : 'sqlRoleSink');
-    return name ? label + ' · ' + name : label;
+  function workspaceRole() {
+    if (restricted() && selected?.query) return 'QUERY';
+    return ['SOURCE', 'SINK', 'SQL'].find(role => Object.hasOwn(selected?.roles || {}, role)) || '';
   }
 
   function changeConnection() {
     const previous = selected;
-    const previousRole = controls.role.value;
     selected = directory.get(controls.connection.value) || null;
     if (previous?.id !== selected?.id || previous?.revision !== selected?.revision) {
       controls.fileExecutor.replaceChildren();
@@ -620,9 +613,6 @@
       showChangeReceipt();
     }
     targetId = selected?.id ?? '';
-    const roles = restricted() && selected?.query ? ['QUERY'] : ['SOURCE', 'SINK', 'SQL'].filter(role => Object.hasOwn(selected?.roles || {}, role));
-    controls.role.replaceChildren(...roles.map(role => option(role, accountLabel(role))));
-    if (previous?.id === selected?.id && roles.includes(previousRole)) controls.role.value = previousRole;
     refreshCatalog();
   }
 
@@ -636,12 +626,12 @@
     $('sql-parameters').value = '';
     clearRelation();
     clearResult();
-    const pin = JSON.stringify([selected?.id, selected?.revision, controls.role.value]);
+    const pin = JSON.stringify([selected?.id, selected?.revision, workspaceRole()]);
     const previousDatabase = pin === databasePin ? controls.database.value : '';
     databasePin = pin;
     controls.database.replaceChildren(option('', t('sqlDefaultDatabase')));
     controls.tree.replaceChildren();
-    catalogLoading = Boolean(selected?.query && controls.role.value);
+    catalogLoading = Boolean(selected?.query && workspaceRole());
     renderControls();
     if (!catalogLoading) {
       if (selected?.queryError) controls.tree.append(node('p', selected.queryError.message, 'error'));
@@ -1191,7 +1181,7 @@
         const connection = selected.write;
         try {
           const receipt = await window.RivomeshWorkspaceWrites.reviewSql(connection, source, controls.database.value,
-            restricted() ? null : controls.role.value);
+            restricted() ? null : workspaceRole());
           if (receipt && visible && ticket === generation) showChangeReceipt(receipt, connection);
         } catch (error) {
           if (visible && ticket === generation) controls.error.textContent = error.message;
@@ -1207,7 +1197,7 @@
       return;
     }
     showChangeReceipt();
-    const payload = {revision: selected.revision, role: controls.role.value, sql, limit: 200};
+    const payload = {revision: selected.revision, role: workspaceRole(), sql, limit: 200};
     if (controls.database.value) payload.database = controls.database.value;
     const readOnly = restricted();
     let body;
@@ -1248,7 +1238,7 @@
           redactedColumns: result.columns.flatMap((column, index) => column.redacted ? [index] : [])}]} : result;
       $('sql-elapsed').textContent = window.RivomeshConnectionMetrics?.formatQuantity(output.elapsedMillis, 'milliseconds')
         ?? output.elapsedMillis + ' ms';
-      const scope = [selected.name, accountLabel(controls.role.value), payload.database,
+      const scope = [selected.name, selected.username, payload.database,
         filePreview && filePreviewRouting ? (result.executorNodeId || controls.fileExecutor.value) : ''].filter(Boolean).join(' · ');
       controls.results.append(node('p', t('sqlResultsScope') + ' · ' + scope, 'subtle sql-result-scope'));
       if (output.automaticLimit != null)
@@ -1324,7 +1314,6 @@
     renderHighlight();
     controls.tree.replaceChildren();
     controls.connection.replaceChildren();
-    controls.role.replaceChildren();
     controls.database.replaceChildren();
     controls.filter.value = '';
     $('sql-manage-connections').hidden = true;
@@ -1348,7 +1337,6 @@
   };
   controls.connection.onchange = changeConnection;
   controls.fileExecutor.onchange = refreshCatalog;
-  controls.role.onchange = refreshCatalog;
   controls.database.onchange = changeDatabase;
   controls.filter.oninput = filterTree;
   $('sql-reload').onclick = () => { if (!running) void refreshDirectory(); };
@@ -1414,7 +1402,6 @@
     if (executorPlaceholder) executorPlaceholder.textContent = t(executorPlaceholder.dataset.sqlAutomatic === 'true'
       ? 'sqlAutomaticFileExecutor' : 'sqlSelectFileExecutor');
     if (controls.status.dataset.sqlI18n) controls.status.textContent = t(controls.status.dataset.sqlI18n);
-    for (const option of controls.role.options) option.textContent = accountLabel(option.value);
     renderControls();
   }
 

@@ -562,25 +562,24 @@ final class ConnectionQueryProfiles {
         var role = source ? ConnectionRegistry.Role.SOURCE : ConnectionRegistry.Role.SINK;
         try {
             var address = address(definition);
-            var login = definition.forRole(role);
             var settings = definition.roleSettings(role);
-            if (!BoundedSelect.identifier(login.username()) || !credential(login.credential())
+            if (!BoundedSelect.identifier(definition.username()) || !credential(definition.credential())
                     || settings.database() != null && !address.database().equals(settings.database())) return null;
-            String schema = settings.businessSchema(), profileRevision = login.revision();
+            String schema = settings.businessSchema(), profileRevision = definition.revision();
             var management = new java.util.TreeSet<String>();
             if (settings.managementSchema() != null) management.add(settings.managementSchema());
             boolean discover = role == ConnectionRegistry.Role.SINK && writerGrant && schema == null;
             if (role == ConnectionRegistry.Role.SINK) {
-                var mapped = destinationSchemas.apply(login.id(), login.revision());
+                var mapped = destinationSchemas.apply(definition.id(), definition.revision());
                 management.addAll(mapped.managementSchemas());
                 if (!discover && schema == null) schema = mapped.uniqueBusinessSchema();
                 if (!discover && (!BoundedSelect.identifier(schema) || management.contains(schema))) return null;
                 String scope = discover ? "all-schemas\n" + String.join("\n", management) : schema;
-                profileRevision = UUID.nameUUIDFromBytes((login.revision() + "\n" + scope)
+                profileRevision = UUID.nameUUIDFromBytes((definition.revision() + "\n" + scope)
                         .getBytes(StandardCharsets.UTF_8)).toString();
             }
-            var stored = new Stored(login.id(), login.revision(), profileRevision, executor,
-                    address.fingerprint(), login.username(), login.credential(), List.of(), Map.of());
+            var stored = new Stored(definition.id(), definition.revision(), profileRevision, executor,
+                    address.fingerprint(), definition.username(), definition.credential(), List.of(), Map.of());
             return new Active(stored, address, schema, Set.copyOf(management), discover);
         } catch (TaskService.Conflict | IllegalArgumentException unavailable) {
             return null;
@@ -700,11 +699,7 @@ final class ConnectionQueryProfiles {
                 || definition.username().isEmpty() && login.equals(System.getProperty("user.name"))) {
             throw credentialsInvalid();
         }
-        if (definition.roles() != null) {
-            for (var role : definition.roles().values()) {
-                if (login.equals(role.username()) || sameCredential(credential, role.credential())) throw credentialsInvalid();
-            }
-        }
+
     }
 
     synchronized void requireDistinctWriter(String connectionId, String login, String credential) throws IOException {

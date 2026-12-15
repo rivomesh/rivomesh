@@ -63,8 +63,24 @@ public final class WorkerJdbcTrust {
         if (!Codec.sha256(projection).equals(loaded.projection())
                 || !loaded.certificates().keySet().equals(expected.keySet()))
             throw new IllegalArgumentException(UNSUPPORTED);
+        var brokerPaths = new LinkedHashMap<String, String>();
+        try {
+            for (var entry : expected.entrySet()) {
+                var selection = entry.getValue();
+                if (!"tlsTrustCertsFilePath".equals(selection.option())) continue;
+                var pem = brokerPath(path, entry.getKey());
+                PrivateFiles.write(pem, ManagedJdbcTrust.brokerPem(loaded.certificates().get(entry.getKey()).validContent()));
+                pem.toFile().deleteOnExit();
+                brokerPaths.put(selection.endpoint(), pem.toString());
+            }
+        } catch (SQLException failure) { throw new IOException(failure.getMessage(), failure); }
+        io.github.rivomesh.api.BrokerCa.install(brokerPaths);
         PrivateFiles.delete(path);
         provisioned = loaded.certificates();
+    }
+
+    static Path brokerPath(Path manifest, String reference) {
+        return manifest.resolveSibling(manifest.getFileName() + "." + Codec.sha256(reference) + ".pem");
     }
 
     /** Vendor address validation runs against the same address passed to the driver. */
@@ -95,6 +111,14 @@ public final class WorkerJdbcTrust {
         var pins = task.path(ConnectionTaskBindings.METADATA);
         var result = new LinkedHashMap<String, ManagedJdbcTrust.Selection>();
         var source = task.path("source");
+        if (source.hasNonNull("brokerCa")) {
+            if (!io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(source.path("type").asText())
+                    || ManagedJdbcTrust.broker(source.path("brokerCa").textValue()) == null)
+                throw new IllegalArgumentException(UNSUPPORTED);
+            addBroker(result, pins.path("source"), "SOURCE", source.path("brokerCa").textValue());
+        }
+        var profile = io.github.rivomesh.cdc.BrokerMessageBindings.sourceConnection(source.path("type").asText());
+        if (profile != null) addBroker(result, pins.path("source"), "SOURCE", source.path(profile.group()).path("tlsTrustCertsFilePath").textValue());
         int sourceMarkers = markers(source);
         if (sourceMarkers != 0) {
             String product = DatabaseSources.v1Product(source);
@@ -109,6 +133,7 @@ public final class WorkerJdbcTrust {
             add(result, pins.path("source"), "SOURCE", product, url);
         }
         for (var target : task.path("targets")) {
+            addBroker(result, pins.path("targets").path(target.path("id").asText()), "SINK", target.path("messaging").path("tlsTrustCertsFilePath").textValue());
             int count = markers(target);
             if (count != 0) {
                 String url = target.path("url").asText(null);
@@ -140,23 +165,52 @@ public final class WorkerJdbcTrust {
                 .sum();
     }
 
+    private static void addBroker(Map<String, ManagedJdbcTrust.Selection> result, JsonNode pin, String role, String value) {
+        var selected = ManagedJdbcTrust.broker(value);
+        if (selected != null) {
+            requirePin(pin, role);
+            result.put(selected.reference(), selected);
+            if (result.size() > LIMIT) throw new IllegalArgumentException(UNSUPPORTED);
+        }
+    }
+
     private static void add(Map<String, ManagedJdbcTrust.Selection> result, JsonNode pin, String role, String product, String url) {
-        if (!pin.path("id").asText().matches("[a-z0-9][a-z0-9._-]{0,63}")
-                || !pin.path("revision").asText().matches(ManagedFiles.ID)
-                || !role.equals(pin.path("role").asText()))
-            throw new IllegalArgumentException(UNSUPPORTED);
+        requirePin(pin, role);
         var selection = ManagedJdbcTrust.parse(product, url);
         result.putIfAbsent(selection.reference(), selection);
         if (result.size() > LIMIT) throw new IllegalArgumentException(UNSUPPORTED);
     }
 
+    private static void requirePin(JsonNode pin, String role) {
+        if (!pin.path("id").asText().matches("[a-z0-9][a-z0-9._-]{0,63}")
+                || !pin.path("revision").asText().matches(ManagedFiles.ID)
+                || !role.equals(pin.path("role").asText()))
+            throw new IllegalArgumentException(UNSUPPORTED);
+    }
+
     static <T> T withFiles(ManagedFiles files, java.util.concurrent.Callable<T> work) throws Exception {
         var old = CONTROLLER_FILES.get();
-        if (files != null) CONTROLLER_FILES.set(files);
-        try { return work.call(); }
-        finally {
+        if (files == null) return work.call();
+        CONTROLLER_FILES.set(files);
+        var materials = new LinkedHashMap<String, ManagedJdbcTrust.Material>();
+        try {
+            return io.github.rivomesh.api.BrokerCa.scoped(ref -> materials.computeIfAbsent(ref, key -> {
+                try {
+                    var content = ManagedJdbcTrust.certificates(files, ManagedJdbcTrust.broker(key));
+                    return ManagedJdbcTrust.material(ManagedJdbcTrust.brokerPem(content), true);
+                } catch (SQLException failure) {
+                    throw new IllegalArgumentException("CONNECTION_MANAGED_CA_UNAVAILABLE", failure);
+                }
+            }).path().toString(), work);
+        } finally {
             if (old == null) CONTROLLER_FILES.remove();
             else CONTROLLER_FILES.set(old);
+            IOException error = null;
+            for (var material : materials.values()) {
+                try { material.close(); }
+                catch (IOException failure) { error = failure; }
+            }
+            if (error != null) throw error;
         }
     }
 

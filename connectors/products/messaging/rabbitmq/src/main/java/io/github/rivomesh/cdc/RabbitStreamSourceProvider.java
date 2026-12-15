@@ -40,7 +40,7 @@ public final class RabbitStreamSourceProvider implements MessageSourceProvider {
         validateLogin(login);
         var endpoints = RabbitStreamIngress.Endpoint.parseAll(login.endpoint());
         try (var transport = new RabbitStreamIngress(new RabbitStreamIngress.Settings(endpoints,
-                login.username(), login.credential(), null, 262144))) {
+                login.username(), login.credential(), null, 262144, login.brokerCa()))) {
             // The connection handshake is independent of a task stream.
         }
     }
@@ -55,7 +55,7 @@ public final class RabbitStreamSourceProvider implements MessageSourceProvider {
         var options = settings.options();
         var probe = new RabbitStreamIngress.Settings(options.get("host"), integer(options, "port", 5552),
                 options.get("vhost"), login.username(), login.credential(), "rivomesh_connection_probe",
-                integer(options, "maxMessageBytes", 262144), Boolean.parseBoolean(options.get("tls")), login.fallbackEndpoints());
+                integer(options, "maxMessageBytes", 262144), Boolean.parseBoolean(options.get("tls")), login.fallbackEndpoints(), login.brokerCa());
         try (var transport = new RabbitStreamIngress(probe)) {
             transport.extent();
             return "CONNECTION_REACHABLE";
@@ -84,7 +84,7 @@ public final class RabbitStreamSourceProvider implements MessageSourceProvider {
         var connection = new RabbitStreamIngress.Settings(options.get("host"), integer(options, "port", 5552),
                 options.get("vhost"), login.username(), login.credential(), options.get("stream"),
                 integer(options, "maxMessageBytes", 262144), Boolean.parseBoolean(options.get("tls")),
-                login.fallbackEndpoints());
+                login.fallbackEndpoints(), login.brokerCa());
         return new RabbitStreamCdcSource.Settings(connection, settings.sourceId(), options.get("consumer"),
                 integer(options, "superStreamPartitions", 0));
     }

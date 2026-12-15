@@ -29,7 +29,7 @@ public final class EmqxCdcSource implements SourceAdapter {
     private static final String EVENT_ID = "rivomesh-event-id";
     private static final int TIMEOUT_MILLIS = 5000;
 
-    public record Settings(String url, String username, String password, String sourceId, String topic, int sessionExpirySeconds, int maxMessageBytes) {
+    public record Settings(String url, String username, String password, String sourceId, String topic, int sessionExpirySeconds, int maxMessageBytes, String ca) {
         @Override public String toString() { return "Broker source settings"; }
     }
 
@@ -57,7 +57,7 @@ public final class EmqxCdcSource implements SourceAdapter {
 
     @Override public List<TableSchema> discover() throws Exception {
         if (client == null) {
-            EmqxMessagePublisher.probe(settings.url(), settings.username(), settings.password(), TIMEOUT_MILLIS);
+            EmqxMessagePublisher.probe(settings.url(), settings.username(), settings.password(), TIMEOUT_MILLIS, settings.ca());
         }
         var table = new TableSchema();
         table.id = TABLE_ID;
@@ -105,7 +105,7 @@ public final class EmqxCdcSource implements SourceAdapter {
         client = new MqttAsyncClient(EmqxMessagePublisher.address(settings.url()), clientId, new MemoryPersistence());
         client.setManualAcks(true);
         client.setCallback(new Callbacks());
-        var options = EmqxMessagePublisher.options(settings.username(), settings.password(), TIMEOUT_MILLIS);
+        var options = EmqxMessagePublisher.options(settings.username(), settings.password(), TIMEOUT_MILLIS, settings.ca());
         options.setCleanStart(false);
         options.setSessionExpiryInterval((long) settings.sessionExpirySeconds());
         options.setReceiveMaximum(1);

@@ -9,7 +9,7 @@
     "savedProviderOption": {"field": "listenerName", "invalidCode": "CONNECTION_PULSAR_LISTENER_NAME_INVALID"},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED"},
     "reservedOptions": {"tlsTrustCertsFilePath": {"order": 2, "code": "PULSAR_TLS_TRUST_CONFIG_INVALID"}, "listenerName": {"order": 3, "code": "PULSAR_LISTENER_NAME_INVALID"}, "pulsarDedicatedTopic": {"order": 4, "code": "PULSAR_DEDICATED_TOPIC_PROFILE_REQUIRED"}, "pulsarPartitions": {"order": 9, "code": "PULSAR_PARTITION_COUNT_INVALID"}},
-    "savedRoleFields": {"source": ["credential", "pulsar"], "sink": ["username", "credential", "businessSchema", "managementSchema", "listenerName"]},
+    "savedRoleFields": {"source": ["pulsar"], "sink": ["businessSchema", "managementSchema", "listenerName", "tlsTrustCertsFilePath"]},
     "targetOperations": {
       "namespaceClaim": {
         "field": "topic",
@@ -130,6 +130,7 @@
     "targetConnection": {
       "tokenCredential": true,
       "fields": {
+        "tlsTrustCertsFilePath": {"field": "tlsTrustCertsFilePath", "omitEmpty": true},
         "listenerName": {
           "field": "listenerName",
           "omitEmpty": true

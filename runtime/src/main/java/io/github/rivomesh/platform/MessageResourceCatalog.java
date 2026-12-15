@@ -25,17 +25,17 @@ final class MessageResourceCatalog {
     static List<ConnectionExplorer.Item> browse(ConnectionRegistry.Definition definition, Connector connector,
                                                 BrokerMessageBindings.CatalogBrowse profile, ConnectionRegistry.Role role,
                                                 String after, int limit) {
-        var selected = definition.forRole(role == null ? ConnectionRegistry.Role.SINK : role);
+        definition.roleSettings(role == null ? ConnectionRegistry.Role.SINK : role);
         Collection<CatalogResource> listings;
         try {
             if (role == ConnectionRegistry.Role.SOURCE) {
-                listings = MessageSources.require(selected.product()).catalogResources(
-                        BrokerMessageBindings.savedSourceSettings(selected.product(), ConnectionRegistry.structuredMessageSource(selected,
-                                BrokerMessageBindings.sourceConnection(selected.product()).group())));
+                listings = MessageSources.require(definition.product()).catalogResources(
+                        BrokerMessageBindings.savedSourceSettings(definition.product(), ConnectionRegistry.structuredMessageSource(definition,
+                                BrokerMessageBindings.sourceConnection(definition.product()).group())));
             } else {
-                if (!selected.username().isEmpty() || selected.credential() != null)
+                if (!definition.username().isEmpty() || definition.credential() != null)
                     throw rejected(profile.anonymousDestinationOnlyCode());
-                listings = connector.list(selected.product(), checkedEndpoint(selected.endpoint(), profile.scheme()));
+                listings = connector.list(definition.product(), checkedEndpoint(definition.endpoint(), profile.scheme()));
             }
         } catch (TaskService.Conflict rejected) {
             throw rejected;
@@ -43,7 +43,7 @@ final class MessageResourceCatalog {
             Thread.currentThread().interrupt();
             throw rejected("TIMEOUT");
         } catch (Exception failure) {
-            throw rejected(error(selected.product(), failure instanceof ExecutionException ? failure.getCause() : failure));
+            throw rejected(error(definition.product(), failure instanceof ExecutionException ? failure.getCause() : failure));
         }
         if (listings.size() > profile.maxResources()) throw rejected("NAMESPACE_TOO_LARGE");
         return listings.stream().filter(topic -> !topic.internal() && profile.validName(topic.name()))

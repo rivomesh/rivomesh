@@ -30,3 +30,24 @@ Run the following command in local Docker with the packaged runtime JAR.
 ```sh
 python3 tests/ratis-worker-recovery.py --managed-auto-failover --with-managed-ca --isolated-controllers
 ```
+
+## Broker connection CAs
+
+The UI tests cover 11 connection profiles. Selecting a CA version must preserve the endpoint and save the pinned reference. Run `node --test --test-name-pattern="connection UI pins" tests/ui/console.test.mjs` to repeat them.
+
+Local Docker source and destination probes accepted the correct CA and rejected the wrong CA for EMQX, Redis Streams, NATS JetStream, RabbitMQ Queue and Stream, ActiveMQ Classic and Artemis, and IBM MQ. Single-endpoint NATS, ActiveMQ Classic and Artemis probes distinguished a rejected CA from a closed port for both roles. If an ActiveMQ driver only reports a network failure, the saved connection probe attempts one additional TLS handshake to the same endpoint without credentials. These checks do not establish end-to-end replication for every product.
+
+Kafka passed TLS replicated partition failover and receipt recovery. Pulsar passed wrong CA, hostname mismatch, JWT, publication, readback and history checks after restart. If Docker storage is low, pass `--host-data` to `tests/pulsar-tls-run.py` for disposable host storage.
+
+Use JDK 21 and the full distribution to check hostname mismatch and closed ports. The fixture listens on loopback only.
+
+```sh
+(
+  set -e
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  jar=runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+  javac -cp "$jar" -d "$work" tests/messaging/BrokerTlsDiagnostics.java
+  java -cp "$jar:$work" io.github.rivomesh.platform.BrokerTlsDiagnostics "$work"
+)
+```

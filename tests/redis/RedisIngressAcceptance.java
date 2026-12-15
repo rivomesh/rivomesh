@@ -158,10 +158,9 @@ public final class RedisIngressAcceptance {
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
             await(() -> request(http, "GET", "/api/v1/connections", token, null).statusCode() == 200, "console API");
             var source = Map.of("id", "redis-source", "name", "Redis Source", "product", "REDIS_STREAMS",
-                    "endpoint", "redis://redis:6379", "roles", Map.of("SOURCE", Map.of("credential", "stream-fixture-auth")));
+                    "endpoint", "redis://redis:6379", "credential", "stream-fixture-auth", "roles", Map.of("SOURCE", Map.of()));
             var pg = Map.of("id", "pg-target", "name", "PostgreSQL Target", "product", "POSTGRESQL",
-                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "roles", Map.of("SINK",
-                            Map.of("username", "postgres", "credential", "fixture")));
+                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "username", "postgres", "credential", "fixture", "roles", Map.of("SINK", Map.of()));
             String sourceRevision = register(http, token, source);
             String targetRevision = register(http, token, pg);
             var probe = request(http, "POST", "/api/connections/redis-source/test", token,
@@ -172,7 +171,7 @@ public final class RedisIngressAcceptance {
                 String sinkId = valid ? "redis-destination" : "redis-destination-rejected";
                 String credential = valid ? "stream-fixture-auth" : "incorrect-fixture";
                 String sinkRevision = register(http, token, Map.of("id", sinkId, "name", sinkId, "product", "REDIS_STREAMS",
-                        "endpoint", "redis://redis:6379", "roles", Map.of("SINK", Map.of("credential", credential))));
+                        "endpoint", "redis://redis:6379", "credential", credential, "roles", Map.of("SINK", Map.of())));
                 var targetProbe = request(http, "POST", "/api/connections/" + sinkId + "/test", token,
                         Map.of("expectedRevision", sinkRevision, "role", "SINK"));
                 var observation = Codec.JSON.readTree(targetProbe.body()).path("lastTest");

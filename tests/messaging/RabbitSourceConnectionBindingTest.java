@@ -19,11 +19,10 @@ class RabbitSourceConnectionBindingTest {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             var queue = registry.save(null, Model.JSON.valueToTree(Map.of("id", "queue", "name", "Queue",
                     "product", "RABBITMQ_QUEUE", "endpoint", "amqps://queue.example:5671/main",
-                    "roles", Map.of("SOURCE", Map.of("username", "queue-reader", "credential", "queue-fixture-secret",
-                            "rabbitQueue", Map.of("adminUrl", "https://queue-admin.example:15671"))))));
+                    "username", "queue-reader", "credential", "queue-fixture-secret", "roles", Map.of("SOURCE", Map.of("rabbitQueue", Map.of("adminUrl", "https://queue-admin.example:15671"))))));
             var stream = registry.save(null, Model.JSON.valueToTree(Map.of("id", "stream", "name", "Stream",
                     "product", "RABBITMQ_STREAM", "endpoint", "rabbitmq-stream://stream.example:5558/%2Fpayments",
-                    "roles", Map.of("SOURCE", Map.of("username", "stream-reader", "credential", "stream-fixture-secret")))));
+                    "username", "stream-reader", "credential", "stream-fixture-secret", "roles", Map.of("SOURCE", Map.of()))));
             var pg = registry.save(null, Model.JSON.valueToTree(Map.of("id", "pg", "name", "PostgreSQL", "product", "POSTGRESQL",
                     "endpoint", "jdbc:postgresql://warehouse.example/landing", "username", "writer", "credential", "pg-fixture-secret")));
             assertFalse(Model.JSON.writeValueAsString(queue).contains("queue-fixture-secret"));
@@ -72,7 +71,8 @@ class RabbitSourceConnectionBindingTest {
                     .put("name", "Queue").put("endpoint", "amqps://queue.example:5671/main");
             var updatedRoles = update.putObject("roles");
             updatedRoles.putObject("SOURCE");
-            updatedRoles.putObject("SINK").put("username", "publisher").put("credential", "target-only-secret");
+            updatedRoles.putObject("SINK");
+            update.put("username", "publisher").put("credential", "target-only-secret");
             var updated = registry.save("queue", update);
             assertEquals("RABBITMQ_QUEUE", updated.get("product"));
             assertTrue(MessageDestinationConnection.supports("RABBITMQ_QUEUE"));
@@ -92,14 +92,15 @@ class RabbitSourceConnectionBindingTest {
         }
     }
 
-    @Test void oneAmqpConnectionProvidesIndependentRolesAndRetainsQueueTaskReferences() throws Exception {
+    @Test void oneAmqpConnectionSharesCredentialsAndRetainsQueueTaskReferences() throws Exception {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             var request = Model.JSON.createObjectNode().put("id", "amqp").put("name", "RabbitMQ")
                     .put("product", "RABBITMQ").put("endpoint", "amqps://queue.example:5671/main");
             var roles = request.putObject("roles");
-            roles.putObject("SOURCE").put("username", "reader").put("credential", "reader-secret")
+            request.put("username", "reader").put("credential", "reader-secret");
+            roles.putObject("SOURCE")
                     .putObject("rabbitQueue").put("adminUrl", "https://queue-admin.example:15671");
-            roles.putObject("SINK").put("username", "writer").put("credential", "writer-secret");
+            roles.putObject("SINK");
             var saved = registry.save(null, request);
             String revision = (String) saved.get("revision");
             var task = draft("RABBITMQ_QUEUE", "rabbitQueue", Map.of("queue", "orders"));
@@ -110,7 +111,7 @@ class RabbitSourceConnectionBindingTest {
             assertEquals("RABBITMQ_QUEUE", resolved.at("/source/type").asText());
             assertEquals("reader", resolved.at("/source/username").asText());
             assertEquals("https://queue-admin.example:15671", resolved.at("/source/rabbitQueue/adminUrl").asText());
-            assertEquals("writer", registry.binding("amqp", revision).forRole(ConnectionRegistry.Role.SINK).username());
+            assertEquals("reader", registry.binding("amqp", revision).username());
             assertFalse(Model.JSON.writeValueAsString(saved).contains("-secret"));
             assertTrue(ConnectionRegistry.products().stream().filter(row -> row.get("id").equals("RABBITMQ"))
                     .anyMatch(row -> row.get("connectionProbeRoles").equals(List.of("SINK", "SOURCE"))));

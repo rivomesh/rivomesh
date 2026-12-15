@@ -3,7 +3,7 @@ package io.github.rivomesh.cdc;
 import io.github.rivomesh.api.ConnectorProvider;
 import io.github.rivomesh.transport.pulsar.PulsarTransport;
 
-import java.nio.file.Path;
+import io.github.rivomesh.api.BrokerCa;
 import java.util.List;
 
 public final class PulsarTargetProvider implements ConnectorProvider {
@@ -21,7 +21,7 @@ public final class PulsarTargetProvider implements ConnectorProvider {
         String trustFile = options.get("tlsTrustCertsFilePath");
         if (trustFile != null) {
             try {
-                if (!settings.endpoint().startsWith("pulsar+ssl:") || !Path.of(trustFile).isAbsolute())
+                if (!settings.endpoint().startsWith("pulsar+ssl:") || !BrokerCa.valid(trustFile))
                     throw new IllegalArgumentException();
             } catch (IllegalArgumentException invalid) {
                 throw new IllegalArgumentException("PULSAR_TLS_TRUST_CONFIG_INVALID");

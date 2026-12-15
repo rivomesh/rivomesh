@@ -24,8 +24,7 @@ class PulsarConnectionBindingTest {
             assertFalse(targetOnlyRoles.has("SOURCE"));
 
             ObjectNode broker = Model.JSON.valueToTree(Map.of("id", "pulsar-source", "name", "Pulsar Source",
-                    "product", "PULSAR", "endpoint", "pulsar+ssl://broker.example:6651", "roles", Map.of("SOURCE",
-                            Map.of("credential", "fixture-pulsar-token", "pulsar", Map.of(
+                    "product", "PULSAR", "endpoint", "pulsar+ssl://broker.example:6651", "credential", "fixture-pulsar-token", "roles", Map.of("SOURCE", Map.of("pulsar", Map.of(
                                     "adminUrl", "https://admin.example:8443", "cluster", "primary", "listenerName", "edge",
                                     "tlsTrustCertsFilePath", "/etc/rivomesh/pulsar-ca.pem")))));
             var saved = registry.save(null, broker);
@@ -62,7 +61,7 @@ class PulsarConnectionBindingTest {
 
             broker.remove(List.of("id", "product"));
             broker.put("expectedRevision", saved.get("revision").toString());
-            ((ObjectNode) broker.at("/roles/SOURCE")).remove("credential");
+            broker.remove("credential");
             ((ObjectNode) broker.at("/roles/SOURCE/pulsar")).put("adminUrl", "https://changed.example");
             var change = assertThrows(TaskService.Conflict.class, () -> registry.save("pulsar-source", broker));
             assertEquals("CONNECTION_REENTER_CREDENTIAL", change.getMessage());

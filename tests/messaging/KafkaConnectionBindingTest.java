@@ -19,8 +19,7 @@ class KafkaConnectionBindingTest {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             Map<String, Object> kafka = registry.save(null, Model.JSON.valueToTree(Map.of(
                     "id", "broker", "name", "Kafka", "product", "KAFKA", "endpoint", "kafka://initial.example",
-                    "roles", Map.of("SOURCE", Map.of("username", "consumer", "credential", "fixture-private",
-                            "kafka", Map.of("additionalBootstrapServers", List.of("alternate.example:9093"),
+                    "username", "consumer", "credential", "fixture-private", "roles", Map.of("SOURCE", Map.of("kafka", Map.of("additionalBootstrapServers", List.of("alternate.example:9093"),
                                     "securityProtocol", "SASL_SSL", "saslMechanism", "SCRAM-SHA-512",
                                     "tlsTrustCertsFilePath", "/etc/ssl/kafka-fixture.pem"))))));
             assertFalse(Model.JSON.writeValueAsString(kafka).contains("fixture-private"));
@@ -68,11 +67,11 @@ class KafkaConnectionBindingTest {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             String source = registry.save(null, Model.JSON.readTree("""
                     {"id":"orders","name":"Orders","product":"MYSQL","endpoint":"jdbc:mysql://db.example:3306",
-                     "roles":{"SOURCE":{"username":"reader"}}}
+                     "username":"reader","roles":{"SOURCE":{}}}
                     """)).get("revision").toString();
             String sink = registry.save(null, Model.JSON.readTree("""
                     {"id":"secure-kafka","name":"Secure Kafka","product":"KAFKA","endpoint":"kafka://kafka.example:9093",
-                     "roles":{"SINK":{"username":"publisher","credential":"publisher-password","kafka":{
+                     "username":"publisher","credential":"publisher-password","roles":{"SINK":{"kafka":{
                        "securityProtocol":"SASL_SSL","saslMechanism":"SCRAM-SHA-256","tlsTrustCertsFilePath":"/trust/broker.pem",
                        "additionalBootstrapServers":["secondary.example:9093"]}}}}
                     """)).get("revision").toString();

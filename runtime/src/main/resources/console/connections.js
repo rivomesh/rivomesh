@@ -20,17 +20,15 @@ bridge.register({
  connectionEndpoint:'连接地址',connectionCredential:'密码或令牌',connectionClear:'清除已保存的凭据',
  connectionEditTitle:'编辑连接',connectionCancel:'取消',connectionIdFixed:'创建后不能修改。',
  connectionConfigureRole:'编辑角色设置',connectionRoleSettingsHelp:'留空清除对应默认设置。保存后生成连接修订，已有任务可通过连接修订流程应用。',
- connectionRotateCredential:'轮换角色凭据',connectionCredentialRevisionHelp:'保存会生成新连接修订。已有任务需通过连接修订流程应用新凭据。',
+ connectionRotateCredential:'更新连接凭据',connectionCredentialRevisionHelp:'保存会生成新连接修订。已有任务需通过连接修订流程应用新凭据。',
  connectionCredentialHelp:'留空会沿用已保存的凭据。',
- connectionCredentialPresent:'已保存',connectionCredentialStored:'已保存，留空沿用',
+ connectionCredentialPresent:'已保存',
  connectionCredentialRemoving:'保存后将清除当前凭据。',
  connectionCredentialChanged:'地址或账号已修改，请重新填写凭据或勾选清除。',
- connectionUsage:'连接用途',connectionRoleHelp:'默认使用上方的账号和凭据。需要时，可为每种用途设置独立凭据。',
+ connectionUsage:'连接用途',connectionRoleHelp:'所有用途共用此连接的账号和凭据。如需使用其他账号，请另建连接。',
  connectionRoleEnabled:'已启用',connectionRoleDisabled:'未启用',connectionRoleRequired:'当前任务必需',
- connectionRoleShared:'使用通用凭据',
  connectionEnableSource:'作为同步源',connectionEnableSink:'作为同步目标',
- connectionRoleUser:'独立账号（可选）',connectionRoleCredential:'独立密码或令牌（可选）',
- connectionUseSharedCredential:'清除独立凭据，使用共享凭据',connectionSourceDatabase:'检查源数据库（可选）',
+ connectionSourceDatabase:'检查源数据库（可选）',
  connectionBusinessSchema:'默认目标 schema（可选）',connectionManagementSchema:'默认管理 schema（可选）',
  CONNECTION_ROLES_INVALID:'至少选择一种可用的连接用途，并核对该用途的参数。',
  CONNECTION_ROLE_DISABLED:'这个连接尚未启用所需的用途。请编辑连接后再试。',
@@ -72,7 +70,7 @@ bridge.register({
  CONNECTION_EXISTS:'该连接标识已使用。',CONNECTION_ID_INVALID:'连接标识须以小写字母或数字开头。',
  CONNECTION_NOT_FOUND:'找不到连接。请刷新目录。',CONNECTION_REVISION_CHANGED:'连接已被修改。请重新打开后编辑。',
  CONNECTION_ENDPOINT_INVALID:'连接地址与产品不匹配。请将密码或令牌填在专用字段中。',
- CONNECTION_TLS_REJECTED:'TLS 连接未通过证书验证。请检查执行节点信任库与服务主机名。',
+ CONNECTION_TLS_REJECTED:'TLS 连接未通过证书验证。请检查所选 CA 证书及版本、执行节点信任库与服务主机名。',
  CONNECTION_REENTER_CREDENTIAL:'地址或账号已改变。请输入该地址所用的凭据，或选择清除。',
  CONNECTION_REQUEST_INVALID:'请核对连接字段和长度。',CONNECTION_CREDENTIAL_INVALID:'凭据为空或超出长度限制。'
 },{
@@ -81,17 +79,15 @@ bridge.register({
  connectionEndpoint:'Connection address',connectionCredential:'Password or token',connectionClear:'Clear the saved credential',
  connectionEditTitle:'Edit connection',connectionCancel:'Cancel',connectionIdFixed:'Fixed after creation.',
  connectionConfigureRole:'Edit role settings',connectionRoleSettingsHelp:'Leave a field blank to clear its default. Saving creates a revision that existing tasks can apply through the connection revision workflow.',
- connectionRotateCredential:'Rotate role credential',connectionCredentialRevisionHelp:'Saving creates a connection revision. Apply the new credential to existing tasks through their connection revision workflow.',
+ connectionRotateCredential:'Rotate connection credential',connectionCredentialRevisionHelp:'Saving creates a connection revision. Apply the new credential to existing tasks through their connection revision workflow.',
  connectionCredentialHelp:'Leave blank to keep the saved credential.',
- connectionCredentialPresent:'Saved',connectionCredentialStored:'Saved. Leave blank to keep it.',
+ connectionCredentialPresent:'Saved',
  connectionCredentialRemoving:'Saving will clear this credential.',
  connectionCredentialChanged:'The address or account changed. Enter the credential again or select Clear.',
- connectionUsage:'Connection roles',connectionRoleHelp:'Roles use the account and credential above by default. Enter separate credentials for a role when needed.',
+ connectionUsage:'Connection roles',connectionRoleHelp:'All uses share this connection’s credentials. Create another connection for a different account.',
  connectionRoleEnabled:'Enabled',connectionRoleDisabled:'Disabled',connectionRoleRequired:'Required for this task',
- connectionRoleShared:'Uses the shared credential',
  connectionEnableSource:'Use as a source',connectionEnableSink:'Use as a destination',
- connectionRoleUser:'Separate account (optional)',connectionRoleCredential:'Separate password or token (optional)',
- connectionUseSharedCredential:'Clear the separate credential and use the shared one',connectionSourceDatabase:'Source database to check (optional)',
+ connectionSourceDatabase:'Source database to check (optional)',
  connectionBusinessSchema:'Default destination schema (optional)',connectionManagementSchema:'Default management schema (optional)',
  CONNECTION_ROLES_INVALID:'Select at least one supported role and check its settings.',
  CONNECTION_ROLE_DISABLED:'This connection does not have the required role enabled. Edit the connection and try again.',
@@ -133,7 +129,7 @@ bridge.register({
  CONNECTION_EXISTS:'This connection ID is already in use.',CONNECTION_ID_INVALID:'Start the connection ID with a lowercase letter or number.',
  CONNECTION_NOT_FOUND:'Connection unavailable. Refresh the directory.',CONNECTION_REVISION_CHANGED:'This connection changed. Reopen it before editing.',
  CONNECTION_ENDPOINT_INVALID:'Use an address for the selected product. Enter passwords and tokens in their own field.',
- CONNECTION_TLS_REJECTED:'TLS certificate verification failed. Check the executor trust store and the server hostname.',
+ CONNECTION_TLS_REJECTED:'TLS certificate verification failed. Check the selected CA and version, executor trust store and server hostname.',
  CONNECTION_REENTER_CREDENTIAL:'The address or account changed. Enter its credential or select Clear.',
  CONNECTION_REQUEST_INVALID:'Check the connection fields and lengths.',CONNECTION_CREDENTIAL_INVALID:'The credential is empty or too long.'
 });
@@ -238,7 +234,7 @@ function explorerCaption(product){
 const form=$('connection-form'),dialog=$('connection-dialog'),fields=form.elements;
 const roleForms=[...form.querySelectorAll('[data-connection-role]')];
 const extraRoleInputs=new Map();
-for(const [product,{savedRoleInput:option}] of Object.entries(brokerWizards)){
+for(const [product,profile] of Object.entries(brokerWizards))for(const option of [profile.savedRoleInput,profile.savedCaInput]){
  if(!option)continue;
  const label=text('label','','hidden'),caption=text('span'),input=text('input');
  caption.dataset.connectionsI18n=option.label;
@@ -248,6 +244,17 @@ for(const [product,{savedRoleInput:option}] of Object.entries(brokerWizards)){
  label.append(caption,input);
  form.querySelector('[data-connection-role="'+option.role+'"] [data-role-fields]').append(label);
  extraRoleInputs.set(input,product);
+}
+const brokerRoleCa=new Map();
+for(const role of ['SOURCE','SINK']){
+ const label=text('label','','hidden'),title=text('span'),input=text('input');
+ title.dataset.connectionsI18n='managedFileCa';
+ input.autocomplete='off';
+ input.maxLength=128;
+ input.placeholder='rivomesh://files/…@1';
+ label.append(title,input);
+ form.querySelector('[data-connection-role="'+role+'"] [data-role-fields]').append(label);
+ brokerRoleCa.set(role,input);
 }
 const savedSecurityProfiles=new Map();
 for(const [product,{savedSecurity:profile}] of Object.entries(brokerWizards)){
@@ -302,6 +309,19 @@ for(const profile of Object.values(savedBrokerProfiles))for(const setting of pro
  form.querySelector('[data-connection-role="SOURCE"] [data-role-fields]').append(label);
  setting.input=input;
 }
+const brokerCaInputs=[
+ ...brokerRoleCa.values(),
+ ...Array.from(savedSecurityProfiles.values()).flatMap(({controls})=>Object.values(controls).map(group=>group.tlsTrustCertsFilePath)),
+ ...Object.values(savedBrokerProfiles).flatMap(profile=>profile.fields.filter(field=>field.key==='tlsTrustCertsFilePath').map(field=>field.input)),
+ ...Array.from(extraRoleInputs.keys()).filter(input=>input.dataset.roleValue==='tlsTrustCertsFilePath')
+].filter(Boolean).map(input=>{
+ const button=text('button');
+ button.type='button';
+ button.dataset.connectionsI18n='managedFileInsertCa';
+ button.onclick=()=>window.RivomeshManagedFiles.chooseBrokerCa(input,button);
+ input.closest('label').after(button);
+ return {input,button};
+});
 function text(tag,value,className=''){
  const item=document.createElement(tag);item.textContent=value||'';if(className)item.className=className;return item;
 }
@@ -388,7 +408,10 @@ function endpointHelp(){
  field.textContent=endpointDescription(product,fields.endpoint.value);
  field.classList.remove('hidden');
 }
-fields.endpoint.addEventListener('input',endpointHelp);
+fields.endpoint.addEventListener('input',()=>{
+ if(fields.product.value==='PULSAR'||bridge.session()?.managedBrokerCaSchemes?.[fields.product.value])setInputs();
+ else endpointHelp();
+});
 function credentialFeedback(){
  const help=$('connection-credential-help'),hasSaved=selected?.credentialConfigured===true;
  const clear=hasSaved&&fields.clearCredential.checked;
@@ -447,31 +470,19 @@ function setInputs(){
   group.querySelector('[data-role-status]').textContent=t(required?'connectionRoleRequired':
    enabled.checked?'connectionRoleEnabled':'connectionRoleDisabled');
   const roleFields=group.querySelector('[data-role-fields]');
+  if(!roleFields)continue;
   roleFields.classList.toggle('hidden',!enabled.checked||mounted);
-  const clear=group.querySelector('[data-role-clear]');
   for(const input of roleFields.querySelectorAll('input')){
    const schema=input.closest('[data-sql-role]');
    const hiddenSchema=schema&&(journalRole||brokers.has(fields.product.value));
    const versionField=input.closest('[data-source-version]');
    const unsupportedVersion=versionField&&!versionedSource(fields.product.value);
    if(versionField)versionField.classList.toggle('hidden',Boolean(unsupportedVersion));
-   const credentialLabel=role==='SOURCE'?broker?.sourceCredentialLabels?.[input.dataset.roleValue]:null;
-   const labelKey=credentialLabel||(input.dataset.roleValue==='username'?'connectionRoleUser':
-    input.dataset.roleValue==='credential'?'connectionRoleCredential':null);
-   if(labelKey){
-    const label=input.closest('label').querySelector('[data-connections-i18n]');
-    label.dataset.connectionsI18n=labelKey;label.textContent=t(labelKey);
-   }
-   if(input.dataset.roleValue==='credential'){
-    input.placeholder=clear.checked?t('connectionRoleShared'):selected?.roles?.[role]?.credentialOverride
-     ?t('connectionCredentialStored'):selected?.credentialConfigured?t('connectionRoleShared'):'';
-   }
    if(schema)schema.classList.toggle('hidden',hiddenSchema);
    const extraRoleProduct=extraRoleInputs.get(input);
    const hiddenExtra=extraRoleProduct&&extraRoleProduct!==fields.product.value;
    if(extraRoleProduct)input.closest('label').classList.toggle('hidden',Boolean(hiddenExtra));
-   input.disabled=mounted||saving||!supported||!enabled.checked||Boolean(hiddenSchema)||Boolean(unsupportedVersion)||Boolean(hiddenExtra)
-    ||input.dataset.roleValue==='credential'&&clear.checked;
+   input.disabled=mounted||saving||!supported||!enabled.checked||Boolean(hiddenSchema)||Boolean(unsupportedVersion)||Boolean(hiddenExtra);
   }
  }
  for(const [product,{controls}] of savedSecurityProfiles)for(const [role,group] of Object.entries(controls)){
@@ -489,6 +500,17 @@ function setInputs(){
  for(const [product,profile] of Object.entries(savedBrokerProfiles))for(const {input} of profile.fields){
   const enabled=sourceEnabled&&(brokerWizards[fields.product.value]?.savedSourceAlias||fields.product.value)===product;
   input.disabled=saving||!enabled;input.closest('label').classList.toggle('hidden',!enabled);
+ }
+ const scheme=bridge.session()?.managedBrokerCaSchemes?.[fields.product.value];
+ for(const input of brokerRoleCa.values()){
+  const show=Boolean(scheme&&fields.endpoint.value.trim().startsWith(scheme));
+  input.disabled=input.disabled||!show;
+  input.closest('label').classList.toggle('hidden',!show);
+ }
+ for(const {input,button} of brokerCaInputs){
+  const secure=fields.product.value!=='PULSAR'||fields.endpoint.value.trim().startsWith('pulsar+ssl://');
+  button.hidden=input.disabled||!secure||!bridge.session()?.managedFilesAvailable;
+  if(!secure)input.closest('label').classList.add('hidden');
  }
  const streamSource=legacyStream(fields.product.value)?.fallbackExample&&roleForms.find(group=>group.dataset.connectionRole==='SOURCE')
   .querySelector('[data-role-enabled]').checked;
@@ -515,10 +537,8 @@ function setRoleValues(entry){
   const role=group.dataset.connectionRole,prior=entry?.roles?.[role];
   group.querySelector('[data-role-enabled]').checked=entry?.roles?Object.hasOwn(entry.roles,role)
    :entry?roles.includes(role):sourceRepairEditor?role==='SOURCE':wizardEditor?roleRequiredByWizard(role):role===roles[0];
+  if(brokerRoleCa.has(role))brokerRoleCa.get(role).value=prior?.tlsTrustCertsFilePath||'';
   for(const input of group.querySelectorAll('[data-role-value]'))input.value=prior?.[input.dataset.roleValue]||'';
-  const clear=group.querySelector('[data-role-clear]');
-  clear.checked=false;
-  group.querySelector('[data-role-clear-label]').classList.toggle('hidden',!prior?.credentialOverride);
  }
  for(const {profile,controls} of savedSecurityProfiles.values())for(const [role,group] of Object.entries(controls)){
   const saved=entry?.roles?.[role]?.[profile.group];
@@ -1021,7 +1041,7 @@ function render(){
    settings.type='button';settings.dataset.connectionAction='role-settings';
    settings.onclick=()=>openRoleSettings(entry);actions.append(settings);
   }
-  if(entry.credentialRevision&&entry.credentialRoles?.length){
+  if(entry.credentialRevision){
    const rotate=text('button',t('connectionRotateCredential'),'quiet');
    rotate.type='button';rotate.dataset.connectionAction='rotate-credential';
    rotate.onclick=()=>openCredentialRotation(entry);
@@ -1383,17 +1403,12 @@ function openRoleSettings(entry){
 }
 function openCredentialRotation(entry){
  const editor=text('dialog'),title=text('h2',t('connectionRotateCredential')),close=text('button','×','quiet');
- const fieldset=text('form'),role=text('select'),secret=text('input'),feedback=text('p','','subtle');
+ const fieldset=text('form'),secret=text('input'),feedback=text('p','','subtle');
  title.id='connection-rotation-title';editor.setAttribute('aria-labelledby',title.id);
  close.type='button';close.setAttribute('aria-label',t('connectionClose'));close.onclick=()=>editor.close();
  fieldset.id='connection-rotation-form';feedback.setAttribute('role','status');
  secret.type='password';secret.required=true;secret.maxLength=4096;secret.autocomplete='new-password';
- for(const name of entry.credentialRoles){
-  const option=text('option',t('connection_'+name));option.value=name;role.append(option);
- }
- for(const [label,field] of [['connectionUsage',role],['connectionCredential',secret]]){
-  const row=text('label',t(label));row.append(field);fieldset.append(row);
- }
+ const row=text('label',t('connectionCredential'));row.append(secret);fieldset.append(row);
  fieldset.append(text('p',t('connectionCredentialRevisionHelp'),'subtle'),feedback);
  const save=text('button',t('connectionSave'),'primary');
  save.type='submit';save.setAttribute('form',fieldset.id);
@@ -1405,7 +1420,7 @@ function openCredentialRotation(entry){
   try{
    await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/credentials',{
     method:'PUT',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
-    body:JSON.stringify({expectedRevision:entry.credentialRevision,role:role.value,credential:secret.value})
+    body:JSON.stringify({expectedRevision:entry.credentialRevision,credential:secret.value})
    });
    editor.close();bridge.notify(t('connectionSaved'));await load();
   }catch(cause){feedback.textContent=cause.message;}
@@ -1542,11 +1557,15 @@ form.onsubmit=async event=>{
   const config={};
   for(const input of group.querySelectorAll('[data-role-value]')){
    if(input.disabled)continue;
-   const key=input.dataset.roleValue,value=key==='credential'?input.value:input.value.trim();
+   const key=input.dataset.roleValue,value=key==='tlsTrustCertsFilePath'&&!fields.endpoint.value.trim().startsWith('pulsar+ssl://')?'':input.value.trim();
    if(value)config[key]=value;
-   else if(key!=='credential'&&prior?.roles?.[role]?.[key]!=null)config[key]=null;
+   else if(prior?.roles?.[role]?.[key]!=null)config[key]=null;
   }
-  if(group.querySelector('[data-role-clear]').checked)config.credential=null;
+  const ca=brokerRoleCa.get(role);
+  if(ca&&bridge.session()?.managedBrokerCaSchemes?.[fields.product.value]){
+   const value=ca.disabled?'':ca.value.trim();
+   if(value||prior?.roles?.[role]?.tlsTrustCertsFilePath)config.tlsTrustCertsFilePath=value||null;
+  }
   const security=savedSecurityProfiles.get(fields.product.value);
   if(security){
    const {profile,controls}=security,saved=controls[role],protocol=saved.securityProtocol.value;
@@ -1573,7 +1592,7 @@ form.onsubmit=async event=>{
   if(brokerProfile?.key){
    config[brokerProfile.key]={};
    for(const {key,list,input,options} of brokerProfile.fields){
-    const value=input.value.trim();
+    const value=key==='tlsTrustCertsFilePath'&&!fields.endpoint.value.trim().startsWith('pulsar+ssl://')?'':input.value.trim();
     config[brokerProfile.key][key]=list?(value?value.split(',').map(item=>item.trim()):[]):value||(options.empty===null?null:'');
    }
   }
@@ -1615,7 +1634,6 @@ fields.product.onchange=()=>{
 };
 for(const group of roleForms){
  group.querySelector('[data-role-enabled]').onchange=setInputs;
- group.querySelector('[data-role-clear]').onchange=setInputs;
 }
 $('connection-create').onclick=()=>bridge.can('ACCOUNT_ADMIN')?openEditor():openDelegatedEditor();
 $('connection-status-access').onclick=openStatusAccess;
@@ -2205,7 +2223,7 @@ function syncWizard(){
   'connectionJournalChoice',[form.journalUrl],definition=>{
    form.journalUrl.value=definition.endpoint;
    if(jdbcProfile(definition.product)?.journalNamespaceFromAccount==='UPPERCASE')
-    form.journalNamespace.value=(definition.roles?.SINK?.username||definition.username||'').toUpperCase();
+    form.journalNamespace.value=(definition.username||'').toUpperCase();
   },form.journalNamespace);
  else{removeWizardSlot('journal');journal.classList.add('hidden');}
  for(const key of wizard.slots.keys())if(key instanceof HTMLElement&&!cards.includes(key))removeWizardSlot(key);

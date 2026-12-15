@@ -11,7 +11,7 @@
     "probeCodes": {"CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED": "CONNECTION_KAFKA_DESTINATION_PROFILE_REQUIRED"},
     "savedAdmission": {"source": "SECURITY_PROFILE", "sink": "SECURITY_PROFILE"},
     "catalogBrowse": {"capability": "LOCAL_KAFKA_TOPICS", "scheme": "kafka", "resourcePattern": "[a-zA-Z0-9._-]{1,249}", "excludedNames": [".", ".."], "maxResources": 1024, "anonymousDestinationOnlyCode": "KAFKA_SECURITY_UNAVAILABLE"},
-    "savedRoleFields": {"source": ["username", "credential", "kafka"], "sink": ["username", "credential", "kafka"]},
+    "savedRoleFields": {"source": ["kafka"], "sink": ["kafka"]},
     "targetOperations": {
       "singleLog": true,
       "physicalTopic": {

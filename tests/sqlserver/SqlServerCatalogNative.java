@@ -6,9 +6,8 @@ import java.util.UUID;
 public final class SqlServerCatalogNative {
     public static void main(String[] args) {
         String revision = UUID.randomUUID().toString();
-        var role = ConnectionRegistry.Role.SOURCE;
         var connection = new ConnectionRegistry.Definition("sqlserver-catalog", revision, "Catalog test", "SQLSERVER",
-                args[0], args[2], System.getenv("RM_CATALOG_SQLSERVER_PASSWORD"), "", "", null).forRole(role);
+                args[0], args[2], System.getenv("RM_CATALOG_SQLSERVER_PASSWORD"), "", "", null);
         try (var explorer = new ConnectionExplorer()) {
             var relation = detail(explorer, connection, args[1], "catalog_orders", ConnectionCatalog.Format.PORTABLE);
             var columns = relation.columns();

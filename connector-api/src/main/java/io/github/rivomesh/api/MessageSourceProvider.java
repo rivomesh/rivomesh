@@ -14,7 +14,10 @@ public interface MessageSourceProvider {
         public Profile { options = List.copyOf(options); }
     }
 
-    record Login(String endpoint, String username, String credential, List<String> fallbackEndpoints) {
+    record Login(String endpoint, String username, String credential, List<String> fallbackEndpoints, String brokerCa) {
+        public Login(String endpoint, String username, String credential, List<String> fallbackEndpoints) {
+            this(endpoint, username, credential, fallbackEndpoints, null);
+        }
         public Login { fallbackEndpoints = List.copyOf(fallbackEndpoints); }
         @Override public String toString() { return "Message source login"; }
     }

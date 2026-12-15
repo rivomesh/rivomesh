@@ -15,7 +15,7 @@
 | `CONNECTION_TEST` | 对选定连接或全部连接测试登录 | `POST /api/connections/{id}/test`。仅测试已保存角色连接，执行节点再次检查权限和连接修订。 |
 | `CONNECTION_CONFIGURE` | 编辑选定或全部连接的角色设置 | `PUT /api/connections/{id}/role-settings`。使用当前连接与角色配置，地址与凭据更新有独立入口。 |
 | `CONNECTION_CONTROL` | 改名、编辑选定或全部连接的元数据 | `PUT /api/connections/{id}/metadata`。检查当前连接、节点和修订。 |
-| `CONNECTION_CREDENTIAL_ROTATE` | 轮换选定或全部连接的角色凭据 | `PUT /api/connections/{id}/credentials`。检查角色、原修订和节点，成功后创建新的连接修订。 |
+| `CONNECTION_CREDENTIAL_ROTATE` | 轮换选定或全部连接的共享凭据 | `PUT /api/connections/{id}/credentials`。检查原修订和节点，成功后创建新的连接修订。 |
 | `CONNECTION_ARCHIVE` | 归档或恢复选定或全部连接 | `POST /api/connections/{id}/archive` 与 `…/restore`。检查连接和节点，归档连接在使用入口受状态约束。 |
 | `WORKSPACE_READ` | 数据工作区受限查询。全部或指定连接 | `GET /api/query-connections`、受限查询与 `file-preview`。查询档案继续限制表、列和 SQL，挂载预览检查明确选择的节点。 |
 | `WORKSPACE_WRITE_SUBMIT` | 数据工作区提交变更、执行自己已批准的变更。全部或指定连接 | `POST /api/v1/connections/{id}/write-intents` 提交，`…/write-intents/{intent}` 执行。执行复核提交人、审批人、连接修订与执行节点。继承同一数据库连接的受限查询。 |
@@ -57,7 +57,7 @@
 | `CONNECTION_TEST` | 从入口请求获授权的远端节点登录测试 | 未授予测试权、其他连接、其他执行节点、过期修订 |
 | `CONNECTION_CONFIGURE` | 修改授权连接的角色设置 | 仅有测试权限、试图同时修改端点、撤权后修改 |
 | `CONNECTION_CONTROL` | 在另一入口改名并回读新名称 | 仅有连接读取权、其他连接、撤权后改名 |
-| `CONNECTION_CREDENTIAL_ROTATE` | 轮换指定角色凭据并用新修订登录 | 其他连接、旧修订、撤权后轮换 |
+| `CONNECTION_CREDENTIAL_ROTATE` | 轮换连接凭据并用新修订登录 | 其他连接、旧修订、撤权后轮换 |
 | `CONNECTION_ARCHIVE` | 跨入口归档和恢复，保持原连接修订 | 其他连接、旧归档修订、撤权后归档 |
 | `WORKSPACE_READ` | 授权连接使用当前节点的查询档案读真实数据 | 缺档案、其他无档案节点、写 SQL、直接提交变更及撤权后查询 |
 | `WORKSPACE_WRITE_SUBMIT` | 通过另一入口提交到固定执行节点并读取回执 | 缺写入档案、仅有审批权、重复请求内容变化 |

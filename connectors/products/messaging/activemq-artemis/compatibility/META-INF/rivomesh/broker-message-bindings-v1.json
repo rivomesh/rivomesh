@@ -7,7 +7,7 @@
       "exactFieldCount": 1, "fields": {"brokerName": {"limit": 128, "required": true}}},
     "probeCodes": {"ARTEMIS_SECURITY_EXCEPTION": "CONNECTION_AUTHENTICATION_FAILED", "ARTEMIS_MANAGEMENT_REJECTED": "CONNECTION_AUTHORIZATION_FAILED"},
     "savedAdmission": {"source": "PROVIDER", "missingProfileCode": "CONNECTION_ARTEMIS_SOURCE_PROFILE_REQUIRED"},
-    "savedRoleFields": {"source": ["username", "credential", "artemis"]},
+    "savedRoleFields": {"source": ["artemis"]},
     "targetOperations": {
       "namespaceClaim": {
         "dedicatedPrefix": "artemis-publication:"
@@ -56,6 +56,7 @@
       ]
     },
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "maxMessageBytes": "maxMessageBytes",
       "queuePrefix": "stream",
       "multicastAddress": "artemisMulticastAddress",

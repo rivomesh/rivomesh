@@ -4,7 +4,7 @@
     "savedOptions": {"group": "rabbitQueue", "invalidCode": "CONNECTION_RABBIT_QUEUE_PROFILE_INVALID",
       "exactFieldCount": 1, "present": "adminUrl", "fields": {"adminUrl": {"limit": 4096, "required": true}}},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "ALWAYS", "implicitRole": "SOURCE", "missingProfileCode": "CONNECTION_RABBIT_QUEUE_PROFILE_REQUIRED"},
-    "savedRoleFields": {"source": ["username", "credential", "rabbitQueue"]},
+    "savedRoleFields": {"source": ["rabbitQueue"]},
     "source": {
       "group": "rabbitQueue",
       "namespace": "rabbitmq",
@@ -49,7 +49,7 @@
     "savedOptions": {"group": "rabbitQueue", "invalidCode": "CONNECTION_RABBIT_QUEUE_PROFILE_INVALID",
       "exactFieldCount": 1, "present": "adminUrl", "fields": {"adminUrl": {"limit": 4096, "required": true}}},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "ALWAYS", "implicitRole": "SINK", "missingProfileCode": "CONNECTION_RABBIT_QUEUE_PROFILE_REQUIRED"},
-    "savedRoleFields": {"source": ["username", "credential", "rabbitQueue"]},
+    "savedRoleFields": {"source": ["rabbitQueue"]},
     "targetOperations": {
       "retainedReceipt": {
         "ownerErrorPrefix": "RABBIT_",
@@ -107,6 +107,7 @@
       }
     },
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "adminUrl": "adminUrl",
       "queueType": "queueType",
       "replicas": "replicas",
@@ -140,7 +141,7 @@
       "sourceFlag": "tls",
       "targetEndpointPrefix": "rabbitmq-stream+tls://"
     },
-    "savedRoleFields": {"source": ["username", "credential"], "sink": ["username", "credential"]},
+    "savedRoleFields": {"source": [], "sink": []},
     "targetOperations": {
       "singleLog": true,
       "providerClaims": true
@@ -208,6 +209,7 @@
       }
     },
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "stream": "stream",
       "maxMessageBytes": "maxMessageBytes",
       "superStreamPartitions": "superStreamPartitions"
@@ -232,7 +234,6 @@
         "rabbitReceiptStream",
         "rabbitOfflineOrigin",
         "rocketmqControllerEndpoints",
-        "tlsTrustCertsFilePath",
         "rabbitOfflineOwnerNode",
         "physicalTopic"
       ],

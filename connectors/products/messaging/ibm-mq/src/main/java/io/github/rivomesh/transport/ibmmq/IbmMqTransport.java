@@ -100,9 +100,9 @@ public final class IbmMqTransport implements AutoCloseable {
         }
     }
 
-    public static void probe(String endpoint, String username, String password) throws Failure {
+    public static void probe(String endpoint, String username, String password, String ca) throws Failure {
         try {
-            connect(endpoint, username, password).disconnect();
+            connect(endpoint, username, password, ca).disconnect();
         } catch (MQException failure) {
             throw translated(failure, true);
         } catch (LinkageError unavailable) {
@@ -110,7 +110,7 @@ public final class IbmMqTransport implements AutoCloseable {
         }
     }
 
-    private static MQQueueManager connect(String endpoint, String username, String password) throws MQException, Failure {
+    private static MQQueueManager connect(String endpoint, String username, String password, String ca) throws MQException, Failure {
         requireSdk();
         var address = IbmMqAddress.parse(endpoint);
         var properties = new Hashtable<String, Object>();
@@ -123,6 +123,7 @@ public final class IbmMqTransport implements AutoCloseable {
         properties.put(TRANSPORT_PROPERTY, TRANSPORT_MQSERIES_CLIENT);
         properties.put(CONNECT_OPTIONS_PROPERTY, MQCNO_RECONNECT_DISABLED | MQCNO_HANDLE_SHARE_BLOCK);
         if (address.cipherSuite() != null) {
+            if (ca != null) properties.put(SSL_SOCKET_FACTORY_PROPERTY, io.github.rivomesh.api.BrokerCa.context(ca).getSocketFactory());
             properties.put(SSL_CIPHER_SUITE_PROPERTY, address.cipherSuite());
             properties.put(SSL_PEER_NAME_PROPERTY, address.tlsPeerDn());
         }
@@ -131,15 +132,15 @@ public final class IbmMqTransport implements AutoCloseable {
 
     public IbmMqTransport(String endpoint, String username, String password, String queueName, boolean source, int maxBytes)
             throws Exception {
-        this(endpoint, username, password, queueName, source, maxBytes, false);
+        this(endpoint, username, password, queueName, source, maxBytes, false, null);
     }
 
     public IbmMqTransport(String endpoint, String username, String password, String queueName, boolean source,
-                          int maxBytes, boolean browse) throws Exception {
+                          int maxBytes, boolean browse, String ca) throws Exception {
         this.queueName = queueName;
         this.maxBytes = maxBytes;
         try {
-            manager = connect(endpoint, username, password);
+            manager = connect(endpoint, username, password, ca);
         } catch (MQException failure) {
             throw translated(failure, true);
         } catch (LinkageError unavailable) {

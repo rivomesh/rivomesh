@@ -181,7 +181,6 @@
   <div id="sql-query-workspace">
   <div class="panel sql-workspace-toolbar">
     <label><span data-sql-i18n="sqlConnection"></span><select id="sql-connection"></select></label>
-    <label id="sql-account-field"><span data-sql-i18n="sqlAccount"></span><select id="sql-role"></select></label>
     <label id="sql-database-field"><span data-sql-i18n="sqlDatabase"></span><select id="sql-database"></select></label>
     <label id="sql-file-executor-field" hidden><span data-sql-i18n="sqlFileExecutor"></span><select id="sql-file-executor"></select></label>
     <div class="sql-workspace-actions">
@@ -974,11 +973,8 @@
             <span class="connection-role-status" data-role-status></span>
           </div>
           <div id="connection-source-fields" class="connection-editor-grid" data-role-fields>
-            <label><span data-connections-i18n="connectionRoleUser"></span><input data-role-value="username" maxlength="256" autocomplete="off"></label>
-            <label><span data-connections-i18n="connectionRoleCredential"></span><input data-role-value="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
             <label><span data-connections-i18n="connectionSourceDatabase"></span><input data-role-value="database" maxlength="128" autocomplete="off"></label>
             <label data-source-version><span data-connections-i18n="connectionExpectedVersion"></span><input data-role-value="expectedVersion" maxlength="40" autocomplete="off"><small data-connections-i18n="connectionExpectedVersionHelp"></small></label>
-            <label class="connection-editor-span connection-credential-clear hidden" data-role-clear-label><input type="checkbox" data-role-clear><span data-connections-i18n="connectionUseSharedCredential"></span></label>
           </div>
         </fieldset>
         <fieldset data-connection-role="SINK" class="connection-role">
@@ -988,23 +984,15 @@
             <span class="connection-role-status" data-role-status></span>
           </div>
           <div id="connection-sink-fields" class="connection-editor-grid" data-role-fields>
-            <label><span data-connections-i18n="connectionRoleUser"></span><input data-role-value="username" maxlength="256" autocomplete="off"></label>
-            <label><span data-connections-i18n="connectionRoleCredential"></span><input data-role-value="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
             <label data-sql-role><span data-connections-i18n="connectionBusinessSchema"></span><input data-role-value="businessSchema" maxlength="128" autocomplete="off"></label>
             <label data-sql-role><span data-connections-i18n="connectionManagementSchema"></span><input data-role-value="managementSchema" maxlength="128" autocomplete="off"></label>
-            <label class="connection-editor-span connection-credential-clear hidden" data-role-clear-label><input type="checkbox" data-role-clear><span data-connections-i18n="connectionUseSharedCredential"></span></label>
           </div>
         </fieldset>
         <fieldset data-connection-role="SQL" class="connection-role hidden">
           <legend class="sr-only" data-connections-i18n="connection_SQL"></legend>
           <div class="connection-role-heading">
-            <label class="connection-role-toggle"><input type="checkbox" data-role-enabled aria-controls="connection-sql-fields"><span data-connections-i18n="connectionEnableSql"></span></label>
+            <label class="connection-role-toggle"><input type="checkbox" data-role-enabled><span data-connections-i18n="connectionEnableSql"></span></label>
             <span class="connection-role-status" data-role-status></span>
-          </div>
-          <div id="connection-sql-fields" class="connection-editor-grid" data-role-fields>
-            <label><span data-connections-i18n="connectionRoleUser"></span><input data-role-value="username" maxlength="256" autocomplete="off"></label>
-            <label><span data-connections-i18n="connectionRoleCredential"></span><input data-role-value="credential" type="password" maxlength="4096" autocomplete="new-password"></label>
-            <label class="connection-editor-span connection-credential-clear hidden" data-role-clear-label><input type="checkbox" data-role-clear><span data-connections-i18n="connectionUseSharedCredential"></span></label>
           </div>
         </fieldset>
       </section>

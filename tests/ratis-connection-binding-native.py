@@ -178,7 +178,7 @@ def run(args, home, report):
 
     def connection(name, endpoint, username, credential, role):
         return {"id": name, "name": name, "product": "POSTGRESQL", "username": username,
-                "endpoint": endpoint, "roles": {role: {"credential": credential}}}
+                "endpoint": endpoint, "credential": credential, "roles": {role: {}}}
 
     def preflight(connection_id, revision, role):
         result = http("c", CONNECTIONS + f"/{connection_id}/preflight", "POST",
@@ -281,13 +281,13 @@ CREATE PUBLICATION binding_capture FOR TABLE sales.orders;
         assert isinstance(original["config"]["source"]["password"], dict)
         previous = connection("capture", source_url, "capture", old_source if args.verify_tls else obsolete, "SOURCE")
         if args.verify_tls:
-            previous["roles"]["SINK"] = {"username": "apply_worker", "credential": old_target, "businessSchema": "sales"}
+            previous["roles"]["SINK"] = {"businessSchema": "sales"}
         first = http("c", CONNECTIONS, "POST", previous, 201)
         if args.verify_tls:
             view = http("b", CONNECTIONS + "/capture")
             assert view["endpoint"] == source_url and "sslmode=verify-full" in view["endpoint"], view
-            assert view["roles"]["SINK"]["username"] == "apply_worker", view
-            assert all(view["roles"][role]["credentialOverride"] for role in ("SOURCE", "SINK")), view
+            assert view["username"] == "capture", view
+            assert view["credentialConfigured"] and all("credentialOverride" not in view["roles"][role] for role in ("SOURCE", "SINK")), view
             source_checks = preflight("capture", first["revision"], "SOURCE")
             sink_checks = preflight("capture", first["revision"], "SINK")
             assert source_checks["POSTGRESQL_REPLICATION_ROLE"] == "VERIFIED", source_checks
@@ -309,7 +309,7 @@ CREATE PUBLICATION binding_capture FOR TABLE sales.orders;
             passed("PostgreSQL verify-full admits the trusted saved endpoint and rejects a foreign CA or incorrect hostname")
         source = connection("capture", source_url, "capture", new_source, "SOURCE")
         if args.verify_tls:
-            source["roles"]["SINK"] = {"username": "apply_worker", "businessSchema": "sales"}
+            source["roles"]["SINK"] = {"businessSchema": "sales"}
         source.pop("id")
         source.pop("product")
         source["expectedRevision"] = first["revision"]
@@ -364,7 +364,7 @@ CREATE PUBLICATION binding_capture FOR TABLE sales.orders;
             catalog = http("c", "/api/v1/connections/capture/catalog?" + urlencode(native_scope))
             assert [entry["name"] for entry in catalog["items"]] == ["orders"], catalog
             assert slot_lsn() == original_lsn, (slot_lsn(), original_lsn)
-            passed("Only the SOURCE credential rotates on the saved connection and V1 catalogue works while SINK keeps its own credential")
+            passed("Both purposes use the rotated connection credential and the V1 catalogue is available")
         sql("postgres", f"ALTER ROLE apply_worker PASSWORD '{new_target}';")
         reject_credential("destination", "apply_worker", old_target)
 
@@ -451,7 +451,7 @@ CREATE PUBLICATION binding_capture FOR TABLE sales.orders;
                                "FROM pg_replication_slots WHERE database='source' AND plugin='pgoutput');")
             assert ssl_sessions == "t", ssl_sessions
             report["tls"] = {"mode": "verify-full", "channelBinding": "require", "serverTlsOnly": True,
-                             "independentRoleRotation": True, "v1Catalogue": True, "credentialsRedacted": True,
+                             "connectionRotation": True, "v1Catalogue": True, "credentialsRedacted": True,
                              "rejections": native_rejections, "originalSlot": original_slot,
                              "originalConfirmedLsn": original_lsn, "resumedConfirmedLsn": resumed_lsn}
             passed("The original native replication slot advances its LSN over TLS after restart without rewriting the target snapshot")
@@ -474,7 +474,7 @@ CREATE PUBLICATION binding_capture FOR TABLE sales.orders;
         assert all(task["config"]["connectionBindings"]["source"] == bindings["source"] for task in before.values())
         batch_secret = secrets.token_hex(24)
         sensitive.append(batch_secret)
-        source["roles"]["SOURCE"] = {"credential": batch_secret}
+        source["credential"] = batch_secret
         source["expectedRevision"] = current["revision"]
         active = http("b", CONNECTIONS + "/capture", "PUT", source)
         next_pin = {"id": "capture", "revision": active["revision"], "role": "SOURCE"}
@@ -527,7 +527,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--verify-batch", action="store_true", help="Also verify two stopped tasks sharing one connection")
     parser.add_argument("--verify-browse", action="store_true", help="Also verify remote catalogue and local row scope")
-    parser.add_argument("--verify-tls", action="store_true", help="Require verified PostgreSQL TLS and exercise independent saved credentials")
+    parser.add_argument("--verify-tls", action="store_true", help="Require verified PostgreSQL TLS and verify shared connection credential rotation")
     args = parser.parse_args()
     with args.artifact.open("rb") as artifact:
         digest = hashlib.file_digest(artifact, "sha256").hexdigest()

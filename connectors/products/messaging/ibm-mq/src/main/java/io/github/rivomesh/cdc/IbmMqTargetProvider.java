@@ -33,7 +33,7 @@ public final class IbmMqTargetProvider implements ConnectorProvider {
 
     @Override public void probe(Settings settings) throws Exception {
         if (!settings.options().containsKey("queue")) {
-            IbmMqMessagePublisher.probe(settings.endpoint(), settings.username(), settings.credential());
+            IbmMqMessagePublisher.probe(settings.endpoint(), settings.username(), settings.credential(), settings.options().get("tlsTrustCertsFilePath"));
             return;
         }
         try (var publisher = open(settings, null)) {
@@ -44,6 +44,6 @@ public final class IbmMqTargetProvider implements ConnectorProvider {
     @Override public ConfirmedPublisher open(Settings settings, String binding) throws Exception {
         return new IbmMqMessagePublisher(settings.endpoint(), settings.username(), settings.credential(),
                 settings.options().get("queue"),
-                Integer.parseInt(settings.options().getOrDefault("maxMessageBytes", "1048576")), settings.options().get("topic"), binding);
+                Integer.parseInt(settings.options().getOrDefault("maxMessageBytes", "1048576")), settings.options().get("topic"), binding, settings.options().get("tlsTrustCertsFilePath"));
     }
 }

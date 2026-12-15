@@ -154,6 +154,7 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
       "retainedReview": true
     },
     "revisionSource": true,
+    "savedCaInput": {"role":"SINK","field":"tlsTrustCertsFilePath","label":"managedFileCa","maxLength":4096},
     "savedRoleInput": {
       "role": "SINK",
       "field": "listenerName",

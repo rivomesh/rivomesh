@@ -28,12 +28,12 @@ public final class RabbitStreamMessagePublisher implements ConfirmedPublisher {
     }
 
     public static RabbitStreamIngress.Settings settings(String endpoint, String username, String password,
-                                                        String stream, int maximumBytes) {
+                                                        String stream, int maximumBytes, String ca) {
         try {
             if (username == null || username.isBlank() || password == null || password.isEmpty())
                 throw new IllegalArgumentException();
             return new RabbitStreamIngress.Settings(RabbitStreamIngress.Endpoint.parseAll(endpoint), username, password,
-                    stream, maximumBytes);
+                    stream, maximumBytes, ca);
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("RABBIT_STREAM_TARGET_ENDPOINT_INVALID");
         }

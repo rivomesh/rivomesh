@@ -238,9 +238,8 @@ class ConnectionRegistryTest {
                     "username", "reader", "credential", "fixture-source-password")));
             var warehouse = registry.save(null, Model.JSON.valueToTree(Map.of(
                     "id", "warehouse", "name", "Warehouse", "product", "POSTGRESQL",
-                    "endpoint", "jdbc:postgresql://warehouse.example/sync", "username", "business_writer",
-                    "credential", "fixture-sink-password", "roles", Map.of("SINK", Map.of("username", "journal_writer",
-                            "credential", "fixture-journal-password")))));
+                    "endpoint", "jdbc:postgresql://warehouse.example/sync", "username", "journal_writer",
+                    "credential", "fixture-journal-password", "roles", Map.of("SINK", Map.of()))));
             var sourcePin = Map.of("id", "capture", "revision", source.get("revision"));
             var warehousePin = Map.of("id", "warehouse", "revision", warehouse.get("revision"));
             ObjectNode draft = Model.JSON.valueToTree(Map.of("formatVersion", 1, "pipelineId", "referenced-journal",

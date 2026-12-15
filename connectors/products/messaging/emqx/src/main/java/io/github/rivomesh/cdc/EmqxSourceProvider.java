@@ -25,7 +25,7 @@ public final class EmqxSourceProvider implements MessageSourceProvider {
     }
 
     @Override public void probe(Login login) throws Exception {
-        EmqxMessagePublisher.probe(login.endpoint(), login.username(), login.credential(), 2500);
+        EmqxMessagePublisher.probe(login.endpoint(), login.username(), login.credential(), 2500, login.brokerCa());
     }
 
     @Override public List<String> resources(Login login) { return List.of(); }
@@ -33,7 +33,7 @@ public final class EmqxSourceProvider implements MessageSourceProvider {
     @Override public SourceAdapter open(Settings settings, String pipelineId, String generation) {
         var login = settings.login();
         return new EmqxCdcSource(new EmqxCdcSource.Settings(login.endpoint(), login.username(), login.credential(),
-                settings.sourceId(), settings.options().get("topic"), expiry(settings), limit(settings)),
+                settings.sourceId(), settings.options().get("topic"), expiry(settings), limit(settings), login.brokerCa()),
                 pipelineId, generation);
     }
 

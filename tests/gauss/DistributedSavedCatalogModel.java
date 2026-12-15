@@ -28,9 +28,9 @@ public final class DistributedSavedCatalogModel {
         String secret = System.getenv("RIVO_GAUSS_MODEL_PASSWORD");
         String address = args[0];
         var role = ConnectionRegistry.Role.SINK;
-        var saved = new ConnectionRegistry.Definition(ENDPOINT, REVISION, "Catalog fixture", "GAUSSDB",
+        var definition = new ConnectionRegistry.Definition(ENDPOINT, REVISION, "Catalog fixture", "GAUSSDB",
                 address, username, secret, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", null);
-        var definition = saved.forRole(role);
+        definition.roleSettings(role);
         try (var explorer = explorer(COORDINATOR)) {
             if (args.length > 1 && "catalog-denied".equals(args[1])) {
                 var relation = relation(explorer, definition, "orders", ConnectionCatalog.Format.NATIVE);

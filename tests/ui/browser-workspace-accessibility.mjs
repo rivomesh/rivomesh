@@ -179,7 +179,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (path === '/api/connections' && searchParams.get('limit') === '50') {
-    json({connections: [{...entry, roles: {SOURCE: {username: 'reader'}, SINK: {username: 'writer'}}}]});
+    json({connections: [{...entry, username: 'reader', roles: {SOURCE: {}, SINK: {}}}]});
     return;
   }
   if (path === '/api/v1/connections/orders/sql' && req.method === 'POST') {

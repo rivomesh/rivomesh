@@ -2022,7 +2022,7 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
         directory, _ = check("c", "/api/connection-status", actor=rotator)
         entry, = directory["connections"]
         assert entry["id"] == "task-snapshot-target" and "endpoint" not in entry
-        rotation = {"role": "SINK", "credential": secrets.token_hex(24), "expectedRevision": entry["credentialRevision"]}
+        rotation = {"credential": secrets.token_hex(24), "expectedRevision": entry["credentialRevision"]}
         check("a", "/api/connections/task-snapshot-source/credentials", rotation, "PUT", actor=rotator, status=404)
         replacement = rotation["credential"]
         sql(f"ALTER ROLE snapshot_writer PASSWORD '{replacement}';")
@@ -2035,7 +2035,7 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
         check("b", "/api/connections/task-snapshot-target/credentials", rotation, "PUT", actor=rotator, status=409)
         account_mutation("/credential-rotator/grants", {"grants": []})
         check("c", "/api/connections/task-snapshot-target/credentials", rotation, "PUT", actor=rotator, status=403)
-        report["checks"].append("Ratis publishes role credential revisions across ingress nodes with scope, revision and revocation checks")
+        report["checks"].append("Ratis publishes connection credential revisions across ingress nodes with scope, revision and revocation checks")
 
         maintainer = create_account("connection-maintainer", [], nodes=["a", "b"])
         target_id = "task-snapshot-target"

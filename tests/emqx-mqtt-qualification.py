@@ -35,6 +35,17 @@ def main():
                 assert source.client.subscribe(topic, qos=1)[0] == mqtt.MQTT_ERR_SUCCESS
                 assert [reason.value for reason in source.subscribed.get(timeout=10)] == [1]
 
+            if args.durable:
+                shared = "$share/workers/" + topic
+                for expiry, expected in ((120, 0x9E), (0, 1)):
+                    with Peer(port, "source", source_password, subscription + "-worker",
+                              session_expiry=expiry) as worker:
+                        assert worker.connected.get(timeout=10)[1].value == 0
+                        assert worker.client.subscribe(shared, qos=1)[0] == mqtt.MQTT_ERR_SUCCESS
+                        reasons = worker.subscribed.get(timeout=10)
+                        assert [reason.value for reason in reasons] == [expected], reasons
+                print("EMQX_DURABLE_SHARED_REFUSED_TRANSIENT_SHARED_ACCEPTED")
+
             payload = b"rivomesh-mqtt-offline"
             with Peer(port, "sink", sink_password, subscription + "-publisher") as sink:
                 assert sink.connected.get(timeout=10)[1].value == 0

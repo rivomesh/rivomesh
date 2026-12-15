@@ -50,6 +50,7 @@ public final class ArtemisTargetProvider implements ConnectorProvider {
     private static ArtemisTransport.Settings profile(Settings settings) {
         var profile = new ArtemisTransport.Settings();
         profile.url = settings.endpoint();
+        profile.ca = settings.options().get("tlsTrustCertsFilePath");
         profile.username = settings.username();
         profile.password = settings.credential();
         profile.queuePrefix = settings.options().get("queuePrefix");

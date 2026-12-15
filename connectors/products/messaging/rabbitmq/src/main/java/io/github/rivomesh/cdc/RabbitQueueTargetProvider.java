@@ -90,6 +90,6 @@ public final class RabbitQueueTargetProvider implements ConnectorProvider, Prepa
                 settings.connectTimeoutMillis(), settings.requestTimeoutMillis(), Boolean.parseBoolean(options.get("retainReceipts")),
                 settings.autoCreate(), options.getOrDefault("queueType", "quorum"),
                 Integer.parseInt(options.getOrDefault("replicas", "1")), options.get("offlineOrigin"), options.get("exchange"),
-                Set.of(MessageEvent.DESTINATION_GAP_OBSERVED, MessageEvent.DESTINATION_TRANSACTION_SKIPPED));
+                Set.of(MessageEvent.DESTINATION_GAP_OBSERVED, MessageEvent.DESTINATION_TRANSACTION_SKIPPED), options.get("tlsTrustCertsFilePath"));
     }
 }

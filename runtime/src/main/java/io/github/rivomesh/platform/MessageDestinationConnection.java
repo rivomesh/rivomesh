@@ -31,7 +31,9 @@ final class MessageDestinationConnection {
             if (MessageConnectors.externalProduct(login.product()) || BrokerMessageBindings.simpleTargetConnection(login.product())) {
                 var entry = MessageConnectors.require(login.product());
                 var settings = new io.github.rivomesh.api.ConnectorProvider.Settings(login.endpoint(),login.username(),
-                        login.credential(),null,java.util.List.of(),java.util.Set.of(),java.util.Map.of(),
+                        login.credential(),null,java.util.List.of(),java.util.Set.of(),
+                        login.brokerTrust(ConnectionRegistry.Role.SINK) == null ? java.util.Map.of()
+                                : java.util.Map.of("tlsTrustCertsFilePath", login.brokerTrust(ConnectionRegistry.Role.SINK)),
                         CONNECT_TIMEOUT_MILLIS,REQUEST_TIMEOUT_MILLIS,false);
                 MessageConnectors.probe(entry,settings);
                 return "CONNECTION_REACHABLE";
@@ -49,8 +51,7 @@ final class MessageDestinationConnection {
 
     static String observeSource(ConnectionRegistry.Definition login) {
         try {
-            MessageSources.require(login.product()).probe(new MessageSourceProvider.Login(login.endpoint(),
-                    login.username(), login.credential(), java.util.List.of()));
+            MessageSources.require(login.product()).probe(ConnectionRegistry.messageLogin(login));
             return "CONNECTION_REACHABLE";
         } catch (Exception failure) {
             return classify(login.product(), failure);
@@ -70,6 +71,8 @@ final class MessageDestinationConnection {
         target.password = login.credential();
         target.messaging = new PipelineConfig.Messaging();
         target.messaging.stream = "rivomesh";
+        var ca = login.brokerTrust(ConnectionRegistry.Role.SINK);
+        if (ca != null && !ca.isEmpty()) target.messaging.tlsTrustCertsFilePath = ca;
         target.messaging.connectTimeoutMillis = CONNECT_TIMEOUT_MILLIS;
         target.messaging.requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS;
         target.messaging.autoCreate = false;

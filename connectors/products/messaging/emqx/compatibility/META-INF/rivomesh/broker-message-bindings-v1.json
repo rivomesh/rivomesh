@@ -1,7 +1,7 @@
 [
   {
     "product": "EMQX",
-    "savedRoleFields": {"source": ["username", "credential"], "sink": ["username", "credential"]},
+    "savedRoleFields": {"source": [], "sink": []},
     "targetOperations": {
       "singleLog": true
     },
@@ -39,6 +39,7 @@
       ]
     },
     "targetFields": {
+      "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "topic": "topic",
       "maxMessageBytes": "maxMessageBytes"
     },
@@ -63,7 +64,6 @@
         "rabbitReceiptStream",
         "rabbitOfflineOrigin",
         "rocketmqControllerEndpoints",
-        "tlsTrustCertsFilePath",
         "stream",
         "superStreamPartitions",
         "physicalTopic",

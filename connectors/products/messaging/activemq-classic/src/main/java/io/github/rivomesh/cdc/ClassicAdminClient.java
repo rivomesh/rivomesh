@@ -13,14 +13,21 @@ import javax.management.ObjectName;
 public final class ClassicAdminClient implements ClassicTransport.Management {
     private final URL endpoint;private final String authorization,broker;private final int connectTimeout,requestTimeout;
     private final ObjectMapper json=new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private final javax.net.ssl.SSLSocketFactory sockets;
     public ClassicAdminClient(String url,String username,String password,String name,int connectTimeout,int requestTimeout)throws Exception{
+        this(url,username,password,name,connectTimeout,requestTimeout,null);
+    }
+    public ClassicAdminClient(String url,String username,String password,String name,int connectTimeout,int requestTimeout,String ca)throws Exception{
+        sockets = ca == null ? null : io.github.rivomesh.api.BrokerCa.context(ca).getSocketFactory();
         URI uri=new URI(url);if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getFragment()!=null||uri.getQuery()!=null||!Arrays.asList("/api/jolokia","/api/jolokia/").contains(uri.getPath())||name==null||!name.matches("[A-Za-z0-9_-]{1,128}")||username==null||username.isEmpty()||password==null)throw reject("CLASSIC_ADMIN_CONFIG_INVALID");
         endpoint=uri.toURL();authorization="Basic "+Base64.getEncoder().encodeToString((username+":"+password).getBytes(StandardCharsets.UTF_8));broker="org.apache.activemq:type=Broker,brokerName="+name;this.connectTimeout=connectTimeout;this.requestTimeout=requestTimeout;
     }
     private static ClassicTransport.Failure reject(String code){return new ClassicTransport.Failure(code,false,null);}
     private JsonNode call(Map<String,Object> request,boolean missing)throws Exception{
         byte[] body=json.writeValueAsBytes(request);if(body.length>65536)throw reject("CLASSIC_ADMIN_REQUEST_LIMIT");HttpURLConnection connection=null;
-        try{connection=(HttpURLConnection)endpoint.openConnection();connection.setConnectTimeout(connectTimeout);connection.setReadTimeout(requestTimeout);connection.setInstanceFollowRedirects(false);connection.setRequestMethod("POST");connection.setRequestProperty("Authorization",authorization);connection.setRequestProperty("Content-Type","application/json; charset=utf-8");connection.setRequestProperty("Referer",endpoint.getProtocol()+"://"+endpoint.getAuthority()+"/");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(body.length);try(OutputStream out=connection.getOutputStream()){out.write(body);}
+        try{connection=(HttpURLConnection)endpoint.openConnection();
+            if (sockets != null && connection instanceof javax.net.ssl.HttpsURLConnection https) https.setSSLSocketFactory(sockets);
+            connection.setConnectTimeout(connectTimeout);connection.setReadTimeout(requestTimeout);connection.setInstanceFollowRedirects(false);connection.setRequestMethod("POST");connection.setRequestProperty("Authorization",authorization);connection.setRequestProperty("Content-Type","application/json; charset=utf-8");connection.setRequestProperty("Referer",endpoint.getProtocol()+"://"+endpoint.getAuthority()+"/");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(body.length);try(OutputStream out=connection.getOutputStream()){out.write(body);}
             int status=connection.getResponseCode();if(status==401||status==403)throw reject("CLASSIC_ADMIN_AUTHORIZATION_REJECTED");if(status>=300&&status<400)throw reject("CLASSIC_ADMIN_REDIRECT_REJECTED");if(Arrays.asList(408,429,502,503,504).contains(status))throw new ClassicTransport.Failure("CLASSIC_ADMIN_RETRY",true,null);
             byte[] response;InputStream stream=status>=400?connection.getErrorStream():connection.getInputStream();if(stream==null)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");try(InputStream input=stream;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buffer=new byte[4096];int count;while((count=input.read(buffer))!=-1){if(count>1024*1024-out.size())throw reject("CLASSIC_ADMIN_RESPONSE_LIMIT");out.write(buffer,0,count);}response=out.toByteArray();}
             JsonNode result;try{result=json.readTree(response);}catch(Exception invalid){throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");}if(result==null||!result.isObject()||!result.path("status").isIntegralNumber())throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");

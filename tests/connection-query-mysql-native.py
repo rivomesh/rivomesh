@@ -123,9 +123,13 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
             sql(f"CREATE USER 'workspace_writer'@'%' IDENTIFIED BY '{native_secret}';"
                 " GRANT ALL ON sales.* TO 'workspace_writer'@'%';")
             transport = "sslMode=DISABLED&allowPublicKeyRetrieval=true" if args.without_tls else "sslMode=REQUIRED"
+            status, reader = request("/api/connections", {"id": "native-mysql-reader", "product": "MYSQL",
+                "name": "Native MySQL reader", "username": "query_login", "credential": query_password,
+                "roles": {"SOURCE": {}},
+                "endpoint": f"jdbc:mysql://127.0.0.1:{mysql_port}/sales?{transport}"})
+            assert status == 201, (status, reader)
             status, saved = request("/api/connections", {"id": "native-mysql", "product": "MYSQL",
-                "name": "Native MySQL", "username": "query_login", "credential": query_password,
-                "roles": {"SOURCE": {}, "SINK": {"username": "workspace_writer", "credential": native_secret}},
+                "name": "Native MySQL", "username": "workspace_writer", "credential": native_secret, "roles": {"SINK": {}},
                 "endpoint": f"jdbc:mysql://127.0.0.1:{mysql_port}/sales?{transport}"})
             assert status == 201, (status, saved)
             native_route = "/api/v1/connections/native-mysql"
@@ -134,6 +138,8 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
             assert status == 200 and "sales" in databases["databases"], databases
 
             def native(statement, role="SINK"):
+                if role == "SOURCE":
+                    return request(native_route + "-reader/sql", native_pin | {"revision": reader["revision"], "role": role, "sql": statement})
                 return request(native_route + "/sql", native_pin | {"role": role, "sql": statement})
 
             assert native("CREATE TABLE native_workspace (id INT)")[0] == 200
@@ -175,7 +181,7 @@ def observe(home, mysql_port, sql, args, env, report, query_password, token):
             report["checks"].append(f"{transport}, typed query, bytewise text filter, redaction and bounded results")
 
             for statement, parameters, wanted in [
-                ("INSERT INTO sales.orders VALUES (3)", [], "CONNECTION_QUERY_INVALID"),
+                ("INSERT INTO sales.orders VALUES (3)", [], "CONNECTION_QUERY_READ_ONLY"),
                 ("SELECT id FROM sales.orders; SELECT id FROM sales.orders", [], "CONNECTION_QUERY_INVALID"),
                 ("SELECT id FROM sales.other", [], "CONNECTION_QUERY_FORBIDDEN"),
                 ("SELECT id FROM sales.orders WHERE private_note = ?", ["private"], "CONNECTION_QUERY_FORBIDDEN"),

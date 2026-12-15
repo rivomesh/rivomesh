@@ -14,7 +14,7 @@ import org.apache.activemq.command.ActiveMQQueue;
 public final class ClassicTransport implements AutoCloseable {
     public static final String EVENT_SELECTOR="rivomesh_record_type = 'EVENT'";
     public static final class Settings {
-        public String url,username,password,queuePrefix,virtualTopic;
+        public String ca,url,username,password,queuePrefix,virtualTopic;
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,maxMessageBytes=1024*1024;
     }
     public static final class Broker {public String id,name,version;public boolean persistent,slave;}
@@ -66,7 +66,13 @@ public final class ClassicTransport implements AutoCloseable {
         URI uri=new URI(s.url);if(!Arrays.asList("activemq","activemqs").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty())throw reject("CLASSIC_ENDPOINT_INVALID");
         boolean tls=uri.getScheme().equals("activemqs");String host=uri.getHost();if(host.indexOf(':')>=0&&!host.startsWith("["))host="["+host+"]";
         String endpoint=(tls?"ssl":"tcp")+"://"+host+":"+(uri.getPort()<0?(tls?61617:61616):uri.getPort())+"?connectionTimeout="+s.connectTimeoutMillis+"&soTimeout="+s.requestTimeoutMillis+(tls?"&socket.verifyHostName=true":"");
-        ActiveMQConnectionFactory factory=new ActiveMQConnectionFactory(endpoint);factory.setWatchTopicAdvisories(false);factory.setUseAsyncSend(false);factory.setAlwaysSyncSend(true);factory.setSendTimeout(s.requestTimeoutMillis);factory.setConnectResponseTimeout(s.connectTimeoutMillis);factory.setCloseTimeout(s.requestTimeoutMillis);factory.setTrustAllPackages(false);factory.setTrustedPackages(Collections.emptyList());factory.getPrefetchPolicy().setQueueBrowserPrefetch(1);
+        ActiveMQConnectionFactory factory;
+        if (tls && s.ca != null) {
+            var secured = new org.apache.activemq.ActiveMQSslConnectionFactory(endpoint);
+            secured.setKeyAndTrustManagers(null, io.github.rivomesh.api.BrokerCa.managers(s.ca), null);
+            factory = secured;
+        } else factory = new ActiveMQConnectionFactory(endpoint);
+        factory.setWatchTopicAdvisories(false);factory.setUseAsyncSend(false);factory.setAlwaysSyncSend(true);factory.setSendTimeout(s.requestTimeoutMillis);factory.setConnectResponseTimeout(s.connectTimeoutMillis);factory.setCloseTimeout(s.requestTimeoutMillis);factory.setTrustAllPackages(false);factory.setTrustedPackages(Collections.emptyList());factory.getPrefetchPolicy().setQueueBrowserPrefetch(1);
         if (ingress) {
             factory.getPrefetchPolicy().setQueuePrefetch(1);
             factory.getRedeliveryPolicy().setMaximumRedeliveries(-1);

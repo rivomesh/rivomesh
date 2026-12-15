@@ -208,7 +208,7 @@ GRANT SELECT ON TABLE catalog_other.other_events TO USER catalog_reader;
                     assert status == 200 and [entry["name"] for entry in page["items"]] == ["catalog_native"], page
                     assert read(connection, "catalog", catalog="catalog_other")[0] == 409
                     assert read(connection, "relation", catalog="catalog_other", table="other_events")[0] == 409
-                    accepted("HiveServer2 SASL verifies the saved role credentials and the JDBC database scope")
+                    accepted("HiveServer2 SASL verifies the saved connection credentials and the JDBC database scope")
 
                     status, page = read(connection, "catalog", catalog="catalog_native", limit=1)
                     assert status == 200 and [row["name"] for row in page["items"]] == ["events"] and page["next"] == "2", page

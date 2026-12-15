@@ -208,12 +208,8 @@ def main():
                 server = subprocess.Popen([java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-cp", cp,
                     "io.github.rivomesh.Main", "serve", config], env=process_env, stdout=log, stderr=subprocess.STDOUT)
             await_value(lambda: api("/readyz"), lambda result: result[0] == 200, "RivoMesh API")
-            code, connection = api("/api/connections", {"id": "mq-roles", "name": "mq-roles",
-                "product": "IBM_MQ", "endpoint": endpoint, "roles": {
-                    "SOURCE": {"username": reader, "credential": read_pass},
-                    "SINK": {"username": writer, "credential": write_pass}}})
-            assert code == 201, (code, connection)
-            mq_source = mq_sink = {"id": "mq-roles", "revision": connection["revision"]}
+            mq_source = saved("mq-read", "IBM_MQ", "SOURCE", endpoint, reader, read_pass)
+            mq_sink = saved("mq-write", "IBM_MQ", "SINK", endpoint, writer, write_pass)
             test_connection(mq_source, "SOURCE", "CONNECTION_REACHABLE")
             test_connection(mq_sink, "SINK", "CONNECTION_REACHABLE")
             test_connection(saved("mq-bad", "IBM_MQ", "SOURCE", endpoint, reader, write_pass), "SOURCE",

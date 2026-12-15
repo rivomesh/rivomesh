@@ -199,7 +199,7 @@ def main():
 
         def connection(id, product, endpoint, role, username):
             return request("/api/connections", {"id": id, "name": id, "product": product, "endpoint": endpoint,
-                                               "roles": {role: {"username": username, "credential": password}}}, 201)
+                                               "username": username, "credential": password, "roles": {role: {}}}, 201)
 
         source = connection("fixture-source", PRODUCT, redis_url, "SOURCE", "default")
         target = connection("fixture-target", "POSTGRESQL", pg_url, "SINK", "postgres")

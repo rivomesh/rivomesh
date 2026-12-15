@@ -482,6 +482,14 @@ class PipelineConfigTest {
         target.messaging.setLegacyBrokerOption("rocketmqQueues", json.numberNode(0));
         assertDoesNotThrow(pipeline::validate);
         assertEquals(single, pipeline.fingerprint());
+
+        target.messaging.replicas = 2;
+        target.messaging.setLegacyBrokerOption("rocketmqControllerEndpoints",
+                json.arrayNode().add("rocketmq://controller:9877"));
+        target.messaging.setLegacyBrokerOption("rocketmqQueues", json.numberNode(2));
+        target.messaging.routeByKey = true;
+        assertDoesNotThrow(pipeline::validate);
+        assertNotEquals(partitioned, pipeline.fingerprint());
     }
 
     @Test void kafkaPartitionLayoutIsOptInAndPartOfThePublicationFingerprint() throws Exception {

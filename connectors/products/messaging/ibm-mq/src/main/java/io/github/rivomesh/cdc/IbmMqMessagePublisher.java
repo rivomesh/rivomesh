@@ -13,13 +13,13 @@ public final class IbmMqMessagePublisher implements ConfirmedPublisher.InitialPr
     private final String binding;
     private String progress;
 
-    public IbmMqMessagePublisher(String endpoint, String username, String password, String queue, int maxMessageBytes, String topic, String binding)
+    public IbmMqMessagePublisher(String endpoint, String username, String password, String queue, int maxMessageBytes, String topic, String binding, String ca)
             throws Exception {
         this.topic = topic;
         this.binding = binding;
         IbmMqCdcSource.requireDriver();
         try {
-            transport = new IbmMqTransport(endpoint, username, password, queue, false, maxMessageBytes, topic != null);
+            transport = new IbmMqTransport(endpoint, username, password, queue, false, maxMessageBytes, topic != null, ca);
         } catch (IbmMqTransport.Failure failure) {
             throw IbmMqCdcSource.translated(failure, "MESSAGE_PUBLICATION");
         }
@@ -32,9 +32,9 @@ public final class IbmMqMessagePublisher implements ConfirmedPublisher.InitialPr
         }
     }
 
-    public static void probe(String endpoint, String username, String password) throws Exception {
+    public static void probe(String endpoint, String username, String password, String ca) throws Exception {
         IbmMqCdcSource.requireDriver();
-        try { IbmMqTransport.probe(endpoint, username, password); }
+        try { IbmMqTransport.probe(endpoint, username, password, ca); }
         catch (IbmMqTransport.Failure failure) { throw IbmMqCdcSource.translated(failure, "CONNECTION_PROBE"); }
     }
 

@@ -32,10 +32,9 @@ class RocketSourceConnectionBindingTest {
             assertEquals("CONNECTION_ENDPOINT_INVALID",
                     assertThrows(IllegalArgumentException.class, () -> registry.save(null, withTls)).getMessage());
 
-            var sourceRole = (ObjectNode) source.at("/roles/SOURCE");
-            sourceRole.put("username", "rocket-reader").put("credential", "fixture-source-acl-secret");
+            source.put("username", "rocket-reader").put("credential", "fixture-source-acl-secret");
             var registered = registry.save(null, source);
-            assertTrue(Model.JSON.valueToTree(registered).at("/roles/SOURCE/credentialConfigured").asBoolean());
+            assertTrue(Model.JSON.valueToTree(registered).at("/credentialConfigured").asBoolean());
             assertFalse(Model.JSON.writeValueAsString(registered).contains("fixture-source-acl-secret"));
             var pg = registry.save(null, Model.JSON.valueToTree(Map.of("id", "pg", "name", "PostgreSQL",
                     "product", "POSTGRESQL", "endpoint", "jdbc:postgresql://warehouse.example/landing",

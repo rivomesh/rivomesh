@@ -139,6 +139,20 @@ final class ManagedJdbcTrust {
                 || key.equals("channelbinding") && !product.equals("MYSQL") && value.equals("require");
     }
 
+    static Selection broker(String value) {
+        if (value == null || !value.startsWith("rivomesh:")) return null;
+        if (!value.startsWith(io.github.rivomesh.api.BrokerCa.PREFIX)
+                || !io.github.rivomesh.api.BrokerCa.valid(value)) throw invalid();
+        return new Selection(value, value.substring(io.github.rivomesh.api.BrokerCa.PREFIX.length()), "tlsTrustCertsFilePath");
+    }
+
+    static byte[] brokerPem(byte[] bytes) {
+        if (bytes.length == 0 || bytes[0] != 0x30) return bytes;
+        String encoded = Base64.getMimeEncoder(64, new byte[]{10}).encodeToString(bytes);
+        return ("-----BEGIN CERTIFICATE-----\n" + encoded + "\n-----END CERTIFICATE-----\n")
+                .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
     static void validateFile(ManagedFiles files, Selection selection, boolean existing) throws IOException {
         if (selection.reference() == null) return;
         if (files == null) throw new TaskService.Conflict("MANAGED_FILES_UNAVAILABLE");
@@ -265,7 +279,7 @@ final class ManagedJdbcTrust {
         return material(certificates(files, selection), pem);
     }
 
-    private static Material material(byte[] certificates, boolean pem) throws SQLException {
+    static Material material(byte[] certificates, boolean pem) throws SQLException {
         try {
             Path directory = Files.createTempDirectory("rivomesh-jdbc-ca-");
             Path trust = directory.resolve(pem ? "ca.pem" : "trust.p12");

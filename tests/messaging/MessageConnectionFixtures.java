@@ -32,27 +32,26 @@ final class MessageConnectionFixtures {
         for (var capability : product.path("roles")) {
             String role = capability.path("role").asText();
             var options = roles.withObjectProperty(role);
-            if ("ROCKETMQ".equals(id) && "SOURCE".equals(role)) options.remove("credential");
             if ("SOURCE".equals(role)) switch (id) {
                 case "KAFKA" -> {
-                    options.put("username", "fixture");
+                    request.put("username", "fixture");
                     options.putObject("kafka").put("securityProtocol", "SASL_SSL");
                 }
                 case "PULSAR" -> options.putObject("pulsar").put("adminUrl", "https://broker.example:8443")
                         .put("cluster", "fixture").put("listenerName", "custom:pulsar-fixture/vpc-fixture/subnet-fixture");
                 case "RABBITMQ", "RABBITMQ_QUEUE" -> {
-                    options.put("username", "fixture");
+                    request.put("username", "fixture");
                     options.putObject("rabbitQueue").put("adminUrl", "https://broker.example:15671");
                 }
-                case "RABBITMQ_STREAM" -> options.put("username", "fixture");
+                case "RABBITMQ_STREAM" -> request.put("username", "fixture");
                 case "ROCKETMQ" -> options.putObject("rocketmq").put("broker", "fixture").put("cluster", "fixture");
                 case "ACTIVEMQ_CLASSIC" -> {
-                    options.put("username", "fixture");
+                    request.put("username", "fixture");
                     options.putObject("classic").put("brokerName", "fixture")
                             .put("adminUrl", "http://broker.example:8161/api/jolokia");
                 }
                 case "ACTIVEMQ_ARTEMIS" -> {
-                    options.put("username", "fixture");
+                    request.put("username", "fixture");
                     options.putObject("artemis").put("brokerName", "fixture");
                 }
             }

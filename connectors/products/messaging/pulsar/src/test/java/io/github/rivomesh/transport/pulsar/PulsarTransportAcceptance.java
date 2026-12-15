@@ -26,7 +26,7 @@ public final class PulsarTransportAcceptance {
         ClientBuilder builder=PulsarClient.builder().serviceUrl(settings.serviceUrl).operationTimeout(10,TimeUnit.SECONDS)
                 .enableTlsHostnameVerification(true).allowTlsInsecureConnection(false);
         if(settings.token!=null)builder.authentication(AuthenticationFactory.token(settings.token));
-        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(settings.tlsTrustCertsFilePath);
+        if(settings.tlsTrustCertsFilePath!=null)builder.tlsTrustCertsFilePath(io.github.rivomesh.api.BrokerCa.resolve(settings.tlsTrustCertsFilePath));
         return builder.build();
     }
     static List<String> read(PulsarTransport.Settings settings)throws Exception{
@@ -46,15 +46,17 @@ public final class PulsarTransportAcceptance {
         settings.topic="persistent://public/default/rivomesh_tls_"+UUID.randomUUID().toString().replace("-","");
         settings.connectTimeoutMillis=2500;
         settings.requestTimeoutMillis=6000;
-        settings.tlsTrustCertsFilePath="/fixture/ca.pem";
+        String ref = "rivomesh://files/11111111-1111-4111-8111-111111111111@";
+        io.github.rivomesh.api.BrokerCa.install(java.util.Map.of(ref + "1", "/fixture/ca.pem", ref + "2", "/fixture/untrusted.pem"));
+        settings.tlsTrustCertsFilePath = ref + "1";
         settings.token=new String(Files.readAllBytes(Paths.get("/fixture/token")),StandardCharsets.US_ASCII).trim();
         String validToken=settings.token;
         settings.token=null;
         rejected(settings,"BROKER_AUTHENTICATION_REJECTED");
         settings.token=validToken;
-        settings.tlsTrustCertsFilePath="/fixture/untrusted.pem";
+        settings.tlsTrustCertsFilePath = ref + "2";
         rejected(settings,"BROKER_TLS_REJECTED");
-        settings.tlsTrustCertsFilePath="/fixture/ca.pem";
+        settings.tlsTrustCertsFilePath = ref + "1";
         settings.adminUrl="https://pulsar-other:8443";
         rejected(settings,"BROKER_TLS_REJECTED");
         settings.adminUrl="https://pulsar:8443";
@@ -100,6 +102,23 @@ public final class PulsarTransportAcceptance {
         while(!Files.exists(markers.resolve(name+".ready"))&&System.nanoTime()<deadline)Thread.sleep(100);
         require(Files.exists(markers.resolve(name+".ready")),"Fault coordination timed out: "+name);
     }
+    private static String replicatedPartitions(String broker, boolean secure, String saved, String id) throws Exception {
+        var profile = quorumSettings(broker, "persistent://public/default/rivomesh-quorum-partitions", secure);
+        profile.partitions = 2;
+        try (var publisher = new PulsarTransport(profile, "partition-quorum")) {
+            publisher.resumeProgress(saved);
+            retry(() -> publisher.prepare(saved == null));
+            if (saved != null) require(saved.equals(publisher.confirmedProgress()), "Partition cut changed on recovery");
+            var left = publication(id + "-left");
+            var right = publication(id + "-right");
+            right.partition = 1;
+            publisher.publish(List.of(left, right));
+            String next = publisher.confirmedProgress();
+            require(next != null && !next.equals(saved), "Partition receipt did not advance");
+            return next;
+        }
+    }
+
     private static void quorum(boolean secure)throws Exception{
         Path markers=Paths.get(System.getenv("RIVOMESH_PULSAR_RESTART_DIR"));
         String topic="persistent://public/default/rivomesh-quorum";
@@ -112,6 +131,7 @@ public final class PulsarTransportAcceptance {
         require(read(primary).equals(Collections.singletonList("first")),"Initial confirmation missing");
         readSubscription(primary,List.of("first"),true);
         System.out.println("PASS An active broker confirms a message with the configured two-BookKeeper quorum");
+        String lanes = replicatedPartitions("broker-a", secure, null, "initial");
         stage(markers,"second-broker");
         PulsarTransport.Settings stable=quorumSettings("broker-b",topic,secure);
         PulsarAdminBuilder builder=PulsarAdmin.builder().serviceHttpUrl(stable.adminUrl).enableTlsHostnameVerification(true);
@@ -166,6 +186,7 @@ public final class PulsarTransportAcceptance {
                 require(identity.equals(admin.topics().getProperties(topic)),"Topic binding changed after broker handoff");
                 System.out.println("PASS After the owning broker is killed the retry path confirms at the original topic binding through the survivor");
                 readSubscription(stable,List.of("after-broker"),false);
+                lanes = replicatedPartitions("broker-b", secure, lanes, "promoted");
                 stage(markers,"lose-quorum");
                 try{
                     transport.publish(Collections.singletonList(publication("quorum-retry")));
@@ -176,6 +197,8 @@ public final class PulsarTransportAcceptance {
                 System.out.println("PASS One surviving bookie cannot confirm a publication requiring two acknowledgements");
             }
             stage(markers,"restore-quorum");
+            replicatedPartitions("broker-b", secure, lanes, "recovered");
+            System.out.println("PASS Two physical partitions retained their receipts through broker promotion and bookie restart");
             String recoveredReceipt;
             try(PulsarTransport reopened=new PulsarTransport(stable,binding)){
                 retry(()->reopened.prepare(false));

@@ -131,3 +131,20 @@ test('sends JSON by selected kind and rejects an upload over 1 MiB before sendin
   await settled(() => get('managed-files-message').textContent === 'The file exceeds the 1 MiB upload limit.');
   assert.equal(uploads.length, 1);
 });
+
+test('broker CA picker pins the selected version without modifying the endpoint', async context => {
+  const {window, get} = fixture(context);
+  get('connection-dialog').setAttribute('open', '');
+  const form = get('connection-form'), input = window.document.createElement('input');
+  const button = window.document.createElement('button');
+  form.append(input, button);
+  form.elements.endpoint.value = 'kafka://broker:9093';
+  window.RivomeshManagedFiles.chooseBrokerCa(input, button);
+  await settled(() => get('connection-ca-version').options.length === 2);
+  get('connection-ca-version').value = '2';
+  get('connection-ca-insert').click();
+  assert.equal(input.value, 'rivomesh://files/' + ca.id + '@2');
+  assert.equal(form.elements.endpoint.value, 'kafka://broker:9093');
+  window.RivomeshManagedFiles.showConnectionTools('POSTGRESQL');
+  assert.equal(get('connection-ca-select').hidden, false);
+});

@@ -54,7 +54,7 @@ final class RedisIngressStream {
     }
 
     static Jedis connect(Login login) throws Exception {
-        return RedisMessagePublisher.connect(login.endpoint(), login.username(), login.credential(), 1_500, 1_500);
+        return RedisMessagePublisher.connect(login.endpoint(), login.username(), login.credential(), 1_500, 1_500, login.brokerCa());
     }
 
     static void checkProfile(Jedis client) throws Exception {

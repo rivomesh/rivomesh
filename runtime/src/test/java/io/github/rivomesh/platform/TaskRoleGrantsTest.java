@@ -376,7 +376,7 @@ final class TaskRoleGrantsTest {
         }
     }
 
-    @Test void credentialRotationRevisesJustTheAuthorizedJdbcRole() throws Exception {
+    @Test void credentialRotationRevisesTheAuthorizedConnection() throws Exception {
         var config = PlatformTest.config(directory);
         config.accessMode = PlatformConfig.AccessMode.MANAGED;
         try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
@@ -390,8 +390,8 @@ final class TaskRoleGrantsTest {
                     "enabled", true, "token", OPERATOR, "expectedRevision", accounts.path("revision").asText()), 201);
             var path = "/api/connections/roles-db/credentials";
             var revision = original.path("revision").asText();
-            String replacement = "source-specific-rotated-secret";
-            var patch = Map.of("expectedRevision", revision, "role", "SOURCE", "credential", replacement);
+            String replacement = "connection-rotated-secret";
+            var patch = Map.of("expectedRevision", revision, "credential", replacement);
             call(server, "PUT", path, OPERATOR, patch, 403);
             accounts = call(server, "PUT", "/api/accounts/maintainer/grants", ADMIN, Map.of(
                     "expectedRevision", accounts.path("revision").asText(),
@@ -408,8 +408,9 @@ final class TaskRoleGrantsTest {
             call(server, "PUT", path, OPERATOR, patch, 409);
             var saved = call(server, "GET", "/api/connections/roles-db", ADMIN, null, 200);
             assertEquals(original.path("endpoint"), saved.path("endpoint"));
-            assertTrue(saved.path("roles").path("SOURCE").path("credentialOverride").asBoolean());
-            assertFalse(saved.path("roles").path("SINK").path("credentialOverride").asBoolean());
+            assertTrue(saved.path("credentialConfigured").asBoolean());
+            assertFalse(saved.path("roles").path("SOURCE").has("credentialOverride"));
+            assertFalse(saved.path("roles").path("SINK").has("credentialOverride"));
             call(server, "PUT", "/api/accounts/maintainer/grants", ADMIN, Map.of(
                     "expectedRevision", accounts.path("revision").asText(), "grants", List.of()), 200);
             call(server, "PUT", path, OPERATOR, patch, 403);

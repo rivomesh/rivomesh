@@ -361,6 +361,12 @@ public final class RocketControllerPromotionAcceptance {
             target.messaging.replicas = 2;
             target.messaging.setLegacyBrokerOption("rocketmqControllerEndpoints",io.github.rivomesh.cdc.Codec.JSON.valueToTree(List.of("rocketmq://" + CONTROLLER)));
             MessagePublishers.check(target);
+            PipelineConfig.Target multi = target();
+            multi.messaging.replicas = 2;
+            multi.messaging.setLegacyBrokerOption("rocketmqControllerEndpoints", Codec.JSON.valueToTree(List.of("rocketmq://" + CONTROLLER)));
+            multi.messaging.setLegacyBrokerOption("rocketmqQueues", Codec.JSON.valueToTree(2));
+            String secondBinding = "rivomesh:" + Codec.sha256(binding);
+            String firstCut = multiQueueCut(multi, secondBinding, null, 1);
             try (var publisher = MessagePublishers.open(target, binding)) {
                 until(() -> {
                     try {
@@ -392,6 +398,7 @@ public final class RocketControllerPromotionAcceptance {
                 awaitReplicatedTopic(api, promoted);
                 awaitHistory(api, promoted, owner, before);
 
+                String secondCut = multiQueueCut(multi, secondBinding, firstCut, 2);
                 require(oldProgress.equals(publisher.confirmedProgress()), "Checkpoint changed before the retry");
                 publisher.publish(List.of(publication("appended-after-promotion")));
                 String newProgress = publisher.confirmedProgress();
@@ -421,10 +428,46 @@ public final class RocketControllerPromotionAcceptance {
                 require(newProgress.equals(publisher.confirmedProgress())
                         && api.getMaxOffset(promoted.address(), queue, TIMEOUT) == after.queueOffset() + 1,
                         "Loss of the last follower changed the confirmed receipt or broker queue");
+                try (var blocked = MessagePublishers.open(multi, secondBinding)) {
+                    blocked.resumeProgress(secondCut);
+                    try {
+                        blocked.require(channels);
+                        throw new AssertionError("Multi-queue recovery allowed below minimum");
+                    } catch (SyncFailure failure) {
+                        require(failure.retryable && "ROCKETMQ_CONTROLLER_ROUTE_RETRY".equals(failure.code)
+                                && secondCut.equals(blocked.confirmedProgress()), "Lost multi-queue cut on replica loss");
+                    }
+                }
+                System.out.println("PASS multi-queue promotion, replay verification and minimum refusal");
                 write(markers, "minimum-refused.json", Map.of("status", "PASS", "confirmed", after));
             }
         } finally {
             inspector.shutdown();
+        }
+    }
+
+    private static String multiQueueCut(PipelineConfig.Target target, String binding, String progress, int offset) throws Exception {
+        try (var publisher = MessagePublishers.open(target, binding)) {
+            publisher.resumeProgress(progress);
+            until(() -> {
+                try {
+                    if (progress == null) publisher.prepare(Set.of("sales.items"));
+                    else publisher.require(Set.of("sales.items"));
+                    return Boolean.TRUE;
+                } catch (SyncFailure failure) {
+                    if (!failure.retryable) throw failure;
+                    return null;
+                }
+            }, "replicated queue manifests");
+            var schema = publication("schema-" + offset);
+            schema.body = Codec.JSON.writeValueAsBytes(Map.of("kind", "SCHEMA", "id", schema.id));
+            publisher.publish(List.of(schema));
+            String cut = publisher.confirmedProgress();
+            var vector = ByteBuffer.wrap(java.util.Base64.getUrlDecoder().decode(cut.split(":")[2]));
+            require(vector.remaining() == 112, "Missing replicated queue receipts");
+            for (int i = 0; i < 2; i++)
+                require(vector.getLong(i * 56 + 8) == offset, "Incorrect confirmed queue offset");
+            return cut;
         }
     }
 

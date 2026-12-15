@@ -34,6 +34,7 @@ public final class RabbitQueueSourceProvider implements MessageSourceProvider {
             RabbitMqQueueCdcSource.probeConnection(profile(settings.login(), settings.sourceId(), settings.options()));
             return "CONNECTION_REACHABLE";
         } catch (SyncFailure rejected) {
+            if (io.github.rivomesh.api.BrokerCa.tlsRejected(rejected)) return "CONNECTION_TLS_REJECTED";
             return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
         } catch (IllegalStateException rejected) {
             return switch (rejected.getMessage()) {
@@ -56,6 +57,6 @@ public final class RabbitQueueSourceProvider implements MessageSourceProvider {
 
     private static RabbitMqQueueCdcSource.Settings profile(Login login, String sourceId, Map<String, String> options) {
         return new RabbitMqQueueCdcSource.Settings(sourceId, login.username(), login.credential(),
-                login.endpoint(), options.get("adminUrl"), options.get("queue"));
+                login.endpoint(), options.get("adminUrl"), options.get("queue"), login.brokerCa());
     }
 }

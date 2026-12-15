@@ -8,7 +8,7 @@
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_ROCKET_SOURCE_PROFILE_REQUIRED"},
     "publicConfigurationCodes": ["ROCKETMQ_QUEUE_PROFILE_INVALID"],
     "reservedOptions": {"rocketmqQueues": {"order": 10, "code": "ROCKETMQ_QUEUE_PROFILE_INVALID"}, "rocketmqControllerEndpoints": {"order": 1, "code": "ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID"}},
-    "savedRoleFields": {"source": ["username", "credential", "rocketmq"]},
+    "savedRoleFields": {"source": ["rocketmq"]},
     "targetOperations": {
       "namespaceClaim": {
         "dedicatedPrefix": "rocketmq-publication:"

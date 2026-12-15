@@ -682,12 +682,20 @@ public final class BrokerMessageBindings {
     public static void validateTargetProfile(PipelineConfig.Target target) {
         String product = target.productId();
         var binding = BINDINGS.get(product);
+        String scheme = io.github.rivomesh.api.BrokerCa.BROKER_TLS.get(product);
+        String trust = target.messaging.tlsTrustCertsFilePath;
+        if (scheme != null && trust != null && !trust.isEmpty()
+                && (!trust.startsWith(io.github.rivomesh.api.BrokerCa.PREFIX)
+                    || !io.github.rivomesh.api.BrokerCa.valid(trust)
+                    || target.url == null || !target.url.startsWith(scheme)))
+            throw new IllegalArgumentException("CONNECTION_MANAGED_CA_INVALID");
         var projected = target(product) ? binding.targetFields() : Map.<String, String>of();
         if (target.messaging.routeByKey && !projected.containsValue("routeByKey"))
             throw new IllegalArgumentException("MESSAGE_KEY_ROUTING_UNSUPPORTED");
         // Reserved legacy fields have distinct error codes even on another product's task.
         for (var option : RESERVED_OPTIONS) {
             String field = option.getKey();
+            if ("tlsTrustCertsFilePath".equals(field) && scheme != null && trust != null && !trust.isEmpty()) continue;
             if (!projected.containsValue(field) && !Objects.equals(field(target.messaging, field), field(V1_DEFAULTS, field)))
                 throw new IllegalArgumentException(option.getValue().code());
         }
@@ -853,7 +861,7 @@ public final class BrokerMessageBindings {
         if (configured == null || configured.stream().anyMatch(value -> !(value instanceof String)))
             throw new IllegalArgumentException(profile.invalidCode());
         var login = new MessageSourceProvider.Login(endpoint, source.username, source.password,
-                configured.stream().map(String.class::cast).toList());
+                configured.stream().map(String.class::cast).toList(), source.brokerCa);
         return new MessageSourceProvider.Settings(login, source.clusterId, options(group, profile.fields()));
     }
 
