@@ -1,6 +1,8 @@
 [
   {
     "product": "KAFKA",
+    "reservedOptions": {"kafkaPartitions": {"order": 8, "code": "KAFKA_PARTITION_COUNT_INVALID"}},
+    "publicConfigurationCodes": ["KAFKA_PARTITION_COUNT_INVALID", "KAFKA_PARTITION_PROFILE_INCOMPATIBLE"],
     "savedOptions": {"group": "kafka", "invalidCode": "CONNECTION_KAFKA_PROFILE_INVALID", "nullable": true, "merge": true,
       "fields": {"additionalBootstrapServers": {"limit": 255, "maxEntries": 19, "emptyByDefault": true},
         "securityProtocol": {"limit": 32, "defaultValue": "PLAINTEXT", "showNull": true},
@@ -94,10 +96,17 @@
       "tlsTrustCertsFilePath": "tlsTrustCertsFilePath",
       "physicalTopic": "physicalTopic",
       "targetId": "@targetId",
-      "fixedAppend": "@fixedAppend"
+      "fixedAppend": "@fixedAppend",
+      "partitions": "kafkaPartitions",
+      "recoveryNotice": "recoveryNotice",
+      "routeByKey": "routeByKey",
+      "gapNotice": "gapNotice",
+      "retainPublicationAttempts": "retainPublicationAttempts"
     },
     "structuredTargetConnection": true,
     "targetIdentity": {
+      "partitions": {"field": "kafkaPartitions", "mode": "WHEN_NONZERO"},
+      "routeByKey": {"field": "routeByKey", "mode": "WHEN_TRUE"},
       "topic": {
         "field": "topic"
       },
@@ -120,6 +129,7 @@
       "defaultFields": [
         "physicalTopic",
         "kafkaAppend",
+        "kafkaPartitions",
         "recoveryNotice",
         "retainPublicationAttempts",
         "gapNotice"

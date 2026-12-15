@@ -56,10 +56,15 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
     },
     "target": {
       "form": {
+        "controls": [
+          {"order": 5, "name": "classicVirtualTopic", "label": "classicVirtualTopic", "value": "", "type": "text", "optional": true}
+        ],
+        "optionalText": ["classicVirtualTopic"],
         "visible": [
           "stream",
           "broker",
-          "adminUrl"
+          "adminUrl",
+          "classicVirtualTopic"
         ],
         "text": [
           "stream",
@@ -69,6 +74,7 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         "reset": {
           "broker": "rivomesh-core",
           "stream": "rivomesh",
+          "classicVirtualTopic": "",
           "adminUrl": "http://127.0.0.1:8161/api/jolokia/"
         },
         "labels": {
@@ -109,7 +115,11 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "classicSourceRequirements": "选择已保存的 Classic 连接与专用持久队列。仅消费字节消息，写入同步日志后提交接收确认。",
   "classicBroker": "Classic Broker 名称",
   "classicAdmin": "Classic Jolokia 管理地址",
-  "classicHelp": "Classic 使用持久队列和独立保留回执。消费者必须使用选择器 rivomesh_record_type = 'EVENT'，按事件ID去重并按事务重组；禁止消费或清理 OWNER/回执。首次接入仅支持固定单Broker及KahaDB同步刷盘。",
+  "classicHelp": "Classic 单队列要求 EVENT 选择器。使用 Virtual Topic 时，请先创建 Topic 和各业务的持久队列，业务消费者可直接订阅各自的队列。两种配置均通过私有回执验证恢复。",
+  "classicVirtualTopic": "预建 Virtual Topic（可选）",
+  "CLASSIC_VIRTUAL_TOPIC_CONFIG_INVALID": "请填写以 VirtualTopic. 开头的预建主题名。",
+  "CLASSIC_VIRTUAL_TOPIC_MISSING": "找不到预建的 Virtual Topic，请核对目标 Broker。",
+  "CLASSIC_VIRTUAL_TOPIC_NO_BUSINESS_QUEUE": "Virtual Topic 下没有匹配的持久业务队列。请检查 Consumer.<业务名>.<Virtual Topic> 队列。",
   "CLASSIC_CONSUMER_SELECTOR_REQUIRED": "消费者未使用规定的 EVENT 选择器，或正在消费回执队列；请修复后恢复此目标。",
   "CLASSIC_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": "Classic 已确认回执缺失，可能回退了旧备份；需核验并制定重建计划。",
   "CLASSIC_PUBLICATION_MANIFEST_MISSING_OR_CHANGED": "Classic 控制消息缺失或改变，不能沿旧断点创建空队列继续。"
@@ -119,7 +129,11 @@ Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "classicSourceRequirements": "Choose a saved Classic connection and a dedicated durable queue. Rivomesh consumes binary messages and commits acknowledgements after journaling.",
   "classicBroker": "Classic broker name",
   "classicAdmin": "Classic Jolokia URL",
-  "classicHelp": "Classic uses persistent event queues and separate retained receipts. Consumers must use selector rivomesh_record_type = 'EVENT', deduplicate event IDs and assemble transactions. Do not consume/clear OWNER or receipts. Initial profile: one fixed broker and synchronously flushed KahaDB.",
+  "classicHelp": "Classic single-queue consumers use the EVENT selector. For a Virtual Topic, create the topic and the durable business queues first. Each business consumes its own queue directly. Both profiles use private receipts for recovery.",
+  "classicVirtualTopic": "Precreated Virtual Topic (optional)",
+  "CLASSIC_VIRTUAL_TOPIC_CONFIG_INVALID": "Enter a precreated topic whose name starts with VirtualTopic.",
+  "CLASSIC_VIRTUAL_TOPIC_MISSING": "The precreated Virtual Topic was not found. Check the target broker.",
+  "CLASSIC_VIRTUAL_TOPIC_NO_BUSINESS_QUEUE": "No matching durable business queue was found. Check the Consumer.<group>.<Virtual Topic> queues.",
   "CLASSIC_CONSUMER_SELECTOR_REQUIRED": "A consumer lacks the required EVENT selector or consumes receipts. Repair it before resuming this target.",
   "CLASSIC_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED": "A confirmed Classic receipt is missing, possibly after restoring an older backup. Verify history and create a rebuild plan.",
   "CLASSIC_PUBLICATION_MANIFEST_MISSING_OR_CHANGED": "Classic ownership records are missing/changed. Empty queues cannot reuse old checkpoints."

@@ -2085,11 +2085,11 @@ async function openBoundWizard(ui, overrides={}){
  const versions={MYSQL:'8.2.0',POSTGRESQL:'17.12',ORACLE:'23.26.4.0.0',SQLSERVER:'14',...overrides};
  const products=['MYSQL','POSTGRESQL','ORACLE','SQLSERVER','GAUSS','OPENGAUSS','OCEANBASE','KINGBASE','DM',
   'GBASE_8A','GBASE_8C','GBASE_8S','DORIS','HIVE','CLICKHOUSE','RABBITMQ','KAFKA','REDIS_STREAMS',
-  'PULSAR','NATS_JETSTREAM','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC'];
+  'PULSAR','NATS_JETSTREAM','ROCKETMQ','ACTIVEMQ_ARTEMIS','ACTIVEMQ_CLASSIC','IBM_MQ'];
  const endpoints={
   MYSQL:'jdbc:mysql://mysql:3306',POSTGRESQL:'jdbc:postgresql://pg:5432/sales',
   ORACLE:'jdbc:oracle:thin:@//oracle:1521/FREEPDB1',SQLSERVER:'jdbc:sqlserver://sqlserver:1433;databaseName=sales',
-  KAFKA:'kafka://kafka:9092',REDIS_STREAMS:'redis://redis:6379/0',PULSAR:'pulsar://pulsar:6650',
+  IBM_MQ:'ibmmq://broker:1414/QM1/APP.SVRCONN',KAFKA:'kafka://kafka:9092',REDIS_STREAMS:'redis://redis:6379/0',PULSAR:'pulsar://pulsar:6650',
   NATS_JETSTREAM:'nats://nats:4222',GBASE_8S:'jdbc:gbasedbt-sqli://localhost:9088/rivosync:GBASEDBTSERVER=demo;',
  };
  const rows=products.map(product=>({
@@ -2448,12 +2448,12 @@ test('wizard gates source by advertised role and status',async()=>{
   }finally{ui.dom.window.close();}
 });
 
-test('Kafka wizard saves a dedicated topic',async()=>{
+test('Kafka wizard saves a dedicated partitioned topic',async()=>{
   const ui=setup();try{
     await login(ui);await openBoundWizard(ui);const form=ui.d.getElementById('create-form');
     for(const [name,value]of Object.entries({jobId:'kafka-events',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
-    ui.d.getElementById('next-step').click();form.elements.targetType.value='KAFKA';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales';const topic=ui.d.querySelector('#primary-messaging [data-field=topic]');topic.value='sales.events';assert.equal(topic.disabled,false);const security=ui.d.querySelector('#primary-messaging [data-field=securityProtocol]');security.value='SASL_SSL';security.dispatchEvent(new ui.w.Event('change'));ui.d.querySelector('#primary-messaging [data-field=saslMechanism]').value='SCRAM-SHA-512';
-    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-sasl-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const config=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config;assert.equal(config.targets[0].product,'KAFKA');assert.equal(config.targets[0].syncMode,'INCREMENTAL_ONLY');assert.equal(config.targets[0].messaging.topic,'sales.events');assert.equal(config.targets[0].messaging.securityProtocol,'SASL_SSL');assert.equal(config.targets[0].messaging.saslMechanism,'SCRAM-SHA-512');
+    ui.d.getElementById('next-step').click();form.elements.targetType.value='KAFKA';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales';const topic=ui.d.querySelector('#primary-messaging [data-field=topic]');topic.value='sales.events';assert.equal(topic.disabled,false);const partitions=ui.d.querySelector('#primary-messaging [data-field=kafkaPartitions]');assert.equal(partitions.required,false);partitions.value='4';ui.d.querySelector('#primary-messaging [data-field=routeByKey]').checked=true;const security=ui.d.querySelector('#primary-messaging [data-field=securityProtocol]');security.value='SASL_SSL';security.dispatchEvent(new ui.w.Event('change'));ui.d.querySelector('#primary-messaging [data-field=saslMechanism]').value='SCRAM-SHA-512';
+    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-sasl-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const config=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config;assert.equal(config.targets[0].product,'KAFKA');assert.equal(config.targets[0].syncMode,'INCREMENTAL_ONLY');assert.equal(config.targets[0].messaging.topic,'sales.events');assert.equal(config.targets[0].messaging.kafkaPartitions,4);assert.equal(config.targets[0].messaging.routeByKey,true);assert.equal(config.targets[0].messaging.securityProtocol,'SASL_SSL');assert.equal(config.targets[0].messaging.saslMechanism,'SCRAM-SHA-512');
   }finally{ui.dom.window.close();}
 });
 
@@ -2468,9 +2468,9 @@ test('Pulsar wizard saves persistent topic, cluster and admin endpoint with prod
     for(const [name,value]of Object.entries({jobId:'pulsar-events',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();form.elements.targetType.value='NATS_JETSTREAM';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetType.value='PULSAR';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));
     const field=name=>ui.d.querySelector('#primary-messaging [data-field='+name+']');assert.equal(form.elements.targetUrl.value,'pulsar://127.0.0.1:6650');assert.equal(field('topic').value,'persistent://public/default/rivomesh_events');assert.equal(field('cluster').value,'standalone');assert.equal(field('securityProtocol').disabled,true);
-    form.elements.targetSchema.value='sales_events';field('adminUrl').value='http://pulsar:8080';field('replicas').value='2';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-pulsar-token|old-nats-token|old-password/);
+    form.elements.targetSchema.value='sales_events';field('adminUrl').value='http://pulsar:8080';field('replicas').value='2';field('pulsarPartitions').value='2';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-pulsar-token|old-nats-token|old-password/);
     ui.d.getElementById('previous-step').click();field('adminUrl').value='https://user:private-admin@broker:8443/?token=private-query';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-admin|private-query/);ui.d.getElementById('previous-step').click();field('adminUrl').value='http://pulsar:8080';ui.d.getElementById('next-step').click();
-    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'PULSAR');assert.equal(target.messaging.adminUrl,'http://pulsar:8080');assert.equal(target.messaging.cluster,'standalone');assert.equal(target.messaging.token,undefined);assert.equal(target.messaging.replicas,2);assert.equal('securityProtocol' in target.messaging,false);
+    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'PULSAR');assert.equal(target.messaging.adminUrl,'http://pulsar:8080');assert.equal(target.messaging.cluster,'standalone');assert.equal(target.messaging.token,undefined);assert.equal(target.messaging.replicas,2);assert.equal(target.messaging.pulsarPartitions,2);assert.equal('securityProtocol' in target.messaging,false);
   }finally{ui.dom.window.close();}
 });
 
@@ -2671,12 +2671,17 @@ test('RabbitMQ wizard opts in to a retained receipt stream with the management a
   assert.equal(admin.required,true);
 
   admin.value='https://rabbit.example:15671';
+  const exchange=root.querySelector('[data-field=rabbitExchange]');
+  assert.equal(exchange.disabled,false);
+  assert.equal(exchange.required,false);
+  exchange.value='sales.events';
 
   ui.d.getElementById('next-step').click();
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   const target=JSON.parse(ui.calls.find(call=>call.path==='/api/v1/tasks'&&call.method==='POST').body).config.targets[0];
   assert.equal(target.messaging.rabbitReceiptStream,true);
   assert.equal(target.messaging.adminUrl,'https://rabbit.example:15671');
+  assert.equal(target.messaging.rabbitExchange,'sales.events');
  }finally{ui.dom.window.close();}
 });
 
@@ -2686,9 +2691,10 @@ test('RocketMQ wizard collects its broker and retention profile and excludes uns
     for(const [name,value]of Object.entries({jobId:'rocket',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
     ui.d.getElementById('next-step').click();form.elements.targetType.value='ROCKETMQ';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_events';const root=ui.d.getElementById('primary-messaging');
     root.querySelector('[data-field=cluster]').value='Business';root.querySelector('[data-field=broker]').value='broker-a';root.querySelector('[data-field=minimumRetentionHours]').value='87600';
+    root.querySelector('[data-field=rocketmqQueues]').value='2';
     assert.equal(root.querySelector('[data-field=replicas]').max,'1');assert.match(root.textContent,/专用 Topic 前缀/);
     ui.d.getElementById('next-step').click();form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];
-    assert.equal(target.product,'ROCKETMQ');assert.equal(target.url,undefined);assert.equal(target.messaging.topic,'rivomesh_events');assert.equal(target.messaging.cluster,'Business');assert.equal(target.messaging.broker,'broker-a');assert.equal(target.messaging.minimumRetentionHours,87600);assert.equal('token' in target.messaging,false);assert.equal('adminUrl' in target.messaging,false);
+    assert.equal(target.product,'ROCKETMQ');assert.equal(target.url,undefined);assert.equal(target.messaging.topic,'rivomesh_events');assert.equal(target.messaging.cluster,'Business');assert.equal(target.messaging.broker,'broker-a');assert.equal(target.messaging.minimumRetentionHours,87600);assert.equal(target.messaging.rocketmqQueues,2);assert.equal('token' in target.messaging,false);assert.equal('adminUrl' in target.messaging,false);
   }finally{ui.dom.window.close();}
 });
 
@@ -2717,11 +2723,34 @@ test('RocketMQ wizard requires explicit trusted Controller endpoints for the two
  }finally{ui.dom.window.close();}
 });
 
-test('Artemis wizard selects a retained queue profile and keeps broker authentication enabled',async()=>{
+test('IBM MQ wizard keeps the topic and private receipt queue separate',async()=>{
+  const ui=setup();try{
+    await login(ui);await openBoundWizard(ui);
+    const form=ui.d.getElementById('create-form');
+    for(const [name,value] of Object.entries({jobId:'mq',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
+    ui.d.getElementById('next-step').click();
+    form.elements.targetType.value='IBM_MQ';
+    form.elements.targetType.dispatchEvent(new ui.w.Event('change'));
+    form.elements.targetSchema.value='events';
+    const root=ui.d.getElementById('primary-messaging');
+    root.querySelector('[data-field=stream]').value='RM.PROOF';
+    const topic=root.querySelector('[data-field=ibmTopic]');
+    assert.equal(topic.required,false);
+    topic.value='orders/events';
+    ui.d.getElementById('next-step').click();
+    form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+    await flush();
+    const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];
+    assert.equal(target.messaging.stream,'RM.PROOF');
+    assert.equal(target.messaging.topic,'orders/events');
+  }finally{ui.dom.window.close();}
+});
+
+test('Artemis wizard selects a named multicast address and keeps broker authentication enabled',async()=>{
   const ui=setup();try{
     await login(ui);await openBoundWizard(ui);const form=ui.d.getElementById('create-form');for(const [name,value]of Object.entries({jobId:'artemis',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;
-    ui.d.getElementById('next-step').click();form.elements.targetType.value='ACTIVEMQ_ARTEMIS';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_events';const root=ui.d.getElementById('primary-messaging');assert.equal(root.querySelector('[data-field=broker]').required,false);assert.equal(root.querySelector('[data-field=stream]').value,'rivomesh');assert.match(root.textContent,/非破坏队列/);
-    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-artemis-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'ACTIVEMQ_ARTEMIS');assert.equal(target.messaging.stream,'rivomesh');assert.equal(target.messaging.replicas,1);assert.equal('token' in target.messaging,false);assert.equal('topic' in target.messaging,false);assert.equal(target.password,undefined);
+    ui.d.getElementById('next-step').click();form.elements.targetType.value='ACTIVEMQ_ARTEMIS';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales_events';const root=ui.d.getElementById('primary-messaging');assert.equal(root.querySelector('[data-field=broker]').required,false);assert.equal(root.querySelector('[data-field=stream]').value,'rivomesh');assert.match(root.textContent,/非破坏性单队列/);const address=root.querySelector('[data-field=artemisMulticastAddress]');assert.equal(address.required,false);address.value='rivomesh.sales';
+    ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-artemis-password/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.product,'ACTIVEMQ_ARTEMIS');assert.equal(target.messaging.stream,'rivomesh');assert.equal(target.messaging.replicas,1);assert.equal(target.messaging.artemisMulticastAddress,'rivomesh.sales');assert.equal('token' in target.messaging,false);assert.equal('topic' in target.messaging,false);assert.equal(target.password,undefined);
   }finally{ui.dom.window.close();}
 });
 
@@ -3177,8 +3206,8 @@ test('the wizard previews actual column mappings without creating a task',async(
 });
 
 
-test('Classic wizard requires broker/admin URL and explains consumer selector',async()=>{
- const ui=setup();try{await login(ui);await openBoundWizard(ui);const form=ui.d.getElementById('create-form');for(const[name,value]of Object.entries({jobId:'classic-copy',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;ui.d.getElementById('next-step').click();form.elements.targetType.value='ACTIVEMQ_CLASSIC';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales';const root=ui.d.getElementById('primary-messaging');assert.equal(form.elements.targetUrl.value,'activemq://127.0.0.1:61616');assert.match(root.querySelector('p').textContent,/EVENT/);assert.equal(root.querySelector('[data-field=broker]').required,true);assert.equal(root.querySelector('[data-field=adminUrl]').disabled,false);assert.equal(root.querySelector('[data-field=stream]').disabled,false);assert.equal(root.querySelector('[data-field=replicas]').max,'1');ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-classic/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.messaging.broker,'rivomesh-core');assert.equal(target.messaging.stream,'rivomesh');assert.equal(target.messaging.adminUrl,'http://127.0.0.1:8161/api/jolokia/');}finally{ui.dom.window.close();}
+test('Classic wizard requires broker/admin URL and assembles a precreated Virtual Topic target',async()=>{
+ const ui=setup();try{await login(ui);await openBoundWizard(ui);const form=ui.d.getElementById('create-form');for(const[name,value]of Object.entries({jobId:'classic-copy',clusterId:'source',sourceDatabase:'sales'}))form.elements[name].value=value;ui.d.getElementById('next-step').click();form.elements.targetType.value='ACTIVEMQ_CLASSIC';form.elements.targetType.dispatchEvent(new ui.w.Event('change'));form.elements.targetSchema.value='sales';const root=ui.d.getElementById('primary-messaging');assert.equal(form.elements.targetUrl.value,'activemq://127.0.0.1:61616');assert.match(root.querySelector('p').textContent,/EVENT/);assert.equal(root.querySelector('[data-field=broker]').required,true);assert.equal(root.querySelector('[data-field=adminUrl]').disabled,false);assert.equal(root.querySelector('[data-field=stream]').disabled,false);assert.equal(root.querySelector('[data-field=replicas]').max,'1');const virtualTopic=root.querySelector('[data-field=classicVirtualTopic]');assert.equal(virtualTopic.required,false);virtualTopic.value='VirtualTopic.sales';ui.d.getElementById('next-step').click();assert.doesNotMatch(ui.d.getElementById('plan-preview').textContent,/private-classic/);form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();const target=JSON.parse(ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST').body).config.targets[0];assert.equal(target.messaging.broker,'rivomesh-core');assert.equal(target.messaging.stream,'rivomesh');assert.equal(target.messaging.classicVirtualTopic,'VirtualTopic.sales');assert.equal(target.messaging.adminUrl,'http://127.0.0.1:8161/api/jolokia/');}finally{ui.dom.window.close();}
 });
 
 

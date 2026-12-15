@@ -6,19 +6,25 @@ import java.util.List;
 import java.util.Set;
 
 /** Persistent MQPUT under syncpoint. The journal advances after successful MQCMIT. */
-public final class IbmMqMessagePublisher implements ConfirmedPublisher {
+public final class IbmMqMessagePublisher implements ConfirmedPublisher.InitialProgress {
     private final IbmMqTransport transport;
     private final String identity;
+    private final String topic;
+    private final String binding;
+    private String progress;
 
-    public IbmMqMessagePublisher(String endpoint, String username, String password, String queue, int maxMessageBytes)
+    public IbmMqMessagePublisher(String endpoint, String username, String password, String queue, int maxMessageBytes, String topic, String binding)
             throws Exception {
+        this.topic = topic;
+        this.binding = binding;
         IbmMqCdcSource.requireDriver();
         try {
-            transport = new IbmMqTransport(endpoint, username, password, queue, false, maxMessageBytes);
+            transport = new IbmMqTransport(endpoint, username, password, queue, false, maxMessageBytes, topic != null);
         } catch (IbmMqTransport.Failure failure) {
             throw IbmMqCdcSource.translated(failure, "MESSAGE_PUBLICATION");
         }
         try {
+            if (topic != null) transport.openTopic(topic);
             identity = signature();
         } catch (Exception failure) {
             try { close(); } catch (Exception closing) { failure.addSuppressed(closing); }
@@ -33,11 +39,33 @@ public final class IbmMqMessagePublisher implements ConfirmedPublisher {
     }
 
     private String signature() throws Exception {
-        try { return "ibmmq:" + Codec.sha256(Codec.encode(transport.identity())); }
+        try { return "ibmmq:" + Codec.sha256(Codec.encode(transport.identity()) + (topic == null ? "" : ":" + topic)); }
         catch (IbmMqTransport.Failure failure) { throw IbmMqCdcSource.translated(failure, "MESSAGE_PUBLICATION"); }
     }
 
     @Override public String identity() { return identity; }
+
+    @Override public boolean requiresProgress() { return topic != null; }
+    @Override public boolean requiresOfflineIntroduction() { return false; }
+    @Override public String confirmedProgress() { return progress; }
+
+    @Override public void resumeProgress(String saved) throws Exception {
+        if (saved == null) return;
+        if (topic == null) throw new IllegalStateException("IBM_MQ_UNEXPECTED_RECEIPT");
+        transport.verifyReceipt(saved);
+        progress = saved;
+    }
+
+    @Override public void prepareInitialProgress() throws Exception {
+        if (binding == null) throw new IllegalStateException("IBM_MQ_BINDING_REQUIRED");
+        String owner = Codec.sha256(Codec.encode(List.of(identity, binding, List.of())));
+        if (!transport.verifyOwner(owner) && progress != null)
+            throw new IllegalStateException("IBM_MQ_RECEIPT_MISSING");
+        if (progress == null) {
+            progress = transport.publish(List.of(), owner);
+            if (!transport.verifyOwner(owner)) throw new IllegalStateException("IBM_MQ_RECEIPT_MISSING");
+        }
+    }
 
     @Override public void prepare(Set<String> destinations) throws Exception { require(destinations); }
 
@@ -47,7 +75,16 @@ public final class IbmMqMessagePublisher implements ConfirmedPublisher {
 
     @Override public void publish(List<Message> messages) throws Exception {
         require(Set.of());
-        try { transport.publish(messages.stream().map(message -> message.body).toList()); }
+        try {
+            var bodies = messages.stream().map(message -> message.body).toList();
+            if (topic == null) transport.publish(bodies);
+            else {
+                if (binding == null) throw new IllegalStateException("IBM_MQ_BINDING_REQUIRED");
+                if (progress != null) transport.verifyReceipt(progress);
+                var hashes = bodies.stream().map(Codec::sha256).toList();
+                progress = transport.publish(bodies, Codec.sha256(Codec.encode(List.of(identity, binding, hashes))));
+            }
+        }
         catch (IbmMqTransport.Failure failure) { throw IbmMqCdcSource.translated(failure, "MESSAGE_PUBLICATION"); }
     }
 

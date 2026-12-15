@@ -456,6 +456,125 @@ class PipelineConfigTest {
         assertEquals("com.kingbase8.Driver",c.journalSettings().driver);
         c.journal.url="jdbc:postgresql://kingbase:54321/test";assertThrows(IllegalArgumentException.class,c::validate);
     }
+    @Test void rocketQueueLayoutIsOptInAndPartOfThePublicationFingerprint() throws Exception {
+        var pipeline = config();
+        var target = pipeline.targets.getFirst();
+        target.setProductId("ROCKETMQ");
+        target.username = null;
+        target.url = "rocketmq://broker.example:9876";
+        target.messaging = new PipelineConfig.Messaging();
+        target.messaging.topic = "events";
+        target.messaging.cluster = "primary";
+        target.messaging.broker = "broker-a";
+        var json = Model.JSON.getNodeFactory();
+        String single = pipeline.fingerprint();
+
+        target.messaging.setLegacyBrokerOption("rocketmqQueues", json.numberNode(2));
+        assertDoesNotThrow(pipeline::validate);
+        String partitioned = pipeline.fingerprint();
+        assertNotEquals(single, partitioned);
+        assertEquals(partitioned, PipelineConfig.parse(Model.JSON.writeValueAsString(pipeline),
+                java.nio.file.Path.of(".")).fingerprint());
+
+        target.messaging.setLegacyBrokerOption("rocketmqQueues", json.numberNode(25));
+        assertEquals("ROCKETMQ_QUEUE_PROFILE_INVALID",
+                assertThrows(IllegalArgumentException.class, pipeline::validate).getMessage());
+        target.messaging.setLegacyBrokerOption("rocketmqQueues", json.numberNode(0));
+        assertDoesNotThrow(pipeline::validate);
+        assertEquals(single, pipeline.fingerprint());
+    }
+
+    @Test void kafkaPartitionLayoutIsOptInAndPartOfThePublicationFingerprint() throws Exception {
+        var pipeline = config();
+        var target = pipeline.targets.getFirst();
+        target.setProductId("KAFKA");
+        target.url = "kafka://broker.example:9092";
+        target.messaging = new PipelineConfig.Messaging();
+        target.messaging.topic = "events";
+        var json = Model.JSON.getNodeFactory();
+        String single = pipeline.fingerprint();
+
+        target.messaging.setLegacyBrokerOption("kafkaPartitions", json.numberNode(2));
+        assertDoesNotThrow(pipeline::validate);
+        String partitioned = pipeline.fingerprint();
+        assertNotEquals(single, partitioned);
+        target.messaging.routeByKey = true;
+        assertDoesNotThrow(pipeline::validate);
+        assertNotEquals(partitioned, pipeline.fingerprint());
+        target.messaging.routeByKey = false;
+        assertEquals(partitioned, PipelineConfig.parse(Model.JSON.writeValueAsString(pipeline),
+                java.nio.file.Path.of(".")).fingerprint());
+
+        target.messaging.setLegacyBrokerOption("kafkaPartitions", json.numberNode(33));
+        assertEquals("KAFKA_PARTITION_COUNT_INVALID",
+                assertThrows(IllegalArgumentException.class, pipeline::validate).getMessage());
+        target.messaging.setLegacyBrokerOption("kafkaPartitions", json.numberNode(0));
+        assertDoesNotThrow(pipeline::validate);
+        assertEquals(single, pipeline.fingerprint());
+    }
+
+    @Test void pulsarPartitionLayoutIsOptInAndCannotUseOfflineRecoveryProfiles() throws Exception {
+        var pipeline = config();
+        var target = pipeline.targets.getFirst();
+        target.setProductId("PULSAR");
+        target.url = "pulsar://broker.example:6650";
+        target.username = null;
+        target.messaging = new PipelineConfig.Messaging();
+        target.messaging.topic = "persistent://public/default/events";
+        var json = Model.JSON.getNodeFactory();
+        target.messaging.adminUrl = "http://broker.example:8080";
+        target.messaging.cluster = "standalone";
+        assertDoesNotThrow(pipeline::validate);
+        String single = pipeline.fingerprint();
+
+        target.messaging.setLegacyBrokerOption("pulsarPartitions", json.numberNode(30));
+        assertDoesNotThrow(pipeline::validate);
+        String partitioned = pipeline.fingerprint();
+        assertNotEquals(single, partitioned);
+        target.messaging.routeByKey = true;
+        assertDoesNotThrow(pipeline::validate);
+        assertNotEquals(partitioned, pipeline.fingerprint());
+        target.messaging.routeByKey = false;
+        assertEquals(partitioned, PipelineConfig.parse(Model.JSON.writeValueAsString(pipeline),
+                java.nio.file.Path.of(".")).fingerprint());
+
+        target.messaging.gapNotice = true;
+        assertEquals("PULSAR_PARTITION_PROFILE_INCOMPATIBLE",
+                assertThrows(IllegalArgumentException.class, pipeline::validate).getMessage());
+        target.messaging.gapNotice = false;
+        target.messaging.setLegacyBrokerOption("pulsarPartitions", json.numberNode(31));
+        assertEquals("PULSAR_PARTITION_COUNT_INVALID",
+                assertThrows(IllegalArgumentException.class, pipeline::validate).getMessage());
+        target.messaging.setLegacyBrokerOption("pulsarPartitions", json.numberNode(0));
+        assertDoesNotThrow(pipeline::validate);
+        assertEquals(single, pipeline.fingerprint());
+    }
+
+    @Test void namedBrokerTargetsUsePhysicalPublicationClaims() {
+        var pipeline = config();
+        for (String exchange : List.of("sales.one", "sales.two")) {
+            var target = new PipelineConfig.Target();
+            target.id = exchange.replace('.', '-');
+            target.setProductId("RABBITMQ");
+            target.url = "amqp://rabbit.example";
+            target.username = "writer";
+            target.password = "fixture";
+            target.mappings.put("orders", "sales");
+            target.messaging = new PipelineConfig.Messaging();
+            target.messaging.adminUrl = "http://rabbit.example:15672";
+            var json = Model.JSON.getNodeFactory();
+            target.messaging.setLegacyBrokerOption("rabbitExchange", json.textNode(exchange));
+            target.messaging.setLegacyBrokerOption("rabbitReceiptStream", json.booleanNode(true));
+            pipeline.targets.add(target);
+        }
+        assertDoesNotThrow(pipeline::validate);
+        var last = pipeline.targets.getLast();
+        assertEquals("RABBITMQ:publication:sales.two", BrokerMessageBindings.namespaceClaim(last, pipeline.pipelineId));
+        last.messaging.setLegacyBrokerOption("rabbitExchange", Model.JSON.getNodeFactory().textNode("sales.one"));
+        assertEquals("TARGET_MAPPING_COLLISION",
+                assertThrows(IllegalArgumentException.class, pipeline::validate).getMessage());
+    }
+
     PipelineConfig config(){PipelineConfig c=new PipelineConfig();c.pipelineId="pipeline";c.source.username="reader";c.source.clusterId="source";c.databases=Arrays.asList("orders","inventory");PipelineConfig.Target t=new PipelineConfig.Target();t.id="pg";t.product=TargetProduct.PROVIDED_JDBC;t.url="jdbc:postgresql://target/db";t.username="writer";t.mappings.put("orders","orders");t.mappings.put("inventory","inventory");c.targets.add(t);return c;}
     @Test void sourceProtocolAndVersionHaveExplicitValidationWithoutChangingOldMySqlLineage() throws Exception {
         PipelineConfig config=config();

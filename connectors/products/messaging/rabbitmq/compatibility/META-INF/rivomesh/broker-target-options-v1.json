@@ -4,12 +4,14 @@
       "queueType": "quorum",
       "superStreamPartitions": 0,
       "rabbitReceiptStream": false,
+      "rabbitExchange": null,
       "rabbitOfflineOrigin": null,
       "rabbitOfflineOwnerNode": null
     },
     "omitDefaults": [
       "superStreamPartitions",
       "rabbitReceiptStream",
+      "rabbitExchange",
       "rabbitOfflineOwnerNode"
     ],
     "nullableArrays": []

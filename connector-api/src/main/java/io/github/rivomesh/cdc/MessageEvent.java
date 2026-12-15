@@ -14,6 +14,27 @@ public final class MessageEvent {
         return "tx:" + transactionId + ":" + namespace + ":" + kind;
     }
 
+    /** A negative partition broadcasts schema and, in key mode, transaction and snapshot boundaries. */
+    public static int publicationPartition(byte[] body, int partitions, boolean routeByKey) throws java.io.IOException {
+        var event = Codec.JSON.readTree(body);
+        String kind = event.path("kind").asText();
+        String field = routeByKey ? switch (kind) {
+            case "SCHEMA", "BEGIN", "COMMIT", "SNAPSHOT_BEGIN", "SNAPSHOT_END" -> null;
+            case "ROW", "SNAPSHOT_ROW" -> event.hasNonNull("afterKey") ? "afterKey" : "beforeKey";
+            default -> throw new IllegalStateException("MESSAGE_PARTITION_ROUTING_KIND_UNSUPPORTED");
+        } : switch (kind) {
+            case "SCHEMA" -> null;
+            case "BEGIN", "ROW", "COMMIT" -> "transactionId";
+            case "SNAPSHOT_BEGIN", "SNAPSHOT_ROW", "SNAPSHOT_END" -> "snapshotId";
+            default -> throw new IllegalStateException("MESSAGE_PARTITION_ROUTING_KIND_UNSUPPORTED");
+        };
+        if (field == null) return -1;
+        String key = event.path(field).asText("");
+        if (key.isBlank()) throw new IllegalStateException("MESSAGE_PARTITION_ROUTING_KEY_REQUIRED");
+        long hash = Long.parseLong(Codec.sha256(key).substring(0, 8), 16);
+        return (int) (hash % partitions);
+    }
+
     public static final String DESTINATION_GAP_OBSERVED = "RIVOMESH_DESTINATION_GAP_OBSERVED_V1";
     public static final String DESTINATION_TRANSACTION_SKIPPED = "RIVOMESH_DESTINATION_TRANSACTION_SKIPPED_V1";
 

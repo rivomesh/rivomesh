@@ -1,0 +1,96 @@
+{
+  "specId": "RM-SDD-016",
+  "version": "1.0",
+  "requirements": [
+    {
+      "id": "MC-01",
+      "priority": "P0",
+      "status": "DONE",
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "下游消费自治",
+        "en": "Downstream-owned consumption"
+      },
+      "acceptance": {
+        "zh-CN": "同一目标可供独立业务各收一份，同一消费组、订阅或队列内可按 Broker 语义分工。任务仍可投递到多个目标。",
+        "en": "Independent applications can each consume a publication from one destination and share work within a group, subscription or queue according to broker semantics. A task can still publish to multiple destinations."
+      }
+    },
+    {
+      "id": "MC-02",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "RabbitMQ 原生命名交换机",
+        "en": "RabbitMQ named exchange"
+      },
+      "acceptance": {
+        "zh-CN": "预建交换机按原生绑定向两个持久业务队列投递。同队列内多个实例分工，业务 ACK 后仍可复核独立回执，完全无路由时保留断点，同名交换机更换归属后暂停。",
+        "en": "A precreated exchange routes to two durable business queues via native bindings. Workers share queue deliveries and recovery verifies an independent receipt after business ACKs. An unroutable publication leaves the checkpoint intact and a same-name exchange with a different owner pauses the target."
+      },
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md"
+    },
+    {
+      "id": "MC-03",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "Classic Virtual Topic",
+        "en": "Classic Virtual Topic"
+      },
+      "acceptance": {
+        "zh-CN": "一个 Virtual Topic 发布到多个持久业务队列，正常消费不需要 RivoMesh selector。业务发布和私有回执使用同一 Broker 事务。",
+        "en": "One Virtual Topic publishes to multiple durable business queues that consume without a RivoMesh selector. Business publication and its private receipt share a broker transaction."
+      },
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md"
+    },
+    {
+      "id": "MC-04",
+      "priority": "P1",
+      "status": "DONE",
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "Artemis 和 IBM MQ 发布订阅",
+        "en": "Artemis and IBM MQ publish/subscribe"
+      },
+      "acceptance": {
+        "zh-CN": "验证持久订阅队列和消费者接管，正常业务 ACK 不影响独立回执和归属凭证。",
+        "en": "Verify durable subscription queues and consumer takeover while business ACKs leave independent publication receipts and ownership evidence intact."
+      }
+    },
+    {
+      "id": "MC-05",
+      "priority": "P1",
+      "status": "DONE",
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "多分区、多队列和顺序",
+        "en": "Partitioning and ordering"
+      },
+      "acceptance": {
+        "zh-CN": "Kafka、RocketMQ 和 Pulsar 原生多分区或多队列保留每个受影响物理位置的回执，验证重投、事务或业务键路由及布局切换。",
+        "en": "Kafka, RocketMQ and Pulsar preserve receipts for affected native partitions or queues. Verify replay, transaction or business key routing, and topology cutover."
+      }
+    },
+    {
+      "id": "MC-06",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "保留策略与离线投递",
+        "en": "Retention and offline delivery"
+      },
+      "acceptance": {
+        "zh-CN": "验收 JetStream 和 Redis Streams 独立组及组内分工，区分 EMQX 在线接收与可恢复离线投递。",
+        "en": "Verify independent groups and worker sharing with JetStream and Redis Streams. Distinguish online EMQX acceptance from recoverable offline delivery."
+      },
+      "verification": "docs/sdd/016-downstream-message-consumption/acceptance.md"
+    }
+  ]
+}

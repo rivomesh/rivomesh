@@ -1,0 +1,6 @@
+{
+  "messaging": {
+    "defaults": {"artemisMulticastAddress": null},
+    "omitDefaults": ["artemisMulticastAddress"]
+  }
+}

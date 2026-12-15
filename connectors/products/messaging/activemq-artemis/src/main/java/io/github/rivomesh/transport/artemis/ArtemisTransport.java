@@ -14,7 +14,7 @@ import java.util.*;
 /** Java-8 Core protocol boundary. Management uses a temporary, non-durable reply channel. */
 public final class ArtemisTransport implements AutoCloseable {
     public static final class Settings {
-        public String url,username,password,queuePrefix,brokerName;
+        public String url,username,password,queuePrefix,brokerName,multicastAddress;
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,maxMessageBytes=1024*1024;
     }
     public static final class Publication {public String id,channel,key;public byte[] body;public Map<String,String> headers=new LinkedHashMap<>();}
@@ -38,7 +38,7 @@ public final class ArtemisTransport implements AutoCloseable {
     }
     private long record(String eventId,String digest,long requiredId)throws Exception{
         String filter="rivomesh_event_id = '"+eventId.replace("'","''")+"' AND rivomesh_publication_digest = '"+digest+"'";
-        try(ClientConsumer browser=data.createConsumer(queue,filter,true)){long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(settings.requestTimeoutMillis);do{long remaining=java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime());if(remaining<=0)break;ClientMessage message=browser.receive(Math.max(1,remaining));if(message==null)break;if(requiredId>0&&message.getMessageID()!=requiredId)continue;byte[] body=new byte[message.getBodyBuffer().readableBytes()];message.getBodyBuffer().readBytes(body);if(!eventId.equals(message.getStringProperty("rivomesh_event_id"))||!digest.equals(contentHash(eventId,body)))throw reject("ARTEMIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");if(message.getMessageID()<=0)throw reject("ARTEMIS_NATIVE_MESSAGE_ID_REQUIRED");return message.getMessageID();}while(System.nanoTime()<deadline);}
+        try(ClientConsumer browser=data.createConsumer(queue,filter,true)){long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(settings.requestTimeoutMillis);do{long remaining=java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime());if(remaining<=0)break;ClientMessage message=browser.receive(Math.max(1,remaining));if(message==null)break;if(requiredId>0&&message.getMessageID()!=requiredId)continue;byte[] body=new byte[message.getBodyBuffer().readableBytes()];message.getBodyBuffer().readBytes(body);if(!eventId.equals(message.getStringProperty("rivomesh_event_id"))||!digest.equals(settings.multicastAddress == null ? contentHash(eventId,body) : new String(body,StandardCharsets.UTF_8)))throw reject("ARTEMIS_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED");if(message.getMessageID()<=0)throw reject("ARTEMIS_NATIVE_MESSAGE_ID_REQUIRED");return message.getMessageID();}while(System.nanoTime()<deadline);}
         throw reject("ARTEMIS_CONFIRMED_HISTORY_MISSING_REBUILD_REQUIRED");
     }
     private void verifyProgress()throws Exception{if(confirmedHash!=null)record(confirmedEventId,confirmedHash,confirmedMessageId);}
@@ -48,7 +48,10 @@ public final class ArtemisTransport implements AutoCloseable {
         this(settings,binding,true);
     }
     private ArtemisTransport(Settings settings,String binding,boolean autoCommitAcknowledgements)throws Exception{
-        this.settings=settings;this.binding=binding;queue=binding==null?null:physicalQueue(settings.queuePrefix,binding);
+        this.settings = settings;
+        this.binding = binding;
+        queue = binding == null ? null : physicalQueue(settings.queuePrefix, binding)
+                + (settings.multicastAddress == null ? "" : ".receipts");
         URI uri=URI.create(settings.url);if(!Arrays.asList("artemis","artemiss").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||uri.getPath()!=null&&!uri.getPath().isEmpty()||settings.username==null||settings.username.isEmpty()||settings.password==null||settings.connectTimeoutMillis<100||settings.connectTimeoutMillis>120000||settings.requestTimeoutMillis<100||settings.requestTimeoutMillis>120000||settings.maxMessageBytes<1024||settings.maxMessageBytes>16*1024*1024)throw new IllegalArgumentException("ARTEMIS_CONFIG_INVALID");
         Map<String,Object> parameters=new HashMap<>();parameters.put("host",uri.getHost());parameters.put("port",uri.getPort()<0?61616:uri.getPort());parameters.put(TransportConstants.NETTY_CONNECT_TIMEOUT,settings.connectTimeoutMillis);parameters.put("useEpoll",false);parameters.put("useKQueue",false);parameters.put("nioRemotingThreads",1);if(uri.getScheme().equals("artemiss")){parameters.put("sslEnabled",true);parameters.put("verifyHost",true);parameters.put("trustAll",false);parameters.put("useDefaultSslContext",true);parameters.put("sslProvider","JDK");}
         locator=ActiveMQClient.createServerLocatorWithoutHA(new TransportConfiguration(NettyConnectorFactory.class.getName(),parameters));locator.setUseGlobalPools(false).setThreadPoolMaxSize(2).setScheduledThreadPoolMaxSize(1).setUseTopologyForLoadBalancing(false).setReconnectAttempts(0).setInitialConnectAttempts(1).setCallTimeout(settings.requestTimeoutMillis).setCallFailoverTimeout(settings.requestTimeoutMillis).setBlockOnDurableSend(true).setBlockOnNonDurableSend(true).setBlockOnAcknowledge(true).setConsumerWindowSize(0).setMinLargeMessageSize(settings.maxMessageBytes+8192);
@@ -67,25 +70,65 @@ public final class ArtemisTransport implements AutoCloseable {
         JsonObject policy=object(String.valueOf(operation("broker","getAddressSettingsAsJSON",address)));
         for(String key:Arrays.asList("autoCreateQueues","autoCreateAddresses","autoDeleteQueues","autoDeleteCreatedQueues","autoDeleteAddresses"))if(policy.getBoolean(key,true))throw reject("ARTEMIS_AUTOMATIC_RESOURCE_CHANGES_MUST_BE_DISABLED");
         boolean noExpiry=policy.getBoolean("noExpiry",false);if(!noExpiry)for(String key:Arrays.asList("expiryDelay","minExpiryDelay","maxExpiryDelay"))if(!policy.containsKey(key)||policy.getJsonNumber(key).longValue()!=-1)throw reject("ARTEMIS_EXPIRY_MUST_BE_DISABLED");
-        String full=policy.getString("addressFullMessagePolicy",policy.getString("addressFullPolicy",""));if(!Arrays.asList("PAGE","BLOCK","FAIL").contains(full))throw reject("ARTEMIS_DISCARD_POLICY_REJECTED");
+        checkOverflowPolicy(policy);
         if(!policy.containsKey("maxDeliveryAttempts")||policy.getInt("maxDeliveryAttempts")!=-1)throw reject("ARTEMIS_DELIVERY_DISCARD_MUST_BE_DISABLED");
-        if(policy.containsKey("pageFullMessagePolicy")&&!policy.isNull("pageFullMessagePolicy")&&"DROP".equals(policy.getString("pageFullMessagePolicy")))throw reject("ARTEMIS_DISCARD_POLICY_REJECTED");
         return node;
+    }
+
+    private static void checkOverflowPolicy(JsonObject policy) throws Exception {
+        String full = policy.getString("addressFullMessagePolicy", policy.getString("addressFullPolicy", ""));
+        String pageFull = policy.containsKey("pageFullMessagePolicy") && !policy.isNull("pageFullMessagePolicy")
+                ? policy.getString("pageFullMessagePolicy") : "";
+        if (!Set.of("PAGE", "BLOCK", "FAIL").contains(full) || "DROP".equals(pageFull))
+            throw reject("ARTEMIS_DISCARD_POLICY_REJECTED");
     }
     public static void check(Settings settings)throws Exception{try(ArtemisTransport transport=new ArtemisTransport(settings,null)){try{transport.capabilities(settings.queuePrefix+"._capability_check");}catch(Exception failure){throw classify(failure);}}}
     private ClientSession.QueueQuery queue()throws Exception{return data.queueQuery(new SimpleString(queue));}
     private void shape(ClientSession.QueueQuery result)throws Exception{
         if(!result.isExists())throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");if(!result.isDurable()||result.isTemporary()||!Boolean.TRUE.equals(result.isNonDestructive())||result.isPurgeOnNoConsumers()||!Boolean.FALSE.equals(result.isLastValue())||!Boolean.FALSE.equals(result.isAutoDelete())||!Long.valueOf(-1).equals(result.getRingSize())||result.getFilterString()!=null||result.getRoutingType()!=RoutingType.ANYCAST||!queue.equals(result.getAddress().toString()))throw reject("ARTEMIS_QUEUE_CONFIGURATION_REQUIRES_PLAN");
         List<SimpleString> bindings=data.addressQuery(new SimpleString(queue)).getQueueNames();if(bindings.size()!=1||!bindings.contains(new SimpleString(queue)))throw reject("ARTEMIS_ADDRESS_BINDING_REQUIRES_PLAN");
+        if (settings.multicastAddress != null && result.getConsumerCount() != 0)
+            throw reject("ARTEMIS_RECEIPT_CONSUMER_FORBIDDEN");
     }
+    /** Address identity is independent of the subscriber queues and their acknowledgement state. */
+    private String resourceIdentity(String node) throws Exception {
+        String receiptIdentity = "ARTEMIS_NODE_QUEUE_V1:" + node + ":" + attribute("queue." + queue, "ID");
+        if (settings.multicastAddress == null) return receiptIdentity;
+        String resource = "address." + settings.multicastAddress;
+        String id = String.valueOf(attribute(resource, "Id"));
+        if (!id.matches("[1-9][0-9]{0,18}")
+                || !settings.multicastAddress.equals(attribute(resource, "address"))
+                || !"[\"MULTICAST\"]".equals(attribute(resource, "routingTypesAsJSON")))
+            throw reject("ARTEMIS_MULTICAST_ADDRESS_REQUIRES_PLAN");
+        return receiptIdentity + ":MULTICAST:" + settings.multicastAddress + ":" + id;
+    }
+
+    private void requireBusinessQueue() throws Exception {
+        if (settings.multicastAddress == null) return;
+        var address = data.addressQuery(new SimpleString(settings.multicastAddress));
+        if (!address.isExists()) throw reject("ARTEMIS_MULTICAST_ADDRESS_REQUIRES_PLAN");
+        checkOverflowPolicy(object(String.valueOf(operation("broker", "getAddressSettingsAsJSON", settings.multicastAddress))));
+        for (SimpleString name : address.getQueueNames()) {
+            var business = data.queueQuery(name);
+            if (business.isExists() && business.isDurable() && !business.isTemporary()
+                    && business.getRoutingType() == RoutingType.MULTICAST && !business.isPurgeOnNoConsumers())
+                return;
+        }
+        throw reject("ARTEMIS_MULTICAST_NO_BUSINESS_QUEUE");
+    }
+
+    private String manifest() {
+        return settings.multicastAddress == null ? binding : binding + "\nMULTICAST\n" + settings.multicastAddress;
+    }
+
     private void ownership()throws Exception{
-        try(ClientConsumer browser=data.createConsumer(queue,true)){ClientMessage marker=browser.receive(settings.requestTimeoutMillis);if(marker==null)throw reject("ARTEMIS_PUBLICATION_MANIFEST_MISSING");byte[] body=new byte[marker.getBodyBuffer().readableBytes()];marker.getBodyBuffer().readBytes(body);if(!binding.equals(marker.getStringProperty("rivomesh_publication_manifest"))||!Arrays.equals(body,binding.getBytes(StandardCharsets.UTF_8)))throw reject("DESTINATION_ALREADY_OWNED");}
+        try(ClientConsumer browser=data.createConsumer(queue,true)){ClientMessage marker=browser.receive(settings.requestTimeoutMillis);if(marker==null)throw reject("ARTEMIS_PUBLICATION_MANIFEST_MISSING");byte[] body=new byte[marker.getBodyBuffer().readableBytes()];marker.getBodyBuffer().readBytes(body);if(!manifest().equals(marker.getStringProperty("rivomesh_publication_manifest"))||!Arrays.equals(body,manifest().getBytes(StandardCharsets.UTF_8)))throw reject("DESTINATION_ALREADY_OWNED");}
     }
     public void prepare(boolean allowCreate)throws Exception{
         if(verified)return;if(queue==null)throw new IllegalStateException("PUBLICATION_BINDING_REQUIRED");
-        try{String node=capabilities(queue);ClientSession.QueueQuery result=queue();boolean created=!result.isExists();if(created){if(!allowCreate||confirmedHash!=null)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");QueueConfiguration configuration=new QueueConfiguration(queue).setAddress(queue).setRoutingType(RoutingType.ANYCAST).setDurable(true).setTemporary(false).setNonDestructive(true).setAutoDelete(false).setPurgeOnNoConsumers(false).setRingSize(-1L).setAutoCreateAddress(true);try{operation("broker","createQueue",configuration.toJSON());}catch(Exception raced){if(!queue().isExists())throw raced;}result=queue();}shape(result);producer=data.createProducer(queue);
-            if(result.getMessageCount()==0){if(!allowCreate||confirmedHash!=null)throw reject("ARTEMIS_PUBLICATION_MANIFEST_MISSING");ClientMessage marker=data.createMessage(Message.BYTES_TYPE,true,0,System.currentTimeMillis(),(byte)4);marker.putStringProperty("rivomesh_publication_manifest",binding);marker.getBodyBuffer().writeBytes(binding.getBytes(StandardCharsets.UTF_8));producer.send(marker);data.commit();}
-            ownership();verifyProgress();identity="ARTEMIS_NODE_QUEUE_V1:"+node+":"+attribute("queue."+queue,"ID");verified=true;
+        try{requireBusinessQueue();String node=capabilities(queue);ClientSession.QueueQuery result=queue();boolean created=!result.isExists();if(created){if(!allowCreate||confirmedHash!=null)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");QueueConfiguration configuration=new QueueConfiguration(queue).setAddress(queue).setRoutingType(RoutingType.ANYCAST).setDurable(true).setTemporary(false).setNonDestructive(true).setAutoDelete(false).setPurgeOnNoConsumers(false).setRingSize(-1L).setAutoCreateAddress(true);try{operation("broker","createQueue",configuration.toJSON());}catch(Exception raced){if(!queue().isExists())throw raced;}result=queue();}shape(result);producer=data.createProducer(settings.multicastAddress == null ? queue : settings.multicastAddress);
+            if(result.getMessageCount()==0){if(!allowCreate||confirmedHash!=null)throw reject("ARTEMIS_PUBLICATION_MANIFEST_MISSING");ClientMessage marker=data.createMessage(Message.BYTES_TYPE,true,0,System.currentTimeMillis(),(byte)4);marker.putStringProperty("rivomesh_publication_manifest",manifest());marker.getBodyBuffer().writeBytes(manifest().getBytes(StandardCharsets.UTF_8));producer.send(queue,marker);data.commit();}
+            ownership();verifyProgress();identity=resourceIdentity(node);verified=true;
         }catch(Exception failure){throw classify(failure);}
     }
     /** Browse the saved message and verify that the queue retained its physical identity. */
@@ -95,11 +138,11 @@ public final class ArtemisTransport implements AutoCloseable {
         try {
             String node=capabilities(queue);
             shape(queue());
-            String physical="ARTEMIS_NODE_QUEUE_V1:"+node+":"+attribute("queue."+queue,"ID");
+            String physical=resourceIdentity(node);
             ownership();
             verifyProgress();
             shape(queue());
-            if(!physical.equals("ARTEMIS_NODE_QUEUE_V1:"+attribute("broker","nodeID")+":"+attribute("queue."+queue,"ID")))
+            if(!physical.equals(resourceIdentity(String.valueOf(attribute("broker","nodeID")))))
                 throw reject("ARTEMIS_RESOURCE_ID_CHANGED");
             return physical;
         } catch(Exception failure) {
@@ -186,12 +229,70 @@ public final class ArtemisTransport implements AutoCloseable {
         public byte[] body() { return body.clone(); }
     }
 
-    public void publish(List<Publication> messages)throws Exception{
-        if(!verified||producer==null)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
-        try{String node=capabilities(queue);shape(queue());String current="ARTEMIS_NODE_QUEUE_V1:"+node+":"+attribute("queue."+queue,"ID");if(!identity.equals(current))throw reject("ARTEMIS_RESOURCE_ID_CHANGED");ownership();verifyProgress();
-            for(Publication publication:messages){if(publication.body==null||publication.body.length>settings.maxMessageBytes)throw reject("MESSAGE_TOO_LARGE");ClientMessage message=data.createMessage(Message.BYTES_TYPE,true,0,System.currentTimeMillis(),(byte)4);if(publication.id==null||publication.id.isEmpty()||publication.id.length()>512)throw reject("ARTEMIS_EVENT_ID_INVALID");for(Map.Entry<String,String> header:publication.headers.entrySet())message.putStringProperty(header.getKey(),header.getValue());message.putStringProperty("rivomesh_event_id",publication.id);message.putStringProperty("rivomesh_publication_digest",contentHash(publication.id,publication.body));message.putStringProperty("rivomesh_channel",publication.channel);if(publication.key!=null)message.putStringProperty("rivomesh_key",publication.key);message.getBodyBuffer().writeBytes(publication.body);producer.send(message);}data.commit();shape(queue());if(!identity.equals("ARTEMIS_NODE_QUEUE_V1:"+attribute("broker","nodeID")+":"+attribute("queue."+queue,"ID")))throw reject("ARTEMIS_RESOURCE_ID_CHANGED");ownership();if(!messages.isEmpty()){Publication last=messages.get(messages.size()-1);String digest=contentHash(last.id,last.body);long nativeId=record(last.id,digest,-1);confirmedMessageId=nativeId;confirmedEventId=last.id;confirmedHash=digest;}
-        }catch(Exception failure){try{data.rollback();}catch(Exception ignored){}throw classify(failure);}
+    public void publish(List<Publication> messages) throws Exception {
+        if (!verified || producer == null) throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
+        try {
+            String node = capabilities(queue);
+            shape(queue());
+            if (!identity.equals(resourceIdentity(node))) throw reject("ARTEMIS_RESOURCE_ID_CHANGED");
+            ownership();
+            verifyProgress();
+            requireBusinessQueue();
+
+            long unrouted = unroutedCount();
+            String digest = null;
+            for (Publication publication : messages) {
+                if (publication.body == null || publication.body.length > settings.maxMessageBytes) throw reject("MESSAGE_TOO_LARGE");
+                if (publication.id == null || publication.id.isEmpty() || publication.id.length() > 512)
+                    throw reject("ARTEMIS_EVENT_ID_INVALID");
+                digest = contentHash(publication.id, publication.body);
+                ClientMessage message = data.createMessage(Message.BYTES_TYPE, true, 0, System.currentTimeMillis(), (byte) 4);
+                for (Map.Entry<String, String> header : publication.headers.entrySet())
+                    message.putStringProperty(header.getKey(), header.getValue());
+                writeRecord(message, publication.id, digest, publication.body);
+                message.putStringProperty("rivomesh_channel", publication.channel);
+                if (publication.key != null) message.putStringProperty("rivomesh_key", publication.key);
+                producer.send(message);
+            }
+            if (settings.multicastAddress != null && !messages.isEmpty()) {
+                Publication last = messages.get(messages.size() - 1);
+                // The private queue retains only the confirmation digest, within the same Core transaction.
+                ClientMessage receipt = data.createMessage(Message.BYTES_TYPE, true, 0, System.currentTimeMillis(), (byte) 4);
+                writeRecord(receipt, last.id, digest, digest.getBytes(StandardCharsets.UTF_8));
+                producer.send(queue, receipt);
+            }
+            data.commit();
+
+            shape(queue());
+            if (!identity.equals(resourceIdentity(String.valueOf(attribute("broker", "nodeID")))))
+                throw reject("ARTEMIS_RESOURCE_ID_CHANGED");
+            if (unrouted != unroutedCount()) throw reject("ARTEMIS_MULTICAST_NO_BUSINESS_QUEUE");
+            ownership();
+            if (!messages.isEmpty()) {
+                Publication last = messages.get(messages.size() - 1);
+                confirmedMessageId = record(last.id, digest, -1);
+                confirmedEventId = last.id;
+                confirmedHash = digest;
+            }
+        } catch (Exception failure) {
+            try { data.rollback(); } catch (Exception ignored) {}
+            throw classify(failure);
+        }
     }
+
+    private long unroutedCount() throws Exception {
+        if (settings.multicastAddress == null) return 0;
+        Object count = attribute("address." + settings.multicastAddress, "unRoutedMessageCount");
+        if (!(count instanceof Number)) throw reject("ARTEMIS_MULTICAST_ADDRESS_REQUIRES_PLAN");
+        return ((Number) count).longValue();
+    }
+
+    private static void writeRecord(ClientMessage message, String event, String digest, byte[] body) {
+        message.putStringProperty("rivomesh_event_id", event);
+        message.putStringProperty("rivomesh_publication_digest", digest);
+        message.getBodyBuffer().writeBytes(body);
+    }
+
     private static Exception classify(Exception failure){if(failure instanceof Failure)return failure;if(failure instanceof ActiveMQException){String type=((ActiveMQException)failure).getType().name();boolean retry=Arrays.asList("CONNECTION_TIMEDOUT","NOT_CONNECTED","DISCONNECTED","OBJECT_CLOSED","UNBLOCKED","CONNECTION_DESTROYED","IO_ERROR","PACKET_RESPONSE_TIMEOUT","ADDRESS_FULL","SESSION_CREATION_REJECTED").contains(type);return new Failure("ARTEMIS_"+type,retry,failure);}return failure;}
     @Override public void close(){if(producer!=null)try{producer.close();}catch(Exception ignored){}try{data.close();}catch(Exception ignored){}try{requestor.close();}catch(Exception ignored){}try{management.close();}catch(Exception ignored){}factory.close();locator.close();}
 }

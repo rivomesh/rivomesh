@@ -19,6 +19,9 @@ public final class ClassicTargetProvider implements ConnectorProvider {
         validateConnection(settings.endpoint(), settings.username(), settings.credential());
         String prefix = settings.options().get("queuePrefix");
         String broker = settings.options().get("brokerName");
+        String topic = settings.options().get("virtualTopic");
+        if (topic != null && !topic.matches("VirtualTopic\\.[A-Za-z0-9][A-Za-z0-9._-]{0,179}"))
+            throw new IllegalArgumentException("CLASSIC_VIRTUAL_TOPIC_CONFIG_INVALID");
         if (prefix == null || !prefix.matches("[A-Za-z][A-Za-z0-9_-]{0,47}") || broker == null
                 || !broker.matches("[A-Za-z0-9_-]{1,128}") || !"1".equals(settings.options().getOrDefault("replicas", "1")) || !settings.fallbackEndpoints().isEmpty()
                 || settings.token() != null && !settings.token().isEmpty())
@@ -33,7 +36,9 @@ public final class ClassicTargetProvider implements ConnectorProvider {
     }
 
     @Override public String destinationKey(Settings settings) {
-        return settings.endpoint() + "\0" + settings.options().get("queuePrefix");
+        String topic = settings.options().get("virtualTopic");
+        return topic == null ? settings.endpoint() + "\0" + settings.options().get("queuePrefix")
+                : settings.endpoint() + "\0topic\0" + topic;
     }
 
     @Override public String physicalDestination(String configuredName, String binding) {
@@ -64,6 +69,7 @@ public final class ClassicTargetProvider implements ConnectorProvider {
         profile.username = settings.username();
         profile.password = settings.credential();
         profile.queuePrefix = settings.options().get("queuePrefix");
+        profile.virtualTopic = settings.options().get("virtualTopic");
         profile.maxMessageBytes = Integer.parseInt(settings.options().getOrDefault("maxMessageBytes", "1048576"));
         profile.connectTimeoutMillis = settings.connectTimeoutMillis();
         profile.requestTimeoutMillis = settings.requestTimeoutMillis();

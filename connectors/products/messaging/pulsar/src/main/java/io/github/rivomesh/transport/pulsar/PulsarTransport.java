@@ -12,16 +12,36 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /** Java-only boundary; SDK logging, crypto, protobuf and Jackson annotations are shaded privately. */
 public final class PulsarTransport implements AutoCloseable {
     public static final String OWNER="rivomesh.owner",PROVISION="rivomesh.provision";
     public static final String OFFLINE_INSTANCE="rivomesh.offline.instance";
+    private static final String PARTITION_INSTANCE = "rivomesh.partition.instance";
+    private static final String PARTITION_OWNER = "rivomesh.partition.owner";
     public static final class Settings {
         public String serviceUrl,adminUrl,cluster,topic,token,tlsTrustCertsFilePath,listenerName;
         public int connectTimeoutMillis=5000,requestTimeoutMillis=10000,replicas=1;
         public boolean dedicatedTopic;
+        public int partitions;
+
+        public static boolean configuredTopic(String topic){
+            return topic!=null&&topic.matches("persistent://[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                    &&!topic.contains("-partition-");
+        }
+        public static String dedicatedTopic(String configuredTopic,String binding){
+            if(!configuredTopic(configuredTopic)||binding==null||!binding.matches("rivomesh:[a-f0-9]{64}"))
+                throw new IllegalArgumentException("PULSAR_DEDICATED_TOPIC_INVALID");
+            int local=configuredTopic.lastIndexOf('/');
+            return configuredTopic.substring(0,local+1)+"_rm_subscription_"+binding.substring("rivomesh:".length());
+        }
+        public static boolean validPartitionCount(int count) {
+            return count == 0 || count >= 2 && count <= PulsarPartitionCut.MAX_PARTITIONS;
+        }
+
         public static boolean validListenerName(String name) {
             return name != null && name.length() <= 128 && (name.matches("[A-Za-z0-9][A-Za-z0-9._-]*")
                     || name.matches("custom:[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9-]*"));
@@ -30,6 +50,7 @@ public final class PulsarTransport implements AutoCloseable {
     public static final class Publication {
         public String id,channel,key;
         public byte[] body;
+        public int partition;
         public Map<String,String> headers=new LinkedHashMap<>();
     }
     public static final class Failure extends Exception {
@@ -41,6 +62,9 @@ public final class PulsarTransport implements AutoCloseable {
     private final PulsarAdmin admin;
     private final PulsarClient client;
     private Producer<byte[]> producer;
+    private final Map<Integer, Producer<byte[]>> partitionProducers = new HashMap<>();
+    private PulsarPartitionCut.Cut partitionCut;
+    private String partitionInstance;
     private boolean verified;
     private String confirmed;
     private String offlineInstance;
@@ -48,7 +72,7 @@ public final class PulsarTransport implements AutoCloseable {
         this.settings=settings;
         this.binding=binding;
         validate(settings);
-        topic=settings.dedicatedTopic&&binding!=null?dedicatedTopic(settings.topic,binding):settings.topic;
+        topic=settings.dedicatedTopic&&binding!=null?Settings.dedicatedTopic(settings.topic,binding):settings.topic;
         String[] parts=topic.substring("persistent://".length()).split("/");
         namespace=parts[0]+"/"+parts[1];
         admin=admin(settings.adminUrl,settings);
@@ -78,7 +102,10 @@ public final class PulsarTransport implements AutoCloseable {
         }
     }
     static void validate(Settings s)throws Failure{
-        if(s==null||!configuredTopic(s.topic)||s.cluster==null||!s.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")||s.replicas<1||s.replicas>5||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000)throw new IllegalArgumentException("PULSAR_CONFIG_INVALID");
+        if(s==null||!Settings.configuredTopic(s.topic)||s.cluster==null||!s.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")||s.replicas<1||s.replicas>5||s.connectTimeoutMillis<100||s.connectTimeoutMillis>120000||s.requestTimeoutMillis<100||s.requestTimeoutMillis>120000)throw new IllegalArgumentException("PULSAR_CONFIG_INVALID");
+        if (!Settings.validPartitionCount(s.partitions)) throw new IllegalArgumentException("PULSAR_PARTITION_COUNT_INVALID");
+        if (s.partitions != 0 && s.dedicatedTopic)
+            throw new IllegalArgumentException("PULSAR_PARTITION_PROFILE_INCOMPATIBLE");
         if(s.listenerName!=null&&!validListenerName(s.listenerName))
             throw new IllegalArgumentException("PULSAR_LISTENER_NAME_INVALID");
         URI service=URI.create(s.serviceUrl),http=URI.create(s.adminUrl);if(!Arrays.asList("pulsar","pulsar+ssl").contains(service.getScheme())||!Arrays.asList("http","https").contains(http.getScheme())||service.getHost()==null||http.getHost()==null||service.getUserInfo()!=null||http.getUserInfo()!=null||service.getQuery()!=null||http.getQuery()!=null||service.getFragment()!=null||http.getFragment()!=null||service.getPath()!=null&&!service.getPath().isEmpty()||http.getPath()!=null&&!http.getPath().isEmpty()&&!http.getPath().equals("/")||service.getScheme().equals("pulsar+ssl")!=http.getScheme().equals("https"))throw new IllegalArgumentException("PULSAR_ENDPOINT_INVALID");
@@ -102,16 +129,6 @@ public final class PulsarTransport implements AutoCloseable {
     private static Failure reject(String code){return new Failure(code,false,null);}
     public static boolean validListenerName(String name){
         return Settings.validListenerName(name);
-    }
-    public static boolean configuredTopic(String topic){
-        return topic!=null&&topic.matches("persistent://[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9_-]{0,62}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                &&!topic.contains("-partition-");
-    }
-    public static String dedicatedTopic(String configuredTopic,String binding){
-        if(!configuredTopic(configuredTopic)||binding==null||!binding.matches("rivomesh:[a-f0-9]{64}"))
-            throw new IllegalArgumentException("PULSAR_DEDICATED_TOPIC_INVALID");
-        int local=configuredTopic.lastIndexOf('/');
-        return configuredTopic.substring(0,local+1)+"_rm_subscription_"+binding.substring("rivomesh:".length());
     }
     /** Read capabilities only; no producers, topics, subscriptions or policies are created. */
     public static void check(Settings settings)throws Exception{try(PulsarTransport transport=new PulsarTransport(settings,null)){transport.capabilities();}}
@@ -142,7 +159,14 @@ public final class PulsarTransport implements AutoCloseable {
         if(verified)return;if(binding==null)throw new IllegalStateException("PUBLICATION_BINDING_REQUIRED");
         boolean instanceRequired=offlineStart||settings.dedicatedTopic;
         try{
-            capabilities();Map<String,String> properties;
+            capabilities();
+            if (settings.partitions != 0) {
+                if (offlineStart) throw reject("PULSAR_PARTITION_PROFILE_INCOMPATIBLE");
+                preparePartitioned(allowCreate);
+                verified = true;
+                return;
+            }
+            Map<String,String> properties;
             try{properties=admin.topics().getProperties(topic);}
             catch(PulsarAdminException.NotFoundException absent){
                 if(!allowCreate||confirmed!=null)throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");Map<String,String> initial=new HashMap<>();initial.put(OWNER,binding);initial.put(PROVISION,"BUILDING_V1");
@@ -158,10 +182,7 @@ public final class PulsarTransport implements AutoCloseable {
             TopicPolicies policies=admin.topicPolicies();boolean building="BUILDING_V1".equals(properties.get(PROVISION));
             if(building){
                 if(!allowCreate||confirmed!=null)throw reject("PULSAR_PROVISIONING_INCOMPLETE");
-                policies.setRetention(topic,new RetentionPolicies(-1,-1));policies.setMessageTTL(topic,0);policies.setInactiveTopicPolicies(topic,new InactiveTopicPolicies(InactiveTopicDeleteMode.delete_when_no_subscriptions,0,false));
-                policies.setPersistence(topic,new PersistencePolicies(settings.replicas,settings.replicas,settings.replicas,0));
-                policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.destination_storage);
-                policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.message_age);
+                configurePolicies(policies);
             }else if(!"READY_V1".equals(properties.get(PROVISION)))throw reject("PULSAR_TOPIC_CONFIGURATION_REQUIRES_PLAN");
             try{verifyPolicies(policies);}catch(Failure policy){if(building)throw new Failure("PULSAR_POLICY_PROPAGATION_PENDING",true,policy);throw policy;}
             if(building){Map<String,String> complete=new HashMap<>(properties);complete.put(PROVISION,"READY_V1");admin.topics().updateProperties(topic,complete);}
@@ -169,13 +190,113 @@ public final class PulsarTransport implements AutoCloseable {
                     &&(!(admin.topics().getLastMessageId(topic) instanceof MessageIdAdv last)||last.getEntryId()!=-1))
                 throw reject("PULSAR_OFFLINE_START_REQUIRES_EMPTY_TOPIC");
             verifyConfirmedProgress();
-            var builder=client.newProducer(Schema.BYTES).topic(topic).enableBatching(false).enableChunking(false)
-                    .maxPendingMessages(100).blockIfQueueFull(false).sendTimeout(settings.requestTimeoutMillis,TimeUnit.MILLISECONDS);
-            if(settings.dedicatedTopic)builder.accessMode(ProducerAccessMode.Exclusive);
-            producer=builder.create();
+            producer = openProducer(topic, settings.dedicatedTopic);
             verified=true;
         }catch(Exception failure){throw classify(failure);}
     }
+    private void preparePartitioned(boolean allowCreate) throws Exception {
+        var topics = admin.topics();
+        Map<String, String> properties;
+        try {
+            properties = topics.getProperties(topic);
+        } catch (PulsarAdminException.NotFoundException missing) {
+            if (!allowCreate || partitionCut != null) throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");
+            try {
+                topics.createPartitionedTopic(topic, settings.partitions,
+                        Map.of(OWNER, binding, PROVISION, "BUILDING_V1", PARTITION_INSTANCE, UUID.randomUUID().toString()));
+            } catch (PulsarAdminException.ConflictException raced) {
+                // Verify the original ownership before using the competing create.
+            }
+            properties = topics.getProperties(topic);
+        }
+        requirePartitionRoot(properties);
+        String found = properties.get(PARTITION_INSTANCE);
+        if (partitionCut != null && !partitionCut.instance().equals(found)) throw partitionChanged();
+        partitionInstance = found;
+
+        boolean building = "BUILDING_V1".equals(properties.get(PROVISION));
+        if (building) {
+            if (!allowCreate || partitionCut != null) throw reject("PULSAR_PROVISIONING_INCOMPLETE");
+            topics.createMissedPartitions(topic);
+            configurePolicies(admin.topicPolicies());
+            for (int index = 0; index < settings.partitions; index++) {
+                String physical = physicalTopic(index);
+                if (!emptyPartition(physical)) throw reject("PULSAR_PARTITION_TOPIC_NONEMPTY");
+                Map<String, String> marker = Map.of(PARTITION_OWNER, partitionOwner(index));
+                topics.updateProperties(physical, marker);
+            }
+        }
+        try {
+            verifyPolicies(admin.topicPolicies());
+        } catch (Failure invalid) {
+            if (building) throw new Failure("PULSAR_POLICY_PROPAGATION_PENDING", true, invalid);
+            throw invalid;
+        }
+        if (building) topics.updateProperties(topic, Map.of(OWNER, binding, PROVISION, "READY_V1", PARTITION_INSTANCE, partitionInstance));
+        verifyPartitionResources();
+        if (partitionCut != null) readPartitionCut(partitionCut);
+    }
+
+    private void configurePolicies(TopicPolicies policies) throws Exception {
+        policies.setRetention(topic,new RetentionPolicies(-1,-1));policies.setMessageTTL(topic,0);policies.setInactiveTopicPolicies(topic,new InactiveTopicPolicies(InactiveTopicDeleteMode.delete_when_no_subscriptions,0,false));
+        policies.setPersistence(topic,new PersistencePolicies(settings.replicas,settings.replicas,settings.replicas,0));
+        policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.destination_storage);
+        policies.setBacklogQuota(topic,BacklogQuota.builder().limitSize(-1).limitTime(-1).retentionPolicy(BacklogQuota.RetentionPolicy.producer_exception).build(),BacklogQuota.BacklogQuotaType.message_age);
+    }
+
+    private Producer<byte[]> openProducer(String target, boolean exclusive) throws Exception {
+        var builder = client.newProducer(Schema.BYTES).topic(target).enableBatching(false).enableChunking(false)
+                .maxPendingMessages(100).blockIfQueueFull(false).sendTimeout(settings.requestTimeoutMillis, TimeUnit.MILLISECONDS);
+        if (exclusive) builder.accessMode(ProducerAccessMode.Exclusive);
+        return builder.create();
+    }
+
+    private boolean emptyPartition(String physical) throws Exception {
+        return admin.topics().getLastMessageId(physical) instanceof MessageIdAdv id && id.getEntryId() == -1;
+    }
+
+    private String physicalTopic(int partition) {
+        return topic + "-partition-" + partition;
+    }
+
+    private String partitionOwner(int partition) {
+        return partitionInstance + ":" + partition;
+    }
+
+    private void requirePartitionRoot(Map<String, String> properties) throws Exception {
+        String provision = properties.get(PROVISION);
+        if (!binding.equals(properties.get(OWNER))) {
+            if (partitionCut != null) throw partitionChanged();
+            throw reject(properties.containsKey(OWNER) ? "DESTINATION_ALREADY_OWNED" : "MESSAGE_DESTINATION_UNOWNED_REQUIRES_PLAN");
+        }
+        if (!("READY_V1".equals(provision) || "BUILDING_V1".equals(provision))
+                || !PulsarPartitionCut.validInstance(properties.get(PARTITION_INSTANCE))
+                || admin.topics().getPartitionedTopicMetadata(topic).partitions != settings.partitions) throw partitionChanged();
+    }
+
+    private void verifyPartitionResources() throws Exception {
+        var topics = admin.topics();
+        try {
+            Map<String, String> root = topics.getProperties(topic);
+            requirePartitionRoot(root);
+            if (!"READY_V1".equals(root.get(PROVISION)) || !partitionInstance.equals(root.get(PARTITION_INSTANCE)))
+                throw partitionChanged();
+            var properties = new ArrayList<CompletableFuture<Map<String, String>>>(settings.partitions);
+            for (int index = 0; index < settings.partitions; index++)
+                properties.add(topics.getPropertiesAsync(physicalTopic(index)));
+            for (int index = 0; index < settings.partitions; index++) {
+                if (!partitionOwner(index).equals(await(properties.get(index)).get(PARTITION_OWNER)))
+                    throw partitionChanged();
+            }
+        } catch (PulsarAdminException.NotFoundException missing) {
+            throw partitionChanged();
+        }
+    }
+
+    private static Failure partitionChanged() {
+        return reject("PULSAR_PARTITION_TOPIC_CHANGED");
+    }
+
     private void requireOfflineBroker()throws Exception{
         if(settings.replicas!=1||!offlineInstance.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                 ||admin.brokers().getActiveBrokers(settings.cluster).size()!=1
@@ -187,37 +308,132 @@ public final class PulsarTransport implements AutoCloseable {
         if(retention==null||retention.getRetentionTimeInMinutes()!=-1||retention.getRetentionSizeInMB()!=-1||ttl==null||ttl!=0||inactive==null||inactive.isDeleteWhileInactive()||persistence==null||persistence.getBookkeeperAckQuorum()<settings.replicas||persistence.getBookkeeperWriteQuorum()<persistence.getBookkeeperAckQuorum()||persistence.getBookkeeperEnsemble()<persistence.getBookkeeperWriteQuorum())throw reject("PULSAR_TOPIC_CONFIGURATION_REQUIRES_PLAN");
         Map<BacklogQuota.BacklogQuotaType,BacklogQuota> quotas=policies.getBacklogQuotaMap(topic,true);if(quotas==null||quotas.isEmpty())throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");for(BacklogQuota quota:quotas.values())if(quota.getPolicy()==BacklogQuota.RetentionPolicy.consumer_backlog_eviction)throw reject("PULSAR_BACKLOG_POLICY_REQUIRES_PLAN");
     }
-    public void publish(List<Publication> messages)throws Exception{
-        if(!verified||producer==null)throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
-        if(messages.isEmpty())return;
-        try{
-            if(offlineInstance!=null&&confirmed==null)verifyOriginalTopic();
+    public void publish(List<Publication> messages) throws Exception {
+        if (!verified) throw new IllegalStateException("PUBLICATION_NOT_PREPARED");
+        if (messages.isEmpty()) return;
+        try {
+            if (settings.partitions != 0) {
+                publishPartitioned(messages);
+                return;
+            }
+            if (offlineInstance != null && confirmed == null) verifyOriginalTopic();
             verifyConfirmedProgress();
-            String progress=null;
-            for(Publication message:messages){
-                Map<String,String> properties=new LinkedHashMap<>(message.headers);
-                properties.put("rivomesh_event_id",message.id);
-                properties.put("rivomesh_channel",message.channel);
-                TypedMessageBuilder<byte[]> builder=producer.newMessage().properties(properties).value(message.body);
-                if(message.key!=null)builder.key(message.key);
-                MessageId id=builder.send();
-                if(!(id instanceof MessageIdAdv nativeId)||!singleEntry(nativeId))
-                    throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
-                progress="PULSAR_V1:"+nativeId.getLedgerId()+":"+nativeId.getEntryId()+":"+hash(message.body);
+            String progress = null;
+            for (Publication message : messages) {
+                var nativeId = send(producer, message);
+                if (!singleEntry(nativeId)) throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
+                progress = "PULSAR_V1:" + nativeId.getLedgerId() + ":" + nativeId.getEntryId() + ":" + hash(message.body);
             }
-            if(progress!=null){
-                if(offlineInstance!=null)readRetained(parseProgress(progress));
-                confirmed=progress;
-            }
-        }catch(Exception failure){throw classify(failure);}
+            if (offlineInstance != null) readRetained(parseProgress(progress));
+            confirmed = progress;
+        } catch (Exception failure) {
+            throw classify(failure);
+        }
     }
+
+    private static MessageIdAdv send(Producer<byte[]> producer, Publication message) throws Exception {
+        Map<String, String> properties = new LinkedHashMap<>(message.headers);
+        properties.put("rivomesh_event_id", message.id);
+        properties.put("rivomesh_channel", message.channel);
+        var builder = producer.newMessage().properties(properties).value(message.body);
+        if (message.key != null) builder.key(message.key);
+        if (!(builder.send() instanceof MessageIdAdv nativeId))
+            throw reject("PULSAR_RECOVERY_PUBLICATION_UNCERTAIN");
+        return nativeId;
+    }
+
+    private void publishPartitioned(List<Publication> messages) throws Exception {
+        verifyPartitionResources();
+        if (partitionCut != null) readPartitionCut(partitionCut);
+        var next = partitionCut == null ? new PulsarPartitionCut.Entry[settings.partitions] : partitionCut.entries().clone();
+        for (Publication message : messages) {
+            if (message.partition == -1) {
+                for (int partition = 0; partition < settings.partitions; partition++)
+                    next[partition] = sendPartition(message, partition, next[partition]);
+            } else {
+                if (message.partition < 0 || message.partition >= settings.partitions)
+                    throw reject("PULSAR_PARTITION_ROUTE_INVALID");
+                next[message.partition] = sendPartition(message, message.partition, next[message.partition]);
+            }
+        }
+        verifyPartitionResources();
+        partitionCut = new PulsarPartitionCut.Cut(partitionInstance, next);
+    }
+
+    private PulsarPartitionCut.Entry sendPartition(Publication message, int partition,
+                                                  PulsarPartitionCut.Entry previous) throws Exception {
+        var active = partitionProducers.get(partition);
+        if (active == null) {
+            active = openProducer(physicalTopic(partition), true);
+            partitionProducers.put(partition, active);
+        }
+        var position = send(active, message);
+        long ledger = position.getLedgerId(), entry = position.getEntryId();
+        if (!entryBelongsTo(position, partition)
+                || previous != null && (ledger < previous.ledger() || ledger == previous.ledger() && entry <= previous.entry()))
+            throw reject("PULSAR_PARTITION_RECEIPT_CHANGED");
+        return new PulsarPartitionCut.Entry(ledger, entry, hash(message.body));
+    }
+
+    private static boolean entryBelongsTo(MessageIdAdv position, int partition) {
+        return position.getLedgerId() >= 0 && position.getEntryId() >= 0 && position.getBatchIndex() == -1
+                && (position.getPartitionIndex() == partition || position.getPartitionIndex() == -1);
+    }
+
+    private List<Message<byte[]>> readPartitionCut(PulsarPartitionCut.Cut cut) throws Exception {
+        var messages = new ArrayList<Message<byte[]>>();
+        var reads = new TreeMap<Integer, CompletableFuture<Message<byte[]>>>();
+        var topics = admin.topics();
+        for (int partition = 0; partition < cut.entries().length; partition++) {
+            var receipt = cut.entries()[partition];
+            if (receipt != null)
+                reads.put(partition, topics.getMessageByIdAsync(physicalTopic(partition), receipt.ledger(), receipt.entry()));
+        }
+        for (var read : reads.entrySet()) {
+            int partition = read.getKey();
+            var receipt = cut.entries()[partition];
+            try {
+                var record = await(read.getValue());
+                if (record == null || !(record.getMessageId() instanceof MessageIdAdv id) || !entryBelongsTo(id, partition)
+                        || id.getLedgerId() != receipt.ledger() || id.getEntryId() != receipt.entry()
+                        || record.getData() == null || !receipt.digest().equals(hash(record.getData())))
+                    throw reject("PULSAR_PARTITION_RECEIPT_CHANGED");
+                messages.add(record);
+            } catch (PulsarAdminException.NotFoundException missing) {
+                throw reject("PULSAR_PARTITION_RECEIPT_CHANGED");
+            }
+        }
+        return messages;
+    }
+
+    private static <T> T await(CompletableFuture<T> request) throws Exception {
+        try {
+            return request.get();
+        } catch (ExecutionException failed) {
+            if (failed.getCause() instanceof Exception cause) throw cause;
+            throw failed;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        }
+    }
+
     public String identity(){return verified?topicIdentity():null;}
-    public String confirmedProgress(){return confirmed;}
-    public void resumeProgress(String progress)throws Failure{
-        if(progress!=null)parseProgress(progress);
-        confirmed=progress;
+    public String confirmedProgress() {
+        return settings.partitions == 0 ? confirmed : partitionCut == null ? null : partitionCut.encode();
+    }
+    public void resumeProgress(String progress) throws Failure {
+        if (settings.partitions != 0) {
+            try { partitionCut = progress == null ? null : PulsarPartitionCut.decode(progress, settings.partitions); }
+            catch (IllegalArgumentException invalid) { throw reject("PULSAR_PARTITION_RECEIPT_CHANGED"); }
+        } else {
+            if (progress != null) parseProgress(progress);
+            confirmed = progress;
+        }
     }
     private String topicIdentity(){
+        if (settings.partitions != 0)
+            return "PULSAR_PARTITIONED_V1:" + settings.cluster + ":" + topic + ":" + binding + ":" + partitionInstance + ":" + settings.partitions;
         String identity="PULSAR_TOPIC_V1:"+settings.cluster+":"+topic+":"+binding;
         return offlineInstance==null?identity:identity+":"+offlineInstance;
     }
@@ -260,8 +476,21 @@ public final class PulsarTransport implements AutoCloseable {
         if(confirmed!=null)readRetained(parseProgress(confirmed));
     }
     public String verifyRetained(String progress,String event,String kind)throws Exception{
-        String[] receipt=parseProgress(progress);
         try{
+            if (settings.partitions != 0) {
+                resumeProgress(progress);
+                if (partitionCut == null) throw reject("PULSAR_PARTITION_RECEIPT_CHANGED");
+                capabilities();
+                partitionInstance = partitionCut.instance();
+                verifyPartitionResources();
+                verifyPolicies(admin.topicPolicies());
+                boolean found = readPartitionCut(partitionCut).stream().anyMatch(message ->
+                        event.equals(message.getProperty("rivomesh_event_id")) && kind.equals(message.getProperty("rivomesh_kind")));
+                if (!found) throw reject("PULSAR_PARTITION_RECEIPT_CHANGED");
+                verifyPartitionResources();
+                return topicIdentity();
+            }
+            String[] receipt=parseProgress(progress);
             capabilities();
             offlineInstance=admin.topics().getProperties(topic).get(OFFLINE_INSTANCE);
             if(offlineInstance!=null)requireOfflineBroker();

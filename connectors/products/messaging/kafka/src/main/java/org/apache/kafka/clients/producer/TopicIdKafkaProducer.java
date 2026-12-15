@@ -28,6 +28,10 @@ public final class TopicIdKafkaProducer {
     private final AtomicReference<IllegalStateException> refusal;
 
     public TopicIdKafkaProducer(ProducerConfig config, String name, Uuid id, String clusterSha256) {
+        this(config, name, id, clusterSha256, 1);
+    }
+
+    public TopicIdKafkaProducer(ProducerConfig config, String name, Uuid id, String clusterSha256, int partitions) {
         var time = Time.SYSTEM;
         String clientId = config.getString(ProducerConfig.CLIENT_ID_CONFIG);
         var log = new LogContext("[" + clientId + "] ");
@@ -40,7 +44,7 @@ public final class TopicIdKafkaProducer {
         try {
             network = ClientUtils.createNetworkClient(config, networkMetrics, clientId, log,
                     versions, time, 1, metadata, null, null);
-            KafkaClient transport = guarded(network, metadata, name, id, clusterSha256);
+            KafkaClient transport = guarded(network, metadata, name, id, clusterSha256, partitions);
             producer = new KafkaProducer<>(config, null, null, metadata, transport, null, versions, time);
         } catch (RuntimeException unavailable) {
             try {
@@ -69,7 +73,7 @@ public final class TopicIdKafkaProducer {
         }
     }
 
-    private KafkaClient guarded(NetworkClient network, ProducerMetadata metadata, String name, Uuid id, String clusterSha256) {
+    private KafkaClient guarded(NetworkClient network, ProducerMetadata metadata, String name, Uuid id, String clusterSha256, int partitions) {
         return (KafkaClient) Proxy.newProxyInstance(KafkaClient.class.getClassLoader(), new Class<?>[]{KafkaClient.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("newClientRequest") && args[1] instanceof ProduceRequest.Builder builder) {
@@ -85,7 +89,8 @@ public final class TopicIdKafkaProducer {
                         var topic = request.topicData().iterator().next();
                         if (!name.equals(topic.name()) || !id.equals(topic.topicId()))
                             throw reject("KAFKA_NOTICE_CONTROL_TOPIC_CHANGED");
-                        if (topic.partitionData().size() != 1 || topic.partitionData().getFirst().index() != 0)
+                        if (topic.partitionData().isEmpty() || topic.partitionData().stream()
+                                .anyMatch(partition -> partition.index() < 0 || partition.index() >= partitions))
                             throw reject("KAFKA_NOTICE_CONTROL_PARTITION_CHANGED");
                         args[1] = new ProduceRequest.Builder(PRODUCE_TOPIC_ID_VERSION, PRODUCE_TOPIC_ID_VERSION, request);
                     }

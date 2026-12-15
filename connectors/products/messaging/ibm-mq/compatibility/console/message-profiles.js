@@ -55,7 +55,14 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
     },
     "target": {
       "form": {
+        "controls": [{"order": 7, "name": "ibmTopic", "label": "ibmTopic", "value": "", "optional": true}],
+        "reset": {"ibmTopic": ""},
+        "settings": (field, result) => {
+          const topic = field("ibmTopic").value.trim();
+          if (topic) result.topic = topic;
+        },
         "visible": [
+          "ibmTopic",
           "stream"
         ],
         "text": [
@@ -93,7 +100,8 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
 
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "ibmMqSourceRequirements": "选择已保存的 IBM MQ 连接和专用持久本地队列。联系队列管理员登记队列身份。目标选择 PostgreSQL。",
-  "ibmMqTargetHelp": "选择已建的专用 IBM MQ 本地队列。投递成功以 Broker 持久提交为准。消费应用按事件 ID 去重。",
+  "ibmTopic": "主题路径（可选，例如 orders/events）",
+  "ibmMqTargetHelp": "留空时向本地队列投递。填写主题路径后，队列必须是独立的私有回执队列，需预建持久订阅。投递成功以 Broker 持久提交为准。消费应用按事件 ID 去重。",
   "IBM_MQ_SDK_UNAVAILABLE": "请让部署管理员将 IBM MQ Java 客户端和依赖加入当前执行节点的 classpath 后重启。",
   "IBM_MQ_QUEUE_IDENTITY_REQUIRED": "请联系 IBM MQ 管理员在专用队列描述设置唯一的 rivomesh:UUID 标识，再试一次。",
   "IBM_MQ_QUEUE_PERMISSION_REQUIRED": "请让 IBM MQ 管理员检查队列管理器的查询权限和该队列的 GET 或 PUT、INQ 权限。",
@@ -104,7 +112,8 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "ibmMqSourceRequirements": "Choose a saved IBM MQ connection and a dedicated persistent local queue. Ask the queue administrator to assign its identity. Select PostgreSQL as the target.",
-  "ibmMqTargetHelp": "Choose a pre-created dedicated IBM MQ local queue. A successful persistent broker commit confirms delivery. Consumers deduplicate using the event ID.",
+  "ibmTopic": "Optional topic path, e.g. orders/events",
+  "ibmMqTargetHelp": "Leave blank for local queue delivery. For a topic, pre-create durable subscriptions and use a private receipt queue. A successful persistent broker commit confirms delivery. Consumers deduplicate using the event ID.",
   "IBM_MQ_SDK_UNAVAILABLE": "Ask the deployment administrator to add the IBM MQ Java client and dependencies to the executor classpath and restart it.",
   "IBM_MQ_QUEUE_IDENTITY_REQUIRED": "Ask the IBM MQ administrator to set a unique rivomesh:UUID description on the dedicated queue.",
   "IBM_MQ_QUEUE_PERMISSION_REQUIRED": "Ask the IBM MQ administrator to check queue manager inquiry and the queue’s GET or PUT and INQ permissions.",

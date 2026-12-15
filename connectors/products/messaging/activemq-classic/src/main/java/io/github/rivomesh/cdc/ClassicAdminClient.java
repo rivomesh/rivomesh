@@ -40,9 +40,36 @@ public final class ClassicAdminClient implements ClassicTransport.Management {
     @Override public boolean exists(String queue)throws Exception{String expected=queueBean(queue);Map<String,Object> request=new LinkedHashMap<>();request.put("type","search");request.put("mbean",expected);JsonNode result=call(request,false);if(result==null||!result.isArray()||result.size()>1)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");if(result.size()==0)return false;if(!new ObjectName(expected).equals(new ObjectName(bean(result.get(0)))))throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");return true;}
     @Override public void create(String queue)throws Exception{exec(broker,"addQueue(java.lang.String)",queue);if(!exists(queue))throw reject("CLASSIC_QUEUE_CREATE_NOT_OBSERVED");}
     @Override public long count(String queue)throws Exception{JsonNode value=read(queueBean(queue),false,"QueueSize");if(value==null||!value.path("QueueSize").isIntegralNumber()||value.path("QueueSize").asLong()<0)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");return value.path("QueueSize").asLong();}
-    @Override public void consumers(String events,String receipts)throws Exception{
-        for(String name:Arrays.asList(events,receipts)){JsonNode data=read(queueBean(name),false,"Subscriptions");JsonNode subscriptions=data==null?null:data.get("Subscriptions");if(subscriptions==null||!subscriptions.isArray()||subscriptions.size()>128)throw reject("CLASSIC_CONSUMER_PROFILE_REQUIRES_PLAN");for(JsonNode subscription:subscriptions){JsonNode consumer=read(bean(subscription),false,"Selector");if(consumer==null)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");if(name.equals(receipts)||!ClassicTransport.EVENT_SELECTOR.equals(consumer.path("Selector").asText()))throw reject("CLASSIC_CONSUMER_SELECTOR_REQUIRED");}}
+    @Override public void consumers(String events, String receipts) throws Exception {
+        if (!subscriptions(receipts).isEmpty()) throw reject("CLASSIC_CONSUMER_SELECTOR_REQUIRED");
+        if (events == null) return;
+        for (JsonNode subscription : subscriptions(events)) {
+            JsonNode consumer = read(bean(subscription), false, "Selector");
+            if (consumer == null) throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");
+            if (!ClassicTransport.EVENT_SELECTOR.equals(consumer.path("Selector").asText()))
+                throw reject("CLASSIC_CONSUMER_SELECTOR_REQUIRED");
+        }
     }
+
+    private JsonNode subscriptions(String queue) throws Exception {
+        JsonNode data = read(queueBean(queue), false, "Subscriptions");
+        JsonNode subscriptions = data == null ? null : data.get("Subscriptions");
+        if (subscriptions == null || !subscriptions.isArray() || subscriptions.size() > 128)
+            throw reject("CLASSIC_CONSUMER_PROFILE_REQUIRES_PLAN");
+        return subscriptions;
+    }
+
+    @Override public void requireVirtualTopic(String topic) throws Exception {
+        String topicBean = broker + ",destinationType=Topic,destinationName=" + topic;
+        JsonNode topicName = read(topicBean, true, "Name");
+        if (topicName == null || !topic.equals(topicName.path("Name").asText()))
+            throw reject("CLASSIC_VIRTUAL_TOPIC_MISSING");
+        String queues = broker + ",destinationType=Queue,destinationName=Consumer.*." + topic;
+        JsonNode matches = call(Map.of("type", "search", "mbean", queues), false);
+        if (matches == null || !matches.isArray()) throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");
+        if (matches.isEmpty()) throw reject("CLASSIC_VIRTUAL_TOPIC_NO_BUSINESS_QUEUE");
+    }
+
     @Override public void sourceConsumer(String queue, String selector, boolean subscribed) throws Exception {
         JsonNode data = read(queueBean(queue), false, "Subscriptions");
         JsonNode subscriptions = data == null ? null : data.get("Subscriptions");

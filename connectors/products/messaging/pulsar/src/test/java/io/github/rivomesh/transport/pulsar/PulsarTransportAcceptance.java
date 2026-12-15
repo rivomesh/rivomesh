@@ -1,5 +1,10 @@
 package io.github.rivomesh.transport.pulsar;
 
+import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.api.ConnectorProvider;
+import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.ConfirmedPublisher;
+import io.github.rivomesh.cdc.PulsarTargetProvider;
 import org.apache.pulsar.client.admin.*;
 import org.apache.pulsar.client.api.*;
 import org.apache.pulsar.common.policies.data.RetentionPolicies;
@@ -281,7 +286,201 @@ public final class PulsarTransportAcceptance {
         }
     }
 
+    private static void sharedGroups(String service, String admin) throws Exception {
+        var settings = new PulsarTransport.Settings();
+        settings.serviceUrl = service;
+        settings.adminUrl = admin;
+        settings.cluster = "standalone";
+        settings.topic = "persistent://public/default/rivomesh-shared-groups";
+        String binding = "pulsar-shared-groups";
+        var events = List.of(publication("one"), publication("two"), publication("three"), publication("four"));
+        var expected = Set.of("one", "two", "three", "four");
+        String progress;
+        try (var publisher = new PulsarTransport(settings, binding); var client = PulsarTransport.client(settings)) {
+            retry(() -> publisher.prepare(true));
+            try (var workerA = subscribe(client, settings.topic, "business-a");
+                 var workerB = subscribe(client, settings.topic, "business-a");
+                 var independent = subscribe(client, settings.topic, "business-b")) {
+                publisher.publish(events);
+                var shared = new HashSet<String>();
+                boolean aReceived = false;
+                boolean bReceived = false;
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                while (shared.size() < expected.size() && System.nanoTime() < deadline) {
+                    aReceived |= consume(workerA, shared, 250);
+                    bReceived |= consume(workerB, shared, 250);
+                }
+                require(aReceived && bReceived && shared.equals(expected), "Shared workers did not divide deliveries");
+                var separate = new HashSet<String>();
+                for (int index = 0; index < events.size(); index++)
+                    require(consume(independent, separate, 2500), "Independent subscription missed an event");
+                require(separate.equals(expected), "Independent subscription did not receive a complete copy");
+                progress = publisher.confirmedProgress();
+            }
+        }
+        try (var restarted = new PulsarTransport(settings, binding)) {
+            restarted.resumeProgress(progress);
+            restarted.prepare(false);
+            restarted.publish(List.of(publication("after-business-ack")));
+            require(!progress.equals(restarted.confirmedProgress()), "Business ACK prevented receipt recovery");
+        }
+        System.out.println("PASS MC-01 Pulsar nonpartitioned Shared workers, independent subscriptions and receipt recovery after ACK");
+    }
+
+    private static Consumer<byte[]> subscribe(PulsarClient client, String topic, String name) throws Exception {
+        return client.newConsumer(Schema.BYTES).topic(topic).subscriptionName(name)
+                .subscriptionType(SubscriptionType.Shared).subscriptionInitialPosition(SubscriptionInitialPosition.Earliest)
+                .receiverQueueSize(1).subscribe();
+    }
+
+    private static boolean consume(Consumer<byte[]> worker, Set<String> records, int waitMillis) throws Exception {
+        var message = worker.receive(waitMillis, TimeUnit.MILLISECONDS);
+        if (message == null) return false;
+        require(records.add(message.getProperty("rivomesh_event_id")), "Duplicate delivery within one subscription");
+        worker.acknowledge(message);
+        return true;
+    }
+
+    private static void partitioned(String service, String adminUrl) throws Exception {
+        String topic = "persistent://public/default/rivomesh-partitions";
+        String binding = "pulsar-partitioned";
+        var settings = new ConnectorProvider.Settings(service, null, null, null, List.of(), Set.of("sales"),
+                Map.of("adminUrl", adminUrl, "cluster", "standalone", "topic", topic, "partitions", "2"),
+                5000, 15000, true);
+        var provider = new PulsarTargetProvider();
+        provider.validate(settings);
+        var expected = Map.of(0, List.of("schema", "begin-tx2", "row-tx2", "commit-tx2"),
+                              1, List.of("schema", "begin-tx0", "row-tx0", "commit-tx0"));
+        var events = List.of(event("SCHEMA", "schema", null),
+                event("BEGIN", "begin-tx2", "tx2"), event("ROW", "row-tx2", "tx2"), event("COMMIT", "commit-tx2", "tx2"),
+                event("BEGIN", "begin-tx0", "tx0"), event("ROW", "row-tx0", "tx0"), event("COMMIT", "commit-tx0", "tx0"));
+        try (var admin = PulsarAdmin.builder().serviceHttpUrl(adminUrl).build();
+             var client = PulsarClient.builder().serviceUrl(service).build()) {
+            String progress, identity;
+            try (var publisher = provider.open(settings, binding)) {
+                require(publisher.requiresProgress() && !publisher.supportsOfflineStart(), "Partition progress policy is incorrect");
+                publisher.prepare(settings.namespaces());
+                var retention = admin.topicPolicies().getRetention(topic, true);
+                require(retention != null && retention.getRetentionTimeInMinutes() == -1
+                        && retention.getRetentionSizeInMB() == -1, "Partitioned topic retention is not applied");
+                try (var a = subscribe(client, topic, "group-a");
+                     var b = subscribe(client, topic, "group-a");
+                     var separate = subscribe(client, topic, "group-b")) {
+                    publisher.publish(events);
+                    var aRecords = new HashMap<Integer, List<String>>();
+                    var bRecords = new HashMap<Integer, List<String>>();
+                    boolean aReceived = false, bReceived = false;
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                    while (aRecords.values().stream().mapToInt(List::size).sum() < 8 && System.nanoTime() < deadline) {
+                        aReceived |= readPartitionEvent(a, aRecords, 250);
+                        bReceived |= readPartitionEvent(b, aRecords, 250);
+                    }
+                    var expectedCopy = new HashSet<String>();
+                    expected.forEach((lane, ids) -> ids.forEach(id -> expectedCopy.add(lane + "/" + id)));
+                    var sharedCopy = new HashSet<String>();
+                    aRecords.forEach((lane, ids) -> ids.forEach(id -> sharedCopy.add(lane + "/" + id)));
+                    require(aReceived && bReceived && expectedCopy.equals(sharedCopy),
+                            "Shared workers did not divide one copy: " + aRecords);
+                    for (int message = 0; message < 8; message++)
+                        require(readPartitionEvent(separate, bRecords, 4000), "Independent subscription missed a record");
+                    require(expected.equals(bRecords), "Per-partition transaction order or schema broadcast changed: " + bRecords);
+                }
+                progress = publisher.confirmedProgress();
+                identity = publisher.identity();
+                for (String id : List.of("commit-tx2", "commit-tx0"))
+                    publisher.verifyRetained(progress, Codec.sha256(identity), id, "COMMIT");
+            }
+            var repeat = event("COMMIT", "replay-commit", "tx2");
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try (var publisher = provider.open(settings, binding)) {
+                    publisher.resumeProgress(progress);
+                    publisher.require(settings.namespaces());
+                    require(identity.equals(publisher.identity()), "Broker recovery changed topic identity");
+                    publisher.publish(List.of(repeat));
+                    require(!progress.equals(publisher.confirmedProgress()), "Replay did not return a new native receipt");
+                    publisher.verifyRetained(publisher.confirmedProgress(), Codec.sha256(identity), repeat.id, "COMMIT");
+                }
+            }
+            try (var reader = client.newReader(Schema.BYTES).topic(topic + "-partition-0")
+                    .startMessageId(MessageId.earliest).create()) {
+                for (String id : expected.get(0)) require(reader.readNext(5, TimeUnit.SECONDS)
+                        .getProperty("rivomesh_event_id").equals(id), "Retained history changed");
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    var message = reader.readNext(5, TimeUnit.SECONDS);
+                    require(message != null && repeat.id.equals(message.getProperty("rivomesh_event_id"))
+                            && Arrays.equals(repeat.body, message.getData()), "Replay changed event ID or content");
+                }
+            }
+            String physical = topic + "-partition-1";
+            var properties = admin.topics().getProperties(physical);
+            admin.topics().removeProperties(physical, "rivomesh.partition.owner");
+            requirePartitionRefusal(provider, settings, binding, progress, "PULSAR_PARTITION_TOPIC_CHANGED");
+            admin.topics().updateProperties(physical, properties);
+            var saved = PulsarPartitionCut.decode(progress, 2);
+            var entry = saved.entries()[1];
+            saved.entries()[1] = new PulsarPartitionCut.Entry(entry.ledger(), entry.entry(), "00".repeat(32));
+            requirePartitionRefusal(provider, settings, binding, saved.encode(), "PULSAR_PARTITION_RECEIPT_CHANGED");
+            admin.topics().updatePartitionedTopic(topic, 3);
+            requirePartitionRefusal(provider, settings, binding, progress, "PULSAR_PARTITION_TOPIC_CHANGED");
+            admin.topics().deletePartitionedTopic(topic, true);
+            try (var replacement = provider.open(settings, binding)) {
+                replacement.prepare(settings.namespaces());
+                require(!identity.equals(replacement.identity()), "Same-name replacement reused physical identity");
+            }
+            requirePartitionRefusal(provider, settings, binding, progress, "PULSAR_PARTITION_TOPIC_CHANGED");
+        }
+        var entries = new PulsarPartitionCut.Entry[PulsarPartitionCut.MAX_PARTITIONS];
+        Arrays.fill(entries, new PulsarPartitionCut.Entry(Long.MAX_VALUE, Long.MAX_VALUE, "ab".repeat(32)));
+        String maximum = new PulsarPartitionCut.Cut(UUID.randomUUID().toString(), entries).encode();
+        require(maximum.length() <= 2048 && Arrays.equals(entries, PulsarPartitionCut.decode(maximum, entries.length).entries()),
+                "Maximum receipt does not round trip within the journal limit");
+        System.out.println("PASS MC-05 Pulsar partition order, Shared subscriptions, ACK recovery, stable replay, and ownership refusal");
+    }
+
+    private static ConfirmedPublisher.Message event(String kind, String id, String transaction) throws Exception {
+        var message = new ConfirmedPublisher.Message();
+        message.destination = "sales";
+        message.id = id;
+        message.key = transaction == null ? id : transaction;
+        message.headers.put("rivomesh_kind", kind);
+        var body = new TreeMap<String, String>();
+        body.put("id", id);
+        body.put("kind", kind);
+        if (transaction != null) body.put("transactionId", transaction);
+        message.body = Codec.JSON.writeValueAsBytes(body);
+        return message;
+    }
+
+    private static boolean readPartitionEvent(Consumer<byte[]> consumer, Map<Integer, List<String>> records, int timeout)
+            throws Exception {
+        var message = consumer.receive(timeout, TimeUnit.MILLISECONDS);
+        if (message == null) return false;
+        int partition = org.apache.pulsar.common.naming.TopicName.getPartitionIndex(message.getTopicName());
+        var events = records.computeIfAbsent(partition, unused -> new ArrayList<>());
+        String id = message.getProperty("rivomesh_event_id");
+        require(!events.contains(id), "Duplicate delivery to one subscription in partition " + partition);
+        events.add(id);
+        consumer.acknowledge(message);
+        return true;
+    }
+
+    private static void requirePartitionRefusal(PulsarTargetProvider provider, ConnectorProvider.Settings settings,
+                                               String binding, String progress, String code) throws Exception {
+        try (var publisher = provider.open(settings, binding)) {
+            publisher.resumeProgress(progress);
+            try {
+                publisher.prepare(settings.namespaces());
+                throw new AssertionError("Initialized partitioned publisher accepted changed resources");
+            } catch (SyncFailure rejected) {
+                require(code.equals(rejected.code), "Unexpected partition refusal: " + rejected.code);
+            }
+            require(progress.equals(publisher.confirmedProgress()), "Refusal advanced confirmation progress");
+        }
+    }
+
     public static void main(String[] args)throws Exception{
+        if (args.length == 3 && "shared-groups".equals(args[0])) { sharedGroups(args[1], args[2]); return; }
+        if (args.length == 3 && "partitioned".equals(args[0])) { partitioned(args[1], args[2]); return; }
         if(args.length==1&&"tls".equals(args[0])){tls();return;}
         if(args.length==1&&"quorum".equals(args[0])){quorum(false);return;}
         if(args.length==1&&"secure-quorum".equals(args[0])){quorum(true);return;}

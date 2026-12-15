@@ -1,5 +1,7 @@
 package io.github.rivomesh.transport.rocketmq;
 
+import org.apache.rocketmq.client.consumer.DefaultMQPullConsumer;
+import org.apache.rocketmq.client.consumer.DefaultLitePullConsumer;
 import org.apache.rocketmq.client.producer.DefaultMQProducer;
 import org.apache.rocketmq.common.message.*;
 import org.apache.rocketmq.client.impl.MQClientAPIImpl;
@@ -24,10 +26,151 @@ public final class RocketTransportAcceptance {
         }return ids;
     }
     static void awaitHistory(RocketTransport transport,String... ids)throws Exception{long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(System.nanoTime()<deadline){if(read(transport).containsAll(Arrays.asList(ids)))return;Thread.sleep(100);}throw new AssertionError("Confirmed history missing: "+Arrays.toString(ids));}
+    static void consume(RocketTransport.Settings settings, String topic, String group, int from, int to, boolean takeover) throws Exception {
+        var consumer = new DefaultMQPullConsumer(group);
+        consumer.setInstanceName(UUID.randomUUID().toString());
+        consumer.setNamesrvAddr(settings.nameservers);
+        consumer.start();
+        try {
+            for (int index = from; index < to; index++) {
+                var queue = new MessageQueue(topic, settings.broker, index);
+                long end = index == 0 ? 2 : 4;
+                if (takeover) {
+                    require(consumer.fetchConsumeOffset(queue, true) == end, "Group offset lost on takeover");
+                    continue;
+                }
+                require(consumer.fetchConsumeOffset(queue, true) <= 0, "Independent group inherited offset");
+                var result = consumer.pull(queue, "*", 0, 10, 5000);
+                var records = result.getMsgFoundList();
+                require(records.size() == end && records.get(0).getUserProperty("rivomesh_publication_manifest") != null, "Incomplete group");
+                for (var record : records.subList(1, records.size()))
+                    require((index == 0 ? "left" : "right").equals(record.getUserProperty("rivomesh_event_id")), "Unexpected event");
+                consumer.getDefaultMQPullConsumerImpl().updateConsumeOffsetToBroker(queue, end, false);
+            }
+        } finally {
+            consumer.shutdown();
+        }
+    }
+
+    static DefaultLitePullConsumer member(RocketTransport.Settings settings, String topic, String group) throws Exception {
+        var consumer = new DefaultLitePullConsumer(group);
+        consumer.setInstanceName(UUID.randomUUID().toString());
+        consumer.setNamesrvAddr(settings.nameservers);
+        consumer.setAutoCommit(false);
+        consumer.subscribe(topic, "*");
+        consumer.start();
+        return consumer;
+    }
+
+    static void rebalance(RocketTransport.Settings settings, String topic, String group, String binding, String progress) throws Exception {
+        var survivor = member(settings, topic, group);
+        try {
+            var departing = member(settings, topic, group);
+            int transferred;
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+                while (true) {
+                    var left = survivor.assignment();
+                    var right = departing.assignment();
+                    if (left.size() == 1 && right.size() == 1 && Collections.disjoint(left, right)) {
+                        transferred = right.iterator().next().getQueueId();
+                        break;
+                    }
+                    require(System.nanoTime() < deadline, "Automatic queue split timed out");
+                    Thread.sleep(250);
+                }
+            } finally {
+                departing.shutdown();
+            }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+            while (survivor.assignment().size() != 2) {
+                require(System.nanoTime() < deadline, "Member exit did not trigger takeover");
+                Thread.sleep(250);
+            }
+            try (var publisher = new RocketTransport(settings, binding)) {
+                publisher.resumeProgress(progress);
+                retry(() -> publisher.prepare(false));
+                var next = publication("takeover");
+                next.partition = transferred;
+                publisher.publish(List.of(next));
+            }
+            var received = survivor.poll(15000);
+            require(received.size() == 1 && received.getFirst().getQueueId() == transferred
+                    && "takeover".equals(received.getFirst().getUserProperty("rivomesh_event_id")),
+                    "Survivor did not resume the transferred queue at its committed offset");
+            survivor.commitSync();
+        } finally {
+            survivor.shutdown();
+        }
+    }
+
+    static void multiQueue(RocketTransport.Settings settings, String binding) throws Exception {
+        settings.queues = 2;
+        String progress;
+        var left = publication("left");
+        var right = publication("right");
+        right.partition = 1;
+        try (var publisher = new RocketTransport(settings, binding)) {
+            retry(() -> publisher.prepare(true));
+            publisher.publish(List.of(left, right));
+            progress = publisher.confirmedProgress();
+            require(progress.length() <= 2048, "Queue receipts exceed journal capacity");
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try (var publisher = new RocketTransport(settings, binding)) {
+                publisher.resumeProgress(progress);
+                retry(() -> publisher.prepare(false));
+                publisher.publish(List.of(right));
+                require(!progress.equals(publisher.confirmedProgress()), "Missing replay receipt");
+            }
+        }
+        try (var publisher = new RocketTransport(settings, binding)) {
+            publisher.resumeProgress(progress);
+            retry(() -> publisher.prepare(false));
+            for (int index = 0; index < 2; index++) {
+                var records = publisher.readQueue(index, 1, 10);
+                require(records.size() == (index == 0 ? 1 : 3), "Wrong physical queue history");
+                for (var record : records)
+                    require(Arrays.equals(record.getBody(), index == 0 ? left.body : right.body), "Replay changed content");
+            }
+        }
+        String topic = RocketTransport.physicalTopic(settings.topicPrefix, binding);
+        String group = "rm" + UUID.randomUUID().toString().replace("-", "");
+        consume(settings, topic, group, 0, 1, false);
+        consume(settings, topic, group, 1, 2, false);
+        consume(settings, topic, group + "Other", 0, 2, false);
+        consume(settings, topic, group, 0, 2, true);
+        try (var publisher = new RocketTransport(settings, binding)) {
+            String corrupt = progress.substring(0, progress.length() - 4) + "AAAA";
+            publisher.resumeProgress(corrupt);
+            try {
+                publisher.prepare(false);
+                throw new AssertionError("Invalid second queue receipt accepted");
+            } catch (RocketTransport.Failure failure) {
+                require("ROCKETMQ_CONFIRMED_HISTORY_CHANGED_REBUILD_REQUIRED".equals(failure.code), failure.code);
+            }
+        }
+        rebalance(settings, topic, group, binding, progress);
+        settings.queues = 3;
+        try (var changed = new RocketTransport(settings, binding)) {
+            try {
+                changed.prepare(false);
+                throw new AssertionError("Queue count mismatch accepted");
+            } catch (RocketTransport.Failure failure) {
+                require("ROCKETMQ_TOPIC_CONFIGURATION_REQUIRES_PLAN".equals(failure.code), failure.code);
+            }
+        }
+        System.out.println("PASS RocketMQ queue isolation, recovery, stable replay and receipt refusal");
+    }
+
     public static void main(String[] args)throws Exception{
         Class.forName("io.github.rivomesh.rocketmq.internal.netty.channel.Channel");Class.forName("io.github.rivomesh.rocketmq.internal.fastjson2.JSON");Class.forName("org.slf4j.Logger");
         RocketTransport.Settings settings=new RocketTransport.Settings();settings.nameservers="rocketnamesrv:9876";settings.cluster="RivomeshTest";settings.broker="rivomesh-broker";settings.topicPrefix="events";settings.requestTimeoutMillis=5000;
         String binding="rivomesh:"+String.format("%064x",new java.math.BigInteger(UUID.randomUUID().toString().replace("-",""),16));String topic=RocketTransport.physicalTopic(settings.topicPrefix,binding);
+        if (args.length == 1 && "queues".equals(args[0])) {
+            multiQueue(settings, binding);
+            return;
+        }
         Path markers=Paths.get(System.getenv("RIVOMESH_ROCKETMQ_RESTART_DIR"));String savedProgress;
         DefaultMQProducer inspector=new DefaultMQProducer("inspect_"+UUID.randomUUID().toString().replace("-",""));inspector.setNamesrvAddr(settings.nameservers);inspector.setVipChannelEnabled(false);inspector.start();MQClientAPIImpl api=inspector.getDefaultMQProducerImpl().getMqClientFactory().getMQClientAPIImpl();
         try{

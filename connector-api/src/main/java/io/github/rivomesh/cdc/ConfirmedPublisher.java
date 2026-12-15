@@ -30,6 +30,8 @@ public interface ConfirmedPublisher extends AutoCloseable {
     }
     /** Publication profile that binds its initial receipt before admitting traffic. */
     interface InitialProgress extends ConfirmedPublisher {
+        default boolean requiresOfflineIntroduction() { return true; }
+
         default String initialProgressRequiresIntroductionCode() {
             return "PUBLICATION_INITIAL_PROGRESS_REQUIRES_INTRODUCTION";
         }

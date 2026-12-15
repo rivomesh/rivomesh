@@ -1,10 +1,12 @@
 {
   "messaging": {
     "defaults": {
-      "kafkaAppend": false
+      "kafkaAppend": false,
+      "kafkaPartitions": 0
     },
     "omitDefaults": [
-      "kafkaAppend"
+      "kafkaAppend",
+      "kafkaPartitions"
     ],
     "nullableArrays": []
   }

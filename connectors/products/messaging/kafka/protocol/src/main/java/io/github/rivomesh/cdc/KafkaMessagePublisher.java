@@ -12,19 +12,22 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** One dedicated, ordered topic per subscription; receipts follow all acks, not an XA claim. */
+/** One dedicated topic per subscription with native acknowledgement and optional retained receipts. */
 public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, ConfirmedPublisher.InitialProgress {
     public record Settings(String targetId, String endpoint, String username, String password, List<String> endpoints,
                            String topic, int replicas, int maxMessageBytes, int connectTimeoutMillis,
                            int requestTimeoutMillis, String securityProtocol, String saslMechanism,
                            String tlsTrustCertsFilePath, boolean autoCreate, boolean fixedAppend,
-                           KafkaPhysicalReceipt.Topic physicalTopic) {}
+                           KafkaPhysicalReceipt.Topic physicalTopic, int partitions, boolean routeByKey) {}
 
     private final Settings target;
     private final AdminClient admin;
     private final KafkaProducer<String,byte[]> producer;
     private final TopicIdBusinessPublisher fixedProducer;
     private final KafkaAppendReceipt appendReceipt;
+    private final KafkaPartitionReceipt partitionReceipt;
+    private TopicIdBusinessPublisher partitionProducer;
+    private String partitionIdentity;
     private boolean verified;
     private KafkaPhysicalObservation physical;
     public KafkaMessagePublisher(Settings target)throws Exception{
@@ -36,8 +39,12 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
         admin=AdminClient.create(properties);
         try{
             appendReceipt=target.fixedAppend()?new KafkaAppendReceipt(target,admin,binding):null;
+            partitionReceipt = target.partitions() > 1 ? new KafkaPartitionReceipt(target, admin, binding) : null;
             var fixed=target.physicalTopic();
-            if(fixed==null){
+            if (partitionReceipt != null) {
+                producer = null;
+                fixedProducer = null;
+            } else if(fixed==null){
                 producer=new KafkaProducer<>(properties);
                 fixedProducer=null;
             }else{
@@ -83,11 +90,17 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
     }
     @Override public void prepare(Set<String> destinations)throws Exception{prepare(target.autoCreate());}
     @Override public void require(Set<String> destinations)throws Exception{prepare(false);}
-    @Override public String identity()throws Exception{return observeIdentity(admin,target);}
-    @Override public boolean requiresProgress(){return appendReceipt!=null;}
-    @Override public String confirmedProgress(){return appendReceipt==null?null:appendReceipt.progress();}
+    @Override public String identity() throws Exception {
+        return partitionReceipt == null ? observeIdentity(admin, target) : partitionIdentity;
+    }
+    @Override public boolean requiresProgress(){return appendReceipt!=null || partitionReceipt!=null;}
+    @Override public String confirmedProgress() {
+        return partitionReceipt != null ? partitionReceipt.progress() : appendReceipt == null ? null : appendReceipt.progress();
+    }
+    @Override public boolean requiresOfflineIntroduction() { return partitionReceipt == null; }
     @Override public void resumeProgress(String progress)throws Exception{
-        if(appendReceipt!=null)appendReceipt.restore(progress);
+        if (partitionReceipt != null) partitionReceipt.restore(progress);
+        else if(appendReceipt!=null)appendReceipt.restore(progress);
         else if(progress!=null)throw new IllegalStateException("PUBLICATION_TRANSPORT_PROGRESS_UNSUPPORTED");
     }
     @Override public String initialProgressRequiresIntroductionCode() {
@@ -97,9 +110,14 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
     @Override public void prepareInitialProgress()throws Exception{
         try{
             prepare(false);
-            identity();
-            appendReceipt.prepare(fixedProducer);
-            identity();
+            if (partitionReceipt != null) {
+                partitionReceipt.prepare(partitionProducer);
+                verifyPartitionTopic();
+            } else {
+                identity();
+                appendReceipt.prepare(fixedProducer);
+                identity();
+            }
         }catch(Exception unavailable){
             throw failure(unavailable);
         }
@@ -126,6 +144,7 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
     }
     private void prepare(boolean allowCreate)throws Exception{
         if(verified)return;String topic=target.topic();TopicDescription description;
+        allowCreate = allowCreate && partitionReceipt == null;
         List<ConfigResource> brokers=new ArrayList<>();for(org.apache.kafka.common.Node node:await(admin.describeCluster().nodes()))brokers.add(new ConfigResource(ConfigResource.Type.BROKER,Integer.toString(node.id())));
         for(org.apache.kafka.clients.admin.Config config:await(admin.describeConfigs(brokers).all()).values())if(config.get("auto.create.topics.enable")==null||!"false".equals(config.get("auto.create.topics.enable").value()))throw new SyncFailure("KAFKA_AUTO_CREATION_MUST_BE_DISABLED","MESSAGE_PUBLICATION",false,"Disable broker automatic topic creation; explicit Admin creation remains available");
         try{description=admin.describeTopics(Collections.singleton(topic)).allTopicNames().get(target.requestTimeoutMillis(),TimeUnit.MILLISECONDS).get(topic);}
@@ -138,10 +157,70 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
             description=await(admin.describeTopics(Collections.singleton(topic)).allTopicNames()).get(topic);
         }catch(Exception e){throw failure(e);}
         ConfigResource resource=new ConfigResource(ConfigResource.Type.TOPIC,topic);org.apache.kafka.clients.admin.Config config=await(admin.describeConfigs(Collections.singleton(resource)).all()).get(resource);
-        if(description.partitions().size()!=1||description.partitions().get(0).replicas().size()!=target.replicas()||!"delete".equals(config.get("cleanup.policy").value())||!"-1".equals(config.get("retention.ms").value())||!"-1".equals(config.get("retention.bytes").value())||!"false".equals(config.get("unclean.leader.election.enable").value())||Integer.parseInt(config.get("min.insync.replicas").value())!=target.replicas()/2+1||Integer.parseInt(config.get("max.message.bytes").value())<target.maxMessageBytes()+4096)throw new SyncFailure("KAFKA_TOPIC_CONFIGURATION_REQUIRES_PLAN","MESSAGE_PUBLICATION",false,"Topic partition/replica/retention/ISR/size policy differs");verified=true;
+        if(description.partitions().size()!=target.partitions()||description.partitions().stream().anyMatch(partition -> partition.replicas().size()!=target.replicas())||!"delete".equals(config.get("cleanup.policy").value())||!"-1".equals(config.get("retention.ms").value())||!"-1".equals(config.get("retention.bytes").value())||!"false".equals(config.get("unclean.leader.election.enable").value())||Integer.parseInt(config.get("min.insync.replicas").value())!=target.replicas()/2+1||Integer.parseInt(config.get("max.message.bytes").value())<target.maxMessageBytes()+4096)throw new SyncFailure("KAFKA_TOPIC_CONFIGURATION_REQUIRES_PLAN","MESSAGE_PUBLICATION",false,"Topic partition/replica/retention/ISR/size policy differs");
+        if (partitionReceipt != null) {
+            String cluster = await(admin.describeCluster().clusterId());
+            String topicId = bindPartitionTopic(cluster, description);
+            partitionProducer = new TopicIdBusinessPublisher(properties(target), target.username(), target.password(),
+                    target.topic(), topicId, Codec.sha256("KAFKA:" + cluster), target.partitions());
+        }
+        verified=true;
     }
+    private String bindPartitionTopic(String cluster, TopicDescription topic) throws SyncFailure {
+        if (cluster == null || topic == null || topic.isInternal() || topic.topicId() == null
+                || org.apache.kafka.common.Uuid.ZERO_UUID.equals(topic.topicId())
+                || topic.partitions().size() != target.partitions())
+            throw partitionTopicChanged();
+        String topicId = topic.topicId().toString();
+        partitionReceipt.bind(topicId);
+        String identity = "KAFKA_PARTITIONED_V1:" + cluster + ":" + topicId + ":" + target.partitions();
+        if (partitionIdentity != null && !partitionIdentity.equals(identity)) throw partitionTopicChanged();
+        partitionIdentity = identity;
+        return topicId;
+    }
+
+    private void verifyPartitionTopic() throws Exception {
+        var cluster = admin.describeCluster().clusterId();
+        var description = admin.describeTopics(Set.of(target.topic())).allTopicNames();
+        try {
+            bindPartitionTopic(await(cluster), await(description).get(target.topic()));
+        } catch (SyncFailure failure) {
+            if (failure.getCause() instanceof ExecutionException wrapped
+                    && wrapped.getCause() instanceof UnknownTopicOrPartitionException) throw partitionTopicChanged();
+            throw failure;
+        }
+    }
+
+    private static SyncFailure partitionTopicChanged() {
+        return new SyncFailure("KAFKA_PARTITION_TOPIC_CHANGED", "MESSAGE_PUBLICATION", false,
+                "The original Kafka Topic UUID or partition layout changed.");
+    }
+
+    private void publishPartitioned(List<Message> messages) throws Exception {
+        var batch = new ArrayList<TopicIdBusinessPublisher.Wire>();
+        for (Message message : messages) {
+            int partition = MessageEvent.publicationPartition(message.body, target.partitions(), target.routeByKey());
+            var headers = headers(message);
+            if (partition < 0) {
+                for (int index = 0; index < target.partitions(); index++)
+                    batch.add(new TopicIdBusinessPublisher.Wire(index, message.key, message.body, headers));
+            } else {
+                batch.add(new TopicIdBusinessPublisher.Wire(partition, message.key, message.body, headers));
+            }
+        }
+        verifyPartitionTopic();
+        partitionReceipt.verify();
+        var offsets = partitionProducer.publish(batch, target.requestTimeoutMillis());
+        verifyPartitionTopic();
+        partitionReceipt.confirmed(offsets, batch);
+    }
+
     @Override public void publish(List<Message> messages)throws Exception{
         try{
+            if (partitionReceipt != null) {
+                publishPartitioned(messages);
+                return;
+            }
             if(fixedProducer!=null){
                 if(appendReceipt!=null){
                     identity();
@@ -194,9 +273,11 @@ public final class KafkaMessagePublisher implements KafkaPhysicalPublisher, Conf
         try{
             try{
                 if(appendReceipt!=null)appendReceipt.close();
+                if(partitionReceipt!=null)partitionReceipt.close();
             }finally{
-                if(fixedProducer==null)producer.close(Duration.ofMillis(1000));
-                else fixedProducer.close();
+                if (partitionProducer != null) partitionProducer.close();
+                if (fixedProducer != null) fixedProducer.close();
+                if (producer != null) producer.close(Duration.ofMillis(1000));
             }
         }finally{
             admin.close(Duration.ofMillis(1000));

@@ -39,7 +39,12 @@ public final class PulsarTargetProvider implements ConnectorProvider {
     @Override public void validate(Settings settings) {
         validateConnection(settings.endpoint(), settings.username(), settings.credential());
         var profile = profile(settings);
-        if (!PulsarTransport.configuredTopic(profile.topic) || profile.cluster == null
+        if (!PulsarTransport.Settings.validPartitionCount(profile.partitions)
+                || profile.partitions == 0 && Boolean.parseBoolean(settings.options().get("routeByKey")))
+            throw new IllegalArgumentException("PULSAR_PARTITION_COUNT_INVALID");
+        if (profile.partitions != 0 && (profile.dedicatedTopic || Boolean.parseBoolean(settings.options().get("gapNotice"))))
+            throw new IllegalArgumentException("PULSAR_PARTITION_PROFILE_INCOMPATIBLE");
+        if (!PulsarTransport.Settings.configuredTopic(profile.topic) || profile.cluster == null
                 || !profile.cluster.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}"))
             throw new IllegalArgumentException("PULSAR_TOPIC_AND_CLUSTER_REQUIRED");
         if (!settings.fallbackEndpoints().isEmpty())
@@ -61,7 +66,7 @@ public final class PulsarTargetProvider implements ConnectorProvider {
     }
 
     @Override public String physicalDestination(String configuredName, String binding) {
-        return PulsarTransport.dedicatedTopic(configuredName, binding);
+        return PulsarTransport.Settings.dedicatedTopic(configuredName, binding);
     }
 
     @Override public String probeFailureCode(Throwable failure) {
@@ -84,7 +89,7 @@ public final class PulsarTargetProvider implements ConnectorProvider {
     }
 
     @Override public ConfirmedPublisher open(Settings settings, String binding) throws Exception {
-        return new PulsarMessagePublisher(profile(settings), settings.autoCreate(), binding);
+        return new PulsarMessagePublisher(profile(settings), settings.autoCreate(), binding, Boolean.parseBoolean(settings.options().get("routeByKey")));
     }
 
     private static PulsarTransport.Settings profile(Settings settings) {
@@ -101,6 +106,7 @@ public final class PulsarTargetProvider implements ConnectorProvider {
         profile.connectTimeoutMillis = settings.connectTimeoutMillis();
         profile.requestTimeoutMillis = settings.requestTimeoutMillis();
         profile.dedicatedTopic = Boolean.parseBoolean(options.get("dedicatedTopic"));
+        profile.partitions = Integer.parseInt(options.getOrDefault("partitions", "0"));
         return profile;
     }
 }

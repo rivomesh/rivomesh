@@ -19,6 +19,9 @@ public final class ArtemisTargetProvider implements ConnectorProvider {
         validateConnection(settings.endpoint(), settings.username(), settings.credential());
         String prefix = settings.options().get("queuePrefix");
         String broker = settings.options().get("brokerName");
+        String address = settings.options().get("multicastAddress");
+        if (address != null && !address.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,254}"))
+            throw new IllegalArgumentException("ARTEMIS_MULTICAST_CONFIG_INVALID");
         if (prefix == null || !prefix.matches("[A-Za-z][A-Za-z0-9_-]{0,47}")
                 || broker != null && (broker.length() > 128 || broker.chars().anyMatch(ch -> ch < 32)))
             throw new IllegalArgumentException("ARTEMIS_CONFIG_INVALID");
@@ -27,7 +30,9 @@ public final class ArtemisTargetProvider implements ConnectorProvider {
     }
 
     @Override public String destinationKey(Settings settings) {
-        return settings.endpoint() + "\0" + settings.options().get("queuePrefix");
+        String address = settings.options().get("multicastAddress");
+        return address == null ? settings.endpoint() + "\0" + settings.options().get("queuePrefix")
+                : settings.endpoint() + "\0multicast\0" + address;
     }
 
     @Override public String physicalDestination(String configuredName, String binding) {
@@ -49,6 +54,7 @@ public final class ArtemisTargetProvider implements ConnectorProvider {
         profile.password = settings.credential();
         profile.queuePrefix = settings.options().get("queuePrefix");
         profile.brokerName = settings.options().get("brokerName");
+        profile.multicastAddress = settings.options().get("multicastAddress");
         profile.maxMessageBytes = Integer.parseInt(settings.options().getOrDefault("maxMessageBytes", "1048576"));
         profile.connectTimeoutMillis = settings.connectTimeoutMillis();
         profile.requestTimeoutMillis = settings.requestTimeoutMillis();

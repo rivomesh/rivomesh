@@ -1,0 +1,6 @@
+{
+  "messaging": {
+    "defaults": {"classicVirtualTopic": null},
+    "omitDefaults": ["classicVirtualTopic"]
+  }
+}

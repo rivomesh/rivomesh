@@ -230,10 +230,23 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
             "type": "checkbox",
             "optional": true,
             "refresh": true
+          },
+          {
+            "order": 5,
+            "name": "rabbitExchange",
+            "label": "rabbitExchange",
+            "value": "",
+            "type": "text",
+            "maxLength": 255,
+            "optional": true
           }
         ],
         "visible": [
-          "rabbitReceiptStream"
+          "rabbitReceiptStream",
+          "rabbitExchange"
+        ],
+        "optionalText": [
+          "rabbitExchange"
         ],
         "conditional": {
           "adminUrl": {
@@ -246,7 +259,8 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         },
         "reset": {
           "adminUrl": "http://127.0.0.1:15672",
-          "rabbitReceiptStream": false
+          "rabbitReceiptStream": false,
+          "rabbitExchange": ""
         },
         "fixed": {
           "queueType": "quorum"
@@ -270,13 +284,17 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "adapterRecovery_OPTIONAL_RABBIT_RECEIPT_STREAM": "可选 RabbitMQ 回执流",
   "rabbitReceiptStream": "启用 RabbitMQ 回执流",
+  "rabbitExchange": "预建交换机（可选，需启用回执流）",
+  "RABBIT_EXCHANGE_CONFIG_INVALID": "请填写有效的预建交换机名称并启用回执流。专用离线队列配置不适用于交换机。",
+  "RABBIT_EXCHANGE_MISSING_REQUIRES_PLAN": "找不到原交换机。恢复原交换机及其绑定，或按切换方案恢复投递。",
+  "RABBIT_EXCHANGE_TOPOLOGY_CHANGED": "交换机类型、持久化配置或归属标记有误。请核对原交换机，再恢复投递。",
   "rabbitAdmin": "RabbitMQ 管理 API 地址",
   "rabbitSourceConsumer": "任务专用消费者名称",
   "rabbitQueueSourceRequirements": "选择保存的 RabbitMQ 连接和专用 Quorum 队列。发布者必须为每条持久消息设置唯一消息 ID。",
   "rabbitSuperStreamPartitions": "Super Stream 分区数（可选）",
   "rabbitSuperStreamHint": "留空时使用单个 Stream。使用 Super Stream 时填写已创建的 2 到 8 个分区。",
   "rabbitStreamSourceRequirements": "选择保存的 RabbitMQ Stream 连接和专用消费者。首次从最早保留的位点开始，重启后沿用原位点。",
-  "RABBIT_UNROUTABLE": "RabbitMQ 未找到路由队列，投递已暂停。检查队列后恢复此目标。",
+  "RABBIT_UNROUTABLE": "RabbitMQ 未找到路由队列，投递已暂停。检查交换机绑定或目标队列后恢复。",
   "rabbitNativeTargetHelp": "填写管理员预先创建的空 Stream 或 Super Stream。Super Stream 需要填写分区数。请为此任务保留各分区从第一条消息起的历史，以便重启后核对发布位点。",
   "RABBIT_SUPER_STREAM_PARTITION_CONFIG_INVALID": "分区数填 2 到 8，或留空使用单个 Stream。请填写 RabbitMQ 已创建的逻辑名称。",
   "RABBIT_STREAM_SOURCE_SUPER_STREAM_PARTITIONS_CHANGED": "源分区与任务配置不一致。请 RabbitMQ 管理员核对 vhost，并恢复原 Super Stream 分区和绑定，再恢复任务。",
@@ -308,13 +326,17 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "adapterRecovery_OPTIONAL_RABBIT_RECEIPT_STREAM": "Optional RabbitMQ receipt stream",
   "rabbitReceiptStream": "Enable RabbitMQ receipt stream",
+  "rabbitExchange": "Precreated exchange (optional, requires receipt stream)",
+  "RABBIT_EXCHANGE_CONFIG_INVALID": "Enter a valid precreated exchange name and enable the receipt stream. The prepared offline queue profile does not support exchanges.",
+  "RABBIT_EXCHANGE_MISSING_REQUIRES_PLAN": "The original exchange is missing. Restore it and its bindings or follow the target cutover plan.",
+  "RABBIT_EXCHANGE_TOPOLOGY_CHANGED": "The exchange type, durability or ownership marker is invalid. Verify the original exchange before resuming.",
   "rabbitAdmin": "RabbitMQ management API URL",
   "rabbitSourceConsumer": "Dedicated consumer name",
   "rabbitQueueSourceRequirements": "Choose a saved RabbitMQ connection and a dedicated quorum queue. The publisher must assign every persistent message a unique ID.",
   "rabbitSuperStreamPartitions": "Super Stream partitions (optional)",
   "rabbitSuperStreamHint": "Leave blank for a single stream. For a Super Stream, enter its existing partition count from 2 to 8.",
   "rabbitStreamSourceRequirements": "Choose a saved RabbitMQ Stream connection and a dedicated consumer. The first run starts at the earliest retained offset. Restarts use the saved position.",
-  "RABBIT_UNROUTABLE": "RabbitMQ returned an unroutable publication. Repair the queue and resume this target.",
+  "RABBIT_UNROUTABLE": "RabbitMQ returned an unroutable publication. Check the exchange bindings or destination queue before resuming.",
   "rabbitNativeTargetHelp": "Enter an empty Stream or Super Stream created by the broker administrator. For a Super Stream, enter its partition count. Dedicate the destination to this task and retain each partition from its first message.",
   "RABBIT_SUPER_STREAM_PARTITION_CONFIG_INVALID": "Enter a count from 2 to 8 or leave it blank for a single stream. Use the logical name already created in RabbitMQ.",
   "RABBIT_STREAM_SOURCE_SUPER_STREAM_PARTITIONS_CHANGED": "The source partitions differ from the task configuration. Ask the RabbitMQ administrator to check the vhost and restore the original partitions and bindings before resuming.",

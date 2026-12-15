@@ -31,6 +31,9 @@ public final class RocketTargetProvider implements ConnectorProvider {
             throw new IllegalArgumentException("ROCKETMQ_TOPIC_CLUSTER_BROKER_REQUIRED");
         validateConnection(settings.endpoint(), settings.username(), settings.credential());
         String controllers = options.get("controllerEndpoints");
+        int queues = Integer.parseInt(options.getOrDefault("queues", "0"));
+        if (queues == 0 && Boolean.parseBoolean(options.get("routeByKey")) || queues < 0 || queues == 1 || queues > 24 || queues > 1 && (controllers != null || Boolean.parseBoolean(options.get("gapNotice"))))
+            throw new IllegalArgumentException("ROCKETMQ_QUEUE_PROFILE_INVALID");
         String requiredReplicas = controllers == null ? "1" : "2";
         if (!requiredReplicas.equals(options.getOrDefault("replicas", "1"))
                 || settings.token() != null && !settings.token().isEmpty())
@@ -67,7 +70,7 @@ public final class RocketTargetProvider implements ConnectorProvider {
     }
 
     @Override public ConfirmedPublisher open(Settings settings, String binding) throws Exception {
-        return new RocketMessagePublisher(profile(settings), settings.autoCreate(), binding);
+        return new RocketMessagePublisher(profile(settings), settings.autoCreate(), binding, Boolean.parseBoolean(settings.options().get("routeByKey")));
     }
 
     private static RocketTransport.Settings profile(Settings settings) {
@@ -76,6 +79,7 @@ public final class RocketTargetProvider implements ConnectorProvider {
         var endpoints = new ArrayList<String>();
         endpoints.add(settings.endpoint());
         endpoints.addAll(settings.fallbackEndpoints());
+        profile.queues = Math.max(1, Integer.parseInt(options.getOrDefault("queues", "0")));
         profile.nameservers = String.join(";", endpoints.stream().map(RocketTargetProvider::nameserver).toList());
         String controllers = options.get("controllerEndpoints");
         if (controllers != null)

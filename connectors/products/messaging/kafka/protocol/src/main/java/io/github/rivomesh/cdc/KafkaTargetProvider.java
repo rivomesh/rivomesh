@@ -47,7 +47,12 @@ public final class KafkaTargetProvider implements ConnectorProvider, NativeMessa
         validateTopic(options.get("topic"));
         if (protocol == null || !options.containsKey("saslMechanism"))
             throw new IllegalArgumentException("KAFKA_SECURITY_INVALID");
-        validateSecurity(profile(settings));
+        var profile = profile(settings);
+        if (profile.partitions() > 1 && (profile.physicalTopic() != null || profile.fixedAppend()
+                || options.containsKey("recoveryNotice") || Boolean.parseBoolean(options.get("gapNotice"))
+                || Boolean.parseBoolean(options.get("retainPublicationAttempts"))))
+            throw new IllegalArgumentException("KAFKA_PARTITION_PROFILE_INCOMPATIBLE");
+        validateSecurity(profile);
     }
 
     private static void validateTopic(String topic) {
@@ -129,6 +134,11 @@ public final class KafkaTargetProvider implements ConnectorProvider, NativeMessa
     static KafkaMessagePublisher.Settings profile(Settings settings) {
         var options = settings.options();
         String physicalTopic = options.get("physicalTopic");
+        int partitions = Integer.parseInt(options.getOrDefault("partitions", "0"));
+        if (partitions == 0 && Boolean.parseBoolean(options.get("routeByKey")))
+            throw new IllegalArgumentException("KAFKA_PARTITION_COUNT_INVALID");
+        if (partitions != 0 && (partitions < 2 || partitions > 32))
+            throw new IllegalArgumentException("KAFKA_PARTITION_COUNT_INVALID");
         return new KafkaMessagePublisher.Settings(options.getOrDefault("targetId", "connection-probe"),
                 settings.endpoint(), settings.username(), settings.credential(), settings.fallbackEndpoints(), options.get("topic"),
                 Integer.parseInt(options.getOrDefault("replicas", "1")),
@@ -136,6 +146,7 @@ public final class KafkaTargetProvider implements ConnectorProvider, NativeMessa
                 settings.connectTimeoutMillis(), settings.requestTimeoutMillis(),
                 options.getOrDefault("securityProtocol", "PLAINTEXT"), options.getOrDefault("saslMechanism", "PLAIN"),
                 options.get("tlsTrustCertsFilePath"), settings.autoCreate(), Boolean.parseBoolean(options.get("fixedAppend")),
-                physicalTopic == null ? null : Codec.decode(physicalTopic, KafkaPhysicalReceipt.Topic.class));
+                physicalTopic == null ? null : Codec.decode(physicalTopic, KafkaPhysicalReceipt.Topic.class),
+                Math.max(1, partitions), Boolean.parseBoolean(options.get("routeByKey")));
     }
 }

@@ -5,12 +5,10 @@ import io.github.rivomesh.kafka.notice.TopicIdBusinessPublisher;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Headers;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -28,7 +26,7 @@ final class KafkaAppendReceipt implements AutoCloseable {
     private final Admin admin;
     private final String binding;
     private final TopicPartition partition;
-    private KafkaConsumer<String, byte[]> reader;
+    private KafkaReceiptReader reader;
     private Progress confirmed;
 
     KafkaAppendReceipt(KafkaMessagePublisher.Settings target, Admin admin, String binding) throws SyncFailure {
@@ -90,41 +88,23 @@ final class KafkaAppendReceipt implements AutoCloseable {
 
     private long offset(OffsetSpec which, long deadline) throws Exception {
         var pending = admin.listOffsets(Map.of(partition, which)).partitionResult(partition);
-        return pending.get(remainingMillis(deadline), TimeUnit.MILLISECONDS).offset();
+        return pending.get(KafkaReceiptReader.remainingMillis(deadline), TimeUnit.MILLISECONDS).offset();
     }
 
     private ConsumerRecord<String, byte[]> read(long offset, long deadline) throws Exception {
-        if (reader == null) {
-            var settings = KafkaMessagePublisher.connectionProperties(target);
-            settings.setProperty("key.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
-            settings.setProperty("value.deserializer", "org.apache.kafka.common.serialization.ByteArrayDeserializer");
-            settings.setProperty("enable.auto.commit", "false");
-            settings.setProperty("allow.auto.create.topics", "false");
-            settings.setProperty("auto.offset.reset", "none");
-            settings.setProperty("max.poll.records", "4");
-            String fetchLimit = Integer.toString(target.maxMessageBytes() + 4096);
-            settings.setProperty("fetch.max.bytes", fetchLimit);
-            settings.setProperty("max.partition.fetch.bytes", fetchLimit);
-            reader = new KafkaConsumer<>(settings);
-            reader.assign(List.of(partition));
-        }
-        reader.seek(partition, offset);
-        for (;;) {
-            var records = reader.poll(Duration.ofMillis(Math.min(150, remainingMillis(deadline))));
-            for (var record : records.records(partition)) {
-                if (record.offset() != offset) throw invalid();
-                return record;
-            }
-        }
+        if (reader == null) reader = new KafkaReceiptReader(target);
+        var found = reader.read(Map.of(partition, offset), deadline).get(partition);
+        if (found == null) throw invalid();
+        return found;
     }
 
-    private static String digest(ConsumerRecord<String, byte[]> record) throws SyncFailure {
+    static String digest(ConsumerRecord<String, byte[]> record) throws SyncFailure {
         Headers headers = record.headers();
         return digest(record.key(), record.value(), header(headers, "rivomesh_kind"), header(headers, BINDING),
                 header(headers, "rivomesh_event_id"), header(headers, "rivomesh_channel"));
     }
 
-    private static String digest(String key, byte[] body, String kind, String binding, String event, String channel) throws SyncFailure {
+    static String digest(String key, byte[] body, String kind, String binding, String event, String channel) throws SyncFailure {
         if (body == null) throw invalid();
         return Codec.sha256(Codec.encode(java.util.Arrays.asList(key, Codec.sha256(body), kind, binding, event, channel)));
     }
@@ -136,12 +116,6 @@ final class KafkaAppendReceipt implements AutoCloseable {
 
     private long deadline() {
         return System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(target.requestTimeoutMillis());
-    }
-
-    private static long remainingMillis(long deadline) throws java.util.concurrent.TimeoutException {
-        long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) throw new java.util.concurrent.TimeoutException("KAFKA_APPEND_RECEIPT_READ_PENDING");
-        return Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining));
     }
 
     private String topicId() {
@@ -159,6 +133,6 @@ final class KafkaAppendReceipt implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (reader != null) reader.close(Duration.ofMillis(200));
+        if (reader != null) reader.close();
     }
 }

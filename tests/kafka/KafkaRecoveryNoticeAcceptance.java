@@ -54,7 +54,7 @@ public final class KafkaRecoveryNoticeAcceptance {
         settings.driver="org.h2.Driver";
         settings.url="jdbc:h2:file:"+directory.resolve("notice-journal")+";WRITE_DELAY=0";
         settings.pipelineId="notice-fixture";
-        KafkaNoticeProtocol.Broker broker=MessageConnectors.noticeBroker(target,null);
+        KafkaNoticeProtocol.Broker broker=new KafkaTargetProvider().noticeBroker(BrokerMessageBindings.targetSettings(target), null);
         Plan plan;
         Receipt recovered;
         long oldOffset;

@@ -9,6 +9,28 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MessageSinkTest {
+    @Test void rowKeyRoutingSurvivesSnapshotTransactionAndDelete() throws Exception {
+        var event = new MessageEvent();
+        event.kind = "SNAPSHOT_ROW";
+        event.afterKey = "orders:42";
+        event.snapshotId = "snapshot-1";
+        int lane = MessageEvent.publicationPartition(Codec.JSON.writeValueAsBytes(event), 8, true);
+        assertTrue(lane >= 0 && lane < 8);
+        event.kind = "ROW";
+        event.transactionId = "tx-1";
+        assertEquals(lane, MessageEvent.publicationPartition(Codec.JSON.writeValueAsBytes(event), 8, true));
+        event.beforeKey = event.afterKey;
+        event.afterKey = null;
+        event.transactionId = "tx-2";
+        assertEquals(lane, MessageEvent.publicationPartition(Codec.JSON.writeValueAsBytes(event), 8, true));
+        event.beforeKey = null;
+        assertThrows(IllegalStateException.class, () -> MessageEvent.publicationPartition(Codec.JSON.writeValueAsBytes(event), 8, true));
+        for (String kind : List.of("SCHEMA", "BEGIN", "COMMIT", "SNAPSHOT_BEGIN", "SNAPSHOT_END")) {
+            event.kind = kind;
+            assertEquals(-1, MessageEvent.publicationPartition(Codec.JSON.writeValueAsBytes(event), 8, true));
+        }
+    }
+
     @TempDir Path directory;
     static final class Broker implements ConfirmedPublisher {
         final List<Message> accepted=new ArrayList<>();final Set<String> channels=new HashSet<>();boolean loseReply;String clusterId;

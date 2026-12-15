@@ -38,9 +38,12 @@
   },
   {
     "product": "RABBITMQ",
+    "publicConfigurationCodes": ["RABBIT_EXCHANGE_CONFIG_INVALID"],
+    "reservedOptions": {"rabbitExchange": {"order": 5, "code": "RABBIT_EXCHANGE_CONFIG_INVALID"}},
     "unboundedTargetOptions": {"superStreamPartitions": "RABBIT_SUPER_STREAM_PARTITION_CONFIG_INVALID"},
     "commonTargetIdentity": {
       "queueType": {"field": "queueType"},
+      "rabbitExchange": {"field": "rabbitExchange", "mode": "WHEN_PRESENT"},
       "superStreamPartitions": {"field": "superStreamPartitions", "mode": "WHEN_NONZERO"}
     },
     "savedOptions": {"group": "rabbitQueue", "invalidCode": "CONNECTION_RABBIT_QUEUE_PROFILE_INVALID",
@@ -109,6 +112,7 @@
       "replicas": "replicas",
       "targetId": "@targetId",
       "retainReceipts": "rabbitReceiptStream",
+      "exchange": "rabbitExchange",
       "offlineOrigin": "rabbitOfflineOrigin"
     },
     "structuredTargetConnection": true,
@@ -123,6 +127,7 @@
         "amqps": 5671
       }
     },
+    "targetResource": {"explicitField": "rabbitExchange"},
     "connectionSourceProduct": "RABBITMQ_QUEUE"
   },
   {

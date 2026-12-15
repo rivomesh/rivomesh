@@ -13,6 +13,7 @@ final class RabbitPreparedAdmission implements PreparedMessageTarget.Admission {
     private RabbitPreparedAdmission() {}
 
     @Override public void validateDestination(ConnectorProvider.Settings target) {
+        validateExchange(target);
         String queue = target.options().get("queueType");
         if (!("quorum".equals(queue) || "classic".equals(queue))
                 || target.username() == null || target.username().isEmpty())
@@ -25,7 +26,8 @@ final class RabbitPreparedAdmission implements PreparedMessageTarget.Admission {
         boolean receipts = Boolean.parseBoolean(options.get("retainReceipts"));
         String adminUrl = options.get("adminUrl");
         String origin = options.get("offlineOrigin");
-        if (receipts) validateManagement(target, adminUrl);
+        validateExchange(target);
+        if (receipts && !options.containsKey("exchange")) validateManagement(target, adminUrl);
         if (origin != null && (!receipts || target.autoCreate() || !"1".equals(options.get("replicas"))
                 || !target.fallbackEndpoints().isEmpty() || !"classic".equals(options.get("queueType"))
                 || !configuration.incremental() || !origin.matches("[a-f0-9]{64}")
@@ -49,6 +51,16 @@ final class RabbitPreparedAdmission implements PreparedMessageTarget.Admission {
 
     @Override public String initialProgress(PreparedMessageTarget.Origin origin) {
         return "RABBIT_V1:0:" + Codec.sha256(origin.body());
+    }
+
+    static void validateExchange(ConnectorProvider.Settings target) {
+        var options = target.options();
+        String exchange = options.get("exchange");
+        if (exchange == null) return;
+        if (!exchange.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}") || exchange.startsWith("amq.")
+                || !Boolean.parseBoolean(options.get("retainReceipts")) || options.containsKey("offlineOrigin"))
+            throw new IllegalArgumentException("RABBIT_EXCHANGE_CONFIG_INVALID");
+        validateManagement(target, options.get("adminUrl"));
     }
 
     private static void validateManagement(ConnectorProvider.Settings target, String adminUrl) {

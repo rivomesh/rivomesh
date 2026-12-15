@@ -6,7 +6,8 @@
       "fields": {"cluster": {"limit": 127, "required": true}, "broker": {"limit": 127, "required": true},
         "endpoints": {"limit": 4096, "maxEntries": 9, "emptyByDefault": true}}},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_ROCKET_SOURCE_PROFILE_REQUIRED"},
-    "reservedOptions": {"rocketmqControllerEndpoints": {"order": 1, "code": "ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID"}},
+    "publicConfigurationCodes": ["ROCKETMQ_QUEUE_PROFILE_INVALID"],
+    "reservedOptions": {"rocketmqQueues": {"order": 10, "code": "ROCKETMQ_QUEUE_PROFILE_INVALID"}, "rocketmqControllerEndpoints": {"order": 1, "code": "ROCKETMQ_CONTROLLER_ENDPOINTS_INVALID"}},
     "savedRoleFields": {"source": ["username", "credential", "rocketmq"]},
     "targetOperations": {
       "namespaceClaim": {
@@ -20,6 +21,7 @@
       "gapRoute": "PROVIDER_MAPPING",
       "offlineAppend": {
         "required": {
+          "rocketmqQueues": 0,
           "rocketmqControllerEndpoints": null
         },
         "ownerApply": true
@@ -79,6 +81,9 @@
       ]
     },
     "targetFields": {
+      "queues": "rocketmqQueues",
+      "routeByKey": "routeByKey",
+      "gapNotice": "gapNotice",
       "cluster": "cluster",
       "broker": "broker",
       "minimumRetentionHours": "minimumRetentionHours",
@@ -89,6 +94,8 @@
     },
     "structuredTargetConnection": true,
     "targetIdentity": {
+      "queues": {"field": "rocketmqQueues", "mode": "WHEN_NONZERO"},
+      "routeByKey": {"field": "routeByKey", "mode": "WHEN_TRUE"},
       "topicPrefix": {
         "field": "topic"
       },

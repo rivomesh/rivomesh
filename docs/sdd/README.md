@@ -22,6 +22,7 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-014 · 同步性能与原生类型保真 | [中文规格](014-sync-performance/spec.md) / [English](014-sync-performance/spec.en.md) | [计划](014-sync-performance/plan.md) / [Acceptance](014-sync-performance/acceptance.en.md) |
 
 | RM-SDD-015 · 文件管理与连接 CA | [中文规格](015-managed-connection-files/spec.md) / [English](015-managed-connection-files/spec.en.md) | [任务](015-managed-connection-files/tasks.md) / [Acceptance](015-managed-connection-files/acceptance.en.md) |
+| RM-SDD-016 · 下游自主消费 | [中文规格](016-downstream-message-consumption/spec.md) / [English](016-downstream-message-consumption/spec.en.md) | [任务](016-downstream-message-consumption/tasks.md) / [Acceptance](016-downstream-message-consumption/acceptance.en.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

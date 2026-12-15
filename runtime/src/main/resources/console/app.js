@@ -4898,8 +4898,8 @@ function addTarget(){
  $('extra-targets').append(card);
  targetMode(card);journalMode();
 }
-Object.assign(messages.zh,{targetSchema:'目标 schema / database / 消息命名空间',jdbcUrl:'连接地址 / JDBC URL',messageStream:'持久 Stream 名称',messageToken:'访问令牌（可选）',messageReplicas:'Broker 副本数',messageMaxKiB:'单条消息上限（KiB）',messageHelp:'消息目标使用确认后至少一次投递。消费者必须按事件 ID 去重，按事务边界与计数重组；暂停不能撤回在途消息。',previewScope:'数据库迁移与同步',BROKER_AUTHENTICATION_REJECTED:'Broker 拒绝认证，请检查凭据。'});
-Object.assign(messages.en,{targetSchema:'Target schema / database / message namespace',jdbcUrl:'Connection / JDBC URL',messageStream:'Durable stream name',messageToken:'Access token (optional)',messageReplicas:'Broker replicas',messageMaxKiB:'Maximum message size (KiB)',messageHelp:'Confirmed at-least-once events. Consumers must deduplicate event IDs and assemble transaction boundaries/counts. Pause cannot retract in-flight messages.',previewScope:'Database migration and synchronization',BROKER_AUTHENTICATION_REJECTED:'Broker authentication was rejected. Check credentials.'});
+Object.assign(messages.zh,{targetSchema:'目标 schema / database / 消息命名空间',jdbcUrl:'连接地址 / JDBC URL',messageStream:'持久 Stream 名称',messageToken:'访问令牌（可选）',messageReplicas:'Broker 副本数',messageMaxKiB:'单条消息上限（KiB）',routeByKey:'按业务键路由（需多个分区或队列，跨键事务需重组）',messageHelp:'消息目标使用确认后至少一次投递。消费者必须按事件 ID 去重，按事务边界与计数重组；暂停不能撤回在途消息。',previewScope:'数据库迁移与同步',BROKER_AUTHENTICATION_REJECTED:'Broker 拒绝认证，请检查凭据。'});
+Object.assign(messages.en,{targetSchema:'Target schema / database / message namespace',jdbcUrl:'Connection / JDBC URL',messageStream:'Durable stream name',messageToken:'Access token (optional)',messageReplicas:'Broker replicas',messageMaxKiB:'Maximum message size (KiB)',routeByKey:'Route by row key (multiple partitions or queues required, reassemble cross-key transactions)',messageHelp:'Confirmed at-least-once events. Consumers must deduplicate event IDs and assemble transaction boundaries/counts. Pause cannot retract in-flight messages.',previewScope:'Database migration and synchronization',BROKER_AUTHENTICATION_REJECTED:'Broker authentication was rejected. Check credentials.'});
 function makeSelect(label,field,values){const box=text('label'),span=text('span',t(label)),select=document.createElement('select');span.dataset.i18n=label;select.dataset.field=field;values.forEach(value=>{const option=text('option',value);option.value=value;select.append(option);});box.append(span,select);return box;}
 function providedMessage(product){const profile=window.RivomeshConnections?.messageConnector(product);return profile?.external&&profile.available?profile:null;}
 function providedJdbc(product){const profile=jdbcTargetProfile(product);return profile?.external&&profile.available?profile:null;}
@@ -4914,6 +4914,7 @@ function messagingProduct(product){return Boolean(providedMessage(product)||lega
 const brokerTargetForm=product=>brokerWizards[product]?.target?.form;
 const targetField=(root,name)=>root.querySelector('[data-field='+name+']');
 const brokerTargetControls=Object.values(brokerWizards).flatMap(profile=>profile.target?.form?.controls||[]);
+brokerTargetControls.push({order:12,name:'routeByKey',label:'routeByKey',type:'checkbox',value:'',optional:true});
 const messageTargetControls=[
  ...brokerTargetControls,
  {order:13,name:'replicas',label:'messageReplicas',value:'1',type:'number'},

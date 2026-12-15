@@ -31,7 +31,8 @@ import java.util.concurrent.TimeoutException;
 final class RabbitReceiptStream {
     static final int LIMIT = 16 * 1024 * 1024, SEGMENT = 1024 * 1024;
     static final String NONCE_ARGUMENT = "x-rivomesh-offline-nonce";
-    private final String binding, vhost, stream, authorization;
+    static final String EXCHANGE_OWNER_ARGUMENT = "x-rivomesh-publication-id";
+    private final String binding, vhost, stream, exchange, authorization;
     private final URI management;
     private final Duration timeout;
     private final HttpClient http;
@@ -40,6 +41,7 @@ final class RabbitReceiptStream {
     RabbitReceiptStream(RabbitQueueMessagePublisher.Settings settings, String binding, String vhost) {
         this.binding = binding;
         this.vhost = vhost;
+        exchange = settings.exchange();
         stream = binding==null ? null : streamName(binding);
         management = URI.create(settings.adminUrl());
         authorization = "Basic " + Base64.getEncoder().encodeToString(
@@ -61,7 +63,22 @@ final class RabbitReceiptStream {
         JsonNode managementInfo = get("/api/overview", false);
         if (wire.isBlank() || !wire.equals(managementInfo.path("cluster_name").asText()))
             throw refused("RABBIT_RECEIPT_MANAGEMENT_BROKER_MISMATCH");
-        return "RABBIT_STREAM_V1:" + wire + ":" + vhost + ":" + stream;
+        String receiptIdentity = "RABBIT_STREAM_V1:" + wire + ":" + vhost + ":" + stream;
+        if (exchange == null) return receiptIdentity;
+        JsonNode metadata = get("/api/exchanges/" + pathSegment(vhost) + "/" + pathSegment(exchange), true);
+        if (metadata == null) throw refused("RABBIT_EXCHANGE_MISSING_REQUIRES_PLAN");
+        String type = metadata.path("type").asText();
+        String owner = metadata.path("arguments").path(EXCHANGE_OWNER_ARGUMENT).asText();
+        if (!exchange.equals(metadata.path("name").asText()) || !vhost.equals(metadata.path("vhost").asText())
+                || !Set.of("topic", "direct", "fanout").contains(type) || !metadata.path("durable").asBoolean()
+                || metadata.path("internal").asBoolean() || metadata.path("auto_delete").asBoolean()
+                || !owner.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"))
+            throw refused("RABBIT_EXCHANGE_TOPOLOGY_CHANGED");
+        return receiptIdentity + ":exchange:" + exchange + ":" + type + ":" + owner;
+    }
+
+    private static String pathSegment(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     void prepare(Connection connection, Channel sender, boolean allowCreate, int replicas) throws Exception {
@@ -79,7 +96,7 @@ final class RabbitReceiptStream {
     }
 
     private JsonNode streamMetadata() throws Exception {
-        String path = "/api/queues/" + URLEncoder.encode(vhost, StandardCharsets.UTF_8).replace("+","%20")
+        String path = "/api/queues/" + pathSegment(vhost)
                 + "/" + stream + "?disable_stats=true";
         return get(path, true);
     }
@@ -166,6 +183,7 @@ final class RabbitReceiptStream {
     }
 
     String retain(Connection connection, Channel sender, ConfirmedPublisher.Message message, int confirmTimeout) throws Exception {
+        requireExchangeIdentity(connection);
         if (identity == null) throw refused("RABBIT_RECEIPT_STREAM_NOT_PREPARED");
         String receipt = prefix(message.id, message.headers.get("rivomesh_kind")) + Codec.sha256(message.body) + "\n" + UUID.randomUUID();
         String digest = Codec.sha256(receipt);
@@ -200,6 +218,7 @@ final class RabbitReceiptStream {
     }
 
     void requireRecorded(Connection connection,String progress)throws Exception {
+        requireExchangeIdentity(connection);
         String[] token=parseProgress(progress);
         try{
             checkStream(streamMetadata());
@@ -210,6 +229,11 @@ final class RabbitReceiptStream {
             throw new SyncFailure("RABBIT_PRECEDING_RECEIPT_LOST","MESSAGE_PUBLICATION",false,
                     "RabbitMQ cannot verify the preceding retained receipt",missing,null,0,null);
         }
+    }
+
+    private void requireExchangeIdentity(Connection connection) throws Exception {
+        if (exchange != null && !Objects.equals(identity, identityFor(connection)))
+            throw refused("RABBIT_EXCHANGE_TOPOLOGY_CHANGED");
     }
 
     static long offset(Delivery message) {

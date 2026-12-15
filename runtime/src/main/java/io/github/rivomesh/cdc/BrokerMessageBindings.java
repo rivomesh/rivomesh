@@ -271,7 +271,8 @@ public final class BrokerMessageBindings {
 
     record TargetEndpoint(List<String> schemes, boolean allowPath, Map<String, Integer> defaultPorts) {}
 
-    record TargetResource(String field, String prefixKey, String dedicatedFlag, String namespaceKey, String dedicatedKey) {}
+    record TargetResource(String field, String prefixKey, String dedicatedFlag, String namespaceKey, String dedicatedKey,
+                          String explicitField) {}
 
     record BoundedTarget(String code, ProviderValidation providerValidation, Integer maxMessageBytes,
                          List<String> defaultFields, Map<String, String> patterns) {
@@ -403,6 +404,8 @@ public final class BrokerMessageBindings {
     }
 
     public static String namespaceClaim(PipelineConfig.Target target, String pipeline) {
+        String publication = namedPublicationClaim(target);
+        if (publication != null) return publication;
         var operations = operations(target.productId());
         var legacy = MessageConnectorV1.destination(target.productId());
         var claim = operations == null ? null : operations.namespaceClaim();
@@ -590,6 +593,17 @@ public final class BrokerMessageBindings {
         return Map.copyOf(ports);
     }
 
+    private static String explicitResource(PipelineConfig.Target target, TargetResource profile) {
+        return profile == null || profile.explicitField() == null ? null
+                : (String) field(target.messaging, profile.explicitField());
+    }
+
+    public static String namedPublicationClaim(PipelineConfig.Target target) {
+        var binding = BINDINGS.get(target.productId());
+        String resource = explicitResource(target, binding == null ? null : binding.targetResource());
+        return resource == null ? null : target.productId() + ":publication:" + resource;
+    }
+
     /** Describes the public consumer resource without exposing connection parameters. */
     public static void describeResource(PipelineConfig.Target target, String pipeline, String generation, Map<String, Object> row) {
         var binding = BINDINGS.get(target.productId());
@@ -598,6 +612,12 @@ public final class BrokerMessageBindings {
             if (MessageConnectorV1.destination(target.productId()) != null) row.put("resource", target.messaging.stream);
             return;
         }
+        String explicit = explicitResource(target, profile);
+        if (explicit != null) {
+            row.put("resource", explicit);
+            return;
+        }
+        if (profile.field() == null) return;
         String configured = (String) field(target.messaging, profile.field());
         boolean dedicated = profile.dedicatedFlag() != null && Boolean.TRUE.equals(field(target.messaging, profile.dedicatedFlag()));
         if (dedicated) {
@@ -643,6 +663,7 @@ public final class BrokerMessageBindings {
 
         if (bounded.providerValidation() == ProviderValidation.CONNECTION_FIRST)
             provider.validate(targetSettings(target));
+        validateTargetProfile(target);
         return true;
     }
 
@@ -662,6 +683,8 @@ public final class BrokerMessageBindings {
         String product = target.productId();
         var binding = BINDINGS.get(product);
         var projected = target(product) ? binding.targetFields() : Map.<String, String>of();
+        if (target.messaging.routeByKey && !projected.containsValue("routeByKey"))
+            throw new IllegalArgumentException("MESSAGE_KEY_ROUTING_UNSUPPORTED");
         // Reserved legacy fields have distinct error codes even on another product's task.
         for (var option : RESERVED_OPTIONS) {
             String field = option.getKey();

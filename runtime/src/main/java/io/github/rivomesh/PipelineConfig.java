@@ -372,6 +372,8 @@ public final class PipelineConfig {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean gapNotice;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean routeByKey;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean retainPublicationAttempts;
     }
     public static final class MessageNotice {
@@ -820,7 +822,11 @@ public final class PipelineConfig {
                     &&(!supportsLegacyTask(LegacyTaskFeature.HASH_ROUTING)||t.effectiveSyncMode()==SyncMode.INCREMENTAL_ONLY
                     ||t.uniquePolicy!=JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS||journal.managedWriter||journal.replicateLocalJournal))
                 throw new IllegalArgumentException("HASH_SHARD_PROFILE_UNSUPPORTED");
-            if (!BrokerMessageBindings.singleLog(t.productId())) {
+            String publication = BrokerMessageBindings.namedPublicationClaim(t);
+            if (publication != null) {
+                if (!destinations.add(targetEndpointKey(t, includesProvidedJdbc) + "\u0000" + publication))
+                    throw new IllegalArgumentException("TARGET_MAPPING_COLLISION");
+            } else if (!BrokerMessageBindings.singleLog(t.productId())) {
                 var scopes=new HashSet<String>();
                 for(String namespace:routing.namespaces())scopes.add(namespace.toLowerCase(Locale.ROOT));
                 String endpointKey = targetEndpointKey(t, includesProvidedJdbc);

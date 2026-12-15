@@ -242,17 +242,15 @@ ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified
 
 ### Approved PostgreSQL data writes
 
-The controller uses the PostgreSQL TLS CA described above and pins the saved connection revision. Configure a separate PostgreSQL 17 login for approved writes. Give it `USAGE` on the application schema and `SELECT`, `INSERT` and `UPDATE` on the one approved table. The login needs no role memberships, object ownership, other writable objects or database/schema creation privileges.
+Writes use the saved connection’s TLS mode and pin its revision. For `verify-ca` or `verify-full`, the executor needs access to the configured CA. Use a dedicated database login with `USAGE` on the application schema and `SELECT`, `INSERT` and `UPDATE` on the approved table. Grant PostgreSQL 17 writer privileges directly.
 
 The first profile supports an ordinary UTF-8 heap table with a single signed `integer` or `bigint` primary key and up to eight explicitly listed fields. The allowed field types are `integer`, `bigint`, `boolean` and `text`. Use a table with only the primary-key index and no row policies, triggers, inherited relations, generated or default expressions, or additional constraints. The controller acquires a short table-level lock during verification and the write.
 
-In **Approved data writes**, select the saved PostgreSQL connection and enter the separate writer login, exact table and column definitions. Submit a single-row insert or update. An insert supplies every field. An update supplies the primary key and the expected current value for each column it changes. A second administrator reviews and approves the exact request. The proposer executes the approved request before it expires. Replacing the profile, changing the connection or changing the authorization revision requires a new request.
+Select an authorized connection in **Approved data writes** on the **Data workspace** page. An administrator configures the writer login and table rules. Submit inserts or updates up to the profile’s row limit. Inserts supply all fields. Updates by primary key include the expected current value for each changed column. A different account with review permission approves the request. The proposer needs execute permission to run it before it expires. A new connection revision or writer profile requires a new request.
 
-The controller audits approval and execution without storing business values or credentials in the audit record. It encrypts the profile and requests in its local data directory. If the controller loses the outcome of a database commit, verify the row by its primary key before submitting another request. RivoMesh leaves the request marked **Outcome requires review** and prevents resubmission of that execution.
+The audit log records the actors and outcomes of submission, approval and execution. The executor encrypts the writer profile and request contents in its local data directory. If the outcome of a database commit is unknown, check the affected records by primary key. RivoMesh marks the request **Outcome requires review** and prevents another execution of that request.
 
-For a schema change, select **Add a nullable column** in the same workspace. Configure a separate PostgreSQL account that owns exactly the selected table. Grant it schema `USAGE` and keep the schema itself under DBA ownership. The database must have no enabled event triggers. The schema profile records the existing table's structure and physical identity, plus one proposed column name and built-in type. Choose from `integer`, `bigint`, `boolean` and `text`. Existing rows receive `NULL` for the new column. The workspace supports one such addition per verified table shape.
-
-A second administrator approves the exact new column definition. The proposer executes the change using a transaction that briefly takes an exclusive table lock. A change in table structure or ownership blocks execution. The audit distinguishes schema proposals, approvals and executions from data changes. Reconfigure the schema profile with the resulting table structure before proposing another column. If the selected table also has a data-write profile, reconfigure that profile for the new structure.
+Existing PostgreSQL schema changes remain visible in **Change requests**.
 
 ### View historical metrics
 

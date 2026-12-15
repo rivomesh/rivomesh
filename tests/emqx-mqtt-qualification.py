@@ -39,7 +39,9 @@ def main():
             with Peer(port, "sink", sink_password, subscription + "-publisher") as sink:
                 assert sink.connected.get(timeout=10)[1].value == 0
                 assert sink.client.publish(topic, payload, qos=1).rc == mqtt.MQTT_ERR_SUCCESS
-                assert sink.publications.get(timeout=10).value in (0, 16)
+                reason = sink.publications.get(timeout=10).value
+                assert reason in (0, 16)
+                print(f"EMQX_OFFLINE_SUBSCRIPTION_PUBACK={reason}", flush=True)
 
             if args.durable:
                 docker("restart", broker)

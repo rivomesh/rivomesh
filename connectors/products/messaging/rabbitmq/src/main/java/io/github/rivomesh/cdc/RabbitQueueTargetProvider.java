@@ -35,7 +35,9 @@ public final class RabbitQueueTargetProvider implements ConnectorProvider, Prepa
     }
 
     @Override public String destinationKey(Settings settings) {
-        return settings.endpoint() + "\0" + settings.namespaces().stream().sorted().toList();
+        String exchange = settings.options().get("exchange");
+        return exchange == null ? settings.endpoint() + "\0" + settings.namespaces().stream().sorted().toList()
+                : settings.endpoint() + "\0exchange\0" + exchange;
     }
 
     @Override public String probeFailureCode(Throwable failure) {
@@ -82,11 +84,12 @@ public final class RabbitQueueTargetProvider implements ConnectorProvider, Prepa
 
     private static RabbitQueueMessagePublisher.Settings profile(Settings settings) {
         var options = settings.options();
+        RabbitPreparedAdmission.validateExchange(settings);
         return new RabbitQueueMessagePublisher.Settings(settings.endpoint(), settings.username(), settings.credential(),
                 options.getOrDefault("targetId", "connection-probe"), settings.fallbackEndpoints(), options.get("adminUrl"),
                 settings.connectTimeoutMillis(), settings.requestTimeoutMillis(), Boolean.parseBoolean(options.get("retainReceipts")),
                 settings.autoCreate(), options.getOrDefault("queueType", "quorum"),
-                Integer.parseInt(options.getOrDefault("replicas", "1")), options.get("offlineOrigin"),
+                Integer.parseInt(options.getOrDefault("replicas", "1")), options.get("offlineOrigin"), options.get("exchange"),
                 Set.of(MessageEvent.DESTINATION_GAP_OBSERVED, MessageEvent.DESTINATION_TRANSACTION_SKIPPED));
     }
 }

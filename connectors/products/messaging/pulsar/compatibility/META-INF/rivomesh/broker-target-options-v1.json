@@ -1,10 +1,12 @@
 {
   "messaging": {
     "defaults": {
-      "pulsarDedicatedTopic": false
+      "pulsarDedicatedTopic": false,
+      "pulsarPartitions": 0
     },
     "omitDefaults": [
-      "pulsarDedicatedTopic"
+      "pulsarDedicatedTopic",
+      "pulsarPartitions"
     ],
     "nullableArrays": []
   }

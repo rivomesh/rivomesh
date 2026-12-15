@@ -41,8 +41,10 @@
     "canonicalTargetAddress": true,
     "targetFields": {
       "queue": "stream",
+      "topic": "topic",
       "maxMessageBytes": "maxMessageBytes"
     },
+    "targetIdentity": {"topic": {"field": "topic", "mode": "WHEN_PRESENT"}},
     "uniqueTarget": true,
     "targetAdmission": {
       "sources": [
@@ -61,7 +63,6 @@
         "rabbitOfflineOrigin",
         "rocketmqControllerEndpoints",
         "tlsTrustCertsFilePath",
-        "topic",
         "rabbitOfflineOwnerNode",
         "superStreamPartitions",
         "physicalTopic",

@@ -41,6 +41,53 @@ public final class IbmMqTransport implements AutoCloseable {
 
     private final MQQueueManager manager;
     private final MQQueue queue;
+    private com.ibm.mq.MQTopic topic;
+
+    public void openTopic(String path) throws Failure {
+        try {
+            topic = manager.accessTopic(path, null, MQTOPIC_OPEN_AS_PUBLICATION, MQOO_OUTPUT | MQOO_FAIL_IF_QUIESCING);
+        } catch (MQException failure) {
+            throw translated(failure, false);
+        }
+    }
+
+    public boolean verifyOwner(String owner) throws Exception {
+        var message = new MQMessage();
+        var options = new MQGetMessageOptions();
+        options.options = MQGMO_BROWSE_FIRST | MQGMO_NO_WAIT | MQGMO_FAIL_IF_QUIESCING;
+        options.matchOptions = MQMO_NONE;
+        try {
+            queue.get(message, options, 64);
+        } catch (MQException failure) {
+            if (failure.reasonCode == MQRC_NO_MSG_AVAILABLE) return false;
+            throw translated(failure, false);
+        }
+        if (message.persistence != MQPER_PERSISTENT || message.getDataLength() != 64
+                || !owner.equals(message.readStringOfByteLength(64)))
+            throw new Failure("IBM_MQ_RECEIPT_OWNER_CHANGED", false, null);
+        return true;
+    }
+
+    public void verifyReceipt(String progress) throws Exception {
+        if (!progress.matches("IBM_MQ_V1:[0-9a-f]{48}:[0-9a-f]{64}"))
+            throw new Failure("IBM_MQ_RECEIPT_INVALID", false, null);
+        var saved = progress.split(":");
+        var message = new MQMessage();
+        message.messageId = HexFormat.of().parseHex(saved[1]);
+        var options = new MQGetMessageOptions();
+        options.options = MQGMO_BROWSE_FIRST | MQGMO_NO_WAIT | MQGMO_FAIL_IF_QUIESCING;
+        options.matchOptions = MQMO_MATCH_MSG_ID;
+        try {
+            queue.get(message, options, 64);
+        } catch (MQException failure) {
+            if (failure.reasonCode != MQRC_NO_MSG_AVAILABLE) throw translated(failure, false);
+            throw new Failure("IBM_MQ_RECEIPT_MISSING", false, failure);
+        }
+        if (message.persistence != MQPER_PERSISTENT || message.getDataLength() != 64
+                || !saved[2].equals(message.readStringOfByteLength(64)))
+            throw new Failure("IBM_MQ_RECEIPT_CHANGED", false, null);
+    }
+
     private final String queueName;
     private final int maxBytes;
 
@@ -84,6 +131,11 @@ public final class IbmMqTransport implements AutoCloseable {
 
     public IbmMqTransport(String endpoint, String username, String password, String queueName, boolean source, int maxBytes)
             throws Exception {
+        this(endpoint, username, password, queueName, source, maxBytes, false);
+    }
+
+    public IbmMqTransport(String endpoint, String username, String password, String queueName, boolean source,
+                          int maxBytes, boolean browse) throws Exception {
         this.queueName = queueName;
         this.maxBytes = maxBytes;
         try {
@@ -95,7 +147,7 @@ public final class IbmMqTransport implements AutoCloseable {
         }
         try {
             queue = manager.accessQueue(queueName, MQOO_INQUIRE | MQOO_FAIL_IF_QUIESCING
-                    | (source ? MQOO_INPUT_EXCLUSIVE | MQOO_NO_READ_AHEAD : MQOO_OUTPUT));
+                    | (source ? MQOO_INPUT_EXCLUSIVE | MQOO_NO_READ_AHEAD : MQOO_OUTPUT | (browse ? MQOO_BROWSE : 0)));
         } catch (MQException failure) {
             try { manager.disconnect(); } catch (MQException closing) { failure.addSuppressed(closing); }
             throw translated(failure, false);
@@ -150,6 +202,11 @@ public final class IbmMqTransport implements AutoCloseable {
     }
 
     public void publish(List<byte[]> bodies) throws Exception {
+        publish(bodies, null);
+    }
+
+    public String publish(List<byte[]> bodies, String digest) throws Exception {
+        if ((topic != null) != (digest != null)) throw new IllegalStateException("IBM_MQ_RECEIPT_REQUIRED");
         try {
             for (byte[] body : bodies) {
                 if (body.length > maxBytes) throw new Failure("IBM_MQ_MESSAGE_TOO_LARGE", false, null);
@@ -161,9 +218,26 @@ public final class IbmMqTransport implements AutoCloseable {
                 message.write(body);
                 var options = new MQPutMessageOptions();
                 options.options = MQPMO_SYNCPOINT | MQPMO_NEW_MSG_ID | MQPMO_FAIL_IF_QUIESCING;
-                queue.put(message, options);
+                if (topic == null) queue.put(message, options);
+                else {
+                    options.options |= MQPMO_WARN_IF_NO_SUBS_MATCHED;
+                    topic.put(message, options);
+                }
+            }
+            String receipt = null;
+            if (digest != null) {
+                var proof = new MQMessage();
+                proof.persistence = MQPER_PERSISTENT;
+                proof.expiry = MQEI_UNLIMITED;
+                proof.characterSet = 1208;
+                proof.writeString(digest);
+                var put = new MQPutMessageOptions();
+                put.options = MQPMO_SYNCPOINT | MQPMO_NEW_MSG_ID | MQPMO_FAIL_IF_QUIESCING;
+                queue.put(proof, put);
+                receipt = "IBM_MQ_V1:" + HexFormat.of().formatHex(proof.messageId) + ":" + digest;
             }
             manager.commit();
+            return receipt;
         } catch (Exception failure) {
             try { manager.backout(); } catch (MQException rollback) { failure.addSuppressed(rollback); }
             if (failure instanceof MQException mq) throw translated(mq, false);
@@ -180,6 +254,10 @@ public final class IbmMqTransport implements AutoCloseable {
         MQException failure = null;
         try { manager.backout(); }
         catch (MQException problem) { failure = problem; }
+        if (topic != null) {
+            try { topic.close(); }
+            catch (MQException problem) { if (failure == null) failure = problem; else failure.addSuppressed(problem); }
+        }
         try { queue.close(); }
         catch (MQException problem) { if (failure == null) failure = problem; else failure.addSuppressed(problem); }
         try { manager.disconnect(); }
@@ -211,6 +289,7 @@ public final class IbmMqTransport implements AutoCloseable {
             case MQRC_TRUNCATED_MSG_FAILED, MQRC_MSG_TOO_BIG_FOR_Q, MQRC_MSG_TOO_BIG_FOR_Q_MGR ->
                     new Failure("IBM_MQ_MESSAGE_TOO_LARGE", false, failure);
             case MQRC_UNKNOWN_OBJECT_NAME -> new Failure("IBM_MQ_QUEUE_UNAVAILABLE", false, failure);
+            case MQRC_NO_SUBS_MATCHED -> new Failure("IBM_MQ_NO_SUBSCRIBERS", true, failure);
             case MQRC_OBJECT_IN_USE -> new Failure("IBM_MQ_QUEUE_IN_USE", true, failure);
             default -> new Failure("IBM_MQ_OPERATION_REJECTED", false, failure);
         };

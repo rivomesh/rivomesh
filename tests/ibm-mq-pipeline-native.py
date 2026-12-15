@@ -81,8 +81,8 @@ def main():
     def status(task):
         return task_response(task).get("status") or {}
 
-    def subscription(task):
-        return next(iter(status(task).get("subscriptions") or []), {})
+    def subscription(task, name="out"):
+        return next((item for item in status(task).get("subscriptions") or [] if item["id"] == name), {})
 
     def action(task, name):
         route = "/api/tasks/" + task
@@ -102,11 +102,14 @@ def main():
                            {"role": role, "expectedRevision": binding["revision"]})
         assert code == 200 and result["lastTest"]["code"] == expected, (code, result)
 
-    def create(task, database, source, target, source_binding, target_binding):
+    def create(task, database, source, target, source_binding, target_binding, extra=None):
+        targets = [target | {"syncMode": "INCREMENTAL_ONLY", "id": "out"}]
+        if extra:
+            targets.append(extra | {"syncMode": "INCREMENTAL_ONLY", "id": "topic"})
         code, body = api("/api/v1/tasks", {"config": {"formatVersion": 1, "pipelineId": task,
             "retryDelayMillis": 500, "pollIntervalMillis": 200, "databases": [database],
-            "source": source, "targets": [target | {"syncMode": "INCREMENTAL_ONLY", "id": "out"}]},
-            "bindings": {"source": source_binding, "targets": {"out": target_binding}}})
+            "source": source, "targets": targets},
+            "bindings": {"source": source_binding, "targets": {item["id"]: target_binding for item in targets}}})
         assert code == 201, (code, body)
         code, exported = api("/api/v1/tasks/" + task + "/configuration/export")
         assert code == 200 and all(pw not in exported["yaml"] for pw in (seed_pass, my_pass, pg_pass, read_pass, write_pass))
@@ -154,7 +157,8 @@ def main():
                    "-e", "MQ_DEV=false", "-e", "MQ_CONNAUTH_USE_HTP=false", "-e", "MQ_ENABLE_EMBEDDED_WEB_SERVER=false",
                    "-v", f"{volume}:/mnt/mqm", *broker_mounts,
                    "icr.io/ibm-messaging/mq:9.4.5.1-r1")
-            docker("run", "-d", "--pull", "never", "--name", mysql, "--memory", "900m",
+            docker("run", "-d", "--pull", "never", "--name", mysql, "--memory", "1200m",
+                   "--tmpfs", "/var/lib/mysql:rw,size=600m",
                    "-p", f"127.0.0.1:{ports['mysql']}:3306", "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_ROOT_HOST=%",
                    "mysql:8.4.13", "--server-id=44202", "--gtid-mode=ON", "--enforce-gtid-consistency=ON",
                    "--binlog-row-image=FULL", "--innodb-buffer-pool-size=64M")
@@ -222,20 +226,68 @@ def main():
             pg_sink = saved("pg", "POSTGRESQL", "SINK", f"jdbc:postgresql://127.0.0.1:{ports['pg']}/postgres", "postgres", pg_pass)
             create(source_task, "ibmmq", {"type": "IBM_MQ", "clusterId": "fixture-mq", "ibmMq": {"queue": source_queue}},
                    {"product": "POSTGRESQL", "metadataSchema": "receipts", "mappings": {"ibmmq": "inbox"}}, mq_source, pg_sink)
-            create(sink_task, "business", {"type": "MYSQL", "clusterId": "fixture-mysql", "serverId": 84222},
-                   {"product": "IBM_MQ", "mappings": {"business": "orders"},
-                    "messaging": {"stream": target_queue, "autoCreate": False}}, my_source, mq_sink)
-            action(source_task, "START")
-            action(sink_task, "START")
-            for task in (source_task, sink_task):
-                await_value(lambda: status(task).get("sourcePosition"), bool, task + " capture baseline", 50)
-
             def native_queue(*command, credentials=(seeder, seed_pass), check=True):
                 native_env = process_env | {
                     "RM_IBM_USER": credentials[0], "RM_IBM_PASSWORD": credentials[1]}
                 result = subprocess.run([java, "-cp", f"{home}{os.pathsep}{cp}", "NativeQueue", *command],
                                         env=native_env, check=check, capture_output=True, timeout=18, text=True)
                 return result
+
+            mqsc("\n".join([
+                "DEFINE TOPIC(RM.EVENTS) TOPICSTR('orders/events') PMSGDLV(ALL) DEFPSIST(YES)",
+                f"SET AUTHREC PROFILE('RM.EVENTS') OBJTYPE(TOPIC) GROUP('{writer}') AUTHADD(PUB)",
+                f"DEFINE QLOCAL(RM.PROOF) DEFPSIST(YES) DESCR('rivomesh:{uuid4()}')",
+                f"SET AUTHREC PROFILE('RM.PROOF') OBJTYPE(QUEUE) GROUP('{writer}') AUTHADD(PUT,INQ,BROWSE)",
+                *(line for name in ("RM.A", "RM.B") for line in (
+                    f"DEFINE QLOCAL({name}) DEFPSIST(YES) DESCR('rivomesh:{uuid4()}')",
+                    f"SET AUTHREC PROFILE('{name}') OBJTYPE(QUEUE) GROUP('{seeder}') AUTHADD(GET,INQ)",
+                    f"DEFINE SUB({name}) TOPICOBJ(RM.EVENTS) DEST({name})")),
+            ]))
+
+            def topic(*args, success=True):
+                result = native_queue("topic", *args, credentials=(writer, write_pass), check=False)
+                assert (result.returncode == 0) == success, result.stderr
+                return result.stdout.strip() if success else result.stderr
+
+            proof = topic("-", "first")
+            for name in ("RM.A", "RM.B"):
+                assert native_queue("read", name).stdout.strip() == base64.b64encode(b"first").decode()
+            assert topic(proof) == proof
+            proof = topic(proof, "second")
+            proof = topic(proof, "third")
+            native_queue("share", "RM.A")
+            assert native_queue("read", "RM.B").stdout.splitlines() == [
+                base64.b64encode(body).decode() for body in (b"second", b"third")]
+            mqsc("ALTER QLOCAL(RM.PROOF) PUT(DISABLED)")
+            assert "IBM_MQ_" in topic(proof, "rollback", success=False)
+            for name in ("RM.A", "RM.B"):
+                assert "CURDEPTH(0)" in mqsc(f"DISPLAY QLOCAL({name}) CURDEPTH")
+            mqsc("ALTER QLOCAL(RM.PROOF) PUT(ENABLED)")
+            mqsc("DELETE SUB(RM.A)\nDELETE SUB(RM.B)")
+            assert "IBM_MQ_NO_SUBSCRIBERS" in topic(proof, "unrouted", success=False)
+            assert "CURDEPTH(4)" in mqsc("DISPLAY QLOCAL(RM.PROOF) CURDEPTH")
+            mqsc("CLEAR QLOCAL(RM.PROOF)")
+            assert "IBM_MQ_RECEIPT_MISSING" in topic(proof, success=False)
+            print("IBM_MQ_NATIVE_TOPIC_GROUPS_ACK_RECEIPT_AND_REFUSAL_OK", flush=True)
+
+            mqsc("DEFINE SUB(RM.A) TOPICOBJ(RM.EVENTS) DEST(RM.A)\nDEFINE SUB(RM.B) TOPICOBJ(RM.EVENTS) DEST(RM.B)")
+            create(sink_task, "business", {"type": "MYSQL", "clusterId": "fixture-mysql", "serverId": 84222},
+                   {"product": "IBM_MQ", "mappings": {"business": "orders"},
+                    "messaging": {"stream": target_queue, "autoCreate": False}}, my_source, mq_sink,
+                   {"product": "IBM_MQ", "mappings": {"business": "orders"},
+                    "messaging": {"stream": "RM.PROOF", "topic": "orders/events", "autoCreate": False}})
+            action(source_task, "START")
+            action(sink_task, "START")
+            for task in (source_task, sink_task):
+                await_value(lambda: status(task).get("sourcePosition"), bool, task + " capture baseline", 50)
+
+            def verify_topic(previous):
+                current = await_value(lambda: subscription(sink_task, "topic").get("acknowledged", 0),
+                                      lambda n: n > previous, "topic publication checkpoint", 70)
+                copies = [native_queue("read", name).stdout.splitlines() for name in ("RM.A", "RM.B")]
+                assert copies[0] == copies[1]
+                assert sum(json.loads(base64.b64decode(body))["kind"] == "COMMIT" for body in copies[0]) == 1
+                return current
 
             for command, credentials in (
                     (("put", source_queue, "eA=="), (reader, read_pass)),
@@ -261,6 +313,7 @@ def main():
             await_value(rows, lambda data: data == [first.hex()], "first exact IBM MQ payload", 45)
             first_receipt = await_value(lambda: subscription(sink_task).get("acknowledged", 0), lambda n: n > 0, "IBM MQ publish commit")
             assert len(commits()) == 1
+            topic_cut = verify_topic(0)
             print("IBM_MQ_SAVED_ROLES_PERSISTENT_CAPTURE_AND_PUBLISH_OK", flush=True)
 
             docker("stop", postgres)
@@ -281,6 +334,8 @@ def main():
             second_receipt = await_value(lambda: subscription(sink_task).get("acknowledged", 0), lambda n: n > first_receipt,
                                          "target restart replay", 70)
             assert len(commits()) == 1
+            verify_topic(topic_cut)
+            print("IBM_MQ_TOPIC_TASK_RESTART_OK", flush=True)
             print("IBM_MQ_JOURNAL_BEFORE_ACK_AND_ORIGINAL_VOLUME_RECOVERY_OK", flush=True)
 
             action(source_task, "STOP")

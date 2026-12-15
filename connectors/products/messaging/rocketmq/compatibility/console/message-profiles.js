@@ -82,6 +82,10 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
             "max": 2147483647
           },
           {
+            "order": 10, "name": "rocketmqQueues", "label": "rocketmqQueues",
+            "type": "number", "min": 2, "max": 24, "optional": true, "value": ""
+          },
+          {
             "order": 9,
             "name": "rocketmqControllerEndpoints",
             "label": "rocketControllerEndpoints",
@@ -91,8 +95,10 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         ],
         "visible": [
           "topic",
+          "routeByKey",
           "cluster",
           "broker",
+          "rocketmqQueues",
           "minimumRetentionHours",
           "rocketmqControllerEndpoints"
         ],
@@ -101,10 +107,14 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
           "cluster",
           "broker"
         ],
+        "whenChecked": {"routeByKey": []},
+        "optionalNumber": ["rocketmqQueues"],
         "number": [
           "minimumRetentionHours"
         ],
         "reset": {
+          "routeByKey": false,
+          "rocketmqQueues": "",
           "cluster": "BusinessCluster"
         },
         "labels": {
@@ -195,6 +205,8 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
   "rocketBroker": "RocketMQ Broker 名称",
   "rocketCluster": "RocketMQ 集群名称",
   "rocketTopicPrefix": "专用 Topic 前缀（自动追加任务代次标识）",
+  "rocketmqQueues": "单 Broker 队列数（可选，2–24）",
+  "ROCKETMQ_QUEUE_PROFILE_INVALID": "多队列需要单 Broker、2–24 个队列并关闭缺口通知。",
   "rocketRetention": "要求的最短历史保留小时数",
   "ROCKETMQ_SYNCHRONOUS_DISK_REQUIRED": "Broker 必须同步刷盘并关闭暂存池。",
   "ROCKETMQ_RETENTION_REQUIRES_PLAN": "历史保留或强制清理配置不符合要求，请检查恢复计划。",
@@ -221,6 +233,8 @@ Object.assign(window.RivomeshLegacyMessages.messages.en, {
   "rocketBroker": "RocketMQ broker name",
   "rocketCluster": "RocketMQ cluster name",
   "rocketTopicPrefix": "Dedicated topic prefix (generation suffix added)",
+  "rocketmqQueues": "Single-broker queues (optional, 2–24)",
+  "ROCKETMQ_QUEUE_PROFILE_INVALID": "Use 2–24 queues on one broker with gap notices disabled.",
   "rocketRetention": "Minimum required retention hours",
   "ROCKETMQ_SYNCHRONOUS_DISK_REQUIRED": "Broker must use synchronous disk flush and disable the transient pool.",
   "ROCKETMQ_RETENTION_REQUIRES_PLAN": "Retention or forced cleanup does not meet the recovery plan.",

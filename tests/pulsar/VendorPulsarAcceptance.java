@@ -21,7 +21,7 @@ public final class VendorPulsarAcceptance {
             String topic = required("RIVOMESH_PULSAR_TEST_TOPIC");
             String subscription = required("RIVOMESH_PULSAR_TEST_SUBSCRIPTION");
             String event = required("RIVOMESH_PULSAR_TEST_EVENT");
-            if (!PulsarTransport.configuredTopic(topic) || !subscription.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+            if (!PulsarTransport.Settings.configuredTopic(topic) || !subscription.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
                     || !event.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))
                 throw new IllegalArgumentException("PULSAR_VENDOR_TEST_RESOURCE_INVALID");
             byte[] body = event.getBytes(StandardCharsets.UTF_8);

@@ -2,6 +2,7 @@
 """Verify MySQL CDC to EMQX through saved connections, MQTT PUBACK and journal recovery."""
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,10 @@ def main():
     parser.add_argument("--java", default="java")
     parser.add_argument("--module", type=Path, action="append", default=[], help="Load a product or SDK JAR")
     parser.add_argument("--tls", action="store_true", help="Use a private trust anchor and strict hostname checking")
+    parser.add_argument("--downstream-consumption", action="store_true",
+                        help="Check independent subscriptions and work sharing on the same target")
+    parser.add_argument("--durable-session", action="store_true",
+                        help="Verify publication to an offline durable subscriber across a broker restart")
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
     if args.module:
@@ -79,7 +84,8 @@ def main():
             java, tls = args.java, None
             if args.tls:
                 java, tls = emqx_tls_fixture(home, java)
-            mqtt_port = start_emqx(home, broker, "emqx:5.8.8", source_secret, sink_secret, tls)
+            mqtt_port = start_emqx(home, broker, "emqx:5.8.8", source_secret, sink_secret, tls,
+                                   durable=args.durable_session)
             scheme = "mqtts" if args.tls else "mqtt"
             subprocess.run(["docker", "run", "-d", "--pull", "never", "--name", mysql, "--memory", "1024m",
                             "--tmpfs", "/var/lib/mysql:rw,size=512m", "-p", "127.0.0.1::3306",
@@ -166,12 +172,13 @@ def main():
                         assert peer.client.ack(msg.mid, msg.qos) == 0
                         events.append(event)
 
-                def subscribed(peer):
+                def subscribed(peer, topic_filter=topic):
                     assert peer.connected.get(timeout=10)[1].value == 0
-                    assert peer.client.subscribe(topic, qos=1)[0] == 0
+                    assert peer.client.subscribe(topic_filter, qos=1)[0] == 0
                     assert [reason.value for reason in peer.subscribed.get(timeout=10)] == [1]
 
-                with Peer(mqtt_port, "source", source_secret, "acceptance-receiver", ca=tls[0] if tls else None) as peer:
+                with Peer(mqtt_port, "source", source_secret, "acceptance-receiver", ca=tls[0] if tls else None,
+                          session_expiry=0) as peer:
                     subscribed(peer)
                     sql("INSERT INTO business.orders VALUES(2,'live-order');")
                     collect(peer, 1)
@@ -186,7 +193,8 @@ def main():
                 stop(process)
                 docker("start", broker)
                 wait_emqx(broker, mqtt_port)
-                with Peer(mqtt_port, "source", source_secret, "acceptance-receiver", ca=tls[0] if tls else None) as peer:
+                with Peer(mqtt_port, "source", source_secret, "acceptance-receiver", ca=tls[0] if tls else None,
+                          session_expiry=0) as peer:
                     subscribed(peer)
                     process = start()
                     collect(peer, 3)
@@ -196,6 +204,69 @@ def main():
                 await_value(subscription, lambda item: int(item.get("acknowledged", 0)) >=
                             max(row["sequence"] for row in rows.values()), "Recovered MQTT checkpoints")
                 print("EMQX_MYSQL_CDC_PUBACK_AND_JOURNAL_RESTART_REPLAY_OK", flush=True)
+
+                if args.downstream_consumption:
+                    with ExitStack() as downstream:
+                        def consumer(name, topic_filter):
+                            peer = downstream.enter_context(Peer(mqtt_port, "source", source_secret, name,
+                                ca=tls[0] if tls else None, session_expiry=0))
+                            subscribed(peer, topic_filter)
+                            return peer
+
+                        independent = consumer("independent", topic)
+                        other_group = consumer("other-group", "$share/other/" + topic)
+                        workers = [consumer(f"worker-{index}", "$share/workers/" + topic) for index in range(2)]
+                        before = int(subscription()["acknowledged"])
+                        for key in range(20, 28):
+                            sql(f"INSERT INTO business.orders VALUES({key},'shared-order');")
+                        await_value(subscription, lambda item: int(item.get("acknowledged", 0)) == before + 8,
+                                    "Broker-confirmed downstream test transactions", 90)
+                        expected = set()
+                        for peer in (independent, other_group, *workers):
+                            received = set()
+                            while True:
+                                try:
+                                    packet = peer.received.get(timeout=4)
+                                except Empty:
+                                    break
+                                event = json.loads(packet.payload)
+                                if event["sequence"] <= before:
+                                    continue
+                                assert packet.topic == topic and packet.qos == 1
+                                assert dict(packet.properties.UserProperty)["rivomesh-event-id"] == event["id"]
+                                assert event["id"] not in received, "Duplicate without a broker retry"
+                                received.add(event["id"])
+                                assert peer.client.ack(packet.mid, packet.qos) == 0
+                            if peer is independent:
+                                assert len(received) == 24, "Independent subscription did not receive eight full transactions"
+                                expected = received
+                            elif peer is other_group:
+                                assert expected == received, "Second group missed a publication"
+                            else:
+                                assert received and received <= expected, "Missing worker deliveries or duplicated group delivery"
+                                expected -= received
+                        assert not expected, "Shared group missed a publication"
+                    print("EMQX_INDEPENDENT_SUBSCRIPTIONS_AND_SHARED_WORKERS_OK", flush=True)
+
+                if args.durable_session:
+                    durable_client = "offline-durable-subscriber"
+                    ca = tls[0] if tls else None
+                    before = int(subscription()["acknowledged"])
+                    with Peer(mqtt_port, "source", source_secret, durable_client, ca=ca, session_expiry=300) as peer:
+                        subscribed(peer)
+                    sql("INSERT INTO business.orders VALUES(40,'durable-offline-order');")
+                    await_value(subscription, lambda item: int(item.get("acknowledged", 0)) > before,
+                                "RivoMesh PUBACK with the durable subscriber offline", 90)
+                    docker("restart", broker)
+                    wait_emqx(broker, mqtt_port)
+                    with Peer(mqtt_port, "source", source_secret, durable_client, clean_start=False,
+                              ca=ca, session_expiry=300) as peer:
+                        present, reason = peer.connected.get(timeout=10)
+                        assert present and reason.value == 0
+                        collect(peer, len({event["transactionId"] for event in events if event["kind"] == "COMMIT"}) + 1)
+                    assert any(event["kind"] == "ROW" and event["sequence"] > before
+                               and "durable-offline-order" in json.dumps(event) for event in events)
+                    print("EMQX_RIVOMESH_OFFLINE_PUBACK_AND_DURABLE_DELIVERY_AFTER_RESTART_OK", flush=True)
         except (AssertionError, OSError, subprocess.SubprocessError):
             try:
                 print("Latest target status", subscription(), flush=True)

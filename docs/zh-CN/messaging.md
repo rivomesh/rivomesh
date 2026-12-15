@@ -10,6 +10,12 @@ English: [Messaging targets](../en/messaging.md)。配置示例：[messaging-v1.
 
 PostgreSQL 17.12 和 Oracle Free 23.26.4.0.0 已分别通过 8 种消息目标的全量、原生事务和源断点续传。使用原存储恢复时，夹具核对原生位置和消息字节。各产品的部署和故障边界见对应档案。[PostgreSQL 验收](../verification/README.md#postgresql-source-milestone-and-native-wal-loss-boundaries) · [Oracle 断点](oracle-source.md)
 
+### 路由与顺序
+
+Kafka（2–32 分区）、Pulsar（2–30 分区）和单 Broker RocketMQ（2–24 队列）默认按事务 ID 或快照 ID 路由。勾选「按业务键路由」或设置 `messaging.routeByKey: true`，快照行和后续变更就会按包含表标识的行键路由。更新取新键，删除取旧键。改键可能跨分区。当前不支持自定义列表达式。
+
+结构事件广播至所有分区。按业务键路由时，BEGIN、COMMIT 和快照边界也广播。副本和重投按事件 ID 去重。单个分区收到 COMMIT 时，其他分区的行可能还没到。需要原子处理时，下游应跨工作者按事务 ID、序号和预期行数重组。分区内发布有序，多工作者并发处理的完成顺序不保证。切换路由需在对账后的断点启用新代次。
+
 ### 本机多容器集群恢复档案
 
 下表记录每种 Broker 的选主或提升方式，以及对应的资源、回执和消费检查。缺口测试在 Broker 确认后中断日志提交，再核对重试的事件 ID 和内容。经审批跳过事务时，保留原业务回执，只推进选中的订阅逻辑断点。消费端应将事件 ID 和业务变更一同持久化，再确认消息或提交偏移。[非 Kafka 缺口通知](../verification/README.md#native-non-kafka-destination-gap-notices) · [原生事务跳过](../verification/README.md#native-message-transaction-skip)
@@ -55,7 +61,7 @@ Rabbit 默认虚拟主机 `/` 使用 `amqp://host:5672` 或 `amqp://host:5672/%2
 
 每个命名空间使用 `namespace.__schema`、`namespace.__transactions`，以及 `namespace.table`。表名包含路由语法、长度过长，或者以 `__`/`_rm_` 开头时，表通道改为 `_rm_` 加表 ID 的 SHA-256；包络中的 `tableId` 和 schema 仍保留原始数据库/表名。不要把保留控制通道当作业务表。
 
-Kafka 将这些逻辑通道合并写入 `messaging.topic`，用 `rivomesh_channel` header 保留通道名。当前要求专用单分区 Topic，固定 acks=all、enable.idempotence=true、max.in.flight=1；不是 Kafka 原生事务生产者，仍采用上述至少一次契约。副本数为配置值，min.insync.replicas 为 `replicas/2+1`，关闭 unclean leader election，retention.ms/bytes 为 -1，cleanup.policy=delete。消费者需自行规划归档/保留，不能随意启用压缩淘汰历史。增加分区或改保留策略需要新计划；单分区吞吐有硬件上限，不承诺任意横向扩容。
+Kafka 将这些逻辑通道合并写入 `messaging.topic`，用 `rivomesh_channel` header 保留通道名。默认使用专用单分区 Topic，固定 acks=all、enable.idempotence=true、max.in.flight=1；不是 Kafka 原生事务生产者，仍采用上述至少一次契约。副本数为配置值，min.insync.replicas 为 `replicas/2+1`，关闭 unclean leader election，retention.ms/bytes 为 -1，cleanup.policy=delete。消费者需自行规划归档/保留，不能随意启用压缩淘汰历史。增加分区或改保留策略需要新计划；单分区吞吐有硬件上限，不承诺任意横向扩容。
 
 Kafka 所有 Broker 必须关闭 `auto.create.topics.enable`；服务可用 Admin API 显式首次建 Topic。否则误删 Topic 可能被生产者的元数据刷新自动建空，掩盖缺失历史。服务检查所有 Broker 的该配置，需相应 DescribeConfigs 权限；Topic 还需 Describe/DescribeConfigs/Write，首次创建需 Create。已有 Topic 的副本、ISR、大小和保留属性不符时阻断，不直接修改。Kafka clusterId 首次绑定到持久日志，重连到不同集群报 `BROKER_IDENTITY_CHANGED`，不能将独立集群当作普通备用地址。
 
@@ -64,6 +70,14 @@ Kafka 所有 Broker 必须关闭 `auto.create.topics.enable`；服务可用 Admi
 消费者先持久暂存事件字节和 ID，再提交消费组位点。Kafka 提交的值是下一条记录的位点。消费位点与 Rivomesh 发布回执分别记录，重放时按事件 ID 去重。[Kafka 消费位点 API](https://kafka.apache.org/39/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html)
 
 [Kafka 实库夹具](../../tests/kafka-cluster-run.py) 使用 Apache Kafka 3.9.2、三副本单分区 Topic、三个 KRaft 投票节点和一个独立 Broker 来验证数据 ISR 不足的情况。夹具将确定性源事务写入持久 JDBC 日志，使用 Rivomesh 发布包中的传输实现与原生消费组提交。它验收保留原数据卷时的进程故障。源库实库 CDC、TLS、Controller 多数派丢失、存储丢失和吞吐容量需分别验收。
+
+#### Kafka 多分区发布
+
+在 Kafka 4.1.2 上预建空的专用 Topic，在任务向导填写分区数，或在 YAML 设置 `messaging.kafkaPartitions` 为 2 到 32。分区数与原物理 Topic UUID 在整个投递期间保持稳定。RivoMesh 首次发布前写入一条 `PUBLICATION_START` 归属记录，后续通过具备 Topic UUID 的 Produce 请求投递。需要 ACL 允许读取确认记录，同时只授予此目标的发布者写入权限。本档案要求预建 Topic。
+
+BEGIN、ROW 和 COMMIT 按事务 ID 固定到同一分区。快照按快照 ID 路由，SCHEMA 发往每个分区。原始消息键和事件 ID 保持稳定。每个消费者组独立维护位点。同组实例分配不同分区，接管按 Broker 的消费组协议运行。下游应识别归属记录，并保留本分区已收到的结构版本。跨事务没有全局顺序，源事务也可能分批发送。持久保存业务结果和事件 ID 后再提交消费位点。
+
+RivoMesh 记录已确认的每个分区的位点和摘要。重启后核对归属和整组进度。扩分区、Topic 换代或确认记录缺失会暂停目标，应先保留原资源和日志，再计划切换。现有固定 Topic 追加、Kafka 原生转发和恢复通知仍使用单分区档案。 [协议](https://kafka.apache.org/41/design/protocol/) · [本机验收](../sdd/016-downstream-message-consumption/acceptance.md)
 
 #### 核对失败事务之前的 Kafka 回执
 
@@ -242,6 +256,10 @@ python3 tests/rabbit-quorum-run.py --artifact runtime/target/rivomesh-app-0.1.0-
 
 #### IBM MQ 原生队列收发
 
+**MySQL → IBM MQ 可选 Topic 模式。** 主题路径留空时继续投递本地队列。需要广播时，在 messaging 中设置 `topic: orders/events`、`stream: RM.PROOF`、`autoCreate: false`。使用新目标代次和空的专用本地回执队列，配置唯一 DESCR 标记。发布者需要回执队列 PUT、INQ、BROWSE 和主题 PUB 权限。业务消费者不得读写 RM.PROOF。
+
+预建主题并设置 PMSGDLV(ALL) 和默认持久化。每个独立应用建立一条持久订阅，绑定各自的持久队列，同一应用的多个工作者共享队列。发布者不知道预期应用数，切换前需核对订阅是否齐全。无匹配订阅时拒绝发布。事件批次与回执在同一队列管理器的同一工作单元提交。消费者独立提交，回退或提交结果不明时按事件 ID 去重。保留首条归属记录及仍被引用的回执。回执按批次累积，需监控 MAXDEPTH 和磁盘空间，回执写入失败会回滚本次发布。
+
 IBM MQ 本地队列提供两个仅增量档案，**IBM MQ → PostgreSQL** 和 **MySQL → IBM MQ**。请将 IBM MQ Java 客户端 `com.ibm.mq.allclient.jar` 和其依赖安装到控制台及执行节点的 classpath。RivoMesh 发行包与镜像不内置此 SDK。开发容器从 `deploy/development/drivers` 挂载。Linux 用 `java -cp 'rivomesh-app.jar:drivers/*' io.github.rivomesh.Main serve platform.yml` 启动。Docker 和 Kubernetes 可把驱动目录以只读卷挂载，并通过同一 classpath 语法启动。
 
 在「连接」启用 IBM MQ 的源端、目标端或两种能力。地址 `ibmmq://host:1414/QM1/APP.SVRCONN` 依次包含主机、端口、队列管理器和通道。通过连接表单保存 MQCSP 用户和密码，可为两个角色设置独立凭据。TLS 用 `ibmmqs://host:1414/QM1/APP.SVRCONN?cipherSuite=TLS_AES_128_GCM_SHA256&peerName=CN%3Dmq.example`。证书由执行节点 JVM 信任库验证，`peerName` 是 URL 编码后的对端证书 DN。连接测试验证登录和 TLS。本机原生链路已通过 TCP 和 TLS 的双向同步、同卷 Broker 重启续传及错误对端 DN 拒绝。
@@ -267,6 +285,28 @@ Worker 会核对队列管理器标识、队列创建时间和队列描述。发�
 创建 MySQL 增量任务，选择 EMQX 目标连接，填写一个固定主题，例如 `rivomesh/orders/changes`。V1 YAML 对应 `product: EMQX`、`syncMode: INCREMENTAL_ONLY`、`messaging.topic` 和 `messaging.autoCreate: false`。启动任务前先建立匹配的 MQTT 订阅。Broker 返回无匹配订阅时，RivoMesh 保留同步日志位点并自动重试。
 
 RivoMesh 以 QoS 1 发布非保留的 JSON 事件信封，Broker 返回成功 PUBACK 后推进目标位点。PUBACK 表示 Broker 接收，消费端的业务处理确认由其自身管理。重放可能重复，下游可按 MQTT 用户属性 `rivomesh-event-id` 或 JSON 的 `id` 去重。已验收 MySQL 8.4.13 到 EMQX 5.8.8，并在 Broker 和 Worker 重启后补发原日志。 [原生测试](../../tests/emqx-target-native.py)
+
+同一主题可同时使用独立订阅和 Shared 组。直接订阅主题可独立收到一份，通过 `$share/<组名>/<主题>` 订阅可在组内分工。EMQX 5.8.8 开启持久会话后，离线的普通 QoS 1 订阅也可以匹配发布。会话过期前使用原 Client ID 重连，即可接续积压，Broker 使用原存储重启后也能恢复。Shared 组离线接管和多 Broker 持久性需按部署单独验收，单次成功的 PUBACK 无法证明这些条件。 [Shared 订阅](https://docs.emqx.com/en/cloud/latest/connect_to_deployments/shared_subscription.html) · [原生测试](../../tests/emqx-target-native.py)
+
+#### RabbitMQ 命名交换机
+
+在 RabbitMQ AMQP 目标中，将 `messaging.rabbitExchange` 设置为管理员预建的持久、非内部 `topic`、`direct` 或 `fanout` 交换机。创建时将 `x-rivomesh-publication-id` 参数设为新的小写 UUID。恢复原 Broker 存储时保留原标记。新建替代交换机时生成新标记，并按切换计划恢复投递。留空时沿用默认交换机和队列名路由。
+
+开启 `messaging.rabbitReceiptStream`，在 `messaging.adminUrl` 填写 Broker 管理地址。RivoMesh 沿用事件通道作为路由键。使用 topic 交换机时，每个业务可将自己的持久队列绑定到 `sales.#`，接收该命名空间的表、结构和事务消息。发布前建立绑定。开启 `autoCreate` 时，RivoMesh 可以初始化私有回执流。业务消费者 ACK 后，私有回执仍可读取。为回执流保留独立的访问权限。
+
+Broker 返回无路由时暂停目标，成功确认覆盖 Broker 实际应用的路由。变更部署或切换前应核对完整绑定。已有专用离线目标追加流程继续使用队列配置。 [原生交换机验收](../sdd/016-downstream-message-consumption/acceptance.md)
+
+#### ActiveMQ Classic Virtual Topic
+
+在 ActiveMQ Classic 目标填写 `messaging.classicVirtualTopic`，例如 `VirtualTopic.sales`，同时保留 Broker、Jolokia 和回执队列前缀设置。Broker 使用原生 Virtual Topic 拦截器、`Consumer.*.` 前缀、持久队列和事务投递。发布前预建各业务队列，例如 `Consumer.Inventory.VirtualTopic.sales` 和 `Consumer.Reporting.VirtualTopic.sales`。一个业务的实例共享其队列和消费 ACK。
+
+发布者有权写入 Topic 和私有回执队列，业务消费者只读各自的业务队列。私有回执队列保存归属标记，OpenWire 在同一本地事务提交业务发布和回执。RivoMesh 核对 Topic 和至少一条匹配业务队列，Broker 管理员负责拦截器和队列配置。原生拦截器是分发的前提。绑定变化或历史缺失时需按切换计划处理。留空时沿用现有的单队列模式和 EVENT 选择器。 [原生 Virtual Topic 验收](../sdd/016-downstream-message-consumption/acceptance.md)
+
+#### Artemis MULTICAST 地址
+
+在 Artemis 目标中，将 `messaging.artemisMulticastAddress` 设置为预建的原生 MULTICAST 地址。为每个下游业务配置一条持久队列。业务自行管理实例数、消费确认和重投策略。现有队列前缀用于生成私有回执队列名。开启 `autoCreate` 时，RivoMesh 可初始化该队列。业务消费者只需访问各自的业务队列，回执队列要保留独立权限。
+
+Core 事务一起提交业务消息和摘要回执。重启后核对原 Broker、MULTICAST 地址、回执队列及确认记录。无可用持久队列或配置了溢出丢弃策略时暂停发布。配置同步刷盘，保留目标的专用写入权限。地址留空时沿用非破坏性 ANYCAST 单队列。 [原生 Artemis 验收](../sdd/016-downstream-message-consumption/acceptance.md)
 
 #### 读取 RabbitMQ Stream 源
 
@@ -431,6 +471,8 @@ PostgreSQL 提交新订阅和原生回执前，命令再次确认发布连接、
 
 NATS 使用 JetStream 发布确认和 `Nats-Msg-Id`。不使用易失 Core NATS。Stream 要求 File 存储、Limits 保留、Discard New、无消息年龄过期、精确的 `namespace.*` subjects，以及配置的副本数。Stream description 绑定 pipeline/subscription/generation，发现不符不会改写既有资源。有限容量满时拒绝新发布；需要恢复容量后重试，不静默覆盖未消费历史。服务不会自动清理消费者历史，请制定容量、归档和消费进度策略。Broker fsync、复制和底层磁盘决定掉电保证。
 
+独立业务使用各自的持久 Pull Consumer，同一持久 Consumer 可由多个工作者分工。Interest 和 WorkQueue 策略可能因业务 ACK 删除原记录，影响发布端复核。WorkQueue 还拒绝同一 subject 上重叠的消费者。业务队列需要随 ACK 清除时，可用 JetStream Source 从 Limits 发布流派生独立的 WorkQueue。RivoMesh 绑定并确认原流，派生流 ACK 仅移除业务副本。派生流交付按 Broker 的异步复制运行。 [JetStream 保留策略](https://docs.nats.io/learn/jetstream/) · [原生验收](../../tests/nats-cluster-run.py)
+
 NATS 2.11.8 三节点档案要求主地址和各备用地址均使用 `tls://`，配置 `messaging.replicas: 3`，在 JVM 信任库中加入 Broker CA。客户端根据证书核验地址名，并按显式配置连接。实测覆盖 Leader 停止、失去多数派时拒绝确认、恢复后使用原事件 ID 重试。同一三节点夹具已验证路由端口双向 TLS。三个节点各使用独立证书，由同一私有路由 CA 签发，第四个未受信节点被拒绝且原路由保持。客户端端口核验服务端证书并使用 Token。夹具运行在单台主机。[路由 TLS 证据](../verification/README.md#nats-jetstream-private-route-mutual-tls)[JetStream 集群](https://docs.nats.io/learn/topologies/jetstream-in-a-cluster) · [验收记录](../verification/README.md#nats-jetstream-tls-and-quorum)
 
 隔离环境中的 PostgreSQL 同步夹具使用三个文件副本。JetStream 失去多数派时 SQL 目标继续同步，恢复一个原节点后，JetStream 保留已确认消息并补齐积压。Oracle 夹具验证单 Broker 原卷重启后的归档 SCN 续传。验收核对了原流序号和发布确认，消费位点由消费者维护。 [PostgreSQL 验收](../verification/README.md#postgresql-to-native-jetstream) · [Oracle 验收](../verification/README.md#oracle-to-native-jetstream)
@@ -470,7 +512,7 @@ python3 tests/redis-promotion-run.py --artifact runtime/target/rivomesh-app-0.1.
 
 ### Pulsar
 
-Pulsar 为全部映射命名空间使用一个 **persistent、非分区专用 Topic**。配置 `url: pulsar://host:6650`、`messaging.adminUrl: http://host:8080`、`cluster` 和 `topic: persistent://tenant/namespace/topic`。tenant/namespace 必须已经存在，且只属于配置的集群；跨地域复制需要单独计划。首个档案使用一个服务入口和原生 Broker 发现，拒绝额外 `endpoints` 和用户名/密码认证；令牌使用 `messaging.token`。TLS 要求同时使用 `pulsar+ssl://` 和 HTTPS 管理入口，并验证主机名。单 Broker 的令牌和 TLS 档案已核验 CA、主机名、认证和重启后的消息历史。另有两 Broker、三 BookKeeper 恢复档案。部署需提供故障后仍可访问的服务和管理入口，并让 Worker 可以访问 Broker 发现返回的地址。
+Pulsar 将所有映射的命名空间发布到一个持久 Topic。省略分区数时沿用现有的非分区模式。配置 `url: pulsar://host:6650`、`messaging.adminUrl: http://host:8080`、`cluster` 和 `topic: persistent://tenant/namespace/topic`。tenant/namespace 必须已经存在，且只属于配置的集群；跨地域复制需要单独计划。首个档案使用一个服务入口和原生 Broker 发现，拒绝额外 `endpoints` 和用户名/密码认证；令牌使用 `messaging.token`。TLS 要求同时使用 `pulsar+ssl://` 和 HTTPS 管理入口，并验证主机名。单 Broker 的令牌和 TLS 档案已核验 CA、主机名、认证和重启后的消息历史。另有两 Broker、三 BookKeeper 恢复档案。部署需提供故障后仍可访问的服务和管理入口，并让 Worker 可以访问 Broker 发现返回的地址。
 
 使用私有 CA 时，把 PEM 证书包挂载到 Worker 和执行检查的 Agent。在 `messaging.tlsTrustCertsFilePath` 填写绝对路径，数据连接和 HTTPS 管理连接共用同一 CA。Broker 公布的主机名须在相应证书的 SAN 中。Token 需要当前资源创建策略所用的集群、命名空间和 Topic 权限。 [Pulsar TLS](https://pulsar.apache.org/docs/4.0.x/security-tls-transport/) · [Pulsar Token 认证](https://pulsar.apache.org/docs/4.0.x/security-token-admin/)
 
@@ -486,6 +528,10 @@ messaging:
   tlsTrustCertsFilePath: /run/secrets/pulsar-ca.pem
 ```
 
+
+新建原生多分区 Topic 时，可配置 `messaging.pulsarPartitions: 4`，也可在任务向导填写分区数，支持固定 2 到 30 个分区。RivoMesh 创建 Topic，并将各物理分区绑定到同一发布代次。任务运行期间应保持布局稳定。扩分区或替换 Topic 需要安排切换。预备式离线追加和目标缺口通知使用非分区模式。
+
+同一事务或快照按事务 ID 或快照 ID 路由到同一分区，结构事件发到每个分区。发布顺序在分区内有效。Shared 订阅的多个工作者可能乱序处理，消费者应暂存事务分片直到 COMMIT 并按稳定事件 ID 去重。独立订阅各自收到一份。RivoMesh 为有确认记录的各分区保存原生账本位置和内容摘要。业务 ACK 推进各自订阅的位点，发布恢复需要通过管理 API 读回原物理分区保留的记录。 [Pulsar 订阅](https://pulsar.apache.org/docs/4.0.x/concepts-messaging/) · [保留与过期](https://pulsar.apache.org/docs/4.0.x/cookbooks-retention-expiry/) · [Topic 管理](https://pulsar.apache.org/docs/4.0.x/admin-api-topics/)
 
 所有活动 Broker 必须关闭自动建 Topic、关闭闲置 Topic 删除并启用 Topic 级策略；命名空间覆盖策略不能重新允许自动创建。服务通过各 Broker 广播的管理入口读取配置，因此除 Topic 操作外，还需要集群/Broker/命名空间的管理读取权限。原生客户端重连不能误删后自动建空。同步期间应限制管理员修改保留策略；存在性/所有权检查不能发现所有清空或旧备份回退。
 
@@ -615,9 +661,9 @@ messaging:
 
 ### 主题和保留设置
 
-准备阶段读取 Broker 配置，在选定 Broker 组上显式创建一个读写队列。要求 `flushDiskType=SYNC_FLUSH`、`transientStorePoolEnable=false`、`autoCreateTopicEnable=false`、`cleanFileForciblyEnable=false`，且 `fileReservedTime >= minimumRetentionHours`（默认 87600 小时）。默认模式拒绝复制组。Controller 档案执行上文的在线检查。刷盘配置必须在 Broker 启动时生效，不应运行中切换存储模式。客户端同步持久发送并启用 waitStoreMsgOK，只有 `SEND_OK` 才推进日志确认位点；刷盘/从库超时状态不推进，重试可能产生同一事件 ID 的重复消息。
+准备阶段读取 Broker 配置，默认在选定 Broker 组上创建一个读写队列。要求 `flushDiskType=SYNC_FLUSH`、`transientStorePoolEnable=false`、`autoCreateTopicEnable=false`、`cleanFileForciblyEnable=false`，且 `fileReservedTime >= minimumRetentionHours`（默认 87600 小时）。默认模式拒绝复制组。Controller 档案执行上文的在线检查。刷盘配置必须在 Broker 启动时生效，不应运行中切换存储模式。客户端同步持久发送并启用 waitStoreMsgOK，只有 `SEND_OK` 才推进日志确认位点；刷盘/从库超时状态不推进，重试可能产生同一事件 ID 的重复消息。
 
-队列偏移 0 是归属清单，用户属性包含 `rivomesh_publication_manifest`。消费者需先过滤此消息，再按通用 JSON 信封解析后续事件。后续消息带 `rivomesh_event_id`、`rivomesh_channel`、`rivomesh_key` 属性；所有逻辑表和控制通道共用队列 0。消费者仍需去重、核对 SNAPSHOT_END / COMMIT 及行数，Broker 确认不代表业务处理完成。
+队列偏移 0 是归属清单，用户属性包含 `rivomesh_publication_manifest`。消费者需先过滤此消息，再按通用 JSON 信封解析后续事件。后续消息带 `rivomesh_event_id`、`rivomesh_channel`、`rivomesh_key` 属性；默认所有逻辑表和控制通道共用队列 0。消费者仍需去重、核对 SNAPSHOT_END / COMMIT 及行数，Broker 确认不代表业务处理完成。
 
 创建后中断可在同一代次继续写清单；已有非空 Topic 的清单不符、已初始化 Topic 丢失、队列/策略改变或偏移 0 过期均阻止续传，要求恢复计划。每批投递复核 Broker 配置、Topic 结构及归属；不能误建空历史继续。保留期限是**有限的**，到期前需要下游归档及可验证的重建方案，极大保留值不等于无限空间。存储丢失、人工清理、配额、历史到期需要恢复处理；监控磁盘，不能通过悄悄缩短保留时间清压。
 
@@ -632,6 +678,10 @@ MySQL 8.4 实库演练验证了 Broker 主节点切换和 Rivomesh Worker 强杀
 ### RocketMQ 原生确认回执
 
 每批发布成功后，日志先保存按代次绑定的原生回执，再推进结构、快照和事务回执。新增 `publication_transport` 表，每个目标订阅一行；旧日志打开时增量创建，不改写已有日志。更新校验租约并比较先前回执，旧 Worker 不能覆盖新回执。确认丢失或元数据提交结果不确定时，仍按稳定事件 ID 重放。
+
+新建单 Broker 目标时可将 `messaging.rocketmqQueues` 设为 2–24。每个队列的首条记录都是归属清单。结构事件发往全部队列，BEGIN、ROW、COMMIT 按事务 ID 进入同一队列，快照按快照 ID 路由。只保证队列内发布顺序。独立组各读一份，同组工作者可按队列分工。结构副本和重投按事件 ID 去重。消费位点与发布回执独立。
+
+`ROCKETMQ_QUEUES_V1` 逐队列记录归属清单位置、队列偏移、CommitLog 偏移和内容摘要。恢复时核对全部队列，整批成功才推进断点。变更布局需在事务边界停发并排空，保存消费位点和发布断点，初始化独立目标代次，对账完成前保留旧主题。Controller 副本、离线追加和缺口通知仍需单队列。
 
 `ROCKETMQ_OFFSET_V1` 绑定物理 Topic、队列偏移、CommitLog 字节偏移，以及稳定事件 ID 和正文的 SHA-256。重连和每批投递前，通过原生 `viewMessage` 直接读取 CommitLog 记录核验，避免把异步 ConsumeQueue 索引暂未追平误判为已确认数据丢失。已确认记录丢失、位置或内容改变时，以 `ROCKETMQ_CONFIRMED_HISTORY_*_REBUILD_REQUIRED` 阻止该目标继续投递或创建资源。正常重启复用回执。已有投递状态却缺少原生回执时，报 `PUBLICATION_TRANSPORT_UPGRADE_REQUIRES_PLAN`，不能为旧任务猜测一个新基线。
 

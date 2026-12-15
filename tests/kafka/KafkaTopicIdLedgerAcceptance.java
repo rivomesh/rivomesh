@@ -52,7 +52,7 @@ public final class KafkaTopicIdLedgerAcceptance {
             long confirmedOffset;
             String rawHash;
             String normalizedHash;
-            var broker = MessageConnectors.noticeBroker(reviewer,new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret + "-writer"));
+            var broker = new KafkaTargetProvider().noticeBroker(BrokerMessageBindings.targetSettings(reviewer),new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret + "-writer"));
 
             try (JdbcJournal journal = new JdbcJournal(store)) {
                 KafkaRecoveryNoticeAcceptance.seed(journal);
@@ -129,7 +129,7 @@ public final class KafkaTopicIdLedgerAcceptance {
         settings.driver="org.h2.Driver";
         settings.url="jdbc:h2:file:"+path.resolve("uuid-notice-abort-ledger")+";WRITE_DELAY=0";
         settings.pipelineId="notice-abort-fixture";
-        var broker=MessageConnectors.noticeBroker(target,new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret+"-writer"));
+        var broker=new KafkaTargetProvider().noticeBroker(BrokerMessageBindings.targetSettings(target),new io.github.rivomesh.api.MessageNoticeTransport.Writer(addresses,"fixture-writer",secret+"-writer"));
         KafkaNoticeProtocol.Plan plan;
         try(var journal=new JdbcJournal(settings)){
             KafkaRecoveryNoticeAcceptance.seed(journal);

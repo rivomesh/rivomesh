@@ -1979,7 +1979,7 @@ class TargetAdditionNative {
 
     private static String pulsarTopic(PipelineConfig.Target target,String ownerBinding){
         return target.messaging.legacyBrokerOption("pulsarDedicatedTopic").asBoolean()
-                ?io.github.rivomesh.transport.pulsar.PulsarTransport.dedicatedTopic(target.messaging.topic,ownerBinding)
+                ?io.github.rivomesh.transport.pulsar.PulsarTransport.Settings.dedicatedTopic(target.messaging.topic,ownerBinding)
                 :target.messaging.topic;
     }
 

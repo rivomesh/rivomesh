@@ -169,6 +169,10 @@ def main():
             docker('start',name+'-'+leader,name+'-'+other)
             assert phase('restored') in MEMBERS
             passed('Restoring quorum confirms the original event ID once and preserves message sequence')
+            phase('consumer-groups')
+            passed('Independent durable consumers each receive the original JetStream entries. Two pull workers split one group and ACK preserves LimitsPolicy history')
+            phase('ack-driven-retention')
+            passed('Interest and WorkQueue ACKs remove consumed entries. WorkQueue refuses overlapping groups, and a sourced work queue preserves original Limits receipts')
             phase('lost-history')
             passed('A live publisher rejects deleted confirmed content and a same-name replacement; restart never recreates the missing stream')
             assert hashlib.sha256(artifact.read_bytes()).hexdigest()==digest

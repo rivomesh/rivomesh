@@ -15,7 +15,7 @@ public final class RabbitQueueMessagePublisher implements ConfirmedPublisher {
     public record Settings(String endpoint, String username, String password, String targetId,
                            List<String> endpoints, String adminUrl, int connectTimeoutMillis,
                            int requestTimeoutMillis, boolean retainReceipts, boolean autoCreate,
-                           String queueType, int replicas, String offlineOrigin, Set<String> terminalKinds) {}
+                           String queueType, int replicas, String offlineOrigin, String exchange, Set<String> terminalKinds) {}
 
     RabbitQueueMessagePublisher(Settings settings,String binding)throws Exception{
         this.settings=settings;ConnectionFactory factory=new ConnectionFactory();factory.setUri(settings.endpoint);factory.setUsername(settings.username);factory.setPassword(settings.password==null?"":settings.password);factory.setAutomaticRecoveryEnabled(false);factory.setTopologyRecoveryEnabled(false);factory.setConnectionTimeout(settings.connectTimeoutMillis);factory.setHandshakeTimeout(settings.connectTimeoutMillis);factory.setChannelRpcTimeout(settings.requestTimeoutMillis);factory.setRequestedHeartbeat(20);
@@ -35,20 +35,49 @@ public final class RabbitQueueMessagePublisher implements ConfirmedPublisher {
         }
     }
 
-    public void prepare(Set<String> destinations)throws Exception{
-        try{
-            if(settings.offlineOrigin!=null){prepareOfflineQueues(destinations);return;}
-            if(receipts!=null)receipts.prepare(connection,channel,settings.autoCreate,settings.replicas);
-            for(String destination:destinations)if(!prepared.contains(destination)){if(settings.autoCreate){Map<String,Object> args=new HashMap<>();args.put("x-queue-type",settings.queueType);args.put("x-overflow","reject-publish");if("quorum".equals(settings.queueType))args.put("x-quorum-initial-group-size",settings.replicas);channel.queueDeclare(destination,true,false,false,args);}else channel.queueDeclarePassive(destination);prepared.add(destination);}}
-        catch(Exception e){throw classify(e);}
+    public void prepare(Set<String> destinations) throws Exception {
+        try {
+            prepareDestinations(destinations, settings.autoCreate);
+        } catch (Exception failure) {
+            throw classify(failure);
+        }
     }
-    public void require(Set<String> destinations)throws Exception{
-        try{
-            if(settings.offlineOrigin!=null){prepareOfflineQueues(destinations);return;}
-            if(receipts!=null)receipts.prepare(connection,channel,false,settings.replicas);
-            for(String destination:destinations)if(!prepared.contains(destination)){channel.queueDeclarePassive(destination);prepared.add(destination);}}
-        catch(Exception e){Exception classified=classify(e);if(classified instanceof SyncFailure&&!((SyncFailure)classified).retryable)throw new SyncFailure("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED","MESSAGE_PUBLICATION",false,"An initialized queue is missing or inaccessible; a recovery plan is required",e,null,0,null);throw classified;}
+
+    public void require(Set<String> destinations) throws Exception {
+        try {
+            prepareDestinations(destinations, false);
+        } catch (Exception failure) {
+            Exception classified = classify(failure);
+            if (settings.exchange == null && classified instanceof SyncFailure blocked && !blocked.retryable)
+                throw new SyncFailure("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED", "MESSAGE_PUBLICATION", false,
+                        "An initialized queue is missing or inaccessible; a recovery plan is required", failure, null, 0, null);
+            throw classified;
+        }
     }
+
+    private void prepareDestinations(Set<String> destinations, boolean allowCreate) throws Exception {
+        if (settings.offlineOrigin != null) {
+            prepareOfflineQueues(destinations);
+            return;
+        }
+        if (receipts != null) receipts.prepare(connection, channel, allowCreate, settings.replicas);
+        if (settings.exchange != null) return;
+        for (String destination : destinations) {
+            if (prepared.contains(destination)) continue;
+            if (allowCreate) {
+                Map<String, Object> arguments = new HashMap<>();
+                arguments.put("x-queue-type", settings.queueType);
+                arguments.put("x-overflow", "reject-publish");
+                if ("quorum".equals(settings.queueType))
+                    arguments.put("x-quorum-initial-group-size", settings.replicas);
+                channel.queueDeclare(destination, true, false, false, arguments);
+            } else {
+                channel.queueDeclarePassive(destination);
+            }
+            prepared.add(destination);
+        }
+    }
+
     private void prepareOfflineQueues(Set<String> destinations)throws Exception{
         if(confirmed==null||receipts==null)throw new IllegalStateException("RABBIT_OFFLINE_ORIGIN_JOURNAL_REQUIRED");
         if(!"4.3.8".equals(String.valueOf(connection.getServerProperties().get("version"))))
@@ -70,9 +99,10 @@ public final class RabbitQueueMessagePublisher implements ConfirmedPublisher {
             }
         }
         returned.set(false);
-        for(Message message:messages){Map<String,Object> headers=new HashMap<>(message.headers);if(message.key!=null)headers.put("rivomesh_key",message.key);AMQP.BasicProperties properties=new AMQP.BasicProperties.Builder().contentType("application/json").contentEncoding("utf-8").deliveryMode(2).messageId(message.id).headers(headers).build();channel.basicPublish("",message.destination,true,properties,message.body);}
+        String exchange = settings.exchange == null ? "" : settings.exchange;
+        for(Message message:messages){Map<String,Object> headers=new HashMap<>(message.headers);if(message.key!=null)headers.put("rivomesh_key",message.key);AMQP.BasicProperties properties=new AMQP.BasicProperties.Builder().contentType("application/json").contentEncoding("utf-8").deliveryMode(2).messageId(message.id).headers(headers).build();channel.basicPublish(exchange,message.destination,true,properties,message.body);}
         channel.waitForConfirmsOrDie(settings.requestTimeoutMillis);
-        if(returned.get())throw new SyncFailure("RABBIT_UNROUTABLE","MESSAGE_PUBLICATION",false,"Mandatory publication was returned; validate consumer history and a recovery plan before resuming");
+        if(returned.get())throw new SyncFailure("RABBIT_UNROUTABLE","MESSAGE_PUBLICATION",false,"Mandatory publication was returned; verify the destination routing and consumer history before resuming");
         if(receipts!=null&&!messages.isEmpty()&&RabbitReceiptStream.terminal(messages.getLast(), settings.terminalKinds)){
             String next=receipts.retain(connection,channel,messages.getLast(),settings.requestTimeoutMillis);
             if(returned.get())throw new IllegalStateException("RABBIT_RECOVERY_PUBLICATION_UNCERTAIN");

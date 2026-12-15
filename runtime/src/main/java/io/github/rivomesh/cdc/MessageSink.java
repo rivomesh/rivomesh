@@ -153,7 +153,8 @@ public final class MessageSink implements SinkAdapter {
                     || offlineStart == JdbcPublicationStore.OfflineStart.IDENTITY_PINNED;
             boolean lostIntroducedReceipt = opened.requiresIntroducedProgress()
                     && offlineStart == JdbcPublicationStore.OfflineStart.ADVANCED;
-            if(initialProgress && transportProgress == null && !unpublishedIntroduction)
+            if (initialProgress && transportProgress == null && !unpublishedIntroduction
+                    && ((ConfirmedPublisher.InitialProgress) opened).requiresOfflineIntroduction())
                 throw new IllegalStateException(((ConfirmedPublisher.InitialProgress) opened).initialProgressRequiresIntroductionCode());
             if (transportProgress == null && (lostIntroducedReceipt || opened.requiresProgress()
                     && (!established.isEmpty() || !unpublishedIntroduction && store.checkpoint().sequence > 0))) {

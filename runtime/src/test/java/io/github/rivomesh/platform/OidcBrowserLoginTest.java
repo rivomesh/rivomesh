@@ -67,7 +67,7 @@ class OidcBrowserLoginTest {
     private record TokenGate(CompletableFuture<Void> entered, CompletableFuture<Void> release) {}
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "http://rivo-dev.cscec.com:8080", "http://rivo-dev.cscec.com:8080/tools/rivo/"})
+    @ValueSource(strings = {"", "http://rivo-dev.ccccc.com:8080", "http://rivo-dev.ccccc.com:8080/tools/rivo/"})
     void standaloneCanConfigureAndUseHttpOidc(String configuredOrigin) throws Exception {
         var config = new PlatformConfig();
         try (var port = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {

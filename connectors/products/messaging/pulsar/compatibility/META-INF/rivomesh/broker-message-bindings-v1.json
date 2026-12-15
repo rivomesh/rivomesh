@@ -1,14 +1,14 @@
 [
   {
     "product": "PULSAR",
-    "publicConfigurationCodes": ["PULSAR_LISTENER_NAME_INVALID"],
+    "publicConfigurationCodes": ["PULSAR_LISTENER_NAME_INVALID", "PULSAR_PARTITION_COUNT_INVALID", "PULSAR_PARTITION_PROFILE_INCOMPATIBLE"],
     "savedOptions": {"group": "pulsar", "invalidCode": "CONNECTION_PULSAR_SOURCE_PROFILE_INVALID",
       "nonObjectCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED", "merge": true,
       "fields": {"adminUrl": {"limit": 4096, "showNull": true}, "cluster": {"limit": 128, "showNull": true},
         "listenerName": {"limit": 128}, "tlsTrustCertsFilePath": {"limit": 4096}}},
     "savedProviderOption": {"field": "listenerName", "invalidCode": "CONNECTION_PULSAR_LISTENER_NAME_INVALID"},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED"},
-    "reservedOptions": {"tlsTrustCertsFilePath": {"order": 2, "code": "PULSAR_TLS_TRUST_CONFIG_INVALID"}, "listenerName": {"order": 3, "code": "PULSAR_LISTENER_NAME_INVALID"}, "pulsarDedicatedTopic": {"order": 4, "code": "PULSAR_DEDICATED_TOPIC_PROFILE_REQUIRED"}},
+    "reservedOptions": {"tlsTrustCertsFilePath": {"order": 2, "code": "PULSAR_TLS_TRUST_CONFIG_INVALID"}, "listenerName": {"order": 3, "code": "PULSAR_LISTENER_NAME_INVALID"}, "pulsarDedicatedTopic": {"order": 4, "code": "PULSAR_DEDICATED_TOPIC_PROFILE_REQUIRED"}, "pulsarPartitions": {"order": 9, "code": "PULSAR_PARTITION_COUNT_INVALID"}},
     "savedRoleFields": {"source": ["credential", "pulsar"], "sink": ["username", "credential", "businessSchema", "managementSchema", "listenerName"]},
     "targetOperations": {
       "namespaceClaim": {
@@ -26,7 +26,8 @@
       "gapRoute": "TOPIC_NAMESPACE",
       "offlineAppend": {
         "required": {
-          "replicas": 1
+          "replicas": 1,
+          "pulsarPartitions": 0
         },
         "ownerApply": true,
         "dedicatedFlag": "pulsarDedicatedTopic",
@@ -85,10 +86,15 @@
       "listenerName": "listenerName",
       "replicas": "replicas",
       "dedicatedTopic": "pulsarDedicatedTopic",
+      "partitions": "pulsarPartitions",
+      "routeByKey": "routeByKey",
+      "gapNotice": "gapNotice",
       "incrementalOnly": "@incrementalOnly"
     },
     "structuredTargetConnection": true,
     "targetIdentity": {
+      "partitions": {"field": "pulsarPartitions", "mode": "WHEN_NONZERO"},
+      "routeByKey": {"field": "routeByKey", "mode": "WHEN_TRUE"},
       "topic": {
         "field": "topic"
       },

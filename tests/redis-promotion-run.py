@@ -236,18 +236,18 @@ def main():
             state, = [pairs(item) for item in cli(node,'XINFO','GROUPS',STREAM) if pairs(item)['name']==GROUP]
             return state
 
-        def read_group(node,consumer):
-            response = cli(node,'XREADGROUP','GROUP',GROUP,consumer,'COUNT','40','STREAMS',STREAM,'>')
+        def read_group(node,consumer,group_name=GROUP,count=40):
+            response = cli(node,'XREADGROUP','GROUP',group_name,consumer,'COUNT',str(count),'STREAMS',STREAM,'>')
             if response is None or response==[]:
                 return []
             (key,records), = response
             assert key==STREAM
             return records
 
-        def confirm_consumer(node,entry_ids):
+        def confirm_consumer(node,entry_ids,group_name=GROUP):
             assert all(re.fullmatch(r'[0-9]+-[0-9]+',entry_id) for entry_id in entry_ids)
             # WAITAOF proves the preceding XACK on this same socket, including earlier PEL updates.
-            replies = cli(node,stdin='XACK '+STREAM+' '+GROUP+' '+' '.join(entry_ids)+'\nWAITAOF 1 1 6000\n')
+            replies = cli(node,stdin='XACK '+STREAM+' '+group_name+' '+' '.join(entry_ids)+'\nWAITAOF 1 1 6000\n')
             assert replies==[len(entry_ids),[1,1]]
 
         def phase(name):
@@ -303,6 +303,17 @@ def main():
             report['initialConsumer'] = dict(acknowledged=confirmed,pending=expected_pending,
                                              lastDelivered=originals[-1][0])
             passed('Native WAITAOF preserves the exact original messages, consumer acknowledgements and pending IDs on the designated replica')
+            sibling = 'independent-business'
+            assert cli('redis-a','XGROUP','CREATE',STREAM,sibling,'0-0')=='OK'
+            worker_one = read_group('redis-a','worker-one',sibling,count=1)
+            worker_two = read_group('redis-a','worker-two',sibling)
+            assert len(worker_one)==1 and worker_two and worker_one+worker_two==originals
+            assert read_group('redis-a','worker-one',sibling)==[]
+            confirm_consumer('redis-a',[item[0] for item in worker_one+worker_two],sibling)
+            assert cli('redis-a','XPENDING',STREAM,sibling,'-','+','40')==[]
+            assert pending('redis-a')==expected_pending and stream('redis-a')==originals
+            passed('Independent Redis groups read the same original entries. Two workers split one group and its ACK leaves the other group and stream intact')
+
 
             compose('kill','-s','SIGKILL','redis-a')
             replacement = compose('ps','-q','redis-b').stdout.strip()

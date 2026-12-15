@@ -1,6 +1,8 @@
 [
   {
     "product": "ACTIVEMQ_ARTEMIS",
+    "publicConfigurationCodes": ["ARTEMIS_MULTICAST_CONFIG_INVALID"],
+    "reservedOptions": {"artemisMulticastAddress": {"order": 7, "code": "ARTEMIS_MULTICAST_CONFIG_INVALID"}},
     "savedOptions": {"group": "artemis", "invalidCode": "CONNECTION_ARTEMIS_SOURCE_PROFILE_INVALID",
       "exactFieldCount": 1, "fields": {"brokerName": {"limit": 128, "required": true}}},
     "probeCodes": {"ARTEMIS_SECURITY_EXCEPTION": "CONNECTION_AUTHENTICATION_FAILED", "ARTEMIS_MANAGEMENT_REJECTED": "CONNECTION_AUTHORIZATION_FAILED"},
@@ -56,11 +58,13 @@
     "targetFields": {
       "maxMessageBytes": "maxMessageBytes",
       "queuePrefix": "stream",
+      "multicastAddress": "artemisMulticastAddress",
       "brokerName": "broker",
       "replicas": "replicas"
     },
     "structuredTargetConnection": true,
     "targetIdentity": {
+      "multicastAddress": {"field": "artemisMulticastAddress", "mode": "WHEN_PRESENT"},
       "broker": {
         "field": "broker",
         "mode": "EMPTY_AS_NULL"
@@ -82,7 +86,8 @@
     },
     "targetResource": {
       "field": "stream",
-      "prefixKey": "queuePrefix"
+      "prefixKey": "queuePrefix",
+      "explicitField": "artemisMulticastAddress"
     },
     "validateTargetProfile": true
   }

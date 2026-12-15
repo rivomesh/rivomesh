@@ -1,6 +1,8 @@
 [
   {
     "product": "ACTIVEMQ_CLASSIC",
+    "publicConfigurationCodes": ["CLASSIC_VIRTUAL_TOPIC_CONFIG_INVALID"],
+    "reservedOptions": {"classicVirtualTopic": {"order": 6, "code": "CLASSIC_VIRTUAL_TOPIC_CONFIG_INVALID"}},
     "savedOptions": {"group": "classic", "invalidCode": "CONNECTION_CLASSIC_SOURCE_PROFILE_INVALID",
       "exactFieldCount": 2, "fields": {"brokerName": {"limit": 128, "required": true}, "adminUrl": {"limit": 4096, "required": true}}},
     "probeCodes": {"CLASSIC_AUTHORIZATION_REJECTED": "CONNECTION_AUTHENTICATION_FAILED"},
@@ -61,6 +63,7 @@
       "adminUrl": "adminUrl",
       "maxMessageBytes": "maxMessageBytes",
       "queuePrefix": "stream",
+      "virtualTopic": "classicVirtualTopic",
       "brokerName": "broker",
       "replicas": "replicas"
     },
@@ -72,6 +75,7 @@
       "broker": {
         "field": "broker"
       },
+      "virtualTopic": {"field": "classicVirtualTopic", "mode": "WHEN_PRESENT"},
       "profile": {
         "literal": "CLASSIC_LOCAL_TX_V1"
       }
@@ -89,7 +93,8 @@
     },
     "targetResource": {
       "field": "stream",
-      "prefixKey": "queuePrefix"
+      "prefixKey": "queuePrefix",
+      "explicitField": "classicVirtualTopic"
     },
     "validateTargetProfile": true
   }

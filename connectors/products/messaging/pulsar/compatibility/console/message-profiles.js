@@ -102,6 +102,8 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
             "label": "pulsarCluster",
             "value": "standalone"
           },
+          {"order": 8, "name": "pulsarPartitions", "label": "pulsarPartitions", "value": "",
+           "type": "number", "min": 2, "max": 30, "optional": true},
           {
             "order": 16,
             "name": "listenerName",
@@ -113,10 +115,14 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         ],
         "visible": [
           "topic",
+          "routeByKey",
           "adminUrl",
           "cluster",
-          "listenerName"
+          "listenerName",
+          "pulsarPartitions"
         ],
+        "whenChecked": {"routeByKey": []},
+        "optionalNumber": ["pulsarPartitions"],
         "text": [
           "topic",
           "adminUrl",
@@ -129,8 +135,10 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
           "replicas": "pulsarCopies"
         },
         "reset": {
+          "routeByKey": false,
           "cluster": "standalone",
-          "adminUrl": "http://127.0.0.1:8080"
+          "adminUrl": "http://127.0.0.1:8080",
+          "pulsarPartitions": ""
         },
         "adjust": {
           "topic": {
@@ -226,6 +234,12 @@ window.RivomeshLegacyMessages.brokerWizards.PULSAR.source.validate=(f,t)=>{
 };
 
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
+  "pulsarPartitions": "Pulsar Topic 分区数（可选，2–30）",
+  "PULSAR_PARTITION_COUNT_INVALID": "请输入 2 到 30 个分区，或留空使用非分区 Topic。",
+  "PULSAR_PARTITION_PROFILE_INCOMPATIBLE": "Pulsar 多分区目标暂不兼容专用离线追加档案或缺口通知。",
+  "PULSAR_PARTITION_TOPIC_CHANGED": "原 Pulsar Topic 的分区布局或归属已变化，请核对原资源。",
+  "PULSAR_PARTITION_TOPIC_NONEMPTY": "首次配置需要空的 Pulsar 分区。",
+  "PULSAR_PARTITION_RECEIPT_CHANGED": "已有确认的 Pulsar 分区记录缺失或发生变化，发布已暂停。",
   "pulsarSourceSubscription": "任务专用订阅前缀",
   "pulsarSourceRequirements": "使用预先创建的持久非分区 Topic，从最早保留的消息开始。RivoMesh 通过独占订阅采集，写入同步日志后逐条确认，并追加写入 PostgreSQL。",
   "pulsarSourceEndpointInvalid": "请填写 Pulsar 二进制地址和匹配的管理地址。",
@@ -244,6 +258,12 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 });
 
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
+  "pulsarPartitions": "Pulsar topic partitions (optional, 2–30)",
+  "PULSAR_PARTITION_COUNT_INVALID": "Enter 2 to 30 partitions or leave the field blank for a nonpartitioned topic.",
+  "PULSAR_PARTITION_PROFILE_INCOMPATIBLE": "The Pulsar partitioned profile is unavailable for prepared offline append or gap notices.",
+  "PULSAR_PARTITION_TOPIC_CHANGED": "The original Pulsar topic changed ownership or partition layout. Verify the original resources.",
+  "PULSAR_PARTITION_TOPIC_NONEMPTY": "Use empty Pulsar partitions for first provisioning.",
+  "PULSAR_PARTITION_RECEIPT_CHANGED": "Publication is paused because a confirmed Pulsar partition record is missing or has changed.",
   "pulsarSourceSubscription": "Subscription prefix for this task",
   "pulsarSourceRequirements": "Use a pre-created persistent, non-partitioned topic. An exclusive subscription starts at the earliest retained message, acknowledges each record after journaling and appends to PostgreSQL.",
   "pulsarSourceEndpointInvalid": "Enter a Pulsar binary endpoint and a matching admin endpoint.",

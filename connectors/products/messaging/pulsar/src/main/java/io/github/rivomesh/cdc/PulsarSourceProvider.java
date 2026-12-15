@@ -15,7 +15,7 @@ public final class PulsarSourceProvider implements MessageSourceProvider {
 
     @Override public void validate(Settings settings) {
         var profile = profile(settings.login(), settings.sourceId(), settings.options());
-        if (!PulsarTransport.configuredTopic(profile.topic()) || profile.subscription() == null
+        if (!PulsarTransport.Settings.configuredTopic(profile.topic()) || profile.subscription() == null
                 || !profile.subscription().matches("[A-Za-z][A-Za-z0-9_.-]{0,62}")
                 || profile.sourceId() == null || !profile.sourceId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))
             throw new IllegalArgumentException("PULSAR_SOURCE_CONFIG_INVALID");

@@ -68,7 +68,7 @@ public final class ClassicSharedStoreAcceptance {
             require(management.count(queue) == 1, "The EVENT consumer removed the owner or retained a consumed event");
             first.publish(List.of(event("retained-during-promotion")));
             String confirmed = first.confirmedProgress();
-            checkReceipt(management, receipts, confirmed);
+            checkReceipt(management, receipts, confirmed, "retained-during-promotion");
             require(management.count(queue) == 2 && management.count(receipts) == 3, "Primary queues do not match the original cut");
             Files.writeString(progress, confirmed);
             signal(markers, "primary-confirmed");
@@ -92,12 +92,12 @@ public final class ClassicSharedStoreAcceptance {
             promoted.resumeProgress(confirmed);
             promoted.require(DESTINATIONS);
             require(owner.equals(promoted.identity()), "The promoted broker changed the established publication owner");
-            checkReceipt(management, receipts, confirmed);
+            checkReceipt(management, receipts, confirmed, "retained-during-promotion");
             require(management.count(queue) == 2 && management.count(receipts) == 3, "The shared store cut changed during promotion");
             promoted.publish(List.of(event("retry-after-promotion")));
             String retry = promoted.confirmedProgress();
             require(!confirmed.equals(retry), "Retry did not advance the native receipt");
-            checkReceipt(management, receipts, retry);
+            checkReceipt(management, receipts, retry, "retry-after-promotion");
             consume(wireAddress, queue, "retained-during-promotion", "retry-after-promotion");
             require(management.count(queue) == 1 && management.count(receipts) == 4, "EVENT consumption changed owners or receipts");
             signal(markers, "standby-confirmed");
@@ -105,7 +105,7 @@ public final class ClassicSharedStoreAcceptance {
 
             require(promotedId.equals(brokerId(management)), "Restarted original primary changed the active route");
             promoted.publish(List.of(event("after-old-primary-rejoined")));
-            checkReceipt(management, receipts, promoted.confirmedProgress());
+            checkReceipt(management, receipts, promoted.confirmedProgress(), "after-old-primary-rejoined");
             consume(wireAddress, queue, "after-old-primary-rejoined");
             require(owner.equals(promoted.identity()) && management.count(queue) == 1 && management.count(receipts) == 5,
                     "Rejoining the old broker changed the owner or receipt counts");
@@ -119,12 +119,13 @@ public final class ClassicSharedStoreAcceptance {
         return broker.id;
     }
 
-    private static void checkReceipt(ClassicAdminClient admin, String receipts, String progress) throws Exception {
+    private static void checkReceipt(ClassicAdminClient admin, String receipts, String progress, String event) throws Exception {
         require(progress != null, "The native confirmation was not recorded");
         String[] fields = progress.split(":", -1);
         require(fields.length == 4 && "CLASSIC_RECEIPT_V1".equals(fields[0]), "Invalid native progress");
         String messageId = new String(Base64.getUrlDecoder().decode(fields[2]), StandardCharsets.UTF_8);
-        require(("RIVOMESH_RECEIPT_V2:" + fields[3] + ":[a-f0-9]{64}").matches(java.util.Objects.toString(admin.text(receipts, messageId), "")),
+        String expected = "RIVOMESH_RECEIPT_V2:" + fields[3] + ":" + Codec.sha256(event);
+        require(expected.equals(admin.text(receipts, messageId)),
                 "The original native receipt and digest are not readable");
     }
 

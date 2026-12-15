@@ -130,6 +130,8 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
             "label": "messageTopic",
             "value": "rivomesh.events"
           },
+          {"order": 6, "name": "kafkaPartitions", "label": "kafkaPartitions", "value": "",
+           "type": "number", "min": 2, "max": 32, "optional": true},
           {
             "order": 11,
             "name": "securityProtocol",
@@ -157,8 +159,13 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
         ],
         "visible": [
           "topic",
+          "routeByKey",
+          "kafkaPartitions",
           "securityProtocol"
         ],
+        "whenChecked": {"routeByKey": []},
+        "optionalNumber": ["kafkaPartitions"],
+        "reset": {"routeByKey": false, "kafkaPartitions": ""},
         "text": [
           "topic"
         ],
@@ -649,6 +656,12 @@ window.RivomeshLegacyMessages.brokerWizards.KAFKA.target.configurationReadiness=
 };
 
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
+  "kafkaPartitions": "预建 Kafka Topic 分区数（可选，2–32）",
+  "KAFKA_PARTITION_COUNT_INVALID": "请填写 2 到 32 的分区数，或留空使用单分区。",
+  "KAFKA_PARTITION_PROFILE_INCOMPATIBLE": "多分区档案适用于数据库事件发布。固定 Topic 追加、转发和恢复通知使用原有档案。",
+  "KAFKA_PARTITION_TOPIC_CHANGED": "原 Kafka Topic 的 UUID 或分区布局发生变化。请按切换计划处理。",
+  "KAFKA_PARTITION_TOPIC_NONEMPTY": "预建 Topic 已有其他记录，请使用专用空 Topic。",
+  "KAFKA_PARTITION_RECEIPT_CHANGED": "有 Kafka 分区的确认记录缺失或变化。请核对原始位点。",
   "KAFKA_APPEND_RECEIPT_CHANGED": "Kafka 已确认的原生记录发生变化。请恢复原 Topic 的数据并核对回执。",
   "adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT": "Kafka 原生前序 COMMIT",
   "adapterRecovery_MANAGED_PHYSICAL_KAFKA": "托管 Kafka 物理 Topic 审批发送",
@@ -670,6 +683,12 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 });
 
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
+  "kafkaPartitions": "Precreated Kafka topic partitions (optional, 2–32)",
+  "KAFKA_PARTITION_COUNT_INVALID": "Enter 2 to 32 partitions or leave the field blank for one partition.",
+  "KAFKA_PARTITION_PROFILE_INCOMPATIBLE": "The partitioned profile publishes database events. Fixed topic append, relay and recovery notices use their existing profiles.",
+  "KAFKA_PARTITION_TOPIC_CHANGED": "The original Kafka topic UUID or partition layout changed. Follow the target cutover plan.",
+  "KAFKA_PARTITION_TOPIC_NONEMPTY": "The configured topic already contains other records. Use a dedicated empty topic.",
+  "KAFKA_PARTITION_RECEIPT_CHANGED": "A confirmed Kafka partition record is missing or changed. Verify the original offsets.",
   "KAFKA_APPEND_RECEIPT_CHANGED": "A confirmed Kafka record changed. Restore the original topic data and review the receipt.",
   "adapterRecovery_NATIVE_KAFKA_PRECEDING_COMMIT": "Native Kafka preceding COMMIT",
   "adapterRecovery_MANAGED_PHYSICAL_KAFKA": "Approved dispatch to a managed physical Kafka Topic",
