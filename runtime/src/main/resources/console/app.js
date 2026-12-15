@@ -1446,11 +1446,11 @@ function renderTaskList(){
 }
 $('task-list-back').onclick=showTaskList;
 function render(){
+ syncRealtime();
  window.RivomeshAudit?.render();window.RivomeshAccounts?.render();window.RivomeshConnections?.render();
  mountClusterTaskCatalog();
  const managedNavigation=session?.managedNavigation===true;
  const auditReader=auditOnly();
- syncRealtime();
  $('tasks-nav').classList.toggle('hidden',auditReader);
  for(const id of ['nodes','connections','adapters','accounts','operations'])
   $(id+'-nav').classList.toggle('hidden',auditReader);
@@ -4463,6 +4463,7 @@ function view(name){
   if(activeView==='audit')window.RivomeshAudit?.close();
  }
  activeView=name;
+ updateSubscription();
  for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings']){
   const current=name===item, navigation=$(item+'-nav');
   $(item+'-view').classList.toggle('hidden',!current);
@@ -4538,7 +4539,6 @@ function installBrokerOptions(select,role){
 for(const [product,profile] of Object.entries(legacyMessageProfiles)){
  if(profile.source)messageSourceCatalog[product]=[profile.source.namespace,profile.source.requirements];
 }
- updateSubscription();
 function messageSource(type=wizardSource()){return Boolean(providedMessageSource(type))||Object.hasOwn(messageSourceCatalog,type);}
 function legacyMessageOptions(select,role){
  for(const [product,profile] of Object.entries({...legacyMessageProfiles,...fixedDataProfiles})){
