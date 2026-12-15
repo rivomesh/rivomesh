@@ -124,7 +124,7 @@ public final class WorkerJdbcTrust {
             String product = DatabaseSources.v1Product(source);
             String url = switch (product) {
                 case "MYSQL" -> "jdbc:mysql://placeholder/?" + source.path("jdbcOptions").asText("");
-                case "POSTGRESQL", "OPENGAUSS", "SQLSERVER" ->
+                case "POSTGRESQL", "OPENGAUSS", "GAUSSDB", "SQLSERVER" ->
                         source.path(DatabaseSourceV1.optionsGroupFor(product)).path("url").asText("");
                 default -> throw new IllegalArgumentException(UNSUPPORTED);
             };

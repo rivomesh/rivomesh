@@ -82,7 +82,6 @@ try {
   await fill("#connection-form [name=name]","Browser mounted CSV");
   await fill("#connection-form [name=endpoint]",csvEndpoint);
   await click("#connection-form [data-connection-role=SINK] [data-role-enabled]");
-  await click("#connection-form [data-connection-role=SQL] [data-role-enabled]");
   assert.equal(await evaluate("document.querySelector('#connection-form [name=credential]').disabled"),true);
   await evaluate("document.querySelector('#connection-form').requestSubmit()");
   await wait("!document.querySelector('#connection-dialog').open&&document.querySelector('#wizard-source-connections select').value==="

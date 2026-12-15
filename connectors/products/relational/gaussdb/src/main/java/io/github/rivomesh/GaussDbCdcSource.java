@@ -933,7 +933,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     }
 
     void verifyCoordinatorReplication() throws SQLException {
-        try (var wire = GaussDbCnSlots.connect(config.login().username(), config.login().password(),
+        try (var wire = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
                 config.slot().replicationPort(), sqlUrl, true)) {
             requireCoordinatorWireIdentity(wire, 4);
         }
@@ -994,7 +994,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     private GaussDbCnDecoding.Commit readCoordinatorDdl(GaussDbCnSlots slots, long durable, Long expected,
                                                        String relations) throws Exception {
         boolean ddlOutput = expected == null;
-        try (var wire = GaussDbCnSlots.connect(config.login().username(), config.login().password(),
+        try (var wire = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
                 config.slot().replicationPort(), sqlUrl, false)) {
             requireCoordinatorWireIdentity(wire,10);
             var stream = slots.stream(wire,durable,relations,ddlOutput);
@@ -1027,7 +1027,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
             var cn = cnSlots();
             cn.claim(lock);
             checkCoordinatorSlots(cn,lock,durable,false);
-            wire = GaussDbCnSlots.connect(config.login().username(), config.login().password(),
+            wire = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
                 config.slot().replicationPort(), sqlUrl, false);
             requireCoordinatorWireIdentity(wire, 0);
             return new CoordinatorCapture(lock, wire, cn.stream(wire, durable, selectedRelations), durable, approvedDdl, receiver);

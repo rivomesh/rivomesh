@@ -2,7 +2,7 @@
 
 文件目录提供 PEM/CRT CA 证书、UTF-8 CSV 和 JSON。内容上限 1 MiB，上传新版本时校验当前版本。归档后的版本仍可下载，永久删除暂不开放。首期管理权限沿用连接管理员的权限边界，文件归属为当前部署。连接、文件和授权的失败均进入现有审计。
 
-文件管理页提供 PostgreSQL、openGauss、MySQL、SQL Server 和 Oracle 的引用示例。JDBC URL 使用驱动原生 CA 参数，值为 `rivomesh://files/<UUID>@<version>`。PostgreSQL 和 openGauss 用 `sslrootcert`，MySQL 用 `trustCertificateKeyStoreUrl`，SQL Server 用 `trustStore`，Oracle 用 `javax.net.ssl.trustStore`。建连前解析固定版本，按驱动需要准备 PEM 或临时信任库。已有 `rivomeshCa=<UUID>@<version>` 引用仍可读取。执行路径未接入时，应拒绝该用途。现有挂载式 TLS 配置继续有效。CSV 预览和导入另行交付。
+文件管理页提供 已支持的 JDBC 产品的引用示例。JDBC URL 使用驱动原生 CA 参数，值为 `rivomesh://files/<UUID>@<version>`。PostgreSQL、openGauss 和 GaussDB 用 `sslrootcert`，通过 Connector/J 连接的 MySQL、MariaDB、OceanBase、Percona Server、PolarDB 和 TiDB 用 `trustCertificateKeyStoreUrl`，SQL Server 用 `trustStore`，Oracle 用 `javax.net.ssl.trustStore`。建连前解析固定版本，按驱动需要准备 PEM 或临时信任库。已有 `rivomeshCa=<UUID>@<version>` 引用仍可读取。执行路径未接入时，应拒绝该用途。现有挂载式 TLS 配置继续有效。CSV 预览和导入另行交付。
 
 - **MF-01** 管理员可上传、下载、归档不超过 1 MiB 的 CA、CSV 和 JSON，文件按版本保留，操作可审计，单机和 Ratis 存储保持一致。
 - **MF-02** 文件页提供 JDBC 示例，连接页可在 JDBC URL 的原生证书参数插入托管文件引用，保存固定版本，发现重复和冲突参数时拒绝配置。

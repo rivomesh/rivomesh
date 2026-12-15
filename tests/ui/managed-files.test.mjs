@@ -17,7 +17,7 @@ function fixture(context) {
     t:key => messages[key] ?? key,
     register:(_, en) => Object.assign(messages, en),
     session:() => ({managedFilesAvailable:true, managedCaParameters:{
-      POSTGRESQL:'sslrootcert', OPENGAUSS:'sslrootcert', MYSQL:'trustCertificateKeyStoreUrl',
+      POSTGRESQL:'sslrootcert', OPENGAUSS:'sslrootcert', GAUSSDB:'sslrootcert', MYSQL:'trustCertificateKeyStoreUrl', TIDB:'trustCertificateKeyStoreUrl',
       SQLSERVER:'trustStore', ORACLE:'javax.net.ssl.trustStore'
     }}),
     openPage:name => pages.push(name),
@@ -55,7 +55,9 @@ test('shows file inventory and the CA connection references from the Files view'
   const [versions, references] = get('managed-files-list').querySelector('article').querySelectorAll('details');
   assert.equal(versions.querySelector('summary').textContent, 'Versions');
   const examples = [...window.document.querySelectorAll('.managed-file-examples code')].map(node => node.textContent);
-  assert.equal(examples.length, 5);
+  assert.equal(examples.length, 7);
+  assert.equal(examples.filter(address => address.includes("trustCertificateKeyStoreUrl=rivomesh://files/")).length, 2);
+  assert.ok(examples.some(address => address.includes(':8000/app?sslmode=verify-full&sslrootcert=rivomesh://files/')));
   assert.ok(examples.every(address => address.includes('rivomesh://files/')));
   assert.ok(examples.some(address => address.includes(';trustStore=')));
   references.open = true;

@@ -26,9 +26,19 @@ import java.util.UUID;
 final class ManagedJdbcTrust {
     private static final String PARAMETER = "rivomeshCa";
     private static final Set<String> NUMERIC = Set.of("connecttimeout", "sockettimeout", "logintimeout");
-    private static final Map<String, String> CA_PARAMETERS = Map.of(
-            "POSTGRESQL", "sslrootcert", "OPENGAUSS", "sslrootcert", "MYSQL", "trustCertificateKeyStoreUrl",
-            "SQLSERVER", "trustStore", "ORACLE", "javax.net.ssl.trustStore");
+    private static final Set<String> MYSQL_PRODUCTS = Set.of(
+            "MYSQL", "MARIADB", "OCEANBASE", "PERCONA_SERVER", "POLARDB", "TIDB");
+    private static final Map<String, String> CA_PARAMETERS = parametersByProduct();
+
+    private static Map<String, String> parametersByProduct() {
+        var parameters = new LinkedHashMap<String, String>();
+        for (String product : MYSQL_PRODUCTS) parameters.put(product, "trustCertificateKeyStoreUrl");
+        for (String product : Set.of("POSTGRESQL", "OPENGAUSS", "GAUSSDB")) parameters.put(product, "sslrootcert");
+        parameters.put("SQLSERVER", "trustStore");
+        parameters.put("ORACLE", "javax.net.ssl.trustStore");
+        return Map.copyOf(parameters);
+    }
+
     private static final String REF = ManagedFiles.ID + "@[1-9][0-9]?";
 
     record Selection(String endpoint, String reference, String option) {
@@ -69,6 +79,7 @@ final class ManagedJdbcTrust {
         if (!JdbcConnections.hasManagedCaReference(url)) return new Selection(url, null);
         String nativeCa = CA_PARAMETERS.get(product);
         if (nativeCa == null) throw new IllegalArgumentException("CONNECTION_MANAGED_CA_UNSUPPORTED");
+        if (MYSQL_PRODUCTS.contains(product)) product = "MYSQL";
         boolean sqlServer = product.equals("SQLSERVER");
         String prefix = switch (product) {
             case "SQLSERVER" -> "jdbc:sqlserver://";
@@ -176,7 +187,7 @@ final class ManagedJdbcTrust {
 
     static Connection openPinned(byte[] certificates, Selection selection, String product, String driver,
                                  String username, String credential, Map<String, String> defaults) throws SQLException {
-        boolean pem = product.equals("POSTGRESQL") || product.equals("OPENGAUSS");
+        boolean pem = "sslrootcert".equals(CA_PARAMETERS.get(product));
         return openScoped(material(certificates, pem), material -> {
             Path trust = material.path();
             var properties = new LinkedHashMap<>(defaults);
@@ -185,7 +196,7 @@ final class ManagedJdbcTrust {
                 properties.put("sslrootcert", trust.toString());
             } else {
                 String password = material.password();
-                switch (product) {
+                switch (MYSQL_PRODUCTS.contains(product) ? "MYSQL" : product) {
                     case "MYSQL" -> {
                         properties.put("sslMode", "VERIFY_IDENTITY");
                         properties.put("trustCertificateKeyStoreUrl", trust.toUri().toASCIIString());

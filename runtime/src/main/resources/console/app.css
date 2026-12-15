@@ -2186,8 +2186,10 @@ label > [data-wizard-object-picker] { margin-top: 6px; }
   top: calc(100% + 4px);
   z-index: 3;
   width: max-content;
-  min-width: 140px;
-  max-width: min(260px, 80vw);
+  min-width: min(140px, var(--menu-space, 80vw));
+  max-width: min(260px, var(--menu-space, 80vw));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 2px;
   padding: 5px;
@@ -2196,6 +2198,7 @@ label > [data-wizard-object-picker] { margin-top: 6px; }
   border-radius: 8px;
   box-shadow: 0 6px 20px #0002;
 }
+.saved-connection-menu.opens-up { top: auto; bottom: calc(100% + 4px); }
 .saved-connection-menu[hidden] { display: none; }
 .saved-connection-actions button {
   display: inline-flex; align-items: center; justify-content: start; gap: 5px;

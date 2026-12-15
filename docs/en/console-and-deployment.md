@@ -206,7 +206,7 @@ python3 tests/connection-catalog-hive-native.py \
   --java java --output /tmp/rivomesh-hive-catalog.json
 ```
 
-Enable the source role, the destination role or both on a saved connection, according to the product. Both roles share one account. Register separate connections for different least-privilege accounts, even at the same address. openGauss and distributed GaussDB have separate connection profiles. The creation wizard can read the source catalog to preview destination column types and message shape.
+Supported connections are available in the data workspace according to user permissions. Leave both sync roles unchecked for workspace-only use. Both roles share one account. Register separate connections for different least-privilege accounts, even at the same address. openGauss and distributed GaussDB have separate connection profiles. The creation wizard can read the source catalog to preview destination column types and message shape.
 
 When creating a task, select saved connections for its source and destinations. Each binding pins a connection ID, role and revision. For a stopped or paused task, use **Configuration & history** to preview and apply connection changes. Task identity, routes and management schemas must match the existing flow. A task starts using an updated connection revision after an operator adopts it. Copy flows across deployments with V1 task exports and credentials from the receiving environment.
 
@@ -228,7 +228,7 @@ Use **Browse database objects** on a connection, or open the object picker while
 
 ### SQL workspace
 
-Open **SQL workspace** from the sidebar or a saved connection. Search the connection picker by name, then choose its account and database. The object tree distinguishes catalogs, schemas, tables, views, columns, indexes and constraints. Its filter searches loaded objects. Insert a quoted identifier by selecting a field, or select an index or constraint to open its details. Object properties show comments, defaults, generated expressions, keys and view definitions supplied by the database, with notices for unavailable or truncated metadata. Generate a SELECT, copy a qualified object name or copy view SQL. Ctrl/⌘ + Enter runs the selection or the full editor contents if nothing is selected.
+Open **Data workspace** from the sidebar or a saved connection. Search by connection name and select a database. The object tree distinguishes catalogs, schemas, tables, views, columns, indexes and constraints. Its filter searches loaded objects. Insert a quoted identifier by selecting a field, or select an index or constraint to open its details. Object properties show comments, defaults, generated expressions, keys and view definitions supplied by the database, with notices for unavailable or truncated metadata. Generate a SELECT, copy a qualified object name or copy view SQL. Ctrl/⌘ + Enter runs the selection or the full editor contents if nothing is selected.
 
 Console administrators can execute SQL as the selected saved account. The database checks permission for queries, inserts, updates, deletes and DDL. The workspace uses the saved connection's transport settings. It opens a fresh session for each execution. Statements execute with the driver's default autocommit behavior. Use **Run SQL** or Ctrl/Command+Enter to run the selection or the editor contents. Results show a bounded row sample, affected rows or the database error. Audit events record the actor, connection ID and outcome without storing SQL or result rows.
 

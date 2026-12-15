@@ -25,7 +25,7 @@ bridge.register({
  connectionCredentialPresent:'已保存',
  connectionCredentialRemoving:'保存后将清除当前凭据。',
  connectionCredentialChanged:'地址或账号已修改，请重新填写凭据或勾选清除。',
- connectionUsage:'连接用途',connectionRoleHelp:'所有用途共用此连接的账号和凭据。如需使用其他账号，请另建连接。',
+ connectionUsage:'连接用途',connectionRoleHelp:'源端和目标端共用连接账号。支持数据工作区的连接可直接按账号权限使用，无需勾选同步用途。',
  connectionRoleEnabled:'已启用',connectionRoleDisabled:'未启用',connectionRoleRequired:'当前任务必需',
  connectionEnableSource:'作为同步源',connectionEnableSink:'作为同步目标',
  connectionSourceDatabase:'检查源数据库（可选）',
@@ -66,7 +66,7 @@ bridge.register({
  CONNECTION_PROFILE_MISMATCH:'数据库实际身份与所选产品不匹配。请核对引擎和连接地址。',
  CONNECTION_ROLE_INVALID:'请选用该连接已经启用的用途。',
  CONNECTION_TEST_SUPERSEDED:'连接测试结果已变化，请重新测试。',
- connection_SOURCE:'源端',connection_SINK:'目标端',connection_SQL:'SQL 工作区',connectionEnableSql:'用于 SQL 工作区',
+ connection_SOURCE:'源端',connection_SINK:'目标端',connection_SQL:'SQL 工作区',
  CONNECTION_EXISTS:'该连接标识已使用。',CONNECTION_ID_INVALID:'连接标识须以小写字母或数字开头。',
  CONNECTION_NOT_FOUND:'找不到连接。请刷新目录。',CONNECTION_REVISION_CHANGED:'连接已被修改。请重新打开后编辑。',
  CONNECTION_ENDPOINT_INVALID:'连接地址与产品不匹配。请将密码或令牌填在专用字段中。',
@@ -84,7 +84,7 @@ bridge.register({
  connectionCredentialPresent:'Saved',
  connectionCredentialRemoving:'Saving will clear this credential.',
  connectionCredentialChanged:'The address or account changed. Enter the credential again or select Clear.',
- connectionUsage:'Connection roles',connectionRoleHelp:'All uses share this connection’s credentials. Create another connection for a different account.',
+ connectionUsage:'Connection roles',connectionRoleHelp:'Both roles share one account. Supported connections are available in the data workspace according to your permissions, even without a sync role.',
  connectionRoleEnabled:'Enabled',connectionRoleDisabled:'Disabled',connectionRoleRequired:'Required for this task',
  connectionEnableSource:'Use as a source',connectionEnableSink:'Use as a destination',
  connectionSourceDatabase:'Source database to check (optional)',
@@ -125,7 +125,7 @@ bridge.register({
  CONNECTION_PROFILE_MISMATCH:'The database identity differs from the selected product. Check the engine and address.',
  CONNECTION_ROLE_INVALID:'Select a role enabled for this connection.',
  CONNECTION_TEST_SUPERSEDED:'The last test result changed. Run the test again.',
- connection_SOURCE:'Source',connection_SINK:'Destination',connection_SQL:'SQL workspace',connectionEnableSql:'Use in the SQL workspace',
+ connection_SOURCE:'Source',connection_SINK:'Destination',connection_SQL:'SQL workspace',
  CONNECTION_EXISTS:'This connection ID is already in use.',CONNECTION_ID_INVALID:'Start the connection ID with a lowercase letter or number.',
  CONNECTION_NOT_FOUND:'Connection unavailable. Refresh the directory.',CONNECTION_REVISION_CHANGED:'This connection changed. Reopen it before editing.',
  CONNECTION_ENDPOINT_INVALID:'Use an address for the selected product. Enter passwords and tokens in their own field.',
@@ -454,6 +454,7 @@ function setInputs(){
  decorateProduct(fields.product,{protocolProfiles:true});
  const broker=brokerWizards[fields.product.value];
  const roles=availableRoles(fields.product.value);
+ $('connection-roles').classList.toggle('hidden',!roles.some(isSyncRole));
  for(const group of roleForms){
   const role=group.dataset.connectionRole,supported=roles.includes(role)&&(!sourceRepairEditor||role==='SOURCE'),enabled=group.querySelector('[data-role-enabled]');
   const required=roleRequiredByWizard(role)||Boolean(sourceRepairEditor&&role==='SOURCE');
@@ -470,7 +471,6 @@ function setInputs(){
   group.querySelector('[data-role-status]').textContent=t(required?'connectionRoleRequired':
    enabled.checked?'connectionRoleEnabled':'connectionRoleDisabled');
   const roleFields=group.querySelector('[data-role-fields]');
-  if(!roleFields)continue;
   roleFields.classList.toggle('hidden',!enabled.checked||mounted);
   for(const input of roleFields.querySelectorAll('input')){
    const schema=input.closest('[data-sql-role]');
@@ -524,6 +524,7 @@ function setInputs(){
 }
 const analyticalProduct=product=>Boolean(legacyAnalytical(product)||catalogSnapshot(product));
 const brokers=new Set([...Object.keys(legacyMessages),...Object.keys(brokerWizards)]);
+const isSyncRole=role=>role==='SOURCE'||role==='SINK';
 function availableRoles(product){
  return [...new Set((catalog||[]).filter(row=>row.id===product)
   .flatMap(row=>row.roles?.map(capability=>capability.role)||[row.role]).filter(Boolean))];
@@ -748,7 +749,7 @@ function createProductPicker(select, settings={}){
    if(family){
     if(available.length)identity.append(text('small',available.map(profile=>t(profileFor(profile).label)).join(' · ')));
    }else if(select===$('connection-form')?.elements.product){
-    const roles=availableRoles(option.value);
+    const roles=availableRoles(option.value).filter(isSyncRole);
     if(roles.length)identity.append(text('small',roles.map(role=>t('connection_'+role)).join(' · ')));
    }
    item.append(productIcon(productFor(option)),identity);
@@ -872,7 +873,26 @@ function setCardMenu(card,open){
  if(!trigger||!items)return;
  trigger.setAttribute('aria-expanded',String(open));
  items.hidden=!open;
+ if(open&&card.isConnected)positionCardMenu(trigger,items);
 }
+function positionCardMenu(trigger,items){
+ const rect=trigger.getBoundingClientRect(),panel=$('connections-view').getBoundingClientRect();
+ const below=Math.min(window.innerHeight,panel.bottom)-rect.bottom-10;
+ const above=rect.top-Math.max(0,panel.top)-10;
+ const up=items.scrollHeight+2>below&&above>below;
+ items.classList.toggle('opens-up',up);
+ items.style.maxHeight=Math.max(0,up?above:below)+'px';
+ const left=Math.max(0,panel.left)+6,right=Math.min(window.innerWidth,panel.right)-6;
+ items.style.setProperty('--menu-space',Math.max(0,right-left)+'px');
+ items.style.right=Math.min(rect.right-left-items.offsetWidth,Math.max(0,rect.right-right))+'px';
+}
+function repositionMenu(){
+ if(openCardActions===null)return;
+ const trigger=$('connection-list').querySelector('[data-connection-action="more"][aria-expanded="true"]');
+ if(trigger)positionCardMenu(trigger,trigger.nextElementSibling);
+}
+window.addEventListener('resize',repositionMenu);
+window.addEventListener('scroll',repositionMenu);
 function closeCardMenus(){
  for(const card of $('connection-list').children)setCardMenu(card,false);
  openCardActions=null;
@@ -1007,7 +1027,7 @@ function render(){
   const title=text('div','','saved-connection-name');
   const meta=text('div','','saved-connection-meta');
   meta.append(text('p',[...productCaption,
-   ...roles.map(role=>t('connection_'+(role==='SINK'&&product?.journalOnly?'JOURNAL':role)))].join(' · ')),
+   ...roles.filter(isSyncRole).map(role=>t('connection_'+(role==='SINK'&&product?.journalOnly?'JOURNAL':role)))].join(' · ')),
    text('span',t(!admin&&entry.status==='UNTESTED'?'connectionStatusNotObserved':'connection_'+entry.status),'badge'));
   title.append(text('strong',entry.name),meta);
   identity.append(title);
@@ -1118,7 +1138,7 @@ function render(){
   }
   if(window.RivomeshConnectionReadiness&&catalog?.some(row=>row.id===entry.product&&row.connectionPreflight==='LOCAL_JDBC')){
    const checks=text('div','','saved-connection-checks');
-   for(const role of roles.filter(role=>role!=='SQL')){
+   for(const role of roles.filter(isSyncRole)){
     const check=text('button',t(role==='SOURCE'?'connectionCheckSource':product?.journalOnly?'connectionCheckJournal':'connectionCheckSink'),'quiet');
     check.type='button';check.dataset.connectionCheck=role;
     check.onclick=()=>window.RivomeshConnectionReadiness.open(entry,role,undefined,role==='SINK'&&product?.journalOnly);checks.append(check);
@@ -1137,6 +1157,7 @@ function render(){
   appendCardActions(card,actions);
   root.append(card);
  }
+ repositionMenu();
  replacementFor(focused)?.focus({preventScroll:true});
  if(dialog.open)setInputs();
 }
@@ -1471,12 +1492,12 @@ function openDelegatedEditor(entry=null){
     id.dataset.suggestion=id.value;
    }
    roles.replaceChildren(text('legend',t('connectionUsage')));
-   for(const role of availableRoles(product.value)){
+   for(const role of availableRoles(product.value).filter(isSyncRole)){
     const choice=text('input');choice.type='checkbox';choice.value=role;
-    choice.checked=role==='SOURCE'||role==='SINK';
+    choice.checked=true;
     const field=text('label','', 'inline-check');field.append(choice,t('connection_'+role));roles.append(field);
    }
-   if(!roles.querySelector(':checked')){const first=roles.querySelector('input');if(first)first.checked=true;}
+   roles.hidden=!roles.querySelector('input');
   }
   product.onchange=showRoles;showRoles();
  }
@@ -1491,7 +1512,6 @@ function openDelegatedEditor(entry=null){
    roles:Object.fromEntries([...roles.querySelectorAll(':checked')].map(choice=>[choice.value,{}]))}
    :{name:name.value,expectedRevision:entry.metadataRevision};
   if(create&&credential.value)payload.credential=credential.value;
-  if(create&&!Object.keys(payload.roles).length){feedback.textContent=t('CONNECTION_ROLES_INVALID');return;}
   save.disabled=true;feedback.textContent='';
   try{
    await bridge.api(create?'/connections':'/connections/'+encodeURIComponent(entry.id)+'/metadata',{
@@ -1597,9 +1617,6 @@ form.onsubmit=async event=>{
    }
   }
   body.roles[role]=config;
- }
- if(!Object.keys(body.roles).length){
-  $('connection-error').textContent=t('CONNECTION_ROLES_INVALID');return;
  }
  if(!fileConnector(fields.product.value)){
   if(fields.clearCredential.checked)body.credential=null;

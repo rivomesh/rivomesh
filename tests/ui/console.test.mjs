@@ -7094,8 +7094,16 @@ test('GaussDB exposes both read-only relation formats and distinguishes observed
   root().querySelector('.saved-connection-test').open=true;
   const more=()=>root().querySelector('[data-connection-action=more]');
   assert.equal(root().querySelector('.saved-connection-menu').hidden,true);
+  const menu=root().querySelector('.saved-connection-menu');
+  ui.d.getElementById('connections-view').getBoundingClientRect=()=>({top:10,bottom:500,left:0,right:600});
+  more().getBoundingClientRect=()=>({top:430,bottom:470,right:310});
+  Object.defineProperty(menu,'scrollHeight',{value:220});
   more().click();
-  assert.equal(root().querySelector('.saved-connection-menu').hidden,false);
+  assert.equal(menu.hidden,false);
+  assert.ok(menu.classList.contains('opens-up'));
+  more().getBoundingClientRect=()=>({top:40,bottom:80,right:310});
+  ui.w.dispatchEvent(new ui.w.Event('resize'));
+  assert.ok(!menu.classList.contains('opens-up'));
   ui.w.RivomeshConnections.render();
   assert.equal(root().querySelector('.saved-connection-test').open,true);
   assert.equal(root().querySelector('.saved-connection-menu').hidden,false);

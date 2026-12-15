@@ -129,6 +129,10 @@ class ConnectionRoleBindingsTest {
                     """);
             String revision = registry.save(null, request).get("revision").toString();
             var workspace = registry.binding("db2-sql", revision);
+            request.put("id", "db2-auto").putObject("roles");
+            var auto = registry.save(null, request);
+            var automatic = registry.binding("db2-auto", auto.get("revision").toString());
+            assertEquals(workspace.roles(), automatic.roles());
             for (var role : java.util.List.of(SOURCE, SINK)) {
                 assertThrows(TaskService.Conflict.class, () -> workspace.roleSettings(role));
             }

@@ -150,7 +150,7 @@
       <label><span data-connections-i18n="connectionProduct"></span><select name="product" id="connection-filter-product"></select></label>
       <label><span data-i18n="adapterRole"></span><select name="role">
         <option value="" data-i18n="adapterAllRoles"></option><option value="SOURCE" data-i18n="SOURCE"></option>
-        <option value="SINK" data-i18n="SINK"></option><option value="SQL" data-connections-i18n="connection_SQL"></option>
+        <option value="SINK" data-i18n="SINK"></option>
       </select></label>
       <label><span data-i18n="adapterStatus"></span><select name="status">
         <option value="" data-i18n="adapterAllStatuses"></option><option value="UNTESTED" data-connections-i18n="connection_UNTESTED"></option>
@@ -986,13 +986,6 @@
           <div id="connection-sink-fields" class="connection-editor-grid" data-role-fields>
             <label data-sql-role><span data-connections-i18n="connectionBusinessSchema"></span><input data-role-value="businessSchema" maxlength="128" autocomplete="off"></label>
             <label data-sql-role><span data-connections-i18n="connectionManagementSchema"></span><input data-role-value="managementSchema" maxlength="128" autocomplete="off"></label>
-          </div>
-        </fieldset>
-        <fieldset data-connection-role="SQL" class="connection-role hidden">
-          <legend class="sr-only" data-connections-i18n="connection_SQL"></legend>
-          <div class="connection-role-heading">
-            <label class="connection-role-toggle"><input type="checkbox" data-role-enabled><span data-connections-i18n="connectionEnableSql"></span></label>
-            <span class="connection-role-status" data-role-status></span>
           </div>
         </fieldset>
       </section>

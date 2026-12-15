@@ -854,7 +854,7 @@ final class ConnectionRegistry implements AutoCloseable {
         if (request.path("username").asText().contains("${") || request.path("credential").asText().contains("${"))
             throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
         var roles = request.path("roles");
-        if (!roles.isObject() || roles.isEmpty()) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
+        if (!roles.isObject()) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
         for (var role : roles) {
             if (!role.isObject() || role.size() != (role.has("database") ? 1 : 0)
                     || role.has("database") && !text(role, "database", 128, false).matches("[A-Za-z0-9_.-]+"))
@@ -1991,6 +1991,9 @@ final class ConnectionRegistry implements AutoCloseable {
         var previous = prior == null ? Map.<Role, RoleSettings>of() : prior.enabledRoles();
         if (supported.isEmpty()) throw new IllegalArgumentException("CONNECTION_PRODUCT_UNAVAILABLE");
         if (requested == null) return prior == null ? implicitRoles(product) : previous;
+        // A workspace-only connection has no sync grants. Keep the existing history and probe scope.
+        if (requested.isObject() && requested.isEmpty() && (NativeSqlWorkspace.supports(product)
+                || NativeDataWorkspace.supports(product))) return Map.of(Role.SQL, RoleSettings.DEFAULTS);
         if (!requested.isObject() || requested.isEmpty() || requested.size() > Role.values().length)
             throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
         Map<Role, RoleSettings> result = new EnumMap<>(Role.class);

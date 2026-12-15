@@ -371,7 +371,7 @@ try{
   await cdp('Input.insertText',{text:'PostgreSQL'});
   assert(await evaluate(`(()=>{
     const options=[...document.querySelectorAll('${sourcePicker} .connection-product-option')];
-    return options.length===1 && options[0].dataset.product==='POSTGRESQL' && options[0].querySelector('img').src.includes('postgresql');
+    return options.length===1 && options[0].dataset.product==='POSTGRESQL' && options[0].querySelector('img').src.toLowerCase().includes('postgresql');
   })()`));
   await key('ArrowDown',40);
   await key('Enter',13);
@@ -525,7 +525,7 @@ try{
   assert(await evaluate(`(()=>{
     const form=document.querySelector('#create-form'),picker=form.querySelector('#wizard-source-connections select');
     return !picker.querySelector('[value=__manual]') && !form.checkValidity() &&
-      form.elements.sourceType.closest('.connection-product-picker').querySelector('button img').src.includes('rocketmq');
+      form.elements.sourceType.closest('.connection-product-picker').querySelector('button img').src.toLowerCase().includes('rocketmq');
   })()`));
   await evaluate(`(()=>{
     document.querySelector('#wizard-source-connections [data-wizard-create-connection]').click();
@@ -571,7 +571,7 @@ try{
   await cdp('Input.insertText',{text:'PostgreSQL'});
   assert(await evaluate(`(()=>{
     const options=[...document.querySelectorAll('#connection-dialog .connection-product-option')];
-    return options.length===1&&options[0].querySelector('img').src.includes('postgresql')&&
+    return options.length===1&&options[0].querySelector('img').src.toLowerCase().includes('postgresql')&&
       document.querySelector('#connection-dialog .connection-product-toggle').getAttribute('aria-expanded')==='true';
   })()`));
   await key('Escape',27);
@@ -584,10 +584,8 @@ try{
   await cdp('Input.insertText',{text:'Db2'});
   await waitFor(()=>evaluate("!!document.querySelector('#connection-dialog [data-product=IBM_DB2] img')"),'Db2 icon');
   await evaluate("document.querySelector('#connection-dialog [data-product=IBM_DB2]').click()");
-  assert(await evaluate(`[...document.querySelectorAll('#connection-roles fieldset:not(.hidden)')]
-    .map(role=>role.dataset.connectionRole).join(',')==='SOURCE,SINK,SQL' &&
-    document.querySelector('#connection-roles [data-connection-role=SQL] [data-role-enabled]').checked`),
-  'Db2 offers the SQL workspace role');
+  assert(await evaluate(`!document.querySelector('#connection-roles [data-connection-role=SQL]') &&
+    !document.querySelector('#connection-roles input:checked')`), 'Db2 needs no sync roles for workspace access');
   await evaluate(`(()=>{
     const form=document.querySelector('#connection-form');
     form.elements.connectionId.value='browser-db2-workspace';
@@ -598,7 +596,7 @@ try{
   })()`);
   await waitFor(()=>evaluate("!!document.querySelector('[data-connection-card=browser-db2-workspace] [data-connection-action=query]')"),
     'Db2 connection saved and available in the SQL workspace');
-  passed('The connection editor saves Db2 with an independent SQL workspace role');
+  passed('The connection editor saves Db2 without a sync role');
   const query = '[data-connection-card="browser-destination"] [data-connection-action="query"]';
   await waitFor(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(query)}))`),'SQL workspace on a saved connection without a trust file');
   await evaluate(`document.querySelector(${JSON.stringify(query)}).click()`);
@@ -611,7 +609,7 @@ try{
   assert(await evaluate(`document.querySelector('.sql-workspace-toolbar .connection-product-toggle img')
     ?.getAttribute('src').startsWith('/connector-logo/POSTGRESQL/')`));
   const sqlLayout = await evaluate(`(()=>{
-    const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select:not([hidden]),.sql-workspace-toolbar button:not(.connection-product-option)')];
+    const view=document.querySelector('#query-workspace-view'),controls=[...view.querySelectorAll('.sql-workspace-toolbar select:not([hidden]),.sql-workspace-toolbar button:not(.connection-product-option)')].filter(control=>control.getClientRects().length);
     const labels=[...view.querySelectorAll('[data-sql-i18n]')];
     const panel=view.querySelector('form'),editor=panel.querySelector('textarea');
     return {labels:labels.every(label=>label.textContent && label.textContent!==label.dataset.sqlI18n),

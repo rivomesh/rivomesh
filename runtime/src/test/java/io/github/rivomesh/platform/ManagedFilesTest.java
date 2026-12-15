@@ -176,16 +176,16 @@ class ManagedFilesTest {
 
     @Test void jdbcReferencesKeepNativeSyntaxAndRejectConflictingTrust() {
         String reference = UUID.randomUUID() + "@2";
-        for (String product : List.of("POSTGRESQL", "OPENGAUSS", "MYSQL", "SQLSERVER", "ORACLE")) {
+        for (String product : ManagedJdbcTrust.parameters().keySet()) {
             String endpoint = switch (product) {
                 case "SQLSERVER" -> "jdbc:sqlserver://db.example:1433;databaseName=app";
-                case "MYSQL" -> "jdbc:mysql://db.example:3306/app?connectTimeout=1500";
+                case "MYSQL", "MARIADB", "OCEANBASE", "PERCONA_SERVER", "POLARDB", "TIDB" -> "jdbc:mysql://db.example:3306/app?connectTimeout=1500";
                 case "ORACLE" -> "jdbc:oracle:thin:@tcps://db.example:2484/app";
                 default -> "jdbc:postgresql://db.example:5432/app?connectTimeout=5";
             };
             String parameter = switch (product) {
                 case "SQLSERVER" -> "trustStore";
-                case "MYSQL" -> "trustCertificateKeyStoreUrl";
+                case "MYSQL", "MARIADB", "OCEANBASE", "PERCONA_SERVER", "POLARDB", "TIDB" -> "trustCertificateKeyStoreUrl";
                 case "ORACLE" -> "javax.net.ssl.trustStore";
                 default -> "sslrootcert";
             };
@@ -224,7 +224,7 @@ class ManagedFilesTest {
                 "jdbc:postgresql://db.example/app?sslrootcert=rivomesh://files/../" + reference));
         assertThrows(IllegalArgumentException.class, () -> ManagedJdbcTrust.parse("POSTGRESQL",
                 "jdbc:postgresql://db.example/app?trustStore=rivomesh://files/" + reference));
-        assertThrows(IllegalArgumentException.class, () -> ManagedJdbcTrust.parse("GAUSSDB",
+        assertThrows(IllegalArgumentException.class, () -> ManagedJdbcTrust.parse("UNKNOWN",
                 "jdbc:postgresql://db.example/app?sslrootcert=rivomesh://files/" + reference));
     }
 
@@ -318,9 +318,12 @@ class ManagedFilesTest {
         var pin = task.putObject("connectionBindings").putObject("source")
                 .put("id", "source-test").put("revision", UUID.randomUUID().toString()).put("role", "SOURCE");
         WorkerJdbcTrust.validateTask(task);
+        source.put("type", "GAUSSDB");
+        WorkerJdbcTrust.validateTask(task);
         pin.put("role", "SINK");
         assertThrows(IllegalArgumentException.class, () -> WorkerJdbcTrust.validateTask(task));
         pin.put("role", "SOURCE");
+        source.put("type", "POSTGRESQL");
         source.put("endpoint", "jdbc:postgresql://localhost/other?rivomeshCa=" + reference);
         assertThrows(IllegalArgumentException.class, () -> WorkerJdbcTrust.validateTask(task));
         source.remove("endpoint");

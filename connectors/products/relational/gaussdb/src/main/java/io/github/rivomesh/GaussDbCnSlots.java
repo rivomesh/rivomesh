@@ -1,7 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.Codec;
-import io.github.rivomesh.gaussdb.jdbc.Driver;
+import io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess;
 import io.github.rivomesh.gaussdb.jdbc.PGConnection;
 import io.github.rivomesh.gaussdb.jdbc.replication.LogSequenceNumber;
 import io.github.rivomesh.gaussdb.jdbc.replication.PGReplicationStream;
@@ -18,7 +18,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -343,21 +342,19 @@ public final class GaussDbCnSlots {
         }
     }
 
-    static Connection connect(String username, String password, Integer replicationPort,
+    static Connection connect(JdbcAccess jdbc, String username, String password, Integer replicationPort,
                               String coordinatorSqlUrl, boolean probe) throws SQLException {
         String url = replicationUrl(coordinatorSqlUrl, replicationPort);
-        var settings = new Properties();
-        settings.setProperty("user", username);
-        if (password != null) settings.setProperty("password", password);
-        settings.setProperty("assumeMinServerVersion", "9.4");
-        settings.setProperty("replication", "database");
-        settings.setProperty("preferQueryMode", "simple");
-        settings.setProperty("connectTimeout", probe ? "3" : "5");
-        settings.setProperty("socketTimeout", probe ? "4" : "20");
-        if (probe) settings.setProperty("loginTimeout", "5");
+        var settings = new HashMap<String, String>();
+        settings.put("assumeMinServerVersion", "9.4");
+        settings.put("replication", "database");
+        settings.put("preferQueryMode", "simple");
+        settings.put("connectTimeout", probe ? "3" : "5");
+        settings.put("socketTimeout", probe ? "4" : "20");
+        if (probe) settings.put("loginTimeout", "5");
         Connection connection;
         try {
-            connection = new Driver().connect(url, settings);
+            connection = jdbc.open(GaussDbSnapshotSource.DRIVER, url, username, password, settings);
         } catch (SQLException failure) {
             throw classifyReplicationFailure(failure);
         }

@@ -10,7 +10,8 @@ const exampleFile = '11111111-1111-4111-8111-111111111111@2';
 const caAddresses = {
  POSTGRESQL:'jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full',
  OPENGAUSS:'jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full',
- MYSQL:'jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY',
+ GAUSSDB:'jdbc:postgresql://db.example.com:8000/app?sslmode=verify-full',
+ trustCertificateKeyStoreUrl:'jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY',
  SQLSERVER:'jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true',
  ORACLE:'jdbc:oracle:thin:@tcps://db.example.com:2484/app'
 };
@@ -243,12 +244,13 @@ function addressWithCa(endpoint, parameter, reference) {
 }
 function connectionExample(product) {
  const parameter = bridge.session()?.managedCaParameters?.[product];
- return parameter && caAddresses[product] ? addressWithCa(caAddresses[product], parameter, exampleFile) : '';
+ const example = caAddresses[product] || caAddresses[parameter];
+ return parameter && example ? addressWithCa(example, parameter, exampleFile) : '';
 }
 function connectionAddress(product, value) {
  let address = value.trim();
  if (!address) throw new Error(t('managedFileChooseJdbc'));
- const example = caAddresses[product];
+ const example = caAddresses[product] || caAddresses[bridge.session()?.managedCaParameters?.[product]];
  const prefix = example.slice(0, example.indexOf('://') + 3);
  if (address.startsWith(prefix.slice('jdbc:'.length))) address = 'jdbc:' + address;
  const host = address.slice(prefix.length).split(/[/?;#]/, 1)[0];
@@ -368,7 +370,7 @@ window.RivomeshManagedFiles = {
   if (value === visible) return;
   visible = value;
   if (value) {
-   const examples = Object.keys(caAddresses).map(product => {
+   const examples = Object.keys(bridge.session()?.managedCaParameters || {}).map(product => {
     const address = connectionExample(product);
     if (!address) return null;
     const item = element('li');
