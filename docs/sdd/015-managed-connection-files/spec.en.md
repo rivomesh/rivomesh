@@ -6,7 +6,7 @@ The file page provides CA reference examples for supported JDBC products. The JD
 
 - **MF-01** Administrators can upload, download and archive CA, CSV and JSON files up to 1 MiB. Versions are retained and audited in standalone and Ratis deployments.
 - **MF-02** The file page shows JDBC examples and the JDBC URL editor inserts a managed file reference into the native certificate parameter. Saving pins the version and rejects duplicate or conflicting parameters.
-- **MF-03** Validate scoped CA trust, host identity, node takeover and rotation for supported supported JDBC products operations.
+- **MF-03** Validate scoped CA trust, host identity, node takeover and rotation for supported PostgreSQL, openGauss, MySQL, SQL Server and Oracle operations.
 
 ## Available operations
 
