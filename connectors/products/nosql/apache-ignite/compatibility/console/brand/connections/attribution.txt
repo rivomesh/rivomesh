@@ -1,1 +1,0 @@
-assessments/apache-ignite.png | Apache Ignite | https://www.google.com/s2/favicons?domain=ignite.apache.org&sz=128

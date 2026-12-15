@@ -1,1 +1,0 @@
-assessments/webhook.png | Webhook | Lucide webhook pictogram, not a brand mark | https://lucide.dev/icons/webhook

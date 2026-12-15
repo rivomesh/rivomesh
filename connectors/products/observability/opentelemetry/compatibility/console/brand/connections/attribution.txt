@@ -1,1 +1,0 @@
-assessments/opentelemetry.png | OpenTelemetry | https://github.com/gilbarbara/logos/blob/main/logos/opentelemetry-icon.svg

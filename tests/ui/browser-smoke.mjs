@@ -221,11 +221,16 @@ try{
       && card('CLICKHOUSE').textContent.includes('Plan a new baseline manually')
       && card('ORACLE').textContent.includes('single-PDB Flashback');
   })()`));
+  await waitFor(()=>evaluate("!!document.querySelector('#adapter-list [data-adapter-status=ASSESSMENT]')"),'static candidates');
   assert(await evaluate(`(async()=>{
     const cards=()=>[...document.querySelectorAll('#adapter-list article')];
     const rows=await fetch('/api/capabilities').then(response=>response.json());
     const ids=new Set(rows.filter(row=>row.registered).map(row=>row.id.startsWith('RABBITMQ_')?'RABBITMQ':row.id));
-    if (cards().length!==ids.size || !cards().every(card=>ids.has(card.dataset.adapterProduct))) return false;
+    const list=cards(),products=list.map(card=>card.dataset.adapterProduct);
+    if (new Set(products).size!==list.length || !products.slice(0,ids.size).every(id=>ids.has(id))) return false;
+    if (list[ids.size]?.dataset.adapterStatus!=='ROADMAP'||list.at(-1)?.dataset.adapterStatus!=='ASSESSMENT')return false;
+    const logo=list.at(-1).querySelector('img');
+    if(!logo||!(await fetch(logo.src)).ok)return false;
     if (['APACHE_CASSANDRA','NEO4J','JSON_LINES_NDJSON'].some(id=>ids.has(id))) return false;
     const filter=document.querySelector('[data-adapter-filter=NOSQL]');
     filter.focus();filter.click();
@@ -238,7 +243,7 @@ try{
     if (!dialog.querySelector('a[href="https://www.postgresql.org/support/professional_support/"]')) return false;
     dialog.querySelector('button').click();
     return (await fetch(document.querySelector('#adapter-roadmap-guide').href)).ok;
-  })()`), 'Only registered connector products are shown with details from their artifacts');
+  })()`), 'Installed products precede static candidates without duplicates');
   passed('The capability page lists registered connectors and shows packaged product details');
   await evaluate('document.querySelector("#tasks-nav").click()');
   passed('The packaged console translates native capability scope and shows SQL and non-SQL recovery gates');

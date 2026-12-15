@@ -1,1 +1,0 @@
-assessments/surrealdb.png | SurrealDB | https://www.google.com/s2/favicons?domain=surrealdb.com&sz=128

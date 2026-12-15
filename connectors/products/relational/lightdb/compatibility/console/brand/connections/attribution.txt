@@ -1,1 +1,0 @@
-assessments/lightdb.png | LightDB | Hundsun LIGHT mark from the LightDB technical whitepaper, page 1 | https://www.hs.net/home/openapi/sharedirs_new/openportal/upload/image/ueditor/20210419/20210419160531000038.pdf#page=1

@@ -1,1 +1,0 @@
-assessments/sqlite-vec.png | sqlite-vec | https://alexgarcia.xyz/sqlite-vec/logo.light.svg

@@ -1,1 +1,0 @@
-assessments/deep-lake.png | Deep Lake | https://i.postimg.cc/rsjcWc3S/deeplake-logo.png (linked from https://github.com/activeloopai/deeplake)

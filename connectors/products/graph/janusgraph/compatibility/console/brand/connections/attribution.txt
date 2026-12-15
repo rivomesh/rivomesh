@@ -1,1 +1,0 @@
-assessments/janusgraph.png | JanusGraph | https://www.google.com/s2/favicons?domain=docs.janusgraph.org&sz=128

@@ -21,11 +21,8 @@ EXTERNAL_ARTIFACT = ARTIFACT.with_name(ARTIFACT.stem + "-external-products.jar")
 SERVICE = "META-INF/services/io.github.rivomesh.api.ConnectorProvider"
 IMPLEMENTATION = "io.github.rivomesh.example.httpreceipt.HttpReceiptProvider"
 IGNORED = {"target", ".git", "__pycache__", "node_modules", ".DS_Store"}
-CATALOG_ONLY = Path("connectors/products/messaging/directory-assessment")
 RELATIONAL = Path("connectors/products/relational/directory-h2")
 RELATIONAL_PRODUCT = "RIVOMESH_DIRECTORY_H2"
-ASSESSMENT = "RIVOMESH_DIRECTORY_ASSESSMENT"
-ASSESSMENT_LOGO = "console/brand/assessments/directory-assessment.png"
 
 
 def digest(path):
@@ -56,19 +53,6 @@ def copy_checkout(work):
         target = work / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target, follow_symlinks=False)
-
-
-def add_assessment(work, logo):
-    catalog = work / CATALOG_ONLY
-    destination = catalog / "compatibility" / ASSESSMENT_LOGO
-    destination.parent.mkdir(parents=True)
-    shutil.copyfile(logo, destination)
-    (catalog / "catalog-v1.json").write_text(json.dumps({
-        "track": "assessment",
-        "entry": {"id": ASSESSMENT, "name": "Directory assessment", "category": "MESSAGING",
-                  "icon": "assessments/directory-assessment.png",
-                  "description": "Development evidence for a catalog-only product.", "descriptionZh": "纯评估目录验收。"},
-    }, ensure_ascii=False) + "\n")
 
 
 def providers(path):
@@ -138,7 +122,6 @@ def main():
     source.write_text(source.read_text().replace("RIVOMESH_HTTP_RECEIPT", PRODUCT))
     metadata = next(product.rglob("RIVOMESH_HTTP_RECEIPT.json"))
     metadata.rename(metadata.with_name(PRODUCT + ".json"))
-    add_assessment(work, next(product.rglob("logo.png")))
     add_relational_profile(work)
     build("bundled", "-pl", ":rivomesh-app", "-am")
     plugin = next((product / "target").glob("rivomesh-directory-receipt-provider-*.jar"))
@@ -148,10 +131,13 @@ def main():
     assert IMPLEMENTATION in providers(bundled)
     with ZipFile(bundled) as jar:
         assert "META-INF/rivomesh/http-receipt/logo.png" in jar.namelist()
-        assert ASSESSMENT_LOGO not in jar.namelist()
+        catalog = json.loads(jar.read("console/connector-catalog.json"))
+        ids = [row["entry"]["id"] for row in catalog]
+        assert len(ids) == len(set(ids))
+        assert all("console/brand/" + row["entry"]["icon"] in jar.namelist() for row in catalog)
         assert "console/adapter-assessments.js" not in jar.namelist()
         assert "console/adapter-roadmap.js" not in jar.namelist()
-        assert ASSESSMENT not in jar.read("console/jdbc-profiles.js").decode()
+        assert "connector-catalog.json" not in jar.read("console/jdbc-profiles.js").decode()
         details = json.loads(jar.read(f"META-INF/rivomesh/product-details/{PRODUCT}.json"))
         assert details["descriptionZh"]
         binary = jar.read(IMPLEMENTATION.replace(".", "/") + ".class")
@@ -172,15 +158,14 @@ def main():
 
     after = manifest(work)
     added = sorted(set(after) - set(before))
-    for directory in (DIRECTORY, CATALOG_ONLY, RELATIONAL):
+    for directory in (DIRECTORY, RELATIONAL):
         assert any(Path(path).is_relative_to(directory) for path in added), directory
-    assert all(any(Path(path).is_relative_to(directory) for directory in (DIRECTORY, CATALOG_ONLY, RELATIONAL))
+    assert all(any(Path(path).is_relative_to(directory) for directory in (DIRECTORY, RELATIONAL))
                for path in added), added
     assert {path: after[path] for path in before} == before
     assert digest(core) == core_hash
     evidence = {
         "product": PRODUCT,
-        "catalogOnlyProduct": ASSESSMENT,
         "frozenSourceFiles": len(before),
         "addedSourceFiles": added,
         "frozenSourceSha256": hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest(),

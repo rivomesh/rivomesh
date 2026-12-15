@@ -1,1 +1,0 @@
-assessments/singlestore.png | SingleStore | https://www.google.com/s2/favicons?domain=docs.singlestore.com&sz=128

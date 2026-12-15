@@ -1,1 +1,0 @@
-assessments/prometheus.png | Prometheus | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/prometheus.svg

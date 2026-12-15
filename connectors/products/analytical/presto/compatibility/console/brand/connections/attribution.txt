@@ -1,1 +1,0 @@
-assessments/presto.png | Presto | https://github.com/gilbarbara/logos/blob/main/logos/presto-icon.svg

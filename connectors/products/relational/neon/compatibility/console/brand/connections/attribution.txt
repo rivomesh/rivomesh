@@ -1,1 +1,0 @@
-assessments/neon.png | Neon | https://github.com/gilbarbara/logos/blob/main/logos/neon-icon.svg

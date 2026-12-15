@@ -1,1 +1,0 @@
-assessments/vectorchord.png | VectorChord | https://github.com/tensorchord.png?size=128

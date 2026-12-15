@@ -1,1 +1,0 @@
-assessments/apache-orc.png | Apache ORC | https://www.google.com/s2/favicons?domain=orc.apache.org&sz=128

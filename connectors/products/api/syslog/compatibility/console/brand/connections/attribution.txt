@@ -1,1 +1,0 @@
-assessments/syslog.png | Syslog | Lucide scroll-text pictogram, not a brand mark | https://lucide.dev/icons/scroll-text

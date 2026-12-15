@@ -1,1 +1,0 @@
-assessments/hivemq.png | HiveMQ | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/hivemq.svg

@@ -1,1 +1,0 @@
-assessments/amazon-documentdb.png | Amazon DocumentDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-documentdb.svg

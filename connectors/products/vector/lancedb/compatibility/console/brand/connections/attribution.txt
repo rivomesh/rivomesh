@@ -1,3 +1,0 @@
-lancedb.png — LanceDB
-  Homepage https://lancedb.com/
-  Artwork  https://cdn.prod.website-files.com/69a866b324926425eccc4cf5/69c7084d292e7ccbe0914e87_favicon%20-%20256x256.png

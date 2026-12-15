@@ -1,1 +1,0 @@
-assessments/arangodb.png | ArangoDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/arangodb.svg

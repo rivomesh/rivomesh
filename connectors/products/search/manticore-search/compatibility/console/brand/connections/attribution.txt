@@ -1,1 +1,0 @@
-assessments/manticore-search.png | Manticore Search | https://www.google.com/s2/favicons?domain=manual.manticoresearch.com&sz=128

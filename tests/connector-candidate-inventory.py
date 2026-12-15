@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def catalog_candidates():
     products = ROOT / "connectors/products"
-    declarations = [json.loads(path.read_text()) for path in products.glob("*/*/catalog-v1.json")]
+    declarations = json.loads((ROOT / "runtime/src/main/resources/console/connector-catalog.json").read_text())
     history = [json.loads(path.read_text()) for path in products.glob("*/*/docs/connector-evaluation.json")]
     # Preserve source workbook identity after a candidate graduates into a connector.
     workbook = sorted((row for row in declarations + history if row["track"] == "assessment" and "order" in row),

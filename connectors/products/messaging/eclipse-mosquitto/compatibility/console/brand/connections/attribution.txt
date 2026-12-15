@@ -1,1 +1,0 @@
-assessments/eclipse-mosquitto.png | Eclipse Mosquitto | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/eclipsemosquitto.svg

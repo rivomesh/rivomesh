@@ -1,1 +1,0 @@
-assessments/victoriametrics.png | VictoriaMetrics | https://www.google.com/s2/favicons?domain=docs.victoriametrics.com&sz=128

@@ -1,1 +1,0 @@
-assessments/apache-kvrocks.png | Apache Kvrocks | https://www.google.com/s2/favicons?domain=kvrocks.apache.org&sz=128

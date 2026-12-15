@@ -1,1 +1,0 @@
-assessments/grpc.png | gRPC | https://www.google.com/s2/favicons?domain=grpc.io&sz=128

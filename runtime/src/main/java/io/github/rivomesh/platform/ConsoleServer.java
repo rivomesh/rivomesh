@@ -266,9 +266,11 @@ public final class ConsoleServer implements AutoCloseable {
                     case "/" -> "index.html";
                     case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
-                         "/brand/wordmark-light.svg", "/brand/connections/attribution.txt" -> path.substring(1);
+                         "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
+                         "/connector-catalog.json", "/brand/catalog/attribution.txt" -> path.substring(1);
                     default -> null;
                 };
+                if (resource == null && path.matches("/brand/catalog/[a-z0-9-]{1,64}\\.png")) resource = path.substring(1);
                 if (resource == null && path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)"))
                     resource = path.substring(1);
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}
@@ -276,7 +278,8 @@ public final class ConsoleServer implements AutoCloseable {
                     if(in==null){error(exchange,404,"NOT_FOUND");return;}
                     byte[] bytes=read(in,2*1024*1024);
                     if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, publicPath, true);
-                    String contentType=resource.endsWith(".js")?"application/javascript; charset=utf-8"
+                    String contentType=resource.endsWith(".json")?"application/json; charset=utf-8"
+                            :resource.endsWith(".js")?"application/javascript; charset=utf-8"
                             :resource.endsWith(".css")?"text/css; charset=utf-8"
                             :resource.endsWith(".svg")?"image/svg+xml"
                             :resource.endsWith(".png")?"image/png"

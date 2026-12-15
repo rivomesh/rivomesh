@@ -1,1 +1,0 @@
-assessments/jaeger.png | Jaeger | https://www.google.com/s2/favicons?domain=www.jaegertracing.io&sz=128

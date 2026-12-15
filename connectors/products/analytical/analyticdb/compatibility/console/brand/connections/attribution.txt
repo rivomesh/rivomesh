@@ -1,1 +1,0 @@
-assessments/analyticdb.png | AnalyticDB, MaxCompute, Tair, Lindorm, Alibaba Cloud OpenSearch, Alibaba Cloud OSS, Alibaba Cloud DashVector, Alibaba Cloud IoT Platform, Alibaba Cloud SLS | https://www.google.com/s2/favicons?domain=help.aliyun.com&sz=128

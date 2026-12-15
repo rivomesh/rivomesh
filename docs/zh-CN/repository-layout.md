@@ -64,7 +64,7 @@ java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
 
 Controller、Agent 和 CLI 使用同一套类路径，本地启动的 Worker 会继承。按产品补齐第三方依赖，例如 Parquet 所需的 DuckDB JDBC。外置 Redis 键值或 Streams 任务需装配 Redis 产品 JAR 和它的 Maven 运行时依赖。每个产品角色装载一份实现，替换 JAR 后重启相关进程。兼容替换需要保留存量任务使用的产品 ID、V1 配置格式、原生位点和目标回执格式。 [Provider 兼容门禁](../../tests/product-bundle-isolation.py) · [Parquet 依赖](../../connectors/products/lakehouse/parquet/README.md)
 
-在产品目录中放置 POM、Provider 实现、各角色的 `META-INF/services/<接口全名>` 注册文件，以及随 JAR 打包的资源。待评估或规划中的产品只维护静态 `catalog-v1.json`。实现连接器时，将当前产品资料加入 Provider JAR，将原评估记录移到该产品的 `docs/connector-evaluation.json`。V1 协议档案和兼容资源仍放在产品的 `compatibility/`。能力页按 Runtime 已注册的产品角色展示。 [角色契约](../../connector-api/src/main/java/io/github/rivomesh/api/) · [产品目录验收](../../tests/product-directory-assembly.py)
+在产品目录中放置 POM、Provider 实现、各角色的 `META-INF/services/<接口全名>` 注册文件，以及随 JAR 打包的资源。待规划和待评估资料维护在 `runtime/src/main/resources/console/connector-catalog.json` 和同级的 `brand/catalog/`。发布时删除对应静态条目，保留其他产品共享的图标。实现连接器时，将当前产品资料加入 Provider JAR，将原评估记录移到该产品的 `docs/connector-evaluation.json`。V1 协议档案和兼容资源仍放在产品的 `compatibility/`。能力页按 Runtime 已注册的产品角色展示。 [角色契约](../../connector-api/src/main/java/io/github/rivomesh/api/) · [产品目录验收](../../tests/product-directory-assembly.py)
 
 连接器可以随 JAR 提供 `META-INF/rivomesh/product-details/<PRODUCT_ID>.json`。填写名称、分类、中英文简介和可核实的商业支持说明，产品和支持链接使用 HTTPS。Runtime 从注册该角色的 Provider 所属产物读取资料。缺少资料文件时，控制台仍显示该连接器的已注册角色。 [Doris 示例](../../connectors/products/analytical/doris/src/main/resources/META-INF/rivomesh/product-details/DORIS.json)
 

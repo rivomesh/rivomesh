@@ -1,1 +1,0 @@
-assessments/apache-qpid-broker-j.png | Apache Qpid Broker-J | Apache Qpid Broker-J management console favicon | https://github.com/apache/qpid-broker-j/blob/main/broker-plugins/management-http/src/main/java/resources/images/qpid-favicon.png

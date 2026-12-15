@@ -1,1 +1,0 @@
-assessments/amazon-msk.png | Amazon MSK | https://github.com/gilbarbara/logos/blob/main/logos/aws-msk.svg

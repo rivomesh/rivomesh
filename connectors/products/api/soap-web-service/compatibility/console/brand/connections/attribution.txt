@@ -1,1 +1,0 @@
-assessments/soap-web-service.png | SOAP Web Service | Lucide workflow pictogram, not a brand mark | https://lucide.dev/icons/workflow

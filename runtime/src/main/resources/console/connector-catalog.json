@@ -1,0 +1,4155 @@
+[
+  {
+    "track": "roadmap",
+    "order": 2,
+    "entry": {
+      "id": "OSCAR",
+      "name": "Oscar",
+      "category": "RELATIONAL",
+      "icon": "connections/oscar.png",
+      "wide": true,
+      "onDark": true,
+      "website": "https://shentongdata.com/",
+      "zh": [
+        "评估神通数据库 JDBC 快照，请厂商确认可用的增量接口。",
+        "按实际引擎验证批量写入、事务回执和类型映射。"
+      ],
+      "en": [
+        "Evaluate native JDBC snapshots and confirm supported change interfaces with the vendor.",
+        "Qualify bulk writes, transaction receipts and type mappings per engine."
+      ],
+      "description": "ShenTong's relational database for SQL applications and transactional data management.",
+      "descriptionZh": "神通关系数据库，用于 SQL 应用和事务数据管理。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 3,
+    "entry": {
+      "id": "POLARDB",
+      "name": "PolarDB",
+      "category": "RELATIONAL",
+      "icon": "connections/polardb.png",
+      "website": "https://www.alibabacloud.com/help/en/polardb/product-introduction",
+      "zh": [
+        "按 MySQL、PostgreSQL 和分布式档案分别验证 binlog 或逻辑复制。",
+        "按引擎和写入端点验证 SQL 语义、分布键和回执。"
+      ],
+      "en": [
+        "Qualify binlog or logical replication separately for MySQL, PostgreSQL and distributed profiles.",
+        "Qualify SQL semantics, distribution keys and receipts per engine and writer endpoint."
+      ],
+      "description": "Alibaba Cloud's cloud-native relational database family with engine-specific compatibility editions.",
+      "descriptionZh": "阿里云云原生关系数据库系列，按数据库引擎提供不同兼容版本。",
+      "commercialSupport": "Customers can use Alibaba Cloud's technical support channels for managed PolarDB deployments, subject to their support plan.",
+      "commercialSupportZh": "托管 PolarDB 客户可通过阿里云技术支持渠道咨询，范围以所选计划为准。",
+      "supportWebsite": "https://www.alibabacloud.com/en/support"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 5,
+    "entry": {
+      "id": "MARIADB",
+      "name": "MariaDB",
+      "category": "RELATIONAL",
+      "icon": "connections/mariadb.png",
+      "website": "https://mariadb.com/products/community-server/",
+      "zh": [
+        "评估 binlog 事件和 MariaDB 自身的 GTID 域、位点及切换。",
+        "评估类型、DDL、生成列和重复回放行为。"
+      ],
+      "en": [
+        "Evaluate binlog events, MariaDB GTID domains, offsets and failover.",
+        "Evaluate type mapping, DDL, generated columns and replay behavior."
+      ],
+      "description": "A MySQL-derived relational database with SQL, transactions and replication.",
+      "descriptionZh": "源自 MySQL 的关系数据库，提供 SQL、事务与复制能力。",
+      "commercialSupport": "MariaDB offers technical support for Enterprise Server and other products listed in its support policy.",
+      "commercialSupportZh": "MariaDB 为企业版服务器及支持政策涵盖的产品提供技术支持。",
+      "supportWebsite": "https://mariadb.com/services/technical-support-services/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 6,
+    "entry": {
+      "id": "PERCONA_SERVER",
+      "name": "Percona Server for MySQL",
+      "category": "RELATIONAL",
+      "icon": "connections/percona-server.png",
+      "website": "https://www.percona.com/software/mysql-database/percona-server",
+      "zh": [
+        "以 MySQL binlog 为起点，单独验证扩展事件和集群故障切换。",
+        "评估 MySQL 方言、引擎差异和提交后重放。"
+      ],
+      "en": [
+        "Start with MySQL binlog. Qualify extension events and cluster failover separately.",
+        "Evaluate the MySQL dialect, storage engine differences and replay after commit."
+      ],
+      "description": "A MySQL-compatible database distribution with additional diagnostics and operational features.",
+      "descriptionZh": "兼容 MySQL 的数据库发行版，提供额外的诊断和运维能力。",
+      "commercialSupport": "Percona offers commercial support for production deployments of Percona Server for MySQL.",
+      "commercialSupportZh": "Percona 为生产环境的 Percona Server for MySQL 提供商业支持。",
+      "supportWebsite": "https://www.percona.com/mysql/support/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 7,
+    "entry": {
+      "id": "TRANSWARP_KUNDB",
+      "name": "Transwarp KunDB",
+      "category": "RELATIONAL",
+      "icon": "catalog/transwarp-kundb.png",
+      "website": "https://www.transwarp.cn/product/database",
+      "zh": [
+        "按兼容模式评估快照，向厂商确认分布式增量订阅。",
+        "评估分布式事务、分片键和回执重放。"
+      ],
+      "en": [
+        "Evaluate snapshots by compatibility mode and confirm distributed capture with the vendor.",
+        "Evaluate distributed transactions, shard keys and receipt replay."
+      ],
+      "description": "Transwarp's distributed relational database for transactional SQL workloads.",
+      "descriptionZh": "星环科技的分布式关系数据库，面向事务型 SQL 工作负载。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 8,
+    "entry": {
+      "id": "TRANSWARP_INCEPTOR",
+      "name": "Transwarp Inceptor",
+      "category": "ANALYTICAL",
+      "icon": "catalog/transwarp-inceptor.png",
+      "onDark": true,
+      "website": "https://www.transwarp.cn/product/tdh/",
+      "zh": [
+        "优先评估可重复读取的快照或分区导出，增量接口待确认。",
+        "评估批量装载、分区和失败重试后的可见性。"
+      ],
+      "en": [
+        "Start with consistent snapshots or partition exports. Confirm change interfaces.",
+        "Evaluate bulk loading, partition handling and visibility after retry."
+      ],
+      "description": "Transwarp's distributed SQL engine for data warehousing and large-scale batch analytics.",
+      "descriptionZh": "星环科技的分布式 SQL 引擎，用于数据仓库和大规模批量分析。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 9,
+    "entry": {
+      "id": "TRANSWARP_ARGODB",
+      "name": "Transwarp ArgoDB",
+      "category": "ANALYTICAL",
+      "icon": "catalog/transwarp-argodb.png",
+      "website": "https://www.transwarp.cn/product/argodb/",
+      "zh": [
+        "优先评估一致性快照和分区导出，确认是否提供可续传的增量。",
+        "评估批量装载、分布键、更新删除和提交可见性。"
+      ],
+      "en": [
+        "Start with consistent snapshots and partition exports. Confirm resumable change capture.",
+        "Evaluate bulk loading, distribution keys, row changes and commit visibility."
+      ],
+      "description": "Transwarp's analytical database for data warehouse workloads and SQL queries over large datasets.",
+      "descriptionZh": "星环科技的分析数据库，用于数仓工作负载和大规模数据的 SQL 查询。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 10,
+    "entry": {
+      "id": "TONGLINK_Q",
+      "name": "TongLINK/Q",
+      "category": "MESSAGING",
+      "icon": "catalog/tonglinkq.png",
+      "wide": true,
+      "website": "https://www.tongtech.com/pctype/26.html",
+      "zh": [
+        "厂商公开支持 JMS，评估专用客户端、确认和重投。",
+        "评估 JMS 持久发送、消息标识和断线后的回执。"
+      ],
+      "en": [
+        "The vendor documents JMS. Evaluate the vendor client, acknowledgments and redelivery.",
+        "Evaluate persistent JMS delivery, message IDs and receipts after reconnect."
+      ],
+      "description": "TongTech's messaging middleware for asynchronous communication between distributed applications.",
+      "descriptionZh": "东方通的消息中间件，用于分布式应用之间的异步通信。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 11,
+    "entry": {
+      "id": "BES_MQ",
+      "name": "BES MQ",
+      "category": "MESSAGING",
+      "icon": "catalog/bes-mq.png",
+      "wide": true,
+      "onDark": true,
+      "website": "https://www.bessystem.com/partinfo/101100/info?p=101",
+      "zh": [
+        "厂商提供多语言客户端，先确认可用的 JMS、线协议或 SDK。",
+        "评估可用客户端的持久发送、失败重试和去重。"
+      ],
+      "en": [
+        "The vendor provides client libraries. Confirm JMS, wire protocols or SDKs.",
+        "Evaluate persistent delivery, retries and deduplication with the supported client."
+      ],
+      "description": "A messaging middleware product from Baolande for asynchronous application integration.",
+      "descriptionZh": "宝兰德的消息中间件，用于应用之间的异步集成。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 12,
+    "entry": {
+      "id": "INFORSUITE_MQ",
+      "name": "InforSuite MQ",
+      "category": "MESSAGING",
+      "icon": "catalog/inforsuite-mq.png",
+      "wide": true,
+      "website": "https://www.inforbus.com/MQ/",
+      "zh": [
+        "厂商公开 JMS、AMQP、MQTT、STOMP。确认 AMQP 协议版本、订阅和确认语义。",
+        "按实际协议验证持久投递、路由和回执。"
+      ],
+      "en": [
+        "The vendor documents JMS, AMQP, MQTT and STOMP. Confirm the AMQP wire version, subscriptions and acknowledgments.",
+        "Qualify persistent delivery, routing and receipts for the selected protocol."
+      ],
+      "description": "A message-oriented middleware for decoupling enterprise applications through asynchronous delivery.",
+      "descriptionZh": "面向企业应用集成的消息中间件，通过异步传递在应用之间解耦。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 13,
+    "entry": {
+      "id": "APSARAMQ",
+      "name": "ApsaraMQ",
+      "category": "MESSAGING",
+      "icon": "catalog/apsaramq.png",
+      "website": "https://www.alibabacloud.com/help/en/ram/services-that-work-with-sts",
+      "zh": [
+        "按 Kafka、RocketMQ 和 RabbitMQ 子服务验证客户端、授权与消费位点。",
+        "按子服务验证发送回执、配置限制和重试行为。"
+      ],
+      "en": [
+        "Qualify client access, authorization and offsets per Kafka, RocketMQ and RabbitMQ service.",
+        "Qualify acknowledgments, service limits and retries per service."
+      ],
+      "description": "Alibaba Cloud's managed messaging family for applications that exchange events through a message broker.",
+      "descriptionZh": "阿里云托管消息服务产品系列，用于通过消息代理在应用之间传递事件。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 14,
+    "entry": {
+      "id": "HUAWEI_DMS",
+      "name": "Huawei Cloud DMS",
+      "category": "MESSAGING",
+      "icon": "catalog/huawei-dms.png",
+      "website": "https://www.huaweicloud.com/product/dms",
+      "zh": [
+        "按 Kafka、RocketMQ 和 RabbitMQ 子服务验证接入认证与重连续消费。",
+        "验证各子服务的持久发送、确认及配额错误处理。"
+      ],
+      "en": [
+        "Qualify authentication and consumer recovery per Kafka, RocketMQ and RabbitMQ service.",
+        "Qualify persistent delivery, confirmations and quota handling per service."
+      ],
+      "description": "Huawei Cloud's managed messaging family for decoupling cloud applications and moving event streams.",
+      "descriptionZh": "华为云托管消息服务系列，用于解耦云应用和传递事件流。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 15,
+    "entry": {
+      "id": "TENCENT_TDMQ",
+      "name": "Tencent Cloud TDMQ",
+      "category": "MESSAGING",
+      "icon": "catalog/tencent-tdmq.png",
+      "website": "https://cloud.tencent.com/product/message-queue-catalog",
+      "zh": [
+        "按 CKafka、RocketMQ、RabbitMQ 和 Pulsar 验证订阅恢复。MQTT 单独评估。",
+        "按协议验证生产确认、TLS、重试和服务限制。"
+      ],
+      "en": [
+        "Qualify subscription recovery for CKafka, RocketMQ, RabbitMQ and Pulsar. Evaluate MQTT separately.",
+        "Qualify producer confirmations, TLS, retries and service limits by protocol."
+      ],
+      "description": "Tencent Cloud's managed messaging family for application queues and event streams.",
+      "descriptionZh": "腾讯云面向应用队列和事件流的托管消息产品系列。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 16,
+    "entry": {
+      "id": "TIDB",
+      "name": "TiDB",
+      "category": "RELATIONAL",
+      "icon": "connections/tidb.png",
+      "website": "https://docs.pingcap.com/tidb/stable/ticdc-overview/",
+      "zh": [
+        "评估一致性快照接续 TiCDC，以及位点恢复与重投。",
+        "评估批量写入、更新删除和分布式事务重放。"
+      ],
+      "en": [
+        "Evaluate snapshot-to-TiCDC handoff, checkpoint recovery and redelivery.",
+        "Evaluate bulk writes, updates, deletes and distributed transaction replay."
+      ],
+      "description": "A distributed MySQL-compatible SQL database for transactions and analytics, with change replication through TiCDC.",
+      "descriptionZh": "分布式 MySQL 兼容 SQL 数据库，面向事务与分析，并通过 TiCDC 提供变更复制。",
+      "commercialSupport": "PingCAP provides technical support for the TiDB Enterprise Edition and has separate support plans for TiDB Cloud.",
+      "commercialSupportZh": "PingCAP 为 TiDB 企业版提供技术支持，TiDB Cloud 使用独立的支持计划。",
+      "supportWebsite": "https://docs.pingcap.com/tidb/stable/support/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 17,
+    "entry": {
+      "id": "YASHANDB",
+      "name": "YashanDB",
+      "nameZh": "崖山数据库 YashanDB",
+      "category": "RELATIONAL",
+      "icon": "catalog/yashandb.png",
+      "wide": true,
+      "website": "https://www.yashandb.com/",
+      "zh": [
+        "评估 JDBC 快照及 YStream 增量位点与事务边界。",
+        "优先评估 Oracle 迁移、类型映射、更新删除和回执。"
+      ],
+      "en": [
+        "Evaluate JDBC snapshots, YStream offsets and transaction boundaries.",
+        "Start with Oracle migrations, type mapping, row changes and receipts."
+      ],
+      "description": "A relational database for transactional SQL applications, with centralized and distributed deployments.",
+      "descriptionZh": "面向事务型 SQL 应用的关系数据库，支持集中式和分布式部署。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 19,
+    "entry": {
+      "id": "ELASTICSEARCH",
+      "name": "Elasticsearch",
+      "category": "SEARCH",
+      "icon": "catalog/elasticsearch.png",
+      "website": "https://www.elastic.co/elasticsearch/",
+      "zh": [
+        "评估索引快照式导出，单独确认可恢复的变更来源。",
+        "先评估批量建索引、文档 ID、逐条失败、更新与删除。"
+      ],
+      "en": [
+        "Evaluate consistent index export and a separate resumable change feed.",
+        "Start with bulk indexing, document IDs, item failures, updates and deletes."
+      ],
+      "description": "A distributed search and analytics engine for indexing documents and running full-text queries and aggregations.",
+      "descriptionZh": "分布式搜索与分析引擎，用于索引文档、执行全文查询和聚合。",
+      "commercialSupport": "Elastic provides support for eligible Elasticsearch subscriptions and Elastic Cloud plans.",
+      "commercialSupportZh": "Elastic 为符合条件的 Elasticsearch 订阅和 Elastic Cloud 计划提供支持。",
+      "supportWebsite": "https://www.elastic.co/support/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 20,
+    "entry": {
+      "id": "APUSIC_ADMQ",
+      "name": "Apusic ADMQ",
+      "nameZh": "金蝶天燕 Apusic ADMQ",
+      "category": "MESSAGING",
+      "icon": "catalog/apusic-admq.png",
+      "wide": true,
+      "website": "https://www.apusic.com/products",
+      "zh": [
+        "Kafka 兼容档案有 SASL_SSL 和消费位点探针。原厂环境待验。",
+        "Kafka 探针检查 Topic 身份、发布回执和配置权限。其他协议单独验收。"
+      ],
+      "en": [
+        "The Kafka profile has a SASL_SSL and offset probe. Vendor validation is pending.",
+        "The Kafka probe checks topic identity, publication receipt and config permissions. Qualify other protocols separately."
+      ],
+      "description": "Kingdee Apusic's messaging middleware for asynchronous communication between enterprise applications.",
+      "descriptionZh": "金蝶天燕的消息中间件，用于企业应用之间的异步通信。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 21,
+    "entry": {
+      "id": "PRIMETON_MQ",
+      "name": "Primeton MQ",
+      "nameZh": "普元 Primeton MQ",
+      "category": "MESSAGING",
+      "icon": "catalog/primeton-mq.png",
+      "wide": true,
+      "website": "https://help.primeton.com/pmq/",
+      "zh": [
+        "厂商文档提供 PMQ JMS 客户端、TCP 入口、凭据与队列。源端需用原厂 Broker 验证手动确认和重投。",
+        "需用原厂 SDK 和 Broker 验证持久投递、回滚、重连和发布回执。"
+      ],
+      "en": [
+        "The vendor documents a PMQ JMS client, TCP endpoint, credentials and queue. Verify manual acknowledgment and redelivery against a Primeton broker.",
+        "Verify persistent delivery, rollback, reconnection and receipts against the official client and broker."
+      ],
+      "description": "Primeton's messaging middleware for queue-based enterprise application integration.",
+      "descriptionZh": "普元的消息中间件，用于基于队列的企业应用集成。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 22,
+    "entry": {
+      "id": "ICEBERG",
+      "name": "Apache Iceberg",
+      "category": "LAKEHOUSE",
+      "icon": "catalog/iceberg.png",
+      "website": "https://iceberg.apache.org/",
+      "zh": [
+        "评估快照读取和增量扫描，区分追加与更新删除。",
+        "先评估提交、分区、更新删除及重试后的可见性。"
+      ],
+      "en": [
+        "Evaluate snapshot reads and incremental scans for appends and row changes.",
+        "Start with commits, partitioning, row changes and visibility after retries."
+      ],
+      "description": "An open table format that uses snapshots and metadata to manage analytical tables in a data lake.",
+      "descriptionZh": "开放表格式，通过快照与元数据管理数据湖中的分析表。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 23,
+    "entry": {
+      "id": "PAIMON",
+      "name": "Apache Paimon",
+      "category": "LAKEHOUSE",
+      "icon": "catalog/paimon.png",
+      "website": "https://paimon.apache.org/",
+      "zh": [
+        "评估快照、增量读取及变更日志的完整性。",
+        "先验证主键表更新删除、提交恢复和分区写入。"
+      ],
+      "en": [
+        "Evaluate snapshots, incremental reads and changelog completeness.",
+        "Start with primary-key updates and deletes, commit recovery and partition writes."
+      ],
+      "description": "An open lakehouse table format for updating tables from streaming and batch workloads.",
+      "descriptionZh": "开放湖仓表格式，用于通过流式和批式作业更新数据表。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 24,
+    "entry": {
+      "id": "HIGHGO",
+      "name": "HighGo HGDB",
+      "nameZh": "瀚高 HGDB",
+      "category": "RELATIONAL",
+      "icon": "catalog/highgo.png",
+      "wide": true,
+      "website": "https://www.highgo.com/",
+      "zh": [
+        "评估 JDBC 快照，确认各档案的逻辑解码与位点能力。",
+        "按部署形态验证类型、写入语义和事务回执。"
+      ],
+      "en": [
+        "Evaluate JDBC snapshots and confirm logical decoding and offset support by profile.",
+        "Qualify types, write semantics and transaction receipts by deployment."
+      ],
+      "description": "A PostgreSQL-based relational database from HighGo Software for transactional workloads.",
+      "descriptionZh": "瀚高软件的 PostgreSQL 系关系数据库，面向事务型应用。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 25,
+    "entry": {
+      "id": "TDSQL_MYSQL",
+      "name": "TDSQL for MySQL",
+      "nameZh": "腾讯云 TDSQL MySQL 版",
+      "category": "RELATIONAL",
+      "icon": "catalog/tdsql.png",
+      "website": "https://cloud.tencent.com/product/dcdb",
+      "zh": [
+        "按部署形态验证快照、可访问的 binlog 与分布式位点。",
+        "验证分片键、跨分片事务、故障切换和回执。"
+      ],
+      "en": [
+        "Qualify snapshots, accessible binlogs and distributed offsets by deployment.",
+        "Evaluate shard keys, distributed transactions, failover and receipts."
+      ],
+      "description": "Tencent Cloud's distributed MySQL-compatible relational database service.",
+      "descriptionZh": "腾讯云分布式 MySQL 兼容关系数据库服务。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 26,
+    "entry": {
+      "id": "TDSQL_POSTGRESQL",
+      "name": "TDSQL for PostgreSQL",
+      "nameZh": "腾讯云 TDSQL PostgreSQL 版",
+      "category": "RELATIONAL",
+      "icon": "catalog/tdsql.png",
+      "website": "https://cloud.tencent.com/product/tbase",
+      "zh": [
+        "面向存量与私有化迁移，评估快照和可用的逻辑增量。",
+        "验证私有化及存量环境的分布键、事务和目标回执。"
+      ],
+      "en": [
+        "Evaluate snapshots and logical changes for existing and private deployments.",
+        "Qualify distribution keys, transactions and receipts in those deployments."
+      ],
+      "description": "Tencent Cloud's distributed PostgreSQL-based relational database for transactions and analytical queries.",
+      "descriptionZh": "腾讯云基于 PostgreSQL 的分布式关系数据库，面向事务与分析查询。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 29,
+    "entry": {
+      "id": "HOLOGRES",
+      "name": "Hologres",
+      "nameZh": "阿里云 Hologres",
+      "category": "ANALYTICAL",
+      "icon": "catalog/hologres.png",
+      "website": "https://www.alibabacloud.com/help/en/hologres/product-overview/what-is-hologres",
+      "zh": [
+        "评估全量读取接续 Hologres binlog、保留范围和位点。",
+        "评估批量写入、主键更新删除及恢复。"
+      ],
+      "en": [
+        "Evaluate snapshot-to-binlog handoff, retention and offsets.",
+        "Evaluate bulk writes, primary-key updates and deletes, and recovery."
+      ],
+      "description": "Alibaba Cloud's real-time data warehouse for SQL analytics and low-latency data serving.",
+      "descriptionZh": "阿里云实时数仓，用于 SQL 分析和低延迟数据查询。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 32,
+    "entry": {
+      "id": "MINIO",
+      "name": "MinIO (S3-compatible)",
+      "nameZh": "MinIO（兼容 S3）",
+      "category": "LAKEHOUSE",
+      "icon": "catalog/minio.png",
+      "website": "https://www.min.io/",
+      "zh": [
+        "评估通过对象目录读取文件、版本识别和重复发现。",
+        "评估对象上传、批次清单、重试去重和发布恢复。"
+      ],
+      "en": [
+        "Evaluate file discovery by object listing, version identity and duplicate discovery.",
+        "Evaluate object upload, batch manifests, idempotency and publication recovery."
+      ],
+      "description": "An S3-compatible object storage system for files, backups and data lake objects.",
+      "descriptionZh": "兼容 S3 接口的对象存储系统，用于保存文件、备份和数据湖对象。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 33,
+    "entry": {
+      "id": "NEO4J",
+      "name": "Neo4j",
+      "category": "GRAPH",
+      "icon": "catalog/neo4j.png",
+      "website": "https://neo4j.com/",
+      "zh": [
+        "评估一致性图导出及 CDC 位点续读。",
+        "评估节点和关系标识、约束与重放。"
+      ],
+      "en": [
+        "Evaluate consistent graph exports and resumable CDC positions.",
+        "Evaluate node and relationship identity, constraints and replay."
+      ],
+      "description": "A property graph database for modeling nodes and relationships and querying them with Cypher.",
+      "descriptionZh": "属性图数据库，使用节点和关系建模，通过 Cypher 查询。",
+      "commercialSupport": "Neo4j offers commercial support plans. Coverage depends on the edition or cloud subscription.",
+      "commercialSupportZh": "Neo4j 提供商业支持计划，范围取决于产品版本或云服务订阅。",
+      "supportWebsite": "https://neo4j.com/contact-us/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 34,
+    "entry": {
+      "id": "NEBULAGRAPH",
+      "name": "NebulaGraph",
+      "category": "GRAPH",
+      "icon": "catalog/nebulagraph.png",
+      "website": "https://www.nebula-graph.io/",
+      "zh": [
+        "评估 Space 导出、分区扫描和变更接口。",
+        "评估顶点 ID、边类型、Rank 和批量重试。"
+      ],
+      "en": [
+        "Evaluate graph space exports, partition scans and change interfaces.",
+        "Evaluate vertex IDs, edge types, ranks and bulk retries."
+      ],
+      "description": "A distributed graph database for storing relationships and running graph traversals.",
+      "descriptionZh": "分布式图数据库，用于存储关系并执行图遍历。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 35,
+    "entry": {
+      "id": "HUGEGRAPH",
+      "name": "Apache HugeGraph",
+      "category": "GRAPH",
+      "icon": "catalog/hugegraph.png",
+      "website": "https://hugegraph.apache.org/",
+      "zh": [
+        "评估图结构和顶点、边的分页导出。",
+        "评估图模式、批量导入及失败后重试。"
+      ],
+      "en": [
+        "Evaluate paged export of graph schema, vertices and edges.",
+        "Evaluate graph schema handling, bulk imports and retry after failure."
+      ],
+      "description": "A graph database for storing and querying connected data as vertices and edges.",
+      "descriptionZh": "图数据库，将关联数据建模为顶点和边并提供图查询。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 36,
+    "entry": {
+      "id": "SOLR",
+      "name": "Apache Solr",
+      "category": "SEARCH",
+      "icon": "catalog/solr.png",
+      "website": "https://solr.apache.org/",
+      "wide": true,
+      "zh": [
+        "评估按唯一键导出索引文档。",
+        "评估字段映射、批量更新、删除与提交可见性。"
+      ],
+      "en": [
+        "Evaluate export of indexed documents by unique key.",
+        "Evaluate field mapping, batch updates, deletes and commit visibility."
+      ],
+      "description": "An Apache Lucene-based search platform for full-text queries, indexing and faceted search.",
+      "descriptionZh": "基于 Apache Lucene 的搜索平台，提供索引、全文查询和分面搜索。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 37,
+    "entry": {
+      "id": "MEILISEARCH",
+      "name": "Meilisearch",
+      "category": "SEARCH",
+      "icon": "catalog/meilisearch.png",
+      "website": "https://www.meilisearch.com/",
+      "zh": [
+        "评估索引文档、设置和导出期间的一致性。",
+        "评估文档主键、异步任务状态与失败重放。"
+      ],
+      "en": [
+        "Evaluate indexed documents, settings and consistency during export.",
+        "Evaluate document keys, asynchronous task status and failure replay."
+      ],
+      "description": "A search engine for application and site search, with typo-tolerant full-text retrieval.",
+      "descriptionZh": "面向应用和站内搜索的搜索引擎，支持容错全文检索。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 38,
+    "entry": {
+      "id": "TYPESENSE",
+      "name": "Typesense",
+      "category": "SEARCH",
+      "icon": "catalog/typesense.png",
+      "website": "https://typesense.org/",
+      "zh": [
+        "评估集合模式、文档导出和分批恢复。",
+        "评估批量导入的逐行结果及覆盖写入。"
+      ],
+      "en": [
+        "Evaluate collection schemas, document exports and batch resume.",
+        "Evaluate per-row bulk import results and document upserts."
+      ],
+      "description": "A search engine for application search with typo tolerance and filtered retrieval.",
+      "descriptionZh": "面向应用的搜索引擎，支持容错搜索与条件筛选。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 39,
+    "entry": {
+      "id": "VESPA",
+      "name": "Vespa",
+      "category": "SEARCH",
+      "icon": "catalog/vespa.png",
+      "website": "https://vespa.ai/",
+      "wide": true,
+      "zh": [
+        "评估按命名空间导出文档和断点恢复。",
+        "评估索引与向量字段类型、文档变更及批量确认。"
+      ],
+      "en": [
+        "Evaluate namespace-scoped document exports and resumable traversal.",
+        "Evaluate search and vector field types, document changes and batch acknowledgments."
+      ],
+      "description": "A serving engine that indexes structured data, text and vectors for retrieval and ranking.",
+      "descriptionZh": "检索与排序引擎，可对结构化数据、文本和向量建立索引。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 40,
+    "entry": {
+      "id": "MILVUS",
+      "name": "Milvus",
+      "category": "VECTOR",
+      "icon": "catalog/milvus.png",
+      "website": "https://milvus.io/",
+      "zh": [
+        "评估集合、分区、向量和标量字段的批量读取。",
+        "评估向量维度、主键、批量写入及可见性。"
+      ],
+      "en": [
+        "Evaluate bulk reads of collections, partitions, vectors and scalar fields.",
+        "Evaluate vector dimensions, primary keys, bulk writes and visibility."
+      ],
+      "description": "A vector database for storing embeddings and running similarity search at scale.",
+      "descriptionZh": "向量数据库，用于存储嵌入向量并执行大规模相似度检索。",
+      "commercialSupport": "Zilliz offers technical support for its managed Milvus service, Zilliz Cloud.",
+      "commercialSupportZh": "Zilliz 为基于 Milvus 的托管服务 Zilliz Cloud 提供技术支持。",
+      "supportWebsite": "https://docs.zilliz.com/docs/faq-get-started"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 41,
+    "entry": {
+      "id": "WEAVIATE",
+      "name": "Weaviate",
+      "category": "VECTOR",
+      "icon": "catalog/weaviate.png",
+      "website": "https://weaviate.io/",
+      "zh": [
+        "评估集合、租户、对象和向量的一致性读取。",
+        "评估 UUID、命名向量、引用和逐对象批量结果。"
+      ],
+      "en": [
+        "Evaluate consistent reads of collections, tenants, objects and vectors.",
+        "Evaluate UUIDs, named vectors, references and per-object batch results."
+      ],
+      "description": "A vector database for storing objects and embeddings and running vector, keyword or hybrid search.",
+      "descriptionZh": "向量数据库，可存储对象与嵌入向量，并执行向量、关键词或混合检索。",
+      "commercialSupport": "Weaviate Cloud includes different support levels by subscription.",
+      "commercialSupportZh": "Weaviate Cloud 按订阅提供不同级别的支持。",
+      "supportWebsite": "https://weaviate.io/support-plans"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 42,
+    "entry": {
+      "id": "PINECONE",
+      "name": "Pinecone",
+      "category": "VECTOR",
+      "icon": "catalog/pinecone.png",
+      "website": "https://www.pinecone.io/",
+      "zh": [
+        "评估索引类型、命名空间及可用的列表或导出方式。",
+        "评估向量 ID、元数据、写入确认及最终可见性。"
+      ],
+      "en": [
+        "Evaluate index types, namespaces and available listing or export methods.",
+        "Evaluate vector IDs, metadata, write acknowledgment and eventual visibility."
+      ],
+      "description": "A managed vector database for indexing embeddings and retrieving related items by similarity.",
+      "descriptionZh": "托管向量数据库，用于建立嵌入向量索引并按相似度检索。",
+      "commercialSupport": "Pinecone lists support coverage by cloud plan.",
+      "commercialSupportZh": "Pinecone 按云服务计划提供不同范围的支持。",
+      "supportWebsite": "https://www.pinecone.io/pricing/"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 43,
+    "entry": {
+      "id": "CHROMA",
+      "name": "Chroma",
+      "category": "VECTOR",
+      "icon": "catalog/chroma.png",
+      "website": "https://www.trychroma.com/",
+      "zh": [
+        "评估租户和集合下的文档、向量及元数据读取。",
+        "评估文档 ID、向量维度、批量 upsert 和删除。"
+      ],
+      "en": [
+        "Evaluate document, embedding and metadata reads across tenants and collections.",
+        "Evaluate document IDs, vector dimensions, bulk upserts and deletes."
+      ],
+      "description": "An embedding database that stores vectors and their metadata for similarity search and retrieval.",
+      "descriptionZh": "用于相似度搜索和检索的嵌入数据库，可保存向量及其元数据。"
+    }
+  },
+  {
+    "track": "roadmap",
+    "order": 44,
+    "entry": {
+      "id": "LANCEDB",
+      "name": "LanceDB",
+      "category": "VECTOR",
+      "icon": "catalog/lancedb.png",
+      "website": "https://lancedb.com/",
+      "zh": [
+        "评估表版本、Arrow 类型和指定版本快照。",
+        "评估 schema 演进、按键合并和失败后的提交结果。"
+      ],
+      "en": [
+        "Evaluate table versions, Arrow types and versioned snapshots.",
+        "Evaluate schema evolution, merge by key and commit outcomes after failure."
+      ],
+      "description": "A database built on the Lance format for storing and searching vector and multimodal data.",
+      "descriptionZh": "基于 Lance 格式的数据库，用于存储和检索向量及多模态数据。"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 1,
+    "entry": {
+      "id": "GOLDENDB",
+      "category": "RELATIONAL",
+      "name": "GoldenDB",
+      "mark": "GOL",
+      "website": "https://www.goldendb.com/",
+      "icon": "catalog/goldendb.png",
+      "descriptionZh": "国产分布式关系库。评估JDBC、全量、增量。",
+      "description": "Evaluate JDBC access, full loads and change capture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 2,
+    "entry": {
+      "id": "VASTBASE",
+      "category": "RELATIONAL",
+      "name": "Vastbase",
+      "mark": "VAS",
+      "website": "https://www.vastdata.com.cn/",
+      "icon": "catalog/vastbase.png",
+      "descriptionZh": "国产关系库。评估JDBC、逻辑解码。",
+      "description": "Evaluate JDBC access and logical decoding."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 3,
+    "entry": {
+      "id": "MOGDB",
+      "category": "RELATIONAL",
+      "name": "MogDB",
+      "mark": "MOG",
+      "website": "https://docs.mogdb.io/en/mogdb/",
+      "icon": "catalog/mogdb.png",
+      "descriptionZh": "openGauss 生态。评估JDBC、逻辑复制。",
+      "description": "Evaluate JDBC access and logical replication in the openGauss ecosystem."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 4,
+    "entry": {
+      "id": "POLARDB_X",
+      "category": "RELATIONAL",
+      "name": "PolarDB-X",
+      "mark": "PX",
+      "website": "https://doc.polardbx.com/",
+      "icon": "catalog/polardb-x.png",
+      "descriptionZh": "国产分布式关系库。评估JDBC、CDC。",
+      "description": "Evaluate JDBC access and CDC for the distributed SQL edition."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 5,
+    "entry": {
+      "id": "UXDB",
+      "category": "RELATIONAL",
+      "name": "UXDB",
+      "mark": "UXD",
+      "website": "https://www.uxdb.net.cn/docs/2/uxdbinclude",
+      "icon": "catalog/uxdb.png",
+      "wide": true,
+      "descriptionZh": "国产关系库。评估JDBC、日志接口。",
+      "description": "Evaluate JDBC access and transaction log interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 6,
+    "entry": {
+      "id": "GREATSQL",
+      "category": "RELATIONAL",
+      "name": "GreatSQL",
+      "mark": "GRE",
+      "website": "https://greatsql.cn/",
+      "icon": "catalog/greatsql.png",
+      "wide": true,
+      "descriptionZh": "MySQL 兼容。评估JDBC、Binlog。",
+      "description": "Evaluate JDBC access and MySQL binlog capture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 7,
+    "entry": {
+      "id": "GREATDB",
+      "category": "RELATIONAL",
+      "name": "GreatDB",
+      "mark": "GRE",
+      "website": "https://www.greatdb.com/down/cid/43.html",
+      "icon": "catalog/greatdb.png",
+      "descriptionZh": "国产关系库。评估JDBC、增量接口。",
+      "description": "Evaluate JDBC access and incremental data interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 8,
+    "entry": {
+      "id": "XUGUDB",
+      "category": "RELATIONAL",
+      "name": "XuGuDB",
+      "mark": "XUG",
+      "website": "https://docs.xugudb.com/",
+      "icon": "catalog/xugudb.png",
+      "descriptionZh": "国产分布式关系库。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes to a distributed database."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 9,
+    "entry": {
+      "id": "ANTDB",
+      "category": "RELATIONAL",
+      "name": "AntDB",
+      "mark": "ANT",
+      "website": "https://www.antdb.net/",
+      "icon": "catalog/antdb.png",
+      "wide": true,
+      "descriptionZh": "国产分布式关系库。评估JDBC、增量接口。",
+      "description": "Evaluate JDBC access and incremental data interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 10,
+    "entry": {
+      "id": "LIGHTDB",
+      "category": "RELATIONAL",
+      "name": "LightDB",
+      "mark": "LIG",
+      "website": "https://www.light-pg.com/",
+      "icon": "catalog/lightdb.png",
+      "wide": true,
+      "descriptionZh": "国产关系库。评估JDBC、逻辑复制。",
+      "description": "Evaluate JDBC access and logical replication."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 11,
+    "entry": {
+      "id": "OPENTENBASE",
+      "category": "RELATIONAL",
+      "name": "OpenTenBase",
+      "mark": "OPE",
+      "website": "https://github.com/OpenTenBase/OpenTenBase",
+      "icon": "catalog/opentenbase.png",
+      "descriptionZh": "国产分布式关系库。评估JDBC、分布式增量。",
+      "description": "Evaluate JDBC access and distributed change capture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 12,
+    "entry": {
+      "id": "IVORYSQL",
+      "category": "RELATIONAL",
+      "name": "IvorySQL",
+      "mark": "IVO",
+      "website": "https://www.ivorysql.org/",
+      "icon": "catalog/ivorysql.png",
+      "descriptionZh": "Oracle 兼容关系库。评估JDBC、逻辑复制。",
+      "description": "Evaluate JDBC access and logical replication in the Oracle compatibility profile."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 13,
+    "entry": {
+      "id": "TELEDB",
+      "category": "RELATIONAL",
+      "name": "TeleDB",
+      "mark": "TEL",
+      "website": "https://www.ctyun.cn/document/",
+      "icon": "catalog/teledb.png",
+      "descriptionZh": "国产云关系库。评估按具体产品形态适配。具体 TeleDB 子产品需确认。",
+      "description": "Evaluate integration interfaces for the selected TeleDB product. Confirm the product edition with the vendor."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 14,
+    "entry": {
+      "id": "PANWEI_DATABASE",
+      "category": "RELATIONAL",
+      "name": "Panwei Database",
+      "nameZh": "磐维数据库",
+      "mark": "PD",
+      "website": "https://www.chinamobile.com/",
+      "icon": "catalog/panwei-database.png",
+      "descriptionZh": "国产关系库。评估JDBC、增量接口。",
+      "description": "Evaluate JDBC access and incremental data interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 15,
+    "entry": {
+      "id": "SINODB",
+      "category": "RELATIONAL",
+      "name": "SinoDB",
+      "mark": "SIN",
+      "website": "https://forum.sinoregal.cn/t/topic/321",
+      "icon": "catalog/sinodb.png",
+      "wide": true,
+      "descriptionZh": "国产关系库。评估JDBC、事务日志。",
+      "description": "Evaluate JDBC access and transaction log capture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 16,
+    "entry": {
+      "id": "SUNDB",
+      "category": "RELATIONAL",
+      "name": "SUNDB",
+      "mark": "SUN",
+      "website": "https://www.csii.com.cn/",
+      "icon": "catalog/sundb.png",
+      "descriptionZh": "国产关系库。评估JDBC、增量接口。",
+      "description": "Evaluate JDBC access and incremental data interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 17,
+    "entry": {
+      "id": "MATRIXONE",
+      "category": "RELATIONAL",
+      "name": "MatrixOne",
+      "mark": "MAT",
+      "website": "https://docs.matrixorigin.cn/",
+      "icon": "catalog/matrixone.png",
+      "descriptionZh": "HTAP 数据库。评估JDBC、变更接口。",
+      "description": "Evaluate JDBC access and change interfaces for HTAP data."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 18,
+    "entry": {
+      "id": "TAURUSDB",
+      "category": "RELATIONAL",
+      "name": "TaurusDB",
+      "mark": "TAU",
+      "website": "https://support.huaweicloud.com/taurusdb/",
+      "icon": "catalog/taurusdb.png",
+      "descriptionZh": "云关系库。评估JDBC、Binlog 兼容性。",
+      "description": "Evaluate JDBC access and binlog compatibility."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 19,
+    "entry": {
+      "id": "SQLITE",
+      "category": "RELATIONAL",
+      "name": "SQLite",
+      "mark": "SQL",
+      "website": "https://sqlite.org/docs.html",
+      "icon": "catalog/sqlite.png",
+      "descriptionZh": "嵌入式关系数据库，以本地文件保存数据库并提供 SQL 访问。",
+      "description": "An embedded relational database that stores a database in a local file and is accessed through SQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 21,
+    "entry": {
+      "id": "HSQLDB",
+      "category": "RELATIONAL",
+      "name": "HSQLDB",
+      "mark": "HSQ",
+      "website": "https://hsqldb.org/",
+      "icon": "catalog/hsqldb.png",
+      "descriptionZh": "嵌入式 JVM 数据库。评估JDBC、全量。",
+      "description": "Evaluate JDBC access and full loads from an embedded JVM database."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 22,
+    "entry": {
+      "id": "COCKROACHDB",
+      "category": "RELATIONAL",
+      "name": "CockroachDB",
+      "mark": "COC",
+      "website": "https://www.cockroachlabs.com/docs/",
+      "icon": "catalog/cockroachdb.png",
+      "descriptionZh": "分布式 SQL。评估PostgreSQL 协议、Changefeed。",
+      "description": "Evaluate the PostgreSQL protocol and distributed changefeeds."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 23,
+    "entry": {
+      "id": "YUGABYTEDB",
+      "category": "RELATIONAL",
+      "name": "YugabyteDB",
+      "mark": "YUG",
+      "website": "https://docs.yugabyte.com/",
+      "icon": "catalog/yugabytedb.png",
+      "descriptionZh": "分布式 SQL。评估JDBC、CDC SDK。",
+      "description": "Evaluate JDBC access and the CDC SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 24,
+    "entry": {
+      "id": "VITESS",
+      "category": "RELATIONAL",
+      "name": "Vitess",
+      "mark": "VIT",
+      "website": "https://vitess.io/docs/",
+      "icon": "catalog/vitess.png",
+      "descriptionZh": "MySQL 分布式中间层。评估MySQL 协议、VStream。",
+      "description": "Evaluate the MySQL protocol and shard-level VStream."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 25,
+    "entry": {
+      "id": "FIREBIRD",
+      "category": "RELATIONAL",
+      "name": "Firebird",
+      "mark": "FIR",
+      "website": "https://firebirdsql.org/en/documentation/",
+      "icon": "catalog/firebird.png",
+      "descriptionZh": "关系库。评估JDBC、增量机制评估。",
+      "description": "Evaluate JDBC access and available change capture mechanisms."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 26,
+    "entry": {
+      "id": "INFORMIX",
+      "category": "RELATIONAL",
+      "name": "Informix",
+      "mark": "INF",
+      "website": "https://www.ibm.com/docs/en/informix-servers",
+      "icon": "catalog/informix.png",
+      "descriptionZh": "企业关系库。评估JDBC、CDC API。",
+      "description": "Evaluate JDBC access and the Informix CDC API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 27,
+    "entry": {
+      "id": "SAP_ASE",
+      "category": "RELATIONAL",
+      "name": "SAP ASE",
+      "mark": "SA",
+      "website": "https://help.sap.com/docs/SAP_ASE",
+      "icon": "catalog/sap-ase.png",
+      "descriptionZh": "企业关系库。评估JDBC、复制接口。",
+      "description": "Evaluate JDBC access and SAP ASE replication interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 28,
+    "entry": {
+      "id": "PROGRESS_OPENEDGE",
+      "category": "RELATIONAL",
+      "name": "Progress OpenEdge",
+      "mark": "PO",
+      "website": "https://docs.progress.com/",
+      "icon": "catalog/progress-openedge.png",
+      "descriptionZh": "企业关系库。评估JDBC、CDC 评估。",
+      "description": "Evaluate JDBC access and OpenEdge CDC."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 29,
+    "entry": {
+      "id": "AMAZON_AURORA",
+      "category": "RELATIONAL",
+      "name": "Amazon Aurora",
+      "mark": "AA",
+      "website": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Welcome.html",
+      "icon": "catalog/amazon-aurora.png",
+      "descriptionZh": "Amazon RDS 的托管关系数据库，提供 MySQL 兼容版和 PostgreSQL 兼容版。",
+      "description": "A managed relational database in Amazon RDS with MySQL-compatible and PostgreSQL-compatible editions.",
+      "commercialSupport": "AWS provides technical support for Amazon RDS under applicable AWS Support plans.",
+      "commercialSupportZh": "AWS 按适用的 AWS Support 计划为 Amazon RDS 提供技术支持。",
+      "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 30,
+    "entry": {
+      "id": "GOOGLE_CLOUD_SPANNER",
+      "category": "RELATIONAL",
+      "name": "Google Cloud Spanner",
+      "mark": "GCS",
+      "website": "https://cloud.google.com/spanner/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "Google Cloud 的托管分布式关系数据库，支持 SQL 和横向扩展。",
+      "description": "A managed distributed relational database with SQL and horizontal scaling on Google Cloud.",
+      "commercialSupport": "Google Cloud Customer Care provides Spanner technical support according to the selected plan.",
+      "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 Spanner 提供技术支持。",
+      "supportWebsite": "https://cloud.google.com/support"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 31,
+    "entry": {
+      "id": "AZURE_SQL_DATABASE",
+      "category": "RELATIONAL",
+      "name": "Azure SQL Database",
+      "mark": "ASD",
+      "website": "https://learn.microsoft.com/azure/azure-sql/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "微软在 Azure 上提供的托管关系数据库，基于 SQL Server 引擎。",
+      "description": "Microsoft's managed relational database in Azure, built on the SQL Server engine.",
+      "commercialSupport": "Microsoft provides technical support for Azure SQL Database through eligible Azure support plans.",
+      "commercialSupportZh": "微软通过符合条件的 Azure 支持计划为 Azure SQL Database 提供技术支持。",
+      "supportWebsite": "https://azure.microsoft.com/en-us/support/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 32,
+    "entry": {
+      "id": "NEON",
+      "category": "RELATIONAL",
+      "name": "Neon",
+      "mark": "NEO",
+      "website": "https://neon.com/docs",
+      "icon": "catalog/neon.png",
+      "descriptionZh": "Serverless PostgreSQL。评估PostgreSQL 协议、逻辑复制。",
+      "description": "Evaluate the PostgreSQL protocol and logical replication."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 33,
+    "entry": {
+      "id": "SINGLESTORE",
+      "category": "RELATIONAL",
+      "name": "SingleStore",
+      "mark": "SIN",
+      "website": "https://docs.singlestore.com/",
+      "icon": "catalog/singlestore.png",
+      "descriptionZh": "分布式 HTAP。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes for distributed HTAP workloads."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 34,
+    "entry": {
+      "id": "CITUS",
+      "category": "RELATIONAL",
+      "name": "Citus",
+      "mark": "CIT",
+      "website": "https://docs.citusdata.com/",
+      "icon": "catalog/citus.png",
+      "descriptionZh": "PostgreSQL 分布式扩展。评估JDBC、分片及逻辑复制。",
+      "description": "Evaluate JDBC access, shard handling and logical replication."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 35,
+    "entry": {
+      "id": "REDPANDA",
+      "category": "MESSAGING",
+      "name": "Redpanda",
+      "mark": "RED",
+      "website": "https://docs.redpanda.com/",
+      "icon": "catalog/redpanda.png",
+      "descriptionZh": "Kafka 兼容流平台。评估Kafka Protocol。",
+      "description": "Evaluate the Kafka protocol, consumer offsets and durable delivery."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 36,
+    "entry": {
+      "id": "ECLIPSE_MOSQUITTO",
+      "category": "MESSAGING",
+      "name": "Eclipse Mosquitto",
+      "mark": "EM",
+      "website": "https://mosquitto.org/documentation/",
+      "icon": "catalog/eclipse-mosquitto.png",
+      "descriptionZh": "MQTT Broker。评估MQTT 3.1.1/5。",
+      "description": "Evaluate MQTT 3.1.1 and MQTT 5 sessions."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 37,
+    "entry": {
+      "id": "HIVEMQ",
+      "category": "MESSAGING",
+      "name": "HiveMQ",
+      "mark": "HIV",
+      "website": "https://docs.hivemq.com/",
+      "icon": "catalog/hivemq.png",
+      "descriptionZh": "企业 MQTT。评估MQTT。",
+      "description": "Evaluate MQTT subscriptions and delivery."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 38,
+    "entry": {
+      "id": "VERNEMQ",
+      "category": "MESSAGING",
+      "name": "VerneMQ",
+      "mark": "VER",
+      "website": "https://docs.vernemq.com/",
+      "icon": "catalog/vernemq.png",
+      "descriptionZh": "分布式 MQTT。评估MQTT。",
+      "description": "Evaluate MQTT sessions in a distributed broker."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 39,
+    "entry": {
+      "id": "APACHE_QPID_BROKER_J",
+      "category": "MESSAGING",
+      "name": "Apache Qpid Broker-J",
+      "mark": "QPID",
+      "website": "https://qpid.apache.org/components/broker-j/",
+      "icon": "catalog/apache-qpid-broker-j.png",
+      "descriptionZh": "企业消息队列。评估AMQP。",
+      "description": "Evaluate AMQP clients and broker acknowledgments."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 40,
+    "entry": {
+      "id": "NSQ",
+      "category": "MESSAGING",
+      "name": "NSQ",
+      "mark": "NSQ",
+      "website": "https://nsq.io/",
+      "icon": "catalog/nsq.png",
+      "descriptionZh": "分布式消息队列。评估NSQ Protocol。",
+      "description": "Evaluate the NSQ protocol for consuming and publishing messages."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 41,
+    "entry": {
+      "id": "SOLACE_PUBSUB",
+      "category": "MESSAGING",
+      "name": "Solace PubSub+",
+      "mark": "SP",
+      "website": "https://docs.solace.com/",
+      "icon": "catalog/solace-pubsub.png",
+      "descriptionZh": "企业事件平台。评估JMS/AMQP/SDK。",
+      "description": "Evaluate JMS, AMQP and native messaging SDKs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 42,
+    "entry": {
+      "id": "TIBCO_EMS",
+      "category": "MESSAGING",
+      "name": "TIBCO EMS",
+      "mark": "TE",
+      "website": "https://docs.tibco.com/",
+      "icon": "catalog/tibco-ems.png",
+      "descriptionZh": "企业消息中间件。评估JMS。",
+      "description": "Evaluate persistent queues and delivery with JMS."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 43,
+    "entry": {
+      "id": "AMAZON_SQS",
+      "category": "MESSAGING",
+      "name": "Amazon SQS",
+      "mark": "AS",
+      "website": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html",
+      "icon": "catalog/amazon-sqs.png",
+      "descriptionZh": "云消息队列。评估AWS SDK。",
+      "description": "Evaluate queue access with the AWS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 44,
+    "entry": {
+      "id": "AMAZON_SNS",
+      "category": "MESSAGING",
+      "name": "Amazon SNS",
+      "mark": "AS",
+      "website": "https://docs.aws.amazon.com/sns/latest/dg/welcome.html",
+      "icon": "catalog/amazon-sns.png",
+      "descriptionZh": "云发布订阅。评估AWS SDK、订阅端适配。",
+      "description": "Evaluate publishing with the AWS SDK and subscriber delivery."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 45,
+    "entry": {
+      "id": "AMAZON_KINESIS",
+      "category": "MESSAGING",
+      "name": "Amazon Kinesis",
+      "mark": "AK",
+      "website": "https://docs.aws.amazon.com/streams/latest/dev/introduction.html",
+      "icon": "catalog/amazon-kinesis.png",
+      "descriptionZh": "云实时流。评估Kinesis SDK。",
+      "description": "Evaluate stream consumption and delivery through the Kinesis SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 46,
+    "entry": {
+      "id": "GOOGLE_CLOUD_PUB_SUB",
+      "category": "MESSAGING",
+      "name": "Google Cloud Pub/Sub",
+      "mark": "GCPS",
+      "website": "https://cloud.google.com/pubsub/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "Google Cloud 托管发布订阅消息服务，用于异步应用和数据流。",
+      "description": "Google Cloud's managed publish-subscribe messaging service for asynchronous applications and data streams.",
+      "commercialSupport": "Google Cloud Customer Care provides Pub/Sub technical support according to the selected plan.",
+      "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 Pub/Sub 提供技术支持。",
+      "supportWebsite": "https://cloud.google.com/support"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 47,
+    "entry": {
+      "id": "AZURE_SERVICE_BUS",
+      "category": "MESSAGING",
+      "name": "Azure Service Bus",
+      "mark": "ASB",
+      "website": "https://learn.microsoft.com/azure/service-bus-messaging/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "云消息队列。评估AMQP/SDK。",
+      "description": "Evaluate AMQP and the Azure SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 48,
+    "entry": {
+      "id": "AZURE_EVENT_HUBS",
+      "category": "MESSAGING",
+      "name": "Azure Event Hubs",
+      "mark": "AEH",
+      "website": "https://learn.microsoft.com/azure/event-hubs/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "Azure 上的事件流接收与保留服务，提供 Apache Kafka 兼容入口。",
+      "description": "An Azure service for ingesting and retaining event streams, with an Apache Kafka-compatible endpoint.",
+      "commercialSupport": "Technical support for Event Hubs is available through eligible Azure support plans.",
+      "commercialSupportZh": "Event Hubs 的技术支持适用符合条件的 Azure 支持计划。",
+      "supportWebsite": "https://azure.microsoft.com/en-us/support/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 49,
+    "entry": {
+      "id": "CONFLUENT_CLOUD",
+      "category": "MESSAGING",
+      "name": "Confluent Cloud",
+      "mark": "CC",
+      "website": "https://docs.confluent.io/cloud/current/overview.html",
+      "icon": "catalog/confluent-cloud.png",
+      "descriptionZh": "托管 Kafka 服务，提供流式数据处理和 Schema 管理工具。",
+      "description": "A managed Kafka service with tools for streaming data and managing schemas.",
+      "commercialSupport": "Confluent offers support plans for Confluent Cloud. Consult the plan for service coverage.",
+      "commercialSupportZh": "Confluent 为 Confluent Cloud 提供支持计划，服务范围以所选计划为准。",
+      "supportWebsite": "https://docs.confluent.io/cloud/current/support.html"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 50,
+    "entry": {
+      "id": "AMAZON_MSK",
+      "category": "MESSAGING",
+      "name": "Amazon MSK",
+      "mark": "AM",
+      "website": "https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html",
+      "icon": "catalog/amazon-msk.png",
+      "descriptionZh": "AWS 托管 Apache Kafka 集群服务，用于事件流处理。",
+      "description": "AWS's managed service for Apache Kafka clusters and event streaming.",
+      "commercialSupport": "Technical assistance for Amazon MSK is available under applicable AWS Support plans.",
+      "commercialSupportZh": "Amazon MSK 的技术支持适用相应 AWS Support 计划。",
+      "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 51,
+    "entry": {
+      "id": "HSTREAMDB",
+      "category": "MESSAGING",
+      "name": "HStreamDB",
+      "mark": "HST",
+      "website": "https://github.com/hstreamdb/hstream",
+      "icon": "catalog/hstreamdb.png",
+      "descriptionZh": "流数据平台。评估原生 SDK。",
+      "description": "Evaluate the native stream processing SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 52,
+    "entry": {
+      "id": "DUCKDB",
+      "category": "ANALYTICAL",
+      "name": "DuckDB",
+      "mark": "DUC",
+      "website": "https://duckdb.org/docs/",
+      "icon": "catalog/duckdb.png",
+      "descriptionZh": "嵌入式 SQL 分析引擎，可查询本地表和 Parquet 等文件。",
+      "description": "An embedded SQL engine for analytical queries over local tables and files such as Parquet."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 53,
+    "entry": {
+      "id": "APACHE_KYLIN",
+      "category": "ANALYTICAL",
+      "name": "Apache Kylin",
+      "mark": "AK",
+      "website": "https://kylin.apache.org/",
+      "icon": "catalog/apache-kylin.png",
+      "descriptionZh": "OLAP 分析平台。评估SQL/REST 查询。",
+      "description": "Evaluate SQL and REST queries over OLAP models."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 54,
+    "entry": {
+      "id": "APACHE_DRUID",
+      "category": "ANALYTICAL",
+      "name": "Apache Druid",
+      "mark": "AD",
+      "website": "https://druid.apache.org/docs/latest/",
+      "icon": "catalog/apache-druid.png",
+      "descriptionZh": "实时 OLAP。评估SQL/HTTP、批流摄入。",
+      "description": "Evaluate SQL and HTTP queries plus batch and streaming ingestion."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 55,
+    "entry": {
+      "id": "APACHE_PINOT",
+      "category": "ANALYTICAL",
+      "name": "Apache Pinot",
+      "mark": "AP",
+      "website": "https://docs.pinot.apache.org/",
+      "icon": "catalog/apache-pinot.png",
+      "descriptionZh": "实时 OLAP。评估SQL/HTTP、批流摄入。",
+      "description": "Evaluate SQL and HTTP queries plus batch and streaming ingestion."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 56,
+    "entry": {
+      "id": "DATABEND",
+      "category": "ANALYTICAL",
+      "name": "Databend",
+      "mark": "DAT",
+      "website": "https://docs.databend.com/",
+      "icon": "catalog/databend.png",
+      "descriptionZh": "云原生数据仓库。评估JDBC/HTTP。",
+      "description": "Evaluate warehouse queries and ingestion over JDBC or HTTP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 57,
+    "entry": {
+      "id": "SNOWFLAKE",
+      "category": "ANALYTICAL",
+      "name": "Snowflake",
+      "mark": "SNO",
+      "website": "https://docs.snowflake.com/",
+      "icon": "catalog/snowflake.png",
+      "descriptionZh": "托管云数据平台，提供 SQL 数仓、数据工程和数据共享能力。",
+      "description": "A managed cloud data platform for SQL warehousing, data engineering and sharing.",
+      "commercialSupport": "Snowflake describes customer support access and ticket handling in its support guide.",
+      "commercialSupportZh": "Snowflake 的客户支持指南说明了支持入口和工单流程。",
+      "supportWebsite": "https://www.snowflake.com/wp-content/uploads/2023/01/Snowflake-Support-Customer-Toolkit.pdf"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 58,
+    "entry": {
+      "id": "GOOGLE_BIGQUERY",
+      "category": "ANALYTICAL",
+      "name": "Google BigQuery",
+      "mark": "GB",
+      "website": "https://cloud.google.com/bigquery/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "Google Cloud 的无服务器 SQL 数仓，面向大规模分析查询。",
+      "description": "Google Cloud's serverless SQL data warehouse for large analytical queries.",
+      "commercialSupport": "Google Cloud Customer Care provides BigQuery technical support according to the selected plan.",
+      "commercialSupportZh": "Google Cloud Customer Care 按所选计划为 BigQuery 提供技术支持。",
+      "supportWebsite": "https://cloud.google.com/support"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 59,
+    "entry": {
+      "id": "AMAZON_REDSHIFT",
+      "category": "ANALYTICAL",
+      "name": "Amazon Redshift",
+      "mark": "AR",
+      "website": "https://docs.aws.amazon.com/redshift/",
+      "icon": "catalog/amazon-redshift.png",
+      "descriptionZh": "AWS 托管 SQL 数仓，用于分析已加载的数据和数据湖表。",
+      "description": "AWS's managed SQL data warehouse for analytical queries across loaded data and data lake tables.",
+      "commercialSupport": "Technical assistance for Amazon Redshift is available under applicable AWS Support plans.",
+      "commercialSupportZh": "Amazon Redshift 的技术支持适用相应 AWS Support 计划。",
+      "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 60,
+    "entry": {
+      "id": "DATABRICKS_SQL",
+      "category": "ANALYTICAL",
+      "name": "Databricks SQL",
+      "mark": "DS",
+      "website": "https://docs.databricks.com/",
+      "icon": "catalog/databricks-sql.png",
+      "descriptionZh": "Databricks 的托管 SQL 分析服务，用于查询湖仓中的数据表。",
+      "description": "A managed SQL analytics service that queries tables on the Databricks lakehouse."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 61,
+    "entry": {
+      "id": "GAUSSDB_DWS",
+      "category": "ANALYTICAL",
+      "name": "GaussDB(DWS)",
+      "mark": "GD",
+      "website": "https://support.huaweicloud.com/dws/",
+      "icon": "catalog/taurusdb.png",
+      "descriptionZh": "国产 MPP 数据仓库。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes to GaussDB(DWS)."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 62,
+    "entry": {
+      "id": "ANALYTICDB",
+      "category": "ANALYTICAL",
+      "name": "AnalyticDB",
+      "mark": "ANA",
+      "website": "https://help.aliyun.com/zh/analyticdb/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "国产云分析库。评估MySQL/PostgreSQL 协议。区分 MySQL 与 PostgreSQL 版本。",
+      "description": "Evaluate the MySQL and PostgreSQL editions separately. The MySQL and PostgreSQL editions require separate qualification."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 63,
+    "entry": {
+      "id": "MAXCOMPUTE",
+      "category": "ANALYTICAL",
+      "name": "MaxCompute",
+      "mark": "MAX",
+      "website": "https://help.aliyun.com/zh/maxcompute/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "国产大数据仓库。评估Tunnel API/SDK。",
+      "description": "Evaluate data transfer through the Tunnel API and SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 64,
+    "entry": {
+      "id": "TCHOUSE",
+      "category": "ANALYTICAL",
+      "name": "TCHouse",
+      "mark": "TCH",
+      "website": "https://cloud.tencent.com/document/product",
+      "icon": "catalog/tchouse.png",
+      "descriptionZh": "国产云分析库。评估按产品版本适配。",
+      "description": "Evaluate integration interfaces for the selected TCHouse edition."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 65,
+    "entry": {
+      "id": "BYTEHOUSE",
+      "category": "ANALYTICAL",
+      "name": "ByteHouse",
+      "mark": "BYT",
+      "website": "https://www.volcengine.com/docs/",
+      "icon": "catalog/bytehouse.png",
+      "descriptionZh": "国产云分析库。评估ClickHouse 兼容接口。",
+      "description": "Evaluate ClickHouse-compatible interfaces for the managed warehouse."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 66,
+    "entry": {
+      "id": "BYCONITY",
+      "category": "ANALYTICAL",
+      "name": "ByConity",
+      "mark": "BYC",
+      "website": "https://github.com/ByConity/ByConity",
+      "icon": "catalog/byconity.png",
+      "descriptionZh": "云原生分析库。评估SQL/HTTP。",
+      "description": "Evaluate SQL and HTTP interfaces for cloud-native analytics."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 67,
+    "entry": {
+      "id": "HASHDATA",
+      "category": "ANALYTICAL",
+      "name": "HashData",
+      "mark": "HAS",
+      "website": "https://www.hashdata.cn/",
+      "icon": "catalog/hashdata.png",
+      "wide": true,
+      "descriptionZh": "国产云数据仓库。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 68,
+    "entry": {
+      "id": "OUSHUDB",
+      "category": "ANALYTICAL",
+      "name": "OushuDB",
+      "mark": "OUS",
+      "website": "https://www.oushu.com/",
+      "icon": "catalog/oushudb.png",
+      "descriptionZh": "国产分布式数据仓库。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes to a distributed warehouse."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 69,
+    "entry": {
+      "id": "VERTICA",
+      "category": "ANALYTICAL",
+      "name": "Vertica",
+      "mark": "VER",
+      "website": "https://docs.vertica.com/",
+      "icon": "catalog/vertica.png",
+      "descriptionZh": "企业列式数据库。评估JDBC、COPY。",
+      "description": "Evaluate JDBC access and bulk loading with COPY."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 70,
+    "entry": {
+      "id": "TERADATA",
+      "category": "ANALYTICAL",
+      "name": "Teradata",
+      "mark": "TER",
+      "website": "https://docs.teradata.com/",
+      "icon": "catalog/teradata.png",
+      "descriptionZh": "企业数据仓库。评估JDBC、批量导入。",
+      "description": "Evaluate JDBC access and bulk ingestion."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 71,
+    "entry": {
+      "id": "IBM_NETEZZA",
+      "category": "ANALYTICAL",
+      "name": "IBM Netezza",
+      "mark": "IN",
+      "website": "https://www.ibm.com/docs/en/netezza",
+      "icon": "catalog/informix.png",
+      "descriptionZh": "企业数据仓库。评估JDBC、批量导入。",
+      "description": "Evaluate JDBC access and bulk ingestion."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 72,
+    "entry": {
+      "id": "SELECTDB",
+      "category": "ANALYTICAL",
+      "name": "SelectDB",
+      "mark": "SEL",
+      "website": "https://docs.selectdb.com/",
+      "icon": "catalog/selectdb.png",
+      "wide": true,
+      "descriptionZh": "云分析数据库。评估Doris 兼容接口。",
+      "description": "Evaluate Doris-compatible interfaces in the managed analytics service."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 73,
+    "entry": {
+      "id": "TRINO",
+      "category": "ANALYTICAL",
+      "name": "Trino",
+      "mark": "TRI",
+      "website": "https://trino.io/docs/current/",
+      "icon": "catalog/trino.png",
+      "descriptionZh": "分布式 SQL 查询引擎，可通过连接器查询多种数据存储。",
+      "description": "A distributed SQL engine that queries multiple data stores through connectors."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 74,
+    "entry": {
+      "id": "PRESTO",
+      "category": "ANALYTICAL",
+      "name": "Presto",
+      "mark": "PRE",
+      "website": "https://prestodb.io/docs/current/",
+      "icon": "catalog/presto.png",
+      "descriptionZh": "分布式查询引擎。评估JDBC、底层 Connector 写入。计算引擎；Sink 取决于 Connector。",
+      "description": "Evaluate JDBC queries and writes supported by the selected connector. Write support depends on the connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 75,
+    "entry": {
+      "id": "APACHE_CASSANDRA",
+      "category": "NOSQL",
+      "name": "Apache Cassandra",
+      "mark": "AC",
+      "website": "https://cassandra.apache.org/doc/latest/",
+      "icon": "catalog/apache-cassandra.png",
+      "descriptionZh": "分布式宽列数据库，面向有副本的大规模读写。",
+      "description": "A distributed wide-column database designed for replicated, high-volume reads and writes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 76,
+    "entry": {
+      "id": "SCYLLADB",
+      "category": "NOSQL",
+      "name": "ScyllaDB",
+      "mark": "SCY",
+      "website": "https://docs.scylladb.com/",
+      "icon": "catalog/scylladb.png",
+      "descriptionZh": "宽列数据库。评估CQL、CDC。",
+      "description": "Evaluate CQL and ScyllaDB change capture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 77,
+    "entry": {
+      "id": "COUCHBASE",
+      "category": "NOSQL",
+      "name": "Couchbase",
+      "mark": "COU",
+      "website": "https://docs.couchbase.com/",
+      "icon": "catalog/couchbase.png",
+      "descriptionZh": "文档数据库。评估SDK、DCP。",
+      "description": "Evaluate the SDK and DCP document changes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 78,
+    "entry": {
+      "id": "COUCHDB",
+      "category": "NOSQL",
+      "name": "CouchDB",
+      "mark": "COU",
+      "website": "https://docs.couchdb.org/",
+      "icon": "catalog/couchdb.png",
+      "descriptionZh": "文档数据库。评估HTTP、Changes Feed。",
+      "description": "Evaluate HTTP document queries and the Changes Feed."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 79,
+    "entry": {
+      "id": "SEQUOIADB",
+      "category": "NOSQL",
+      "name": "SequoiaDB",
+      "nameZh": "SequoiaDB 巨杉",
+      "mark": "SEQ",
+      "website": "https://doc.sequoiadb.com/",
+      "icon": "catalog/sequoiadb.png",
+      "descriptionZh": "国产分布式文档数据库。评估原生 SDK。",
+      "description": "Evaluate document reads and writes through the native SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 80,
+    "entry": {
+      "id": "VALKEY",
+      "category": "NOSQL",
+      "name": "Valkey",
+      "mark": "VAL",
+      "website": "https://valkey.io/topics/",
+      "icon": "catalog/valkey.png",
+      "descriptionZh": "键值数据库。评估RESP。",
+      "description": "Evaluate key-value operations over RESP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 81,
+    "entry": {
+      "id": "APACHE_KVROCKS",
+      "category": "NOSQL",
+      "name": "Apache Kvrocks",
+      "mark": "AK",
+      "website": "https://kvrocks.apache.org/",
+      "icon": "catalog/apache-kvrocks.png",
+      "descriptionZh": "持久化键值数据库。评估Redis 兼容协议。",
+      "description": "Evaluate persistent key-value storage over the Redis-compatible protocol."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 82,
+    "entry": {
+      "id": "DRAGONFLY",
+      "category": "NOSQL",
+      "name": "Dragonfly",
+      "mark": "DRA",
+      "website": "https://www.dragonflydb.io/docs",
+      "icon": "catalog/dragonfly.png",
+      "descriptionZh": "内存键值数据库。评估RESP。",
+      "description": "Evaluate in-memory key-value data over RESP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 83,
+    "entry": {
+      "id": "KEYDB",
+      "category": "NOSQL",
+      "name": "KeyDB",
+      "mark": "KEY",
+      "website": "https://docs.keydb.dev/",
+      "icon": "catalog/keydb.png",
+      "descriptionZh": "键值数据库。评估RESP。",
+      "description": "Evaluate key-value operations over RESP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 84,
+    "entry": {
+      "id": "TAIR",
+      "category": "NOSQL",
+      "name": "Tair",
+      "mark": "TAI",
+      "website": "https://help.aliyun.com/zh/redis/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "云键值数据库。评估Redis 兼容协议。",
+      "description": "Evaluate the managed Redis-compatible protocol."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 85,
+    "entry": {
+      "id": "APACHE_IGNITE",
+      "category": "NOSQL",
+      "name": "Apache Ignite",
+      "mark": "AI",
+      "website": "https://ignite.apache.org/docs/",
+      "icon": "catalog/apache-ignite.png",
+      "descriptionZh": "分布式数据网格。评估SQL/Thin Client。",
+      "description": "Evaluate SQL and the Thin Client for the selected Ignite version."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 86,
+    "entry": {
+      "id": "HAZELCAST",
+      "category": "NOSQL",
+      "name": "Hazelcast",
+      "mark": "HAZ",
+      "website": "https://docs.hazelcast.com/",
+      "icon": "catalog/hazelcast.png",
+      "descriptionZh": "分布式数据网格。评估Java Client、Map API。",
+      "description": "Evaluate the Java client and distributed Map API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 87,
+    "entry": {
+      "id": "INFINISPAN",
+      "category": "NOSQL",
+      "name": "Infinispan",
+      "mark": "INF",
+      "website": "https://infinispan.org/docs/stable/",
+      "icon": "catalog/infinispan.png",
+      "descriptionZh": "分布式数据网格。评估Hot Rod/REST。",
+      "description": "Evaluate the Hot Rod protocol and REST interface."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 88,
+    "entry": {
+      "id": "AMAZON_DYNAMODB",
+      "category": "NOSQL",
+      "name": "Amazon DynamoDB",
+      "mark": "AD",
+      "website": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html",
+      "icon": "catalog/amazon-dynamodb.png",
+      "descriptionZh": "AWS 托管 NoSQL 数据库，用于键值和文档数据。",
+      "description": "AWS's managed NoSQL database for key-value and document data.",
+      "commercialSupport": "Technical assistance for Amazon DynamoDB is available under applicable AWS Support plans.",
+      "commercialSupportZh": "Amazon DynamoDB 的技术支持适用相应 AWS Support 计划。",
+      "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 89,
+    "entry": {
+      "id": "AMAZON_DOCUMENTDB",
+      "category": "NOSQL",
+      "name": "Amazon DocumentDB",
+      "mark": "AD",
+      "website": "https://docs.aws.amazon.com/documentdb/",
+      "icon": "catalog/amazon-documentdb.png",
+      "descriptionZh": "云文档数据库。评估MongoDB 兼容协议。",
+      "description": "Evaluate MongoDB-compatible document APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 90,
+    "entry": {
+      "id": "AZURE_COSMOS_DB",
+      "category": "NOSQL",
+      "name": "Azure Cosmos DB",
+      "mark": "ACD",
+      "website": "https://learn.microsoft.com/azure/cosmos-db/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "云多模型数据库。评估SDK、Change Feed。",
+      "description": "Evaluate the SDK and Change Feed."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 91,
+    "entry": {
+      "id": "GOOGLE_CLOUD_FIRESTORE",
+      "category": "NOSQL",
+      "name": "Google Cloud Firestore",
+      "mark": "GCF",
+      "website": "https://cloud.google.com/firestore/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "云文档数据库。评估SDK、事件接口。",
+      "description": "Evaluate the SDK and document events."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 92,
+    "entry": {
+      "id": "GOOGLE_CLOUD_BIGTABLE",
+      "category": "NOSQL",
+      "name": "Google Cloud Bigtable",
+      "mark": "GCB",
+      "website": "https://cloud.google.com/bigtable/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "云宽列数据库。评估SDK、Change Streams。",
+      "description": "Evaluate the SDK and wide-column Change Streams."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 93,
+    "entry": {
+      "id": "RAVENDB",
+      "category": "NOSQL",
+      "name": "RavenDB",
+      "mark": "RAV",
+      "website": "https://docs.ravendb.net/",
+      "icon": "catalog/ravendb.png",
+      "descriptionZh": "文档数据库。评估HTTP/SDK。",
+      "description": "Evaluate document access over HTTP and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 94,
+    "entry": {
+      "id": "FOUNDATIONDB",
+      "category": "NOSQL",
+      "name": "FoundationDB",
+      "mark": "FOU",
+      "website": "https://apple.github.io/foundationdb/",
+      "icon": "catalog/keydb.png",
+      "descriptionZh": "分布式键值数据库。评估原生 SDK。",
+      "description": "Evaluate distributed key-value operations through the native SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 95,
+    "entry": {
+      "id": "SURREALDB",
+      "category": "NOSQL",
+      "name": "SurrealDB",
+      "mark": "SUR",
+      "website": "https://surrealdb.com/docs",
+      "icon": "catalog/surrealdb.png",
+      "descriptionZh": "多模型数据库。评估HTTP/WebSocket。",
+      "description": "Evaluate multi-model reads and writes over HTTP and WebSocket."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 96,
+    "entry": {
+      "id": "ROCKSDB",
+      "category": "NOSQL",
+      "name": "RocksDB",
+      "mark": "ROC",
+      "website": "https://github.com/facebook/rocksdb/wiki",
+      "icon": "catalog/rocksdb.png",
+      "descriptionZh": "嵌入式键值存储。评估JNI、本地文件。优先离线文件，不建议直接打开正在运行的数据库。",
+      "description": "Evaluate JNI and offline local storage files. Use offline data files for initial evaluation."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 97,
+    "entry": {
+      "id": "LEVELDB",
+      "category": "NOSQL",
+      "name": "LevelDB",
+      "mark": "LDB",
+      "website": "https://github.com/google/leveldb",
+      "icon": "catalog/leveldb.png",
+      "descriptionZh": "嵌入式键值存储。评估本地访问接口。优先离线文件。",
+      "description": "Evaluate offline key-value reads through the local interface. Use offline data files for initial evaluation."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 98,
+    "entry": {
+      "id": "LINDORM",
+      "category": "NOSQL",
+      "name": "Lindorm",
+      "mark": "LIN",
+      "website": "https://help.aliyun.com/zh/lindorm/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "国产云多模型库。评估按引擎类型适配。",
+      "description": "Evaluate interfaces for the selected Lindorm engine."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 99,
+    "entry": {
+      "id": "MANTICORE_SEARCH",
+      "category": "SEARCH",
+      "name": "Manticore Search",
+      "mark": "MS",
+      "website": "https://manual.manticoresearch.com/",
+      "icon": "catalog/manticore-search.png",
+      "descriptionZh": "全文搜索。评估SQL/HTTP。",
+      "description": "Evaluate SQL and HTTP index access."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 100,
+    "entry": {
+      "id": "SPHINX",
+      "category": "SEARCH",
+      "name": "Sphinx",
+      "mark": "SPH",
+      "website": "https://sphinxsearch.com/docs/",
+      "icon": "catalog/sphinx.png",
+      "descriptionZh": "全文搜索。评估SphinxQL。",
+      "description": "Evaluate full-text search over SphinxQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 101,
+    "entry": {
+      "id": "ZINCSEARCH",
+      "category": "SEARCH",
+      "name": "ZincSearch",
+      "mark": "ZIN",
+      "website": "https://github.com/zincsearch/zincsearch",
+      "icon": "catalog/zincsearch.png",
+      "descriptionZh": "轻量搜索。评估REST API。维护状态需确认。",
+      "description": "Evaluate index reads and writes over REST. Project maintenance status is pending review."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 102,
+    "entry": {
+      "id": "OPENOBSERVE",
+      "category": "SEARCH",
+      "name": "OpenObserve",
+      "mark": "OPE",
+      "website": "https://openobserve.ai/docs/",
+      "icon": "catalog/openobserve.png",
+      "descriptionZh": "日志与搜索分析。评估HTTP/Ingestion API。",
+      "description": "Evaluate log queries and ingestion over HTTP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 103,
+    "entry": {
+      "id": "EASYSEARCH",
+      "category": "SEARCH",
+      "name": "Easysearch",
+      "mark": "EAS",
+      "website": "https://easysearch.cn/",
+      "icon": "catalog/easysearch.png",
+      "descriptionZh": "国产搜索引擎。评估REST API。",
+      "description": "Evaluate REST access to search indexes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 104,
+    "entry": {
+      "id": "ALIBABA_CLOUD_OPENSEARCH",
+      "category": "SEARCH",
+      "name": "Alibaba Cloud OpenSearch",
+      "nameZh": "阿里云 OpenSearch",
+      "mark": "OS",
+      "website": "https://help.aliyun.com/zh/open-search/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "云搜索服务。评估REST/SDK。与开源 OpenSearch 区分。",
+      "description": "Evaluate REST and SDK access to Alibaba Cloud OpenSearch. This is the managed Alibaba Cloud search service."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 105,
+    "entry": {
+      "id": "HAVENASK",
+      "category": "SEARCH",
+      "name": "Havenask",
+      "mark": "HAV",
+      "website": "https://github.com/alibaba/havenask",
+      "icon": "catalog/havenask.png",
+      "descriptionZh": "搜索引擎。评估查询及索引接口。",
+      "description": "Evaluate query and index interfaces for the search engine."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 106,
+    "entry": {
+      "id": "ALGOLIA",
+      "category": "SEARCH",
+      "name": "Algolia",
+      "mark": "ALG",
+      "website": "https://www.algolia.com/doc/",
+      "icon": "catalog/algolia.png",
+      "descriptionZh": "云搜索服务。评估REST API。",
+      "description": "Evaluate index access through REST."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 107,
+    "entry": {
+      "id": "AZURE_AI_SEARCH",
+      "category": "SEARCH",
+      "name": "Azure AI Search",
+      "mark": "AAS",
+      "website": "https://learn.microsoft.com/azure/search/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "云搜索与向量检索。评估REST/SDK。",
+      "description": "Evaluate REST and SDK interfaces for search and vector indexes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 108,
+    "entry": {
+      "id": "DELTA_LAKE",
+      "category": "LAKEHOUSE",
+      "name": "Delta Lake",
+      "mark": "DL",
+      "website": "https://docs.delta.io/",
+      "icon": "catalog/delta-lake.png",
+      "descriptionZh": "湖仓表格式。评估快照、Change Data Feed。表格式不是独立服务。",
+      "description": "Evaluate snapshots and the Change Data Feed. This is a table format."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 109,
+    "entry": {
+      "id": "APACHE_HUDI",
+      "category": "LAKEHOUSE",
+      "name": "Apache Hudi",
+      "mark": "AH",
+      "website": "https://hudi.apache.org/docs/overview/",
+      "icon": "catalog/apache-hudi.png",
+      "descriptionZh": "湖仓表格式。评估快照、增量查询、CDC。表格式不是独立服务。",
+      "description": "Evaluate snapshots, incremental queries and CDC. This is a table format."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 110,
+    "entry": {
+      "id": "APACHE_ORC",
+      "category": "LAKEHOUSE",
+      "name": "Apache ORC",
+      "mark": "AO",
+      "website": "https://orc.apache.org/docs/",
+      "icon": "catalog/apache-orc.png",
+      "descriptionZh": "列式文件格式。评估文件读写。",
+      "description": "Evaluate reads and writes for columnar ORC files."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 111,
+    "entry": {
+      "id": "APACHE_AVRO",
+      "category": "LAKEHOUSE",
+      "name": "Apache Avro",
+      "mark": "AA",
+      "website": "https://avro.apache.org/docs/",
+      "icon": "catalog/apache-avro.png",
+      "descriptionZh": "序列化格式。评估文件读写、Schema。",
+      "description": "Evaluate file I/O and schema handling for Avro."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 112,
+    "entry": {
+      "id": "JSON",
+      "category": "LAKEHOUSE",
+      "name": "JSON",
+      "mark": "JSON",
+      "website": "https://www.json.org/",
+      "icon": "catalog/json.png",
+      "descriptionZh": "文本数据格式。评估文件读写。",
+      "description": "Evaluate reads and writes for JSON documents."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 113,
+    "entry": {
+      "id": "JSON_LINES_NDJSON",
+      "category": "LAKEHOUSE",
+      "name": "JSON Lines / NDJSON",
+      "mark": "JSONL",
+      "website": "https://jsonlines.org/",
+      "icon": "catalog/json-lines-ndjson.png",
+      "descriptionZh": "流式文本格式。评估逐行读写、断点。",
+      "description": "Evaluate line-by-line data access and restart positions."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 114,
+    "entry": {
+      "id": "XML",
+      "category": "LAKEHOUSE",
+      "name": "XML",
+      "mark": "XML",
+      "website": "https://www.w3.org/XML/",
+      "icon": "catalog/xml.png",
+      "descriptionZh": "文本数据格式。评估结构化解析、导出。",
+      "description": "Evaluate structured XML parsing and export."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 115,
+    "entry": {
+      "id": "EXCEL",
+      "category": "LAKEHOUSE",
+      "name": "Excel",
+      "mark": "XLS",
+      "website": "https://poi.apache.org/",
+      "icon": "catalog/excel.png",
+      "descriptionZh": "办公文件。评估XLS/XLSX 导入导出。",
+      "description": "Evaluate spreadsheet import and export for XLS and XLSX."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 116,
+    "entry": {
+      "id": "TXT_TSV",
+      "category": "LAKEHOUSE",
+      "name": "TXT / TSV",
+      "mark": "TSV",
+      "website": "https://commons.apache.org/proper/commons-csv/",
+      "icon": "catalog/txt-tsv.png",
+      "descriptionZh": "文本文件。评估分隔符及编码适配。",
+      "description": "Evaluate text encodings and tab-separated files."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 117,
+    "entry": {
+      "id": "APACHE_ARROW_IPC",
+      "category": "LAKEHOUSE",
+      "name": "Apache Arrow IPC",
+      "mark": "AAI",
+      "website": "https://arrow.apache.org/docs/format/Columnar.html",
+      "icon": "catalog/apache-arrow-ipc.png",
+      "descriptionZh": "列式交换格式。评估批量数据交换。",
+      "description": "Evaluate bulk data exchange using Arrow IPC."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 118,
+    "entry": {
+      "id": "LOCAL_FILE_SYSTEM",
+      "category": "LAKEHOUSE",
+      "name": "Local File System",
+      "mark": "FS",
+      "website": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/package-summary.html",
+      "icon": "catalog/local-file-system.png",
+      "descriptionZh": "本地文件系统。评估文件扫描、原子发布。",
+      "description": "Evaluate directory scanning and atomic publication."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 119,
+    "entry": {
+      "id": "NFS_SMB",
+      "category": "LAKEHOUSE",
+      "name": "NFS / SMB",
+      "mark": "NFS",
+      "website": "https://www.samba.org/samba/docs/",
+      "icon": "catalog/nfs-smb.png",
+      "descriptionZh": "网络文件系统。评估文件读写、目录监测。",
+      "description": "Evaluate file I/O and directory monitoring for NFS and SMB. NFS and SMB require separate qualification."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 120,
+    "entry": {
+      "id": "FTP_FTPS",
+      "category": "LAKEHOUSE",
+      "name": "FTP / FTPS",
+      "mark": "FTP",
+      "website": "https://commons.apache.org/proper/commons-net/",
+      "icon": "catalog/ftp-ftps.png",
+      "descriptionZh": "文件传输。评估上传、下载、目录扫描。",
+      "description": "Evaluate uploads, downloads and directory listings over FTP or FTPS."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 121,
+    "entry": {
+      "id": "SFTP",
+      "category": "LAKEHOUSE",
+      "name": "SFTP",
+      "mark": "SSH",
+      "website": "https://mina.apache.org/sshd-project/",
+      "icon": "catalog/sftp.png",
+      "descriptionZh": "安全文件传输。评估SSH 文件传输。",
+      "description": "Evaluate secure file transfer over SSH."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 122,
+    "entry": {
+      "id": "HADOOP_HDFS",
+      "category": "LAKEHOUSE",
+      "name": "Hadoop HDFS",
+      "mark": "HH",
+      "website": "https://hadoop.apache.org/docs/current/",
+      "icon": "catalog/hadoop-hdfs.png",
+      "descriptionZh": "分布式文件系统。评估Hadoop FileSystem API。",
+      "description": "Evaluate the Hadoop distributed filesystem API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 123,
+    "entry": {
+      "id": "AMAZON_S3",
+      "category": "LAKEHOUSE",
+      "name": "Amazon S3",
+      "mark": "AS",
+      "website": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html",
+      "icon": "catalog/amazon-s3.png",
+      "descriptionZh": "AWS 对象存储，通过存储桶保存文件、备份和数据湖数据集。",
+      "description": "AWS object storage for files, backups and data lake datasets organized in buckets.",
+      "commercialSupport": "Technical assistance for Amazon S3 is available under applicable AWS Support plans.",
+      "commercialSupportZh": "Amazon S3 的技术支持适用相应 AWS Support 计划。",
+      "supportWebsite": "https://aws.amazon.com/premiumsupport/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 124,
+    "entry": {
+      "id": "ALIBABA_CLOUD_OSS",
+      "category": "LAKEHOUSE",
+      "name": "Alibaba Cloud OSS",
+      "nameZh": "阿里云 OSS",
+      "mark": "ACO",
+      "website": "https://help.aliyun.com/zh/oss/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "对象存储。评估OSS SDK。",
+      "description": "Evaluate object storage through the OSS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 125,
+    "entry": {
+      "id": "HUAWEI_CLOUD_OBS",
+      "category": "LAKEHOUSE",
+      "name": "Huawei Cloud OBS",
+      "nameZh": "华为云 OBS",
+      "mark": "HCO",
+      "website": "https://support.huaweicloud.com/obs/",
+      "icon": "catalog/taurusdb.png",
+      "descriptionZh": "对象存储。评估OBS SDK。",
+      "description": "Evaluate object storage through the OBS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 126,
+    "entry": {
+      "id": "TENCENT_CLOUD_COS",
+      "category": "LAKEHOUSE",
+      "name": "Tencent Cloud COS",
+      "nameZh": "腾讯云 COS",
+      "mark": "TCC",
+      "website": "https://cloud.tencent.com/document/product/436",
+      "icon": "catalog/tchouse.png",
+      "descriptionZh": "对象存储。评估COS SDK。",
+      "description": "Evaluate object storage through the COS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 127,
+    "entry": {
+      "id": "VOLCENGINE_TOS",
+      "category": "LAKEHOUSE",
+      "name": "Volcengine TOS",
+      "nameZh": "火山引擎 TOS",
+      "mark": "VT",
+      "website": "https://www.volcengine.com/docs/6349",
+      "icon": "catalog/bytehouse.png",
+      "descriptionZh": "对象存储。评估TOS SDK。",
+      "description": "Evaluate object storage through the TOS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 128,
+    "entry": {
+      "id": "BAIDU_AI_CLOUD_BOS",
+      "category": "LAKEHOUSE",
+      "name": "Baidu AI Cloud BOS",
+      "nameZh": "百度智能云 BOS",
+      "mark": "BACB",
+      "website": "https://cloud.baidu.com/doc/BOS/",
+      "icon": "catalog/baidu-ai-cloud-bos.png",
+      "descriptionZh": "对象存储。评估BOS SDK。",
+      "description": "Evaluate object storage through the BOS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 129,
+    "entry": {
+      "id": "AZURE_BLOB_STORAGE",
+      "category": "LAKEHOUSE",
+      "name": "Azure Blob Storage",
+      "mark": "ABS",
+      "website": "https://learn.microsoft.com/azure/storage/blobs/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "Azure 对象存储，用于保存文件、备份和分析数据集等非结构化数据。",
+      "description": "Azure object storage for unstructured data such as files, backups and analytical datasets.",
+      "commercialSupport": "Technical support for Blob Storage is available through eligible Azure support plans.",
+      "commercialSupportZh": "Blob Storage 的技术支持适用符合条件的 Azure 支持计划。",
+      "supportWebsite": "https://azure.microsoft.com/en-us/support/plans/"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 130,
+    "entry": {
+      "id": "AZURE_DATA_LAKE_STORAGE",
+      "category": "LAKEHOUSE",
+      "name": "Azure Data Lake Storage",
+      "mark": "ADLS",
+      "website": "https://learn.microsoft.com/azure/storage/blobs/data-lake-storage-introduction",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "数据湖存储。评估ADLS SDK。",
+      "description": "Evaluate data lake storage through the ADLS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 131,
+    "entry": {
+      "id": "GOOGLE_CLOUD_STORAGE",
+      "category": "LAKEHOUSE",
+      "name": "Google Cloud Storage",
+      "mark": "GCS",
+      "website": "https://cloud.google.com/storage/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "对象存储。评估GCS SDK。",
+      "description": "Evaluate object storage through the Google Cloud Storage SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 132,
+    "entry": {
+      "id": "CEPH_RGW",
+      "category": "LAKEHOUSE",
+      "name": "Ceph RGW",
+      "mark": "CR",
+      "website": "https://docs.ceph.com/en/latest/radosgw/",
+      "icon": "catalog/ceph-rgw.png",
+      "descriptionZh": "分布式对象存储。评估S3 兼容接口。",
+      "description": "Evaluate S3-compatible access through Ceph RGW."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 133,
+    "entry": {
+      "id": "APACHE_OZONE",
+      "category": "LAKEHOUSE",
+      "name": "Apache Ozone",
+      "mark": "AO",
+      "website": "https://ozone.apache.org/docs/",
+      "icon": "catalog/apache-ozone.png",
+      "descriptionZh": "分布式对象存储。评估S3/Hadoop API。",
+      "description": "Evaluate object access through S3 and Hadoop APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 134,
+    "entry": {
+      "id": "TUGRAPH",
+      "category": "GRAPH",
+      "name": "TuGraph",
+      "mark": "TUG",
+      "website": "https://www.tugraph.org/",
+      "icon": "catalog/tugraph.png",
+      "wide": true,
+      "descriptionZh": "国产图数据库。评估Cypher/SDK。",
+      "description": "Evaluate graph reads and writes through Cypher or the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 135,
+    "entry": {
+      "id": "JANUSGRAPH",
+      "category": "GRAPH",
+      "name": "JanusGraph",
+      "mark": "JAN",
+      "website": "https://docs.janusgraph.org/",
+      "icon": "catalog/janusgraph.png",
+      "descriptionZh": "分布式图数据库。评估Gremlin。",
+      "description": "Evaluate distributed graph access over Gremlin."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 136,
+    "entry": {
+      "id": "ARANGODB",
+      "category": "GRAPH",
+      "name": "ArangoDB",
+      "mark": "ARA",
+      "website": "https://docs.arango.ai/",
+      "icon": "catalog/arangodb.png",
+      "descriptionZh": "多模型图数据库。评估AQL/HTTP。",
+      "description": "Evaluate multi-model access over AQL and HTTP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 137,
+    "entry": {
+      "id": "TIGERGRAPH",
+      "category": "GRAPH",
+      "name": "TigerGraph",
+      "mark": "TIG",
+      "website": "https://docs.tigergraph.com/",
+      "icon": "catalog/tigergraph.png",
+      "descriptionZh": "分布式图数据库。评估REST/GSQL。",
+      "description": "Evaluate distributed graph access over REST and GSQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 138,
+    "entry": {
+      "id": "MEMGRAPH",
+      "category": "GRAPH",
+      "name": "Memgraph",
+      "mark": "MEM",
+      "website": "https://memgraph.com/docs",
+      "icon": "catalog/memgraph.png",
+      "descriptionZh": "内存图数据库。评估Bolt/Cypher。",
+      "description": "Evaluate in-memory graph access over Bolt and Cypher."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 139,
+    "entry": {
+      "id": "DGRAPH",
+      "category": "GRAPH",
+      "name": "Dgraph",
+      "mark": "DGR",
+      "website": "https://docs.dgraph.io/",
+      "icon": "catalog/dgraph.png",
+      "descriptionZh": "分布式图数据库。评估DQL/GraphQL。",
+      "description": "Evaluate distributed graph access over DQL and GraphQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 140,
+    "entry": {
+      "id": "FALKORDB",
+      "category": "GRAPH",
+      "name": "FalkorDB",
+      "mark": "FAL",
+      "website": "https://docs.falkordb.com/",
+      "icon": "catalog/falkordb.png",
+      "descriptionZh": "图数据库。评估Redis 兼容接口。",
+      "description": "Evaluate graph access over Redis-compatible interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 141,
+    "entry": {
+      "id": "ARCADEDB",
+      "category": "GRAPH",
+      "name": "ArcadeDB",
+      "mark": "ARC",
+      "website": "https://docs.arcadedb.com/",
+      "icon": "catalog/arcadedb.png",
+      "descriptionZh": "JVM 多模型数据库。评估Java API/HTTP。",
+      "description": "Evaluate multi-model graph access over Java and HTTP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 142,
+    "entry": {
+      "id": "GALAXYBASE",
+      "category": "GRAPH",
+      "name": "Galaxybase",
+      "mark": "GAL",
+      "website": "https://www.galaxybase.com/",
+      "icon": "catalog/galaxybase.png",
+      "descriptionZh": "国产图数据库。评估原生 SDK。",
+      "description": "Evaluate graph reads and writes through the native SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 143,
+    "entry": {
+      "id": "ULTIPA",
+      "category": "GRAPH",
+      "name": "Ultipa",
+      "nameZh": "Ultipa 嬴图",
+      "mark": "ULT",
+      "website": "https://www.ultipa.com/docs",
+      "icon": "catalog/ultipa.png",
+      "descriptionZh": "国产图数据库。评估UQL/SDK。",
+      "description": "Evaluate graph access through UQL and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 144,
+    "entry": {
+      "id": "GSTORE",
+      "category": "GRAPH",
+      "name": "gStore",
+      "mark": "RDF",
+      "website": "https://github.com/pkumod/gStore",
+      "icon": "catalog/gstore.png",
+      "wide": true,
+      "descriptionZh": "RDF 图数据库。评估SPARQL。",
+      "description": "Evaluate RDF graph access over SPARQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 145,
+    "entry": {
+      "id": "AMAZON_NEPTUNE",
+      "category": "GRAPH",
+      "name": "Amazon Neptune",
+      "mark": "AN",
+      "website": "https://docs.aws.amazon.com/neptune/",
+      "icon": "catalog/amazon-neptune.png",
+      "descriptionZh": "云图数据库。评估Gremlin/SPARQL/openCypher。",
+      "description": "Evaluate managed graph access over Gremlin, SPARQL and openCypher."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 146,
+    "entry": {
+      "id": "HUAWEI_CLOUD_GES",
+      "category": "GRAPH",
+      "name": "Huawei Cloud GES",
+      "nameZh": "华为云 GES",
+      "mark": "HCG",
+      "website": "https://support.huaweicloud.com/ges/",
+      "icon": "catalog/taurusdb.png",
+      "descriptionZh": "云图服务。评估REST/SDK。",
+      "description": "Evaluate managed graph access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 147,
+    "entry": {
+      "id": "GRAPHDB",
+      "category": "GRAPH",
+      "name": "GraphDB",
+      "mark": "GRA",
+      "website": "https://graphdb.ontotext.com/documentation/",
+      "icon": "catalog/graphdb.png",
+      "descriptionZh": "RDF 知识图谱。评估SPARQL。",
+      "description": "Evaluate RDF knowledge graph access over SPARQL."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 148,
+    "entry": {
+      "id": "PGVECTOR",
+      "category": "VECTOR",
+      "name": "pgvector",
+      "mark": "PGV",
+      "website": "https://github.com/pgvector/pgvector",
+      "icon": "catalog/pgvector.png",
+      "descriptionZh": "PostgreSQL 向量扩展。评估JDBC、向量类型映射。复用 PostgreSQL connector。",
+      "description": "Evaluate JDBC access and PostgreSQL vector type mapping. Start by reusing the PostgreSQL connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 149,
+    "entry": {
+      "id": "REDIS_VECTOR_SEARCH",
+      "category": "VECTOR",
+      "name": "Redis Vector Search",
+      "mark": "RVS",
+      "website": "https://redis.io/docs/latest/develop/interact/search-and-query/",
+      "icon": "catalog/redis.png",
+      "descriptionZh": "向量检索扩展。评估RESP/Search API。复用 Redis connector；按版本确认 Search 模块。",
+      "description": "Evaluate vector indexes over RESP and the Search API. Check the Search module for the selected Redis version."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 150,
+    "entry": {
+      "id": "ELASTICSEARCH_VECTOR_SEARCH",
+      "category": "VECTOR",
+      "name": "Elasticsearch Vector Search",
+      "mark": "EVS",
+      "website": "https://www.elastic.co/docs/solutions/search/vector",
+      "icon": "catalog/elasticsearch.png",
+      "descriptionZh": "混合搜索。评估REST/Bulk API。复用 Elasticsearch connector。",
+      "description": "Evaluate hybrid and vector indexing through REST and Bulk APIs. Start by reusing the Elasticsearch connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 151,
+    "entry": {
+      "id": "OPENSEARCH_VECTOR_SEARCH",
+      "category": "VECTOR",
+      "name": "OpenSearch Vector Search",
+      "mark": "OVS",
+      "website": "https://docs.opensearch.org/latest/vector-search/",
+      "icon": "catalog/opensearch.png",
+      "descriptionZh": "混合搜索。评估REST/Bulk API。复用 OpenSearch connector。",
+      "description": "Evaluate hybrid and vector indexing through REST and Bulk APIs. Start by reusing the OpenSearch connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 152,
+    "entry": {
+      "id": "ZILLIZ_CLOUD",
+      "category": "VECTOR",
+      "name": "Zilliz Cloud",
+      "mark": "ZC",
+      "website": "https://docs.zilliz.com/",
+      "icon": "catalog/zilliz-cloud.png",
+      "descriptionZh": "基于 Milvus 的托管向量数据库服务，用于相似度检索。",
+      "description": "A managed vector database service built on Milvus for similarity search.",
+      "commercialSupport": "Zilliz Cloud provides technical support channels for its managed deployments.",
+      "commercialSupportZh": "Zilliz Cloud 为托管部署提供技术支持渠道。",
+      "supportWebsite": "https://docs.zilliz.com/docs/faq-get-started"
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 153,
+    "entry": {
+      "id": "TENCENT_CLOUD_VECTORDB",
+      "category": "VECTOR",
+      "name": "Tencent Cloud VectorDB",
+      "nameZh": "腾讯云 VectorDB",
+      "mark": "TCV",
+      "website": "https://cloud.tencent.com/document/product/1709",
+      "icon": "catalog/tchouse.png",
+      "descriptionZh": "云向量数据库。评估SDK/REST。",
+      "description": "Evaluate managed vector access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 154,
+    "entry": {
+      "id": "ALIBABA_CLOUD_DASHVECTOR",
+      "category": "VECTOR",
+      "name": "Alibaba Cloud DashVector",
+      "nameZh": "阿里云 DashVector",
+      "mark": "ACD",
+      "website": "https://help.aliyun.com/zh/dashvector/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "云向量数据库。评估SDK/REST。",
+      "description": "Evaluate managed vector access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 155,
+    "entry": {
+      "id": "VOLCENGINE_VIKINGDB",
+      "category": "VECTOR",
+      "name": "Volcengine VikingDB",
+      "nameZh": "火山引擎 VikingDB",
+      "mark": "VV",
+      "website": "https://www.volcengine.com/docs/84313",
+      "icon": "catalog/bytehouse.png",
+      "descriptionZh": "云向量数据库。评估SDK/REST。",
+      "description": "Evaluate managed vector access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 156,
+    "entry": {
+      "id": "BAIDU_AI_CLOUD_VECTORDB",
+      "category": "VECTOR",
+      "name": "Baidu AI Cloud VectorDB",
+      "nameZh": "百度智能云 VectorDB",
+      "mark": "BACV",
+      "website": "https://cloud.baidu.com/doc/",
+      "icon": "catalog/baidu-ai-cloud-bos.png",
+      "descriptionZh": "云向量数据库。评估SDK/REST。",
+      "description": "Evaluate managed vector access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 157,
+    "entry": {
+      "id": "INFINITY",
+      "category": "VECTOR",
+      "name": "Infinity",
+      "mark": "INF",
+      "website": "https://github.com/infiniflow/infinity",
+      "icon": "catalog/infinity.png",
+      "descriptionZh": "AI 数据库。评估原生 SDK。",
+      "description": "Evaluate AI database access through the native SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 158,
+    "entry": {
+      "id": "VEARCH",
+      "category": "VECTOR",
+      "name": "Vearch",
+      "mark": "VEA",
+      "website": "https://vearch.github.io/",
+      "icon": "catalog/vearch.png",
+      "descriptionZh": "分布式向量数据库。评估REST/SDK。",
+      "description": "Evaluate distributed vector access over REST and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 159,
+    "entry": {
+      "id": "DEEP_LAKE",
+      "category": "VECTOR",
+      "name": "Deep Lake",
+      "mark": "DL",
+      "website": "https://docs.deeplake.ai/",
+      "icon": "catalog/deep-lake.png",
+      "wide": true,
+      "descriptionZh": "AI 多模态存储。评估SDK、数据集版本。",
+      "description": "Evaluate multimodal datasets, versioning and the SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 160,
+    "entry": {
+      "id": "VECTORCHORD",
+      "category": "VECTOR",
+      "name": "VectorChord",
+      "mark": "VEC",
+      "website": "https://github.com/tensorchord/VectorChord",
+      "icon": "catalog/vectorchord.png",
+      "descriptionZh": "PostgreSQL 向量扩展。评估PostgreSQL 协议。复用 PostgreSQL connector。",
+      "description": "Evaluate the PostgreSQL protocol and vector indexes. Start by reusing the PostgreSQL connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 161,
+    "entry": {
+      "id": "SQLITE_VEC",
+      "category": "VECTOR",
+      "name": "sqlite-vec",
+      "mark": "VEC",
+      "website": "https://alexgarcia.xyz/sqlite-vec/",
+      "icon": "catalog/sqlite-vec.png",
+      "descriptionZh": "SQLite 向量扩展。评估SQLite 接口。复用 SQLite connector。",
+      "description": "Evaluate SQLite vector extension interfaces. Start by reusing SQLite access."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 162,
+    "entry": {
+      "id": "AMAZON_S3_VECTORS",
+      "category": "VECTOR",
+      "name": "Amazon S3 Vectors",
+      "mark": "ASV",
+      "website": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html",
+      "icon": "catalog/amazon-s3.png",
+      "descriptionZh": "云向量存储。评估AWS SDK。",
+      "description": "Evaluate vector storage through the AWS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 163,
+    "entry": {
+      "id": "GOOGLE_VERTEX_AI_VECTOR_SEARCH",
+      "category": "VECTOR",
+      "name": "Google Vertex AI Vector Search",
+      "mark": "GVAV",
+      "website": "https://cloud.google.com/vertex-ai/docs/vector-search/overview",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "云向量检索。评估Google SDK。",
+      "description": "Evaluate managed vector search through the Google SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 164,
+    "entry": {
+      "id": "CLOUDFLARE_VECTORIZE",
+      "category": "VECTOR",
+      "name": "Cloudflare Vectorize",
+      "mark": "CV",
+      "website": "https://developers.cloudflare.com/vectorize/",
+      "icon": "catalog/cloudflare-vectorize.png",
+      "descriptionZh": "云向量存储。评估REST API。",
+      "description": "Evaluate managed vector indexes over REST."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 165,
+    "entry": {
+      "id": "TDENGINE",
+      "category": "TIMESERIES",
+      "name": "TDengine",
+      "mark": "TDE",
+      "website": "https://docs.tdengine.com/",
+      "icon": "catalog/tdengine.png",
+      "descriptionZh": "国产时序数据库。评估JDBC、原生数据订阅。",
+      "description": "Evaluate JDBC access and native time-series subscriptions."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 166,
+    "entry": {
+      "id": "APACHE_IOTDB",
+      "category": "TIMESERIES",
+      "name": "Apache IoTDB",
+      "mark": "AI",
+      "website": "https://iotdb.apache.org/",
+      "icon": "catalog/apache-iotdb.png",
+      "descriptionZh": "物联网时序数据库。评估Session/JDBC。",
+      "description": "Evaluate Session API or JDBC access for IoT time series."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 167,
+    "entry": {
+      "id": "INFLUXDB",
+      "category": "TIMESERIES",
+      "name": "InfluxDB",
+      "mark": "INF",
+      "website": "https://docs.influxdata.com/",
+      "icon": "catalog/influxdb.png",
+      "descriptionZh": "时序数据库。评估HTTP/SQL。按 1.x/2.x/3.x 分开验收。",
+      "description": "Evaluate HTTP and SQL interfaces for the selected InfluxDB major version. Qualify 1.x, 2.x and 3.x separately."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 168,
+    "entry": {
+      "id": "TIMESCALEDB",
+      "category": "TIMESERIES",
+      "name": "TimescaleDB",
+      "mark": "TIM",
+      "website": "https://docs.timescale.com/",
+      "icon": "catalog/timescaledb.png",
+      "descriptionZh": "PostgreSQL 时序扩展。评估JDBC、逻辑复制。复用 PostgreSQL connector。",
+      "description": "Evaluate JDBC access and logical replication for time-series tables. Start by reusing the PostgreSQL connector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 169,
+    "entry": {
+      "id": "PROMETHEUS",
+      "category": "TIMESERIES",
+      "name": "Prometheus",
+      "mark": "PRO",
+      "website": "https://prometheus.io/docs/",
+      "icon": "catalog/prometheus.png",
+      "descriptionZh": "监控时序存储。评估Query API/Remote Write。",
+      "description": "Evaluate the Query API and Remote Write."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 170,
+    "entry": {
+      "id": "VICTORIAMETRICS",
+      "category": "TIMESERIES",
+      "name": "VictoriaMetrics",
+      "mark": "VIC",
+      "website": "https://docs.victoriametrics.com/",
+      "icon": "catalog/victoriametrics.png",
+      "descriptionZh": "监控时序存储。评估HTTP、Remote Write。",
+      "description": "Evaluate HTTP queries and Remote Write."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 171,
+    "entry": {
+      "id": "DOLPHINDB",
+      "category": "TIMESERIES",
+      "name": "DolphinDB",
+      "mark": "DOL",
+      "website": "https://docs.dolphindb.com/",
+      "icon": "catalog/dolphindb.png",
+      "descriptionZh": "金融与时序数据库。评估Java API、流订阅。",
+      "description": "Evaluate Java access and real-time stream subscriptions."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 172,
+    "entry": {
+      "id": "QUESTDB",
+      "category": "TIMESERIES",
+      "name": "QuestDB",
+      "mark": "QUE",
+      "website": "https://questdb.com/docs/",
+      "icon": "catalog/questdb.png",
+      "descriptionZh": "高性能时序数据库。评估PostgreSQL 协议/ILP。",
+      "description": "Evaluate the PostgreSQL protocol and InfluxDB Line Protocol."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 173,
+    "entry": {
+      "id": "OPENGEMINI",
+      "category": "TIMESERIES",
+      "name": "openGemini",
+      "mark": "OPE",
+      "website": "https://opengemini.org/",
+      "icon": "catalog/opengemini.png",
+      "descriptionZh": "分布式时序数据库。评估InfluxDB 兼容接口。",
+      "description": "Evaluate InfluxDB-compatible distributed time-series APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 174,
+    "entry": {
+      "id": "CNOSDB",
+      "category": "TIMESERIES",
+      "name": "CnosDB",
+      "mark": "CNO",
+      "website": "https://docs.cnosdb.com/",
+      "icon": "catalog/cnosdb.png",
+      "descriptionZh": "分布式时序数据库。评估SQL/HTTP。",
+      "description": "Evaluate distributed time-series access over SQL and HTTP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 175,
+    "entry": {
+      "id": "KAIWUDB",
+      "category": "TIMESERIES",
+      "name": "KaiwuDB",
+      "mark": "KAI",
+      "website": "https://www.kaiwudb.com/",
+      "icon": "catalog/kaiwudb.png",
+      "descriptionZh": "多模时序数据库。评估SQL、原生接口。",
+      "description": "Evaluate SQL and native interfaces for multi-model time series."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 176,
+    "entry": {
+      "id": "YMATRIX",
+      "category": "TIMESERIES",
+      "name": "YMatrix",
+      "mark": "YMA",
+      "website": "https://ymatrix.cn/",
+      "icon": "catalog/ymatrix.png",
+      "descriptionZh": "时序与分析数据库。评估JDBC、批量写入。",
+      "description": "Evaluate JDBC access and bulk writes for time-series analytics."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 177,
+    "entry": {
+      "id": "AMAZON_TIMESTREAM_FOR_INFLUXDB",
+      "category": "TIMESERIES",
+      "name": "Amazon Timestream for InfluxDB",
+      "mark": "ATFI",
+      "website": "https://docs.aws.amazon.com/timestream/",
+      "icon": "catalog/amazon-timestream-for-influxdb.png",
+      "descriptionZh": "云时序数据库。评估InfluxDB 接口。",
+      "description": "Evaluate managed time-series access using InfluxDB interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 178,
+    "entry": {
+      "id": "AVEVA_PI_SYSTEM",
+      "category": "TIMESERIES",
+      "name": "AVEVA PI System",
+      "mark": "APS",
+      "website": "https://docs.aveva.com/",
+      "icon": "catalog/aveva-pi-system.png",
+      "descriptionZh": "工业实时数据库。评估PI Web API。",
+      "description": "Evaluate industrial historian access through the PI Web API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 179,
+    "entry": {
+      "id": "KINGHISTORIAN",
+      "category": "TIMESERIES",
+      "name": "KingHistorian",
+      "mark": "KIN",
+      "website": "https://www.kingview.com/",
+      "icon": "catalog/kinghistorian.png",
+      "descriptionZh": "国产工业实时数据库。评估厂商 SDK。",
+      "description": "Evaluate the vendor SDK for industrial time series."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 180,
+    "entry": {
+      "id": "PSPACE",
+      "category": "TIMESERIES",
+      "name": "pSpace",
+      "mark": "PSP",
+      "website": "https://www.sunwayland.com.cn/product-info/120.html",
+      "icon": "catalog/pspace.png",
+      "descriptionZh": "国产工业实时数据库。评估厂商 SDK。",
+      "description": "Evaluate Java and JDBC interfaces for industrial history."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 181,
+    "entry": {
+      "id": "HTTP_REST_API",
+      "category": "API",
+      "name": "HTTP / REST API",
+      "mark": "API",
+      "website": "https://www.rfc-editor.org/rfc/rfc9110",
+      "icon": "catalog/http-rest-api.png",
+      "descriptionZh": "通用 API。评估分页/轮询、HTTP 投递。通用协议无专属 Logo；可用 WireMock。",
+      "description": "Evaluate paginated reads, polling and HTTP delivery. WireMock can provide an integration fixture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 182,
+    "entry": {
+      "id": "WEBHOOK",
+      "category": "API",
+      "name": "Webhook",
+      "mark": "WH",
+      "website": "https://www.rfc-editor.org/rfc/rfc9110",
+      "icon": "catalog/webhook.png",
+      "descriptionZh": "事件回调。评估接收事件、事件推送。",
+      "description": "Evaluate incoming event callbacks and outbound event delivery."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 183,
+    "entry": {
+      "id": "WEBSOCKET",
+      "category": "API",
+      "name": "WebSocket",
+      "mark": "WS",
+      "website": "https://www.rfc-editor.org/rfc/rfc6455",
+      "icon": "catalog/websocket.png",
+      "descriptionZh": "实时网络协议。评估消息订阅、消息发送。",
+      "description": "Evaluate bidirectional WebSocket subscriptions and messages."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 184,
+    "entry": {
+      "id": "SSE",
+      "category": "API",
+      "name": "SSE",
+      "mark": "SSE",
+      "website": "https://html.spec.whatwg.org/multipage/server-sent-events.html",
+      "icon": "catalog/sse.png",
+      "descriptionZh": "服务端事件。评估事件接收、服务端发送。",
+      "description": "Evaluate receiving and serving server-sent events."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 185,
+    "entry": {
+      "id": "GRPC",
+      "category": "API",
+      "name": "gRPC",
+      "mark": "RPC",
+      "website": "https://grpc.io/docs/languages/java/",
+      "icon": "catalog/grpc.png",
+      "descriptionZh": "RPC 协议。评估Unary/Streaming RPC。",
+      "description": "Evaluate unary and streaming RPC calls."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 186,
+    "entry": {
+      "id": "GRAPHQL",
+      "category": "API",
+      "name": "GraphQL",
+      "mark": "GRA",
+      "website": "https://graphql.org/learn/",
+      "icon": "catalog/graphql.png",
+      "descriptionZh": "API 查询语言。评估Query/Subscription、Mutation。",
+      "description": "Evaluate GraphQL queries, subscriptions and mutations."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 187,
+    "entry": {
+      "id": "SOAP_WEB_SERVICE",
+      "category": "API",
+      "name": "SOAP Web Service",
+      "mark": "SOAP",
+      "website": "https://www.w3.org/TR/soap12-part1/",
+      "icon": "catalog/soap-web-service.png",
+      "descriptionZh": "Web Service。评估XML 服务调用、SOAP 请求。",
+      "description": "Evaluate XML service calls and SOAP requests."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 188,
+    "entry": {
+      "id": "ODATA",
+      "category": "API",
+      "name": "OData",
+      "mark": "OD",
+      "website": "https://www.odata.org/documentation/",
+      "icon": "catalog/odata.png",
+      "descriptionZh": "数据 API 协议。评估分页、增量令牌、CRUD。",
+      "description": "Evaluate pagination, delta tokens and CRUD."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 189,
+    "entry": {
+      "id": "TCP_SOCKET",
+      "category": "API",
+      "name": "TCP Socket",
+      "mark": "TCP",
+      "website": "https://www.rfc-editor.org/rfc/rfc9293",
+      "icon": "catalog/tcp-socket.png",
+      "descriptionZh": "网络协议。评估自定义流读取和发送。",
+      "description": "Evaluate reading and writing custom TCP streams."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 190,
+    "entry": {
+      "id": "SYSLOG",
+      "category": "API",
+      "name": "Syslog",
+      "mark": "LOG",
+      "website": "https://www.rfc-editor.org/rfc/rfc5424",
+      "icon": "catalog/syslog.png",
+      "descriptionZh": "日志协议。评估日志接收、日志转发。",
+      "description": "Evaluate receiving and forwarding system logs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 191,
+    "entry": {
+      "id": "SAP_S_4HANA",
+      "category": "SAAS",
+      "name": "SAP S/4HANA",
+      "mark": "SS4",
+      "website": "https://api.sap.com/",
+      "icon": "catalog/sap-s-4hana.png",
+      "descriptionZh": "ERP。评估OData/BAPI。",
+      "description": "Evaluate enterprise resource data over OData and BAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 192,
+    "entry": {
+      "id": "SAP_BW",
+      "category": "SAAS",
+      "name": "SAP BW",
+      "mark": "SB",
+      "website": "https://help.sap.com/",
+      "icon": "catalog/sap-ase.png",
+      "descriptionZh": "企业数据仓库应用。评估ODP/API。",
+      "description": "Evaluate data extraction with ODP and product APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 193,
+    "entry": {
+      "id": "ORACLE_ERP_CLOUD",
+      "category": "SAAS",
+      "name": "Oracle ERP Cloud",
+      "mark": "OEC",
+      "website": "https://docs.oracle.com/en/cloud/saas/financials/",
+      "icon": "catalog/oracle-erp-cloud.png",
+      "descriptionZh": "ERP。评估REST、数据导出。",
+      "description": "Evaluate REST access and enterprise data export."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 194,
+    "entry": {
+      "id": "MICROSOFT_DYNAMICS_365",
+      "category": "SAAS",
+      "name": "Microsoft Dynamics 365",
+      "mark": "MD3",
+      "website": "https://learn.microsoft.com/dynamics365/",
+      "icon": "catalog/microsoft-dynamics-365.png",
+      "descriptionZh": "ERP/CRM。评估OData/REST。",
+      "description": "Evaluate ERP and CRM data over OData and REST."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 195,
+    "entry": {
+      "id": "SALESFORCE",
+      "category": "SAAS",
+      "name": "Salesforce",
+      "mark": "SAL",
+      "website": "https://developer.salesforce.com/docs/",
+      "icon": "catalog/salesforce.png",
+      "descriptionZh": "云 CRM 平台，为客户、商机、服务工单等业务记录提供 API。",
+      "description": "A cloud CRM platform with APIs for business records such as accounts, opportunities and cases."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 196,
+    "entry": {
+      "id": "SERVICENOW",
+      "category": "SAAS",
+      "name": "ServiceNow",
+      "mark": "SER",
+      "website": "https://developer.servicenow.com/",
+      "icon": "catalog/servicenow.png",
+      "descriptionZh": "ITSM。评估REST API。",
+      "description": "Evaluate IT service management records over REST."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 197,
+    "entry": {
+      "id": "YONYOU_BIP",
+      "category": "SAAS",
+      "name": "Yonyou BIP",
+      "nameZh": "用友 BIP",
+      "mark": "YB",
+      "website": "https://open.yonyou.com/",
+      "icon": "catalog/yonyou-bip.png",
+      "descriptionZh": "国产企业应用。评估OpenAPI。",
+      "description": "Evaluate enterprise application data through OpenAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 198,
+    "entry": {
+      "id": "YONYOU_NC_NCC",
+      "category": "SAAS",
+      "name": "Yonyou NC / NCC",
+      "nameZh": "用友 NC / NCC",
+      "mark": "YNN",
+      "website": "https://www.yonyou.com/",
+      "icon": "catalog/yonyou-nc-ncc.png",
+      "descriptionZh": "国产 ERP。评估API/数据接口。",
+      "description": "Evaluate ERP data interfaces for the selected NC or NCC version."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 199,
+    "entry": {
+      "id": "KINGDEE_CLOUD_COSMIC",
+      "category": "SAAS",
+      "name": "Kingdee Cloud Cosmic",
+      "nameZh": "金蝶云·苍穹",
+      "mark": "KCC",
+      "website": "https://developer.kingdee.com/",
+      "icon": "catalog/kingdee-cloud-cosmic.png",
+      "descriptionZh": "国产企业应用。评估OpenAPI。",
+      "description": "Evaluate enterprise application data through OpenAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 200,
+    "entry": {
+      "id": "KINGDEE_CLOUD_GALAXY",
+      "category": "SAAS",
+      "name": "Kingdee Cloud Galaxy",
+      "nameZh": "金蝶云·星空",
+      "mark": "KCG",
+      "website": "https://open.kingdee.com/",
+      "icon": "catalog/kingdee-cloud-galaxy.png",
+      "wide": true,
+      "descriptionZh": "国产 ERP。评估WebAPI。",
+      "description": "Evaluate ERP data access through WebAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 201,
+    "entry": {
+      "id": "WEAVER_OA",
+      "category": "SAAS",
+      "name": "Weaver OA",
+      "nameZh": "泛微 OA",
+      "mark": "WO",
+      "website": "https://www.weaver.com.cn/",
+      "icon": "catalog/weaver-oa.png",
+      "descriptionZh": "办公系统。评估API。",
+      "description": "Evaluate office workflows and application data APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 202,
+    "entry": {
+      "id": "SEEYON_OA",
+      "category": "SAAS",
+      "name": "Seeyon OA",
+      "nameZh": "致远 OA",
+      "mark": "SO",
+      "website": "https://www.seeyon.com/",
+      "icon": "catalog/seeyon-oa.png",
+      "descriptionZh": "办公系统。评估API。",
+      "description": "Evaluate office workflows and application data APIs."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 203,
+    "entry": {
+      "id": "FEISHU",
+      "category": "SAAS",
+      "name": "Feishu",
+      "nameZh": "飞书",
+      "mark": "FEI",
+      "website": "https://open.feishu.cn/document/",
+      "icon": "catalog/feishu.png",
+      "descriptionZh": "协作平台。评估OpenAPI/事件订阅。",
+      "description": "Evaluate collaboration data and event subscriptions through OpenAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 204,
+    "entry": {
+      "id": "DINGTALK",
+      "category": "SAAS",
+      "name": "DingTalk",
+      "nameZh": "钉钉",
+      "mark": "DIN",
+      "website": "https://open.dingtalk.com/",
+      "icon": "catalog/dingtalk.png",
+      "descriptionZh": "协作平台。评估OpenAPI/事件订阅。",
+      "description": "Evaluate collaboration data and event subscriptions through OpenAPI."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 205,
+    "entry": {
+      "id": "WECOM",
+      "category": "SAAS",
+      "name": "WeCom",
+      "nameZh": "企业微信",
+      "mark": "WEC",
+      "website": "https://developer.work.weixin.qq.com/",
+      "icon": "catalog/wecom.png",
+      "descriptionZh": "协作平台。评估API/回调。",
+      "description": "Evaluate collaboration data and event callbacks."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 206,
+    "entry": {
+      "id": "JIRA",
+      "category": "SAAS",
+      "name": "Jira",
+      "mark": "JIR",
+      "website": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/",
+      "icon": "catalog/jira.png",
+      "descriptionZh": "项目管理。评估REST/Webhook。",
+      "description": "Evaluate project records with REST and webhooks."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 207,
+    "entry": {
+      "id": "GITLAB",
+      "category": "SAAS",
+      "name": "GitLab",
+      "mark": "GIT",
+      "website": "https://docs.gitlab.com/api/",
+      "icon": "catalog/gitlab.png",
+      "descriptionZh": "研发管理。评估REST/Webhook。",
+      "description": "Evaluate development records with REST and webhooks."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 208,
+    "entry": {
+      "id": "GITHUB",
+      "category": "SAAS",
+      "name": "GitHub",
+      "mark": "GIT",
+      "website": "https://docs.github.com/en/rest",
+      "icon": "catalog/github.png",
+      "descriptionZh": "研发管理。评估REST/GraphQL/Webhook。",
+      "description": "Evaluate development records with REST, GraphQL and webhooks."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 209,
+    "entry": {
+      "id": "MICROSOFT_SHAREPOINT",
+      "category": "SAAS",
+      "name": "Microsoft SharePoint",
+      "mark": "MS",
+      "website": "https://learn.microsoft.com/graph/api/resources/sharepoint",
+      "icon": "catalog/microsoft-dynamics-365.png",
+      "descriptionZh": "企业文档平台。评估Microsoft Graph。",
+      "description": "Evaluate document access over Microsoft Graph."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 210,
+    "entry": {
+      "id": "OPC_UA",
+      "category": "IOT",
+      "name": "OPC UA",
+      "mark": "UA",
+      "website": "https://opcfoundation.org/developer-tools/",
+      "icon": "catalog/opc-ua.png",
+      "descriptionZh": "工业通信。评估数据订阅、节点读写。",
+      "description": "Evaluate industrial data subscriptions and node reads and writes."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 211,
+    "entry": {
+      "id": "OPC_DA",
+      "category": "IOT",
+      "name": "OPC DA",
+      "mark": "DA",
+      "website": "https://opcfoundation.org/",
+      "icon": "catalog/opc-ua.png",
+      "descriptionZh": "工业通信。评估Windows 工业数据采集。",
+      "description": "Evaluate Windows-based industrial data collection."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 212,
+    "entry": {
+      "id": "MODBUS_TCP",
+      "category": "IOT",
+      "name": "Modbus TCP",
+      "mark": "TCP",
+      "website": "https://www.modbus.org/",
+      "icon": "catalog/modbus-tcp.png",
+      "descriptionZh": "工业通信。评估寄存器采集。",
+      "description": "Evaluate register data collection over Modbus TCP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 213,
+    "entry": {
+      "id": "MODBUS_RTU",
+      "category": "IOT",
+      "name": "Modbus RTU",
+      "mark": "RTU",
+      "website": "https://www.modbus.org/",
+      "icon": "catalog/modbus-tcp.png",
+      "descriptionZh": "工业通信。评估串口采集。",
+      "description": "Evaluate serial data collection over Modbus RTU."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 214,
+    "entry": {
+      "id": "SIEMENS_S7",
+      "category": "IOT",
+      "name": "Siemens S7",
+      "mark": "S7",
+      "website": "https://plc4x.apache.org/",
+      "icon": "catalog/siemens-s7.png",
+      "descriptionZh": "PLC 通信。评估PLC 数据采集。",
+      "description": "Evaluate PLC data collection using the Siemens S7 protocol."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 215,
+    "entry": {
+      "id": "BACNET",
+      "category": "IOT",
+      "name": "BACnet",
+      "mark": "BAC",
+      "website": "https://bacnet.org/",
+      "icon": "catalog/bacnet.png",
+      "descriptionZh": "建筑自动化。评估设备数据采集。",
+      "description": "Evaluate device data access for building automation."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 216,
+    "entry": {
+      "id": "COAP",
+      "category": "IOT",
+      "name": "CoAP",
+      "mark": "CoAP",
+      "website": "https://www.rfc-editor.org/rfc/rfc7252",
+      "icon": "catalog/coap.png",
+      "descriptionZh": "物联网通信。评估资源读取与订阅。",
+      "description": "Evaluate resource reads and subscriptions over CoAP."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 217,
+    "entry": {
+      "id": "LORAWAN",
+      "category": "IOT",
+      "name": "LoRaWAN",
+      "mark": "LORA",
+      "website": "https://lora-alliance.org/",
+      "icon": "catalog/lorawan.png",
+      "descriptionZh": "物联网通信。评估网络服务器 API。可按 ChirpStack 环境评估。",
+      "description": "Evaluate LoRaWAN network server APIs. ChirpStack can provide a network server fixture."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 218,
+    "entry": {
+      "id": "ECLIPSE_DITTO",
+      "category": "IOT",
+      "name": "Eclipse Ditto",
+      "mark": "ED",
+      "website": "https://eclipse.dev/ditto/",
+      "icon": "catalog/eclipse-ditto.png",
+      "descriptionZh": "数字孪生。评估HTTP/事件接口。",
+      "description": "Evaluate digital twin access through HTTP and event interfaces."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 219,
+    "entry": {
+      "id": "THINGSBOARD",
+      "category": "IOT",
+      "name": "ThingsBoard",
+      "mark": "THI",
+      "website": "https://thingsboard.io/docs/",
+      "icon": "catalog/thingsboard.png",
+      "descriptionZh": "物联网平台。评估REST/消息接口。",
+      "description": "Evaluate IoT platform access through REST and messaging."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 220,
+    "entry": {
+      "id": "AWS_IOT_CORE",
+      "category": "IOT",
+      "name": "AWS IoT Core",
+      "mark": "AIC",
+      "website": "https://docs.aws.amazon.com/iot/",
+      "icon": "catalog/aws-iot-core.png",
+      "descriptionZh": "云物联网平台。评估MQTT/SDK。",
+      "description": "Evaluate managed IoT access over MQTT and the AWS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 221,
+    "entry": {
+      "id": "ALIBABA_CLOUD_IOT_PLATFORM",
+      "category": "IOT",
+      "name": "Alibaba Cloud IoT Platform",
+      "nameZh": "阿里云物联网平台",
+      "mark": "ACIP",
+      "website": "https://help.aliyun.com/zh/iot/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "云物联网平台。评估SDK/消息订阅。",
+      "description": "Evaluate managed IoT access through the SDK and message subscriptions."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 222,
+    "entry": {
+      "id": "GRAFANA_LOKI",
+      "category": "OBSERVABILITY",
+      "name": "Grafana Loki",
+      "mark": "GL",
+      "website": "https://grafana.com/docs/loki/latest/",
+      "icon": "catalog/grafana-loki.png",
+      "descriptionZh": "日志存储。评估HTTP Query/Push API。",
+      "description": "Evaluate log queries and ingestion through the HTTP API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 223,
+    "entry": {
+      "id": "GRAFANA_TEMPO",
+      "category": "OBSERVABILITY",
+      "name": "Grafana Tempo",
+      "mark": "GT",
+      "website": "https://grafana.com/docs/tempo/latest/",
+      "icon": "catalog/grafana-loki.png",
+      "descriptionZh": "链路追踪存储。评估Trace 查询接口。",
+      "description": "Evaluate distributed trace queries using the Tempo API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 224,
+    "entry": {
+      "id": "JAEGER",
+      "category": "OBSERVABILITY",
+      "name": "Jaeger",
+      "mark": "JAE",
+      "website": "https://www.jaegertracing.io/docs/",
+      "icon": "catalog/jaeger.png",
+      "descriptionZh": "链路追踪。评估Query/OTLP。按 v1/v2 分别配置。",
+      "description": "Evaluate trace queries and OTLP for the selected Jaeger version. Configure the two major versions separately."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 225,
+    "entry": {
+      "id": "OPENTELEMETRY",
+      "category": "OBSERVABILITY",
+      "name": "OpenTelemetry",
+      "mark": "OPE",
+      "website": "https://opentelemetry.io/docs/",
+      "icon": "catalog/opentelemetry.png",
+      "descriptionZh": "遥测数据协议。评估OTLP HTTP/gRPC。协议与采集器，不是独立存储。",
+      "description": "Evaluate telemetry transport over OTLP HTTP or gRPC. This covers the protocol and collector."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 226,
+    "entry": {
+      "id": "SPLUNK",
+      "category": "OBSERVABILITY",
+      "name": "Splunk",
+      "mark": "SPL",
+      "website": "https://dev.splunk.com/",
+      "icon": "catalog/splunk.png",
+      "descriptionZh": "日志分析平台。评估Search API/HEC。",
+      "description": "Evaluate log search and ingestion through Search API and HEC."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 227,
+    "entry": {
+      "id": "GRAYLOG",
+      "category": "OBSERVABILITY",
+      "name": "Graylog",
+      "mark": "GRA",
+      "website": "https://go2docs.graylog.org/",
+      "icon": "catalog/graylog.png",
+      "descriptionZh": "日志管理平台。评估REST/GELF。",
+      "description": "Evaluate log management over REST and GELF."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 228,
+    "entry": {
+      "id": "ALIBABA_CLOUD_SLS",
+      "category": "OBSERVABILITY",
+      "name": "Alibaba Cloud SLS",
+      "nameZh": "阿里云 SLS",
+      "mark": "ACS",
+      "website": "https://help.aliyun.com/zh/sls/",
+      "icon": "catalog/analyticdb.png",
+      "descriptionZh": "云日志服务。评估SDK、消费组。",
+      "description": "Evaluate log consumption with the SDK and consumer groups."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 229,
+    "entry": {
+      "id": "HUAWEI_CLOUD_LTS",
+      "category": "OBSERVABILITY",
+      "name": "Huawei Cloud LTS",
+      "nameZh": "华为云 LTS",
+      "mark": "HCL",
+      "website": "https://support.huaweicloud.com/lts/",
+      "icon": "catalog/taurusdb.png",
+      "descriptionZh": "云日志服务。评估SDK/API。",
+      "description": "Evaluate managed log access through the SDK and API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 230,
+    "entry": {
+      "id": "TENCENT_CLOUD_CLS",
+      "category": "OBSERVABILITY",
+      "name": "Tencent Cloud CLS",
+      "nameZh": "腾讯云 CLS",
+      "mark": "TCC",
+      "website": "https://cloud.tencent.com/document/product/614",
+      "icon": "catalog/tchouse.png",
+      "descriptionZh": "云日志服务。评估SDK/API。",
+      "description": "Evaluate managed log access through the SDK and API."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 231,
+    "entry": {
+      "id": "AWS_CLOUDWATCH_LOGS",
+      "category": "OBSERVABILITY",
+      "name": "AWS CloudWatch Logs",
+      "mark": "ACL",
+      "website": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html",
+      "icon": "catalog/aws-cloudwatch-logs.png",
+      "descriptionZh": "云日志服务。评估SDK、订阅接口。",
+      "description": "Evaluate managed log access and subscriptions through the AWS SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 232,
+    "entry": {
+      "id": "GOOGLE_CLOUD_LOGGING",
+      "category": "OBSERVABILITY",
+      "name": "Google Cloud Logging",
+      "mark": "GCL",
+      "website": "https://cloud.google.com/logging/docs",
+      "icon": "catalog/google-cloud-spanner.png",
+      "descriptionZh": "云日志服务。评估SDK、导出接口。",
+      "description": "Evaluate managed log access and exports through the Google SDK."
+    }
+  },
+  {
+    "track": "assessment",
+    "order": 233,
+    "entry": {
+      "id": "AZURE_MONITOR_LOGS",
+      "category": "OBSERVABILITY",
+      "name": "Azure Monitor Logs",
+      "mark": "AML",
+      "website": "https://learn.microsoft.com/azure/azure-monitor/logs/",
+      "icon": "catalog/azure-sql-database.png",
+      "descriptionZh": "云日志服务。评估查询、数据摄入 API。",
+      "description": "Evaluate log queries and ingestion through Azure Monitor APIs."
+    }
+  }
+]

@@ -1,1 +1,0 @@
-assessments/salesforce.png | Salesforce | https://github.com/gilbarbara/logos/blob/main/logos/salesforce.svg

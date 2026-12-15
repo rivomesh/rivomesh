@@ -1,6 +1,6 @@
 # Connector evaluations
 
-This guide records connector candidates and the scope of qualification for each role. Candidate details live in static `catalog-v1.json` files. Once a connector ships, its current product details ship in its Provider JAR and its original evaluation stays in the product documentation. The Connector capabilities page shows the products and roles registered in the current Runtime. Qualify each role separately and record product releases and deployment profiles.
+Maintain planned products and candidates in `runtime/src/main/resources/console/connector-catalog.json`. The console lists registered products first, followed by plans and evaluations. Candidate cards are informational only. When a connector ships, remove its static entry, package its details with the Provider JAR and archive the evaluation in the product documentation. Qualify each role separately.
 
 ## Databases
 

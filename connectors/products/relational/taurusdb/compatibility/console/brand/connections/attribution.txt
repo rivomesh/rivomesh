@@ -1,1 +1,0 @@
-assessments/taurusdb.png | TaurusDB, GaussDB(DWS), Huawei Cloud OBS, Huawei Cloud GES, Huawei Cloud LTS | https://www.google.com/s2/favicons?domain=support.huaweicloud.com&sz=128

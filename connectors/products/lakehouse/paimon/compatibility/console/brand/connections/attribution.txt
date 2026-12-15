@@ -1,2 +1,0 @@
-paimon.png — Apache Paimon project icon
-  Artwork https://paimon.apache.org/favicon.svg

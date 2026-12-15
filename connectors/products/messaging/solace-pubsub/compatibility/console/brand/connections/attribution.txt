@@ -1,1 +1,0 @@
-assessments/solace-pubsub.png | Solace PubSub+ | https://www.google.com/s2/favicons?domain=docs.solace.com&sz=128

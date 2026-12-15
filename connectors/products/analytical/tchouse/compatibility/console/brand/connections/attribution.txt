@@ -1,1 +1,0 @@
-assessments/tchouse.png | TCHouse, Tencent Cloud COS, Tencent Cloud VectorDB, Tencent Cloud CLS | https://www.google.com/s2/favicons?domain=cloud.tencent.com&sz=128

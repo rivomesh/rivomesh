@@ -1,1 +1,0 @@
-assessments/gstore.png | gStore | https://www.gstore.cn/pcsite/favicon.ico

@@ -1,1 +1,0 @@
-assessments/greatsql.png | GreatSQL | https://greatsql.cn/template/greatdb/images/logo.png

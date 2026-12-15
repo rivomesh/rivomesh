@@ -73,7 +73,6 @@ public final class AssembleConnectorCatalog {
         try (var paths = Files.walk(source)) {
             for (Path file : paths.filter(Files::isRegularFile).sorted().toList()) {
                 Path relative = source.relativize(file);
-                if (relative.startsWith(Path.of("console/brand/assessments"))) continue;
                 Path target = output.resolve(relative);
                 Files.createDirectories(target.getParent());
                 if (!Files.exists(target)) {

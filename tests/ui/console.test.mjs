@@ -123,6 +123,7 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
       if(!browser.managed||!browser.adminPassword||JSON.parse(options.body).password!==browser.adminPassword)return denied();
       browser.authenticated=true;
     }else if(!browser.authenticated)return denied();
+    if(path==='/connector-catalog.json')return {ok:true,json:async()=>browser.catalog??[]};
     if(options.headers.Authorization&&path!=='/api/session')throw new Error('Long-lived credential was reused');
     if(options.method&&options.method!=='GET'&&!(['/api/session','/api/session/password'].includes(path)&&options.method==='POST'))assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
     if(path==='/api/session/logout'){browser.authenticated=false;return{ok:true,status:200,json:async()=>({status:'SIGNED_OUT'})};}
@@ -1976,6 +1977,44 @@ test('analytics capabilities distinguish a usable journal from use as the journa
    .map(item=>item.textContent);
   assert.deepEqual(statuses(),['连接参数与测试','已验证','SQL 工作区','已验证','任务同步日志存储','可用','此产品作为日志库','不支持']);
   assert.match(card.textContent,/本地持久卷或受支持的独立事务日志库/);
+ }finally{ui.dom.window.close();}
+});
+
+test('static catalog follows registered capabilities, supports search and never overrides an installed product',async()=>{
+ const catalog=JSON.parse(await readFile(new URL('connector-catalog.json',root),'utf8'));
+ const planned=catalog.filter(row=>row.track==='roadmap');
+ const candidates=catalog.filter(row=>row.track==='assessment');
+ const duplicate=planned[0].entry.id;
+ const ui=setup([],'ADMIN',{catalog,capabilities:[{id:duplicate,role:'SOURCE',status:'AVAILABLE'}]});
+ try{
+  await login(ui);
+  const byId=id=>ui.d.getElementById(id);
+  const cards=()=>[...byId('adapter-list').querySelectorAll('article')];
+  const change=(id,value,event='change')=>{
+   byId(id).value=value;byId(id).dispatchEvent(new ui.w.Event(event,{bubbles:true}));
+  };
+  byId('adapters-nav').click();await flush();
+  assert.equal(cards()[0].dataset.adapterProduct,duplicate);
+  assert.equal(cards().filter(card=>card.dataset.adapterProduct===duplicate).length,1);
+  assert.equal(cards()[1].dataset.adapterStatus,'ROADMAP');
+  assert.equal(cards().filter(card=>card.dataset.adapterStatus==='ASSESSMENT').length,12);
+  byId('adapter-list').querySelector('button.adapter-more').click();
+  assert.equal(cards().length,catalog.length);
+  byId('adapter-list').querySelector('button.adapter-more').click();
+  change('adapter-search',candidates.at(-1).entry.id,'input');
+  assert(cards().some(card=>card.dataset.adapterProduct===candidates.at(-1).entry.id));
+  cards()[0].querySelector('button').click();
+  assert(ui.d.querySelector('.adapter-detail-dialog a[href^="https://"]'));
+  assert.equal(ui.d.querySelector('.adapter-detail-dialog .adapter-role'),null);
+  ui.d.querySelector('.adapter-detail-dialog button').click();
+  change('adapter-search','','input');
+  change('adapter-status-filter','ROADMAP');
+  assert.equal(cards().length,planned.length-1);
+  change('adapter-role-filter','JOURNAL');
+  assert.equal(cards().length,0);
+  byId('adapter-clear-filters').click();
+  byId('language').click();
+  assert.match(byId('adapter-list').textContent,/Under evaluation/);
  }finally{ui.dom.window.close();}
 });
 

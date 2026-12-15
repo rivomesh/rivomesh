@@ -1,1 +1,0 @@
-assessments/apache-iotdb.png | Apache IoTDB | https://www.google.com/s2/favicons?domain=iotdb.apache.org&sz=128

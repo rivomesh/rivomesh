@@ -1,1 +1,0 @@
-assessments/apache-kylin.png | Apache Kylin | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachekylin.svg

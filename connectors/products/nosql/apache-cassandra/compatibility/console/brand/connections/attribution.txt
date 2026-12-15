@@ -1,1 +1,0 @@
-assessments/apache-cassandra.png | Apache Cassandra | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachecassandra.svg

@@ -1,1 +1,0 @@
-assessments/matrixone.png | MatrixOne | https://www.google.com/s2/favicons?domain=docs.matrixorigin.cn&sz=128

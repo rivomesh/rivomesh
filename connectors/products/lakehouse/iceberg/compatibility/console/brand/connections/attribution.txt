@@ -1,2 +1,0 @@
-iceberg.png — Apache Iceberg project icon
-  Artwork https://iceberg.apache.org/assets/images/favicon-96x96.png

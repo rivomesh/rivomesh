@@ -1,1 +1,0 @@
-assessments/amazon-aurora.png | Amazon Aurora | https://github.com/gilbarbara/logos/blob/main/logos/aws-aurora.svg

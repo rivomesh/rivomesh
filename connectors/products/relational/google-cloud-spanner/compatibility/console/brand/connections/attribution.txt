@@ -1,1 +1,0 @@
-assessments/google-cloud-spanner.png | Google Cloud Spanner, Google Cloud Pub/Sub, Google BigQuery, Google Cloud Firestore, Google Cloud Bigtable, Google Cloud Storage, Google Vertex AI Vector Search, Google Cloud Logging | https://github.com/gilbarbara/logos/blob/main/logos/google-cloud.svg

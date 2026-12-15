@@ -1,1 +1,0 @@
-assessments/confluent-cloud.png | Confluent Cloud | https://www.google.com/s2/favicons?domain=docs.confluent.io&sz=128

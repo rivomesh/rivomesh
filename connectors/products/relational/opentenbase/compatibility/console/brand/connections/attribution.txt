@@ -1,1 +1,0 @@
-assessments/opentenbase.png | OpenTenBase | https://github.com/OpenTenBase.png?size=128

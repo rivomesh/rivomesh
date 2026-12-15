@@ -1,1 +1,0 @@
-assessments/amazon-neptune.png | Amazon Neptune | https://github.com/gilbarbara/logos/blob/main/logos/aws-neptune.svg

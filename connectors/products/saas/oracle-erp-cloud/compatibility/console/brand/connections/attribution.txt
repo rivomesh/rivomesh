@@ -1,1 +1,0 @@
-assessments/oracle-erp-cloud.png | Oracle ERP Cloud | https://github.com/gilbarbara/logos/blob/main/logos/oracle.svg

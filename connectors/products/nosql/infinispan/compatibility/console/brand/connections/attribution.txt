@@ -1,1 +1,0 @@
-assessments/infinispan.png | Infinispan | https://www.google.com/s2/favicons?domain=infinispan.org&sz=128

@@ -1,1 +1,0 @@
-assessments/gitlab.png | GitLab | https://github.com/gilbarbara/logos/blob/main/logos/gitlab-icon.svg

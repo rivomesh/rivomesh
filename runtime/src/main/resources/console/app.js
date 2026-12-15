@@ -3808,7 +3808,7 @@ function openAdapterDetails(card,name,heading,product,website){
   body.append(supportSection);
  }
  if(capabilitiesSection.children.length){
-  capabilitiesSection.prepend(text('h3',t('adapterRivomeshCapabilities')));
+  if(!card.querySelector('.adapter-candidate'))capabilitiesSection.prepend(text('h3',t('adapterRivomeshCapabilities')));
   body.append(capabilitiesSection);
  }
  const footer=text('div');
@@ -3889,11 +3889,30 @@ Object.assign(messages.en,{
 });
 Object.assign(messages.zh,{adapterJournalConnection:'独立日志库连接'});
 Object.assign(messages.en,{adapterJournalConnection:'Separate journal database connection'});
+Object.assign(messages.zh,{adapterInstalled:'已支持',adapterPlannedRole:'角色规划中',adapterRoadmap:'待规划',adapterAssessment:'待评估',
+ adapterMore:'展开更多',adapterLess:'收起',adapterCredits:'候选产品图标来源',adapterRetry:'候选目录加载失败，点击重试',
+ adapterPlanHint:'拟支持的方向，尚未提供对应连接器。',adapterAssessHint:'正在评估适配可行性。'});
+Object.assign(messages.en,{adapterInstalled:'Supported',adapterPlannedRole:'Planned role',adapterRoadmap:'Planned products',adapterAssessment:'Under evaluation',
+ adapterMore:'Show more',adapterLess:'Show less',adapterCredits:'Candidate logo credits',adapterRetry:'Candidate catalog unavailable. Retry',
+ adapterPlanHint:'Proposed integration scope. No connector is available yet.',adapterAssessHint:'Integration feasibility is under evaluation.'});
+let adapterCatalog,expandedAssessments=false;
+async function loadAdapterCatalog(){
+ if(adapterCatalog!==undefined&&adapterCatalog!==null)return;
+ adapterCatalog=[];
+ try{
+  const response=await fetch(publicPath('/connector-catalog.json'));
+  if(!response.ok)throw Error();
+  const catalog=await response.json();
+  if(!Array.isArray(catalog))throw Error();
+  adapterCatalog=catalog;
+ }catch{adapterCatalog=null;}
+ renderAdapters();
+}
 function renderAdapters(){
  window.RivomeshConnectionReadiness?.render();
  const query=$('adapter-search').value.trim().toLowerCase();
  const statusFilter=$('adapter-status-filter').value,roleFilter=$('adapter-role-filter').value;
- const inputs=[capabilities,window.RivomeshConnections,lang,adapterCategory,query,statusFilter,roleFilter];
+ const inputs=[capabilities,window.RivomeshConnections,lang,adapterCategory,query,statusFilter,roleFilter,adapterCatalog,expandedAssessments];
  if(inputs.every((value,index)=>value===renderedAdapterView[index]))return;
  renderedAdapterView=inputs;
  const root=$('adapter-list'),fragment=document.createDocumentFragment();
@@ -3930,76 +3949,124 @@ function renderAdapters(){
  const trademarksNotice=$('adapter-trademarks');
  trademarksNotice.textContent=trademarks.map(t).join(' ');
  trademarksNotice.classList.toggle('hidden',!trademarks.length);
- for(const {id,name,category,status,roles,product} of visibleProducts){
-  const box=text('article','',roles.every(role=>role.status==='PLANNED')?'planned':'');
-  box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
-  const brand=roles.find(role=>role.logo);
-  const mark=window.RivomeshConnections?.brandMark(id,brand?.logo,brand,false);
-  const heading=text('div','','adapter-card-heading'),identity=text('div','','adapter-card-identity');
-  const details=text('button',name,'adapter-details-button');
-  details.type='button';details.setAttribute('aria-haspopup','dialog');
-  const showDetails=()=>{
-   details.focus({preventScroll:true});
-   openAdapterDetails(box,name,heading,product,product?.website||brand?.website||mark?.dataset.website);
-  };
-  details.onclick=showDetails;
-  box.onclick=event=>{if(!event.target.closest('button,a,input,select'))showDetails();};
-  identity.append(details,text('span',t('adapterCategory_'+category),'adapter-category-label'));
-  if(mark)heading.append(mark);
-  heading.append(identity);
-  const description=(lang==='zh'?product?.descriptionZh:null)||product?.description;
-  box.append(heading);
-  if(description)box.append(text('p',description,'adapter-product-description'));
-  if(brokerWizards[id]?.capabilityGroup?.verifiedRoles
-      .every(profile=>roles.some(role=>role.id+':'+role.role===profile&&role.status==='VERIFIED')))
-   heading.append(badge('VERIFIED'));
-  const protocols=new Map();
-  for(const adapter of roles){
-   const protocol=window.RivomeshConnections?.brokerProtocol(adapter.id);
-   let profile=box;
-   if(protocol){
-    if(!protocols.has(protocol.id)){
-     const group=text('div','','adapter-protocol');
-     group.append(text('h3',t(protocol.label)));
-     box.append(group);protocols.set(protocol.id,group);
-    }
-    profile=protocols.get(protocol.id);
-   }
-   const section=text('section','','adapter-role');
-   const note=(lang==='zh'?adapter.noteZh:null)||adapter.note;
-   section.append(badge(adapter.status),text('p',t(adapter.role)+(note?' · '+note:'')));
-   if(adapter.verificationScope)section.append(text('p',t('adapterVerification_'+
-    (adapter.verificationScope==='LOCAL_MULTI_CONTAINER'&&(catalogSnapshot(id)||mppTargets.has(id)||fixedData(id)||dataSnapshot(id))
-     ?'LOCAL_DATABASES':adapter.verificationScope)),'subtle'));
-   if(adapter.role==='SINK'){
-    const recovery=[['transactionSkip','adapterRecoverySkip'],['transactionCompensation','adapterRecoveryCompensation'],['rebuildMode','adapterRecoveryRebuild'],
-     ['failureReceiptReview','adapterRecoveryReceipt'],['gapNotification','adapterRecoveryNotice']]
-     .filter(([field])=>adapter[field]!=null)
-     .map(([field,label])=>t(label)+' · '+t('adapterRecovery_'+adapter[field]));
-    if(recovery.length)section.append(text('p',recovery.join(' / '),'subtle'));
-   }
-   profile.append(section);
-  }
-  const operational=roles.find(role=>role.connectionSetup);
-  if(operational){
-   const list=text('dl','','adapter-operational');
-   for(const [field,key] of [['connectionSetup','adapterConnectionSetup'],['sqlWorkspace','adapterSqlWorkspace'],
-    ['taskJournal','adapterTaskJournal'],['journalConnection','adapterJournalConnection'],['externalJournal','adapterExternalJournal']]){
-    const status=operational[field];
-    if(!status)continue;
-    const row=text('div'),value=text('dd');
-    value.append(badge(status==='UNSUPPORTED'?'adapterUnsupported':status));
-    row.append(text('dt',t(field==='sqlWorkspace'&&((fixedData(id)||dataSnapshot(id))||nativeSnapshot(id)?.dataWorkspaceButton)?'dataWorkspaceButton':key)),value);
-    list.append(row);
-   }
-   box.append(list);
-   if(operational.externalJournal==='UNSUPPORTED')
-    box.append(text('p',t(operational.taskJournal==='VERIFIED'?'adapterExternalJournalVerified':'adapterExternalJournalUnavailable'),'subtle'));
-  }
-  fragment.append(box);
+ const planned=[],assessments=[];
+ for(const {track,entry:product} of adapterCatalog||[]){
+  const {id,category}=product;
+  if(products.has(id)||adapterCategory!=='ALL'&&category!==adapterCategory)continue;
+  const roadmap=track==='roadmap',status=roadmap?'ROADMAP':'ASSESSMENT';
+  if(statusFilter!=='ALL'&&statusFilter!==status)continue;
+  const notes=lang==='zh'?product.zh:product.en;
+  const scope=['SOURCE','SINK'].filter((role,i)=>notes?.[i]&&(roleFilter==='ALL'||roleFilter===role));
+  if(roleFilter!=='ALL'&&!scope.length)continue;
+  const name=lang==='zh'&&product.nameZh||product.name;
+  const search=[id,name,product.name,product.nameZh,t('adapterCategory_'+category),product.description,
+   product.descriptionZh,...(product.zh||[]),...(product.en||[])].join(' ').toLowerCase();
+  if(!terms.every(term=>search.includes(term)))continue;
+  (roadmap?planned:assessments).push({id,name,category,status,product,roles:[],scope,notes});
  }
- $('adapter-count').textContent=t('adapterCount')+' · '+visibleProducts.length;
- if(!visibleProducts.length)fragment.append(text('p',t('adapterNoMatch'),'subtle'));
+ const count=visibleProducts.length+planned.length+assessments.length;
+ for(const [label,group,hint] of [['adapterInstalled',visibleProducts],['adapterRoadmap',planned,'adapterPlanHint'],['adapterAssessment',assessments,'adapterAssessHint']]){
+  if(!group.length)continue;
+  const title=text('h3',t(label)+' · '+group.length,'adapter-group');
+  if(hint)title.append(text('small',t(hint),'subtle'));
+  fragment.append(title);
+  const collapsible=group===assessments&&!terms.length&&group.length>12;
+  for(const {id,name,category,status,roles,product,scope,notes} of collapsible&&!expandedAssessments?group.slice(0,12):group){
+   const box=text('article','',scope||roles.every(role=>role.status==='PLANNED')?'planned':'');
+   box.dataset.adapterProduct=id;box.dataset.adapterCategory=category;box.dataset.adapterStatus=status;
+   const brand=roles.find(role=>role.logo);
+   const mark=scope?text('span','','connection-mark'):window.RivomeshConnections?.brandMark(id,brand?.logo,brand,false);
+   if(scope){
+    const image=document.createElement('img');
+    image.loading='lazy';image.alt='';image.src=publicPath('/brand/'+product.icon);
+    mark.classList.toggle('connection-mark-wide',!!product.wide);
+    mark.classList.toggle('adapter-dark-logo',!!product.onDark);
+    image.onerror=()=>{mark.textContent=product.mark||name.slice(0,2);};
+    mark.append(image);
+    box.append(text('span',t(label),'adapter-candidate'));
+    for(const role of scope)box.append(text('p',t(role)+' · '+notes[role==='SOURCE'?0:1]));
+   }
+   const heading=text('div','','adapter-card-heading'),identity=text('div','','adapter-card-identity');
+   const details=text('button',name,'adapter-details-button');
+   details.type='button';details.setAttribute('aria-haspopup','dialog');
+   const showDetails=()=>{
+    details.focus({preventScroll:true});
+    openAdapterDetails(box,name,heading,product,product?.website||brand?.website||mark?.dataset.website);
+   };
+   details.onclick=showDetails;
+   box.onclick=event=>{if(!event.target.closest('button,a,input,select'))showDetails();};
+   identity.append(details,text('span',t('adapterCategory_'+category),'adapter-category-label'));
+   if(mark)heading.append(mark);
+   heading.append(identity);
+   const description=(lang==='zh'?product?.descriptionZh:null)||product?.description;
+   box.prepend(heading);
+   if(description)heading.after(text('p',description,'adapter-product-description'));
+   if(brokerWizards[id]?.capabilityGroup?.verifiedRoles
+       .every(profile=>roles.some(role=>role.id+':'+role.role===profile&&role.status==='VERIFIED')))
+    heading.append(badge('VERIFIED'));
+   const protocols=new Map();
+   for(const adapter of roles){
+    const protocol=window.RivomeshConnections?.brokerProtocol(adapter.id);
+    let profile=box;
+    if(protocol){
+     if(!protocols.has(protocol.id)){
+      const group=text('div','','adapter-protocol');
+      group.append(text('h3',t(protocol.label)));
+      box.append(group);protocols.set(protocol.id,group);
+     }
+     profile=protocols.get(protocol.id);
+    }
+    const section=text('section','','adapter-role');
+    const note=(lang==='zh'?adapter.noteZh:null)||adapter.note;
+    section.append(badge(adapter.status),text('p',t(adapter.role)+(note?' · '+note:'')));
+    if(adapter.verificationScope)section.append(text('p',t('adapterVerification_'+
+     (adapter.verificationScope==='LOCAL_MULTI_CONTAINER'&&(catalogSnapshot(id)||mppTargets.has(id)||fixedData(id)||dataSnapshot(id))
+      ?'LOCAL_DATABASES':adapter.verificationScope)),'subtle'));
+    if(adapter.role==='SINK'){
+     const recovery=[['transactionSkip','adapterRecoverySkip'],['transactionCompensation','adapterRecoveryCompensation'],['rebuildMode','adapterRecoveryRebuild'],
+      ['failureReceiptReview','adapterRecoveryReceipt'],['gapNotification','adapterRecoveryNotice']]
+      .filter(([field])=>adapter[field]!=null)
+      .map(([field,label])=>t(label)+' · '+t('adapterRecovery_'+adapter[field]));
+     if(recovery.length)section.append(text('p',recovery.join(' / '),'subtle'));
+    }
+    profile.append(section);
+   }
+   const operational=roles.find(role=>role.connectionSetup);
+   if(operational){
+    const list=text('dl','','adapter-operational');
+    for(const [field,key] of [['connectionSetup','adapterConnectionSetup'],['sqlWorkspace','adapterSqlWorkspace'],
+     ['taskJournal','adapterTaskJournal'],['journalConnection','adapterJournalConnection'],['externalJournal','adapterExternalJournal']]){
+     const status=operational[field];
+     if(!status)continue;
+     const row=text('div'),value=text('dd');
+     value.append(badge(status==='UNSUPPORTED'?'adapterUnsupported':status));
+     row.append(text('dt',t(field==='sqlWorkspace'&&((fixedData(id)||dataSnapshot(id))||nativeSnapshot(id)?.dataWorkspaceButton)?'dataWorkspaceButton':key)),value);
+     list.append(row);
+    }
+    box.append(list);
+    if(operational.externalJournal==='UNSUPPORTED')
+     box.append(text('p',t(operational.taskJournal==='VERIFIED'?'adapterExternalJournalVerified':'adapterExternalJournalUnavailable'),'subtle'));
+   }
+   fragment.append(box);
+  }
+  if(collapsible){
+   const more=text('button',t(expandedAssessments?'adapterLess':'adapterMore'),'quiet adapter-more');
+   more.setAttribute('aria-expanded',String(expandedAssessments));
+   more.onclick=()=>{expandedAssessments=!expandedAssessments;renderAdapters();};
+   fragment.append(more);
+  }
+ }
+ if(planned.length||assessments.length){
+  const credits=text('a',t('adapterCredits'),'adapter-more');
+  credits.href=publicPath('/brand/catalog/attribution.txt');credits.target='_blank';credits.rel='noopener noreferrer';
+  fragment.append(credits);
+ }
+ if(adapterCatalog===null){
+  const retry=text('button',t('adapterRetry'),'quiet adapter-more');
+  retry.onclick=loadAdapterCatalog;fragment.append(retry);
+ }
+ $('adapter-count').textContent=t('adapterCount')+' · '+count;
+ if(!count&&adapterCatalog!==null)fragment.append(text('p',t('adapterNoMatch'),'subtle'));
  root.replaceChildren(fragment);
 }
 function renderPreparedSourceCut(root,task){
@@ -4463,6 +4530,7 @@ function view(name){
   if(activeView==='audit')window.RivomeshAudit?.close();
  }
  activeView=name;
+ if(name==='adapters')void loadAdapterCatalog();
  updateSubscription();
  for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings']){
   const current=name===item, navigation=$(item+'-nav');

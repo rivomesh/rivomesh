@@ -1,1 +1,0 @@
-assessments/apache-hudi.png | Apache Hudi | https://www.google.com/s2/favicons?domain=hudi.apache.org&sz=128

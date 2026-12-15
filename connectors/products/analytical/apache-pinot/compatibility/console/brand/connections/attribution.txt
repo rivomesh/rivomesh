@@ -1,1 +1,0 @@
-assessments/apache-pinot.png | Apache Pinot | https://www.google.com/s2/favicons?domain=docs.pinot.apache.org&sz=128

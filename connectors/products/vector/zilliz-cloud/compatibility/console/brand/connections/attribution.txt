@@ -1,1 +1,0 @@
-assessments/zilliz-cloud.png | Zilliz Cloud | https://www.google.com/s2/favicons?domain=docs.zilliz.com&sz=128

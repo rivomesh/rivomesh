@@ -1,0 +1,265 @@
+amazon-redshift.png | Amazon Redshift | https://github.com/gilbarbara/logos/blob/main/logos/aws-redshift.svg
+analyticdb.png | AnalyticDB, MaxCompute, Tair, Lindorm, Alibaba Cloud OpenSearch, Alibaba Cloud OSS, Alibaba Cloud DashVector, Alibaba Cloud IoT Platform, Alibaba Cloud SLS | https://www.google.com/s2/favicons?domain=help.aliyun.com&sz=128
+apache-druid.png | Apache Druid | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachedruid.svg
+apache-kylin.png | Apache Kylin | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachekylin.svg
+apache-pinot.png | Apache Pinot | https://www.google.com/s2/favicons?domain=docs.pinot.apache.org&sz=128
+byconity.png | ByConity | https://github.com/ByConity.png?size=128
+bytehouse.png | ByteHouse, Volcengine TOS, Volcengine VikingDB | https://www.google.com/s2/favicons?domain=www.volcengine.com&sz=128
+databend.png | Databend | https://www.google.com/s2/favicons?domain=docs.databend.com&sz=128
+databricks-sql.png | Databricks SQL | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/databricks.svg
+duckdb.png | DuckDB | https://github.com/gilbarbara/logos/blob/main/logos/duckdb-icon.svg
+hashdata.png | HashData | https://www.hashdata.cn/image/header_logo.png
+hologres.png — Alibaba Cloud site icon for Hologres
+  Artwork https://img.alicdn.com/tfs/TB1ugg7M9zqK1RjSZPxXXc4tVXa-32-32.png
+oushudb.png | OushuDB | https://www.google.com/s2/favicons?domain=www.oushu.com&sz=128
+presto.png | Presto | https://github.com/gilbarbara/logos/blob/main/logos/presto-icon.svg
+selectdb.png | SelectDB | https://docs.selectdb.com/img/logo.svg
+snowflake.png | Snowflake | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/snowflake.svg
+tchouse.png | TCHouse, Tencent Cloud COS, Tencent Cloud VectorDB, Tencent Cloud CLS | https://www.google.com/s2/favicons?domain=cloud.tencent.com&sz=128
+teradata.png | Teradata | https://www.google.com/s2/favicons?domain=docs.teradata.com&sz=128
+transwarp-argodb.png — Transwarp ArgoDB product icon
+  Artwork https://www.transwarp.cn/upload/1628734697974_879_logo_argodb.svg
+transwarp-inceptor.png — Transwarp Inceptor product icon
+  Artwork https://www.transwarp.cn/product/tdh/product/icon_inceptor.svg
+trino.png | Trino | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/trino.svg
+vertica.png | Vertica | https://www.google.com/s2/favicons?domain=docs.vertica.com&sz=128
+graphql.png | GraphQL | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/graphql.svg
+grpc.png | gRPC | https://www.google.com/s2/favicons?domain=grpc.io&sz=128
+http-rest-api.png | HTTP / REST API | Lucide network pictogram, not a brand mark | https://lucide.dev/icons/network
+odata.png | OData | https://www.google.com/s2/favicons?domain=www.odata.org&sz=128
+soap-web-service.png | SOAP Web Service | Lucide workflow pictogram, not a brand mark | https://lucide.dev/icons/workflow
+sse.png | SSE | Lucide radio-tower pictogram, not a brand mark | https://lucide.dev/icons/radio-tower
+syslog.png | Syslog | Lucide scroll-text pictogram, not a brand mark | https://lucide.dev/icons/scroll-text
+tcp-socket.png | TCP Socket | Lucide cable pictogram, not a brand mark | https://lucide.dev/icons/cable
+webhook.png | Webhook | Lucide webhook pictogram, not a brand mark | https://lucide.dev/icons/webhook
+websocket.png | WebSocket | Lucide plug-zap pictogram, not a brand mark | https://lucide.dev/icons/plug-zap
+amazon-neptune.png | Amazon Neptune | https://github.com/gilbarbara/logos/blob/main/logos/aws-neptune.svg
+arangodb.png | ArangoDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/arangodb.svg
+arcadedb.png | ArcadeDB | https://www.google.com/s2/favicons?domain=docs.arcadedb.com&sz=128
+dgraph.png | Dgraph | https://www.google.com/s2/favicons?domain=docs.dgraph.io&sz=128
+falkordb.png | FalkorDB | https://www.google.com/s2/favicons?domain=docs.falkordb.com&sz=128
+galaxybase.png | Galaxybase | https://www.google.com/s2/favicons?domain=www.galaxybase.com&sz=128
+graphdb.png | GraphDB | https://www.google.com/s2/favicons?domain=graphdb.ontotext.com&sz=128
+gstore.png | gStore | https://www.gstore.cn/pcsite/favicon.ico
+hugegraph.png — Apache HugeGraph
+  Homepage https://hugegraph.apache.org/
+  Artwork  https://hugegraph.apache.org/img/logo.svg
+janusgraph.png | JanusGraph | https://www.google.com/s2/favicons?domain=docs.janusgraph.org&sz=128
+memgraph.png | Memgraph | https://www.google.com/s2/favicons?domain=memgraph.com&sz=128
+nebulagraph.png — NebulaGraph
+  Homepage https://www.nebula-graph.io/
+  Artwork  https://framerusercontent.com/images/KAMMnft1Qu5IeTvDp0a8tmLTQf4.svg
+neo4j.png — Neo4j
+  Homepage https://neo4j.com/
+  Artwork  https://neo4j.com/favicon-194x194.png?v=bOXynyJWa61
+tigergraph.png | TigerGraph | https://www.google.com/s2/favicons?domain=docs.tigergraph.com&sz=128
+tugraph.png | TuGraph | https://github.com/TuGraph-family.png?size=128 (project organization https://github.com/TuGraph-family)
+ultipa.png | Ultipa | https://www.google.com/s2/favicons?domain=www.ultipa.com&sz=128
+aws-iot-core.png | AWS IoT Core | https://icon.icepanel.io/AWS/svg/Internet-of-Things/IoT-Core.svg (AWS Architecture Icons: https://aws.amazon.com/architecture/icons/)
+bacnet.png | BACnet | https://www.google.com/s2/favicons?domain=bacnet.org&sz=128
+coap.png | CoAP | Lucide router pictogram, not a brand mark | https://lucide.dev/icons/router
+eclipse-ditto.png | Eclipse Ditto | https://www.google.com/s2/favicons?domain=eclipse.dev&sz=128
+lorawan.png | LoRaWAN | https://www.google.com/s2/favicons?domain=lora-alliance.org&sz=128
+modbus-tcp.png | Modbus TCP, Modbus RTU | https://www.google.com/s2/favicons?domain=www.modbus.org&sz=128
+opc-ua.png | OPC UA, OPC DA | https://www.google.com/s2/favicons?domain=opcfoundation.org&sz=128
+siemens-s7.png | Siemens S7 | https://www.google.com/s2/favicons?domain=plc4x.apache.org&sz=128
+thingsboard.png | ThingsBoard | https://www.google.com/s2/favicons?domain=thingsboard.io&sz=128
+amazon-s3.png | Amazon S3, Amazon S3 Vectors | https://github.com/gilbarbara/logos/blob/main/logos/aws-s3.svg
+apache-arrow-ipc.png | Apache Arrow IPC | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachearrow.svg
+apache-avro.png | Apache Avro | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apacheavro.svg
+apache-hudi.png | Apache Hudi | https://www.google.com/s2/favicons?domain=hudi.apache.org&sz=128
+apache-orc.png | Apache ORC | https://www.google.com/s2/favicons?domain=orc.apache.org&sz=128
+apache-ozone.png | Apache Ozone | https://www.google.com/s2/favicons?domain=ozone.apache.org&sz=128
+baidu-ai-cloud-bos.png | Baidu AI Cloud BOS, Baidu AI Cloud VectorDB | https://www.google.com/s2/favicons?domain=cloud.baidu.com&sz=128
+ceph-rgw.png | Ceph RGW | https://www.google.com/s2/favicons?domain=docs.ceph.com&sz=128
+delta-lake.png | Delta Lake | https://www.google.com/s2/favicons?domain=docs.delta.io&sz=128
+excel.png | Excel | https://res-1.cdn.office.net/files/fabric-cdn-prod_20230815.002/assets/brand-icons/product/svg/excel_48x1.svg
+ftp-ftps.png | FTP / FTPS | Lucide folder-sync pictogram, not a brand mark | https://lucide.dev/icons/folder-sync
+hadoop-hdfs.png | Hadoop HDFS | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachehadoop.svg
+iceberg.png — Apache Iceberg project icon
+  Artwork https://iceberg.apache.org/assets/images/favicon-96x96.png
+json.png | JSON | https://www.json.org/img/json160.gif
+json-lines-ndjson.png | JSON Lines / NDJSON | Lucide file-json-2 pictogram, not a brand mark | https://lucide.dev/icons/file-json-2
+local-file-system.png | Local File System | Lucide folder-open pictogram, not a brand mark | https://lucide.dev/icons/folder-open
+minio.png — MinIO official brand icon
+  Artwork https://cdn.prod.website-files.com/681c8426519d8db8f867c1e8/688a35cded1aa356c351871e_minio-logo-webclip.png
+nfs-smb.png | NFS / SMB | Lucide folder-tree pictogram, not a brand mark | https://lucide.dev/icons/folder-tree
+paimon.png — Apache Paimon project icon
+  Artwork https://paimon.apache.org/favicon.svg
+sftp.png | SFTP | Lucide folder-lock pictogram, not a brand mark | https://lucide.dev/icons/folder-lock
+txt-tsv.png | TXT / TSV | Lucide table-2 pictogram, not a brand mark | https://lucide.dev/icons/table-2
+xml.png | XML | Lucide file-code-2 pictogram, not a brand mark | https://lucide.dev/icons/file-code-2
+amazon-kinesis.png | Amazon Kinesis | https://github.com/gilbarbara/logos/blob/main/logos/aws-kinesis.svg
+amazon-msk.png | Amazon MSK | https://github.com/gilbarbara/logos/blob/main/logos/aws-msk.svg
+amazon-sns.png | Amazon SNS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sns.svg
+amazon-sqs.png | Amazon SQS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sqs.svg
+apache-qpid-broker-j.png | Apache Qpid Broker-J | Apache Qpid Broker-J management console favicon | https://github.com/apache/qpid-broker-j/blob/main/broker-plugins/management-http/src/main/java/resources/images/qpid-favicon.png
+apsaramq.png — Alibaba Cloud official site icon for the ApsaraMQ family
+  Artwork https://img.alicdn.com/tfs/TB1ugg7M9zqK1RjSZPxXXc4tVXa-32-32.png
+apusic-admq.png — Apusic vendor wordmark from its product catalog
+  Artwork https://www.apusic.com/images/logo-color.png
+bes-mq.png — BES corporate wordmark, published in the vendor's middleware catalog
+  Artwork https://www.bessystem.com/resources/image/logo.png
+confluent-cloud.png | Confluent Cloud | https://www.google.com/s2/favicons?domain=docs.confluent.io&sz=128
+eclipse-mosquitto.png | Eclipse Mosquitto | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/eclipsemosquitto.svg
+hivemq.png | HiveMQ | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/hivemq.svg
+hstreamdb.png | HStreamDB | https://github.com/hstreamdb.png?size=128
+huawei-dms.png — Huawei Cloud DMS product icon
+  Artwork https://res-static.hc-cdn.cn/cloudbu-site/public/new-product-icon/Middleware/DMS.png
+inforsuite-mq.png — InforSuite corporate wordmark, published on the MQ page
+  Artwork https://www.inforbus.com/logo.svg
+nsq.png | NSQ | https://www.google.com/s2/favicons?domain=nsq.io&sz=128
+primeton-mq.png — Primeton vendor wordmark from its company website
+  Artwork https://www.primeton.com/newimages/logo_black.png
+redpanda.png | Redpanda | https://www.google.com/s2/favicons?domain=docs.redpanda.com&sz=128
+solace-pubsub.png | Solace PubSub+ | https://www.google.com/s2/favicons?domain=docs.solace.com&sz=128
+tencent-tdmq.png — Tencent Cloud official site icon for the TDMQ family
+  Artwork https://cloudcache.tencent-cloud.com/qcloud/favicon.ico
+tibco-ems.png | TIBCO EMS | https://www.google.com/s2/favicons?domain=docs.tibco.com&sz=128
+tonglinkq.png — TongTech corporate wordmark, published on the TongLINK/Q page
+  Artwork https://www.tongtech.com/res/dft/images/logo.svg
+vernemq.png | VerneMQ | https://www.google.com/s2/favicons?domain=docs.vernemq.com&sz=128
+amazon-documentdb.png | Amazon DocumentDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-documentdb.svg
+amazon-dynamodb.png | Amazon DynamoDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-dynamodb.svg
+apache-cassandra.png | Apache Cassandra | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachecassandra.svg
+apache-ignite.png | Apache Ignite | https://www.google.com/s2/favicons?domain=ignite.apache.org&sz=128
+apache-kvrocks.png | Apache Kvrocks | https://www.google.com/s2/favicons?domain=kvrocks.apache.org&sz=128
+couchbase.png | Couchbase | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/couchbase.svg
+couchdb.png | CouchDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachecouchdb.svg
+dragonfly.png | Dragonfly | https://www.google.com/s2/favicons?domain=www.dragonflydb.io&sz=128
+hazelcast.png | Hazelcast | https://www.google.com/s2/favicons?domain=docs.hazelcast.com&sz=128
+infinispan.png | Infinispan | https://www.google.com/s2/favicons?domain=infinispan.org&sz=128
+keydb.png | KeyDB, FoundationDB | https://www.google.com/s2/favicons?domain=docs.keydb.dev&sz=128
+leveldb.png | LevelDB | Lucide database pictogram, not a brand mark | https://lucide.dev/icons/database
+ravendb.png | RavenDB | https://www.google.com/s2/favicons?domain=docs.ravendb.net&sz=128
+rocksdb.png | RocksDB | https://github.com/gilbarbara/logos/blob/main/logos/rocksdb.svg
+scylladb.png | ScyllaDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/scylladb.svg
+sequoiadb.png | SequoiaDB | https://www.google.com/s2/favicons?domain=doc.sequoiadb.com&sz=128
+surrealdb.png | SurrealDB | https://www.google.com/s2/favicons?domain=surrealdb.com&sz=128
+valkey.png | Valkey | https://www.google.com/s2/favicons?domain=valkey.io&sz=128
+aws-cloudwatch-logs.png | AWS CloudWatch Logs | https://github.com/gilbarbara/logos/blob/main/logos/aws-cloudwatch.svg
+grafana-loki.png | Grafana Loki, Grafana Tempo | https://github.com/gilbarbara/logos/blob/main/logos/grafana.svg
+graylog.png | Graylog | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/graylog.svg
+jaeger.png | Jaeger | https://www.google.com/s2/favicons?domain=www.jaegertracing.io&sz=128
+opentelemetry.png | OpenTelemetry | https://github.com/gilbarbara/logos/blob/main/logos/opentelemetry-icon.svg
+splunk.png | Splunk | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/splunk.svg
+amazon-aurora.png | Amazon Aurora | https://github.com/gilbarbara/logos/blob/main/logos/aws-aurora.svg
+antdb.png | AntDB | AsiaInfo AntDB product mark from the investor presentation, page 8 | https://asiainfo.irasia.com/v2/en/ir/presentations/pre2303.pdf#page=8
+azure-sql-database.png | Azure SQL Database, Azure Service Bus, Azure Event Hubs, Azure Cosmos DB, Azure AI Search, Azure Blob Storage, Azure Data Lake Storage, Azure Monitor Logs | https://github.com/gilbarbara/logos/blob/main/logos/microsoft-azure.svg
+citus.png | Citus | https://www.google.com/s2/favicons?domain=docs.citusdata.com&sz=128
+cockroachdb.png | CockroachDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/cockroachlabs.svg
+firebird.png | Firebird | https://www.google.com/s2/favicons?domain=firebirdsql.org&sz=128
+goldendb.png | GoldenDB | https://www.goldendb.com/frontImages/logo.ico
+google-cloud-spanner.png | Google Cloud Spanner, Google Cloud Pub/Sub, Google BigQuery, Google Cloud Firestore, Google Cloud Bigtable, Google Cloud Storage, Google Vertex AI Vector Search, Google Cloud Logging | https://github.com/gilbarbara/logos/blob/main/logos/google-cloud.svg
+greatdb.png | GreatDB | https://www.google.com/s2/favicons?domain=www.greatdb.com&sz=128
+greatsql.png | GreatSQL | https://greatsql.cn/template/greatdb/images/logo.png
+highgo.png — HighGo vendor wordmark from its database site
+  Artwork https://www.highgo.com/global/logo.png
+hsqldb.png | HSQLDB | https://www.google.com/s2/favicons?domain=hsqldb.org&sz=128
+informix.png | Informix, IBM Netezza | https://www.google.com/s2/favicons?domain=www.ibm.com&sz=128
+ivorysql.png | IvorySQL | https://www.google.com/s2/favicons?domain=www.ivorysql.org&sz=128
+lightdb.png | LightDB | Hundsun LIGHT mark from the LightDB technical whitepaper, page 1 | https://www.hs.net/home/openapi/sharedirs_new/openportal/upload/image/ueditor/20210419/20210419160531000038.pdf#page=1
+matrixone.png | MatrixOne | https://www.google.com/s2/favicons?domain=docs.matrixorigin.cn&sz=128
+mogdb.png | MogDB | https://www.google.com/s2/favicons?domain=docs.mogdb.io&sz=128
+neon.png | Neon | https://github.com/gilbarbara/logos/blob/main/logos/neon-icon.svg
+opentenbase.png | OpenTenBase | https://github.com/OpenTenBase.png?size=128
+panwei-database.png | Panwei Database | https://www.google.com/s2/favicons?domain=www.chinamobile.com&sz=128
+polardb-x.png | PolarDB-X | https://www.google.com/s2/favicons?domain=doc.polardbx.com&sz=128
+progress-openedge.png | Progress OpenEdge | https://www.google.com/s2/favicons?domain=docs.progress.com&sz=128
+sap-ase.png | SAP ASE, SAP BW | https://www.google.com/s2/favicons?domain=help.sap.com&sz=128
+singlestore.png | SingleStore | https://www.google.com/s2/favicons?domain=docs.singlestore.com&sz=128
+sinodb.png | SinoDB | Sinoregal vendor wordmark as listed for SinoDB by AnyLine | https://cdn.anyline.org/img/logo/sinoregal.png
+sqlite.png | SQLite | https://github.com/gilbarbara/logos/blob/main/logos/sqlite.svg
+sundb.png | SUNDB | https://www.google.com/s2/favicons?domain=www.csii.com.cn&sz=128
+taurusdb.png | TaurusDB, GaussDB(DWS), Huawei Cloud OBS, Huawei Cloud GES, Huawei Cloud LTS | https://www.google.com/s2/favicons?domain=support.huaweicloud.com&sz=128
+tdsql.png — Tencent Cloud site icon shared by the two TDSQL entries
+  Artwork https://cloudcache.tencent-cloud.com/qcloud/favicon.ico
+teledb.png | TeleDB | https://www.google.com/s2/favicons?domain=www.ctyun.cn&sz=128
+transwarp-kundb.png — Transwarp KunDB product icon
+  Artwork https://www.transwarp.cn/upload/1628734630043_457_logo_kundb.svg
+uxdb.png | UXDB | https://www.uxdb.net.cn/upload/uxdb-logo.webp
+vastbase.png | Vastbase | https://www.google.com/s2/favicons?domain=www.vastdata.com.cn&sz=128
+vitess.png | Vitess | https://www.google.com/s2/favicons?domain=vitess.io&sz=128
+xugudb.png | XuGuDB | https://www.google.com/s2/favicons?domain=docs.xugudb.com&sz=128
+yashandb.png — YashanDB wordmark from the product homepage
+  Artwork https://cxssboot-stg.oss-cn-hangzhou.aliyuncs.com/2025/07/07/1751870862176-XBzlogo.svg
+yugabytedb.png | YugabyteDB | https://github.com/gilbarbara/logos/blob/main/logos/yugabyte-icon.svg
+dingtalk.png | DingTalk | https://www.google.com/s2/favicons?domain=open.dingtalk.com&sz=128
+feishu.png | Feishu | https://www.google.com/s2/favicons?domain=open.feishu.cn&sz=128
+github.png | GitHub | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/github.svg
+gitlab.png | GitLab | https://github.com/gilbarbara/logos/blob/main/logos/gitlab-icon.svg
+jira.png | Jira | https://github.com/gilbarbara/logos/blob/main/logos/jira.svg
+kingdee-cloud-cosmic.png | Kingdee Cloud Cosmic | https://www.google.com/s2/favicons?domain=developer.kingdee.com&sz=128
+kingdee-cloud-galaxy.png | Kingdee Cloud Galaxy | https://www.kingdee.com/r/cms/www/default/2025Assets/img2025/logo.png (vendor brand mark)
+microsoft-dynamics-365.png | Microsoft Dynamics 365, Microsoft SharePoint | https://www.google.com/s2/favicons?domain=learn.microsoft.com&sz=128
+oracle-erp-cloud.png | Oracle ERP Cloud | https://github.com/gilbarbara/logos/blob/main/logos/oracle.svg
+salesforce.png | Salesforce | https://github.com/gilbarbara/logos/blob/main/logos/salesforce.svg
+sap-s-4hana.png | SAP S/4HANA | https://github.com/gilbarbara/logos/blob/main/logos/sap.svg
+seeyon-oa.png | Seeyon OA | https://www.google.com/s2/favicons?domain=www.seeyon.com&sz=128
+servicenow.png | ServiceNow | https://www.google.com/s2/favicons?domain=developer.servicenow.com&sz=128
+weaver-oa.png | Weaver OA | https://www.google.com/s2/favicons?domain=www.weaver.com.cn&sz=128
+wecom.png | WeCom | https://wwcdn.weixin.qq.com/node/wwnl/wwnl/style/images/independent/favicon/favicon_48h$c976bd14.png
+yonyou-bip.png | Yonyou BIP | https://www.yonyou.com/favicon.png (vendor brand mark)
+yonyou-nc-ncc.png | Yonyou NC / NCC | https://www.google.com/s2/favicons?domain=www.yonyou.com&sz=128
+algolia.png | Algolia | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/algolia.svg
+easysearch.png | Easysearch | https://www.google.com/s2/favicons?domain=easysearch.cn&sz=128
+havenask.png | Havenask | Favicon used by the Havenask project site https://havenask.net/ | https://img.alicdn.com/imgextra/i1/O1CN016ftctJ1jj43ncBc8T_!!6000000004583-2-tps-482-480.png
+manticore-search.png | Manticore Search | https://www.google.com/s2/favicons?domain=manual.manticoresearch.com&sz=128
+meilisearch.png — Meilisearch
+  Homepage https://www.meilisearch.com/
+  Artwork  https://www.meilisearch.com/favicon.ico
+openobserve.png | OpenObserve | https://www.google.com/s2/favicons?domain=openobserve.ai&sz=128
+solr.png — Apache Solr
+  Homepage https://solr.apache.org/
+  Artwork  https://www.apache.org/logos/originals/solr.svg
+sphinx.png | Sphinx | https://www.google.com/s2/favicons?domain=sphinxsearch.com&sz=128
+typesense.png — Typesense
+  Homepage https://typesense.org/
+  Artwork  https://typesense.org/favicon.png
+vespa.png — Vespa
+  Homepage https://vespa.ai/
+  Artwork  https://vespa.ai/vespa-content/uploads/2025/09/vespa-logo-green-rgb.svg
+zincsearch.png | ZincSearch | https://github.com/zincsearch.png?size=128
+amazon-timestream-for-influxdb.png | Amazon Timestream for InfluxDB | https://github.com/gilbarbara/logos/blob/main/logos/aws-timestream.svg
+apache-iotdb.png | Apache IoTDB | https://www.google.com/s2/favicons?domain=iotdb.apache.org&sz=128
+aveva-pi-system.png | AVEVA PI System | https://www.google.com/s2/favicons?domain=docs.aveva.com&sz=128
+cnosdb.png | CnosDB | https://www.google.com/s2/favicons?domain=docs.cnosdb.com&sz=128
+dolphindb.png | DolphinDB | https://www.google.com/s2/favicons?domain=docs.dolphindb.com&sz=128
+influxdb.png | InfluxDB | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/influxdb.svg
+kaiwudb.png | KaiwuDB | https://www.google.com/s2/favicons?domain=www.kaiwudb.com&sz=128
+kinghistorian.png | KingHistorian | https://www.google.com/s2/favicons?domain=www.kingview.com&sz=128
+opengemini.png | openGemini | https://www.google.com/s2/favicons?domain=opengemini.org&sz=128
+prometheus.png | Prometheus | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/prometheus.svg
+pspace.png | pSpace | https://www.google.com/s2/favicons?domain=www.sunwayland.com.cn&sz=128
+questdb.png | QuestDB | https://www.google.com/s2/favicons?domain=questdb.com&sz=128
+tdengine.png | TDengine | https://www.google.com/s2/favicons?domain=docs.tdengine.com&sz=128
+timescaledb.png | TimescaleDB | https://www.google.com/s2/favicons?domain=docs.timescale.com&sz=128
+victoriametrics.png | VictoriaMetrics | https://www.google.com/s2/favicons?domain=docs.victoriametrics.com&sz=128
+ymatrix.png | YMatrix | https://www.google.com/s2/favicons?domain=ymatrix.cn&sz=128
+chroma.png — Chroma
+  Homepage https://www.trychroma.com/
+  Artwork  https://www.trychroma.com/img/favicon.ico
+cloudflare-vectorize.png | Cloudflare Vectorize | https://www.google.com/s2/favicons?domain=developers.cloudflare.com&sz=128
+deep-lake.png | Deep Lake | https://i.postimg.cc/rsjcWc3S/deeplake-logo.png (linked from https://github.com/activeloopai/deeplake)
+elasticsearch.png — Elasticsearch product mark from Elastic UI
+  Artwork https://raw.githubusercontent.com/elastic/eui/main/packages/eui/src/components/icon/svgs/logo_elasticsearch.svg
+infinity.png | Infinity | https://github.com/infiniflow.png?size=128
+lancedb.png — LanceDB
+  Homepage https://lancedb.com/
+  Artwork  https://cdn.prod.website-files.com/69a866b324926425eccc4cf5/69c7084d292e7ccbe0914e87_favicon%20-%20256x256.png
+milvus.png — Milvus
+  Homepage https://milvus.io/
+  Artwork  https://milvus.io/favicon.ico
+pgvector.png | pgvector | PostgreSQL elephant mark, used here for the PostgreSQL extension pgvector | https://www.postgresql.org/about/press/presskit17/
+pinecone.png — Pinecone
+  Homepage https://www.pinecone.io/
+  Artwork  https://www.pinecone.io/favicon.ico?favicon.3h22rnse5hgll.ico
+sqlite-vec.png | sqlite-vec | https://alexgarcia.xyz/sqlite-vec/logo.light.svg
+vearch.png | Vearch | https://www.google.com/s2/favicons?domain=vearch.github.io&sz=128
+vectorchord.png | VectorChord | https://github.com/tensorchord.png?size=128
+weaviate.png — Weaviate
+  Homepage https://weaviate.io/
+  Artwork  https://weaviate.io/img/favicon.ico
+zilliz-cloud.png | Zilliz Cloud | https://www.google.com/s2/favicons?domain=docs.zilliz.com&sz=128
+redis.png | redis | connectors/products/nosql/redis/src/main/resources/META-INF/rivomesh/redis/logo.png
+opensearch.png | opensearch | connectors/products/search/opensearch/src/main/resources/META-INF/rivomesh/opensearch.png

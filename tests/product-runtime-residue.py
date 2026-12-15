@@ -39,10 +39,6 @@ EXTRA_ALIASES = {
 
 def aliases(directory):
     names = {directory.name}
-    catalog = directory / 'catalog-v1.json'
-    if catalog.is_file():
-        data = json.loads(catalog.read_text()).get('entry', {})
-        names.update(data.get(key, '') for key in ('id', 'name'))
     for details in directory.glob('**/src/main/resources/META-INF/rivomesh/product-details/*.json'):
         names.add(details.stem)
         names.add(json.loads(details.read_text()).get('name', ''))

@@ -1,1 +1,0 @@
-assessments/sse.png | SSE | Lucide radio-tower pictogram, not a brand mark | https://lucide.dev/icons/radio-tower

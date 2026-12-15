@@ -1,1 +1,0 @@
-assessments/splunk.png | Splunk | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/splunk.svg

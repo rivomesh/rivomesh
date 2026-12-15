@@ -572,6 +572,11 @@ pre {
 .history .check-observation { flex-basis: 100%; min-width: 0; }
 .history small { color: var(--muted); }
 .adapter-grid { padding: 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.adapter-group,.adapter-more { grid-column: 1 / -1; justify-self: start; }
+.adapter-group { margin: 8px 0 0; font-size: 1rem; }
+.adapter-group small { display: block; margin-top: 4px; font-weight: normal; }
+.connection-mark.adapter-dark-logo { background: #20324b; }
+.adapter-candidate { display: inline-block; margin-top: 10px; font-size: .8rem; color: var(--muted); }
 .adapter-grid article { padding: 14px; border: 1px solid var(--border); border-radius: var(--panel-radius); overflow-wrap: anywhere; }
 .adapter-grid strong { display: block; margin: 0 0 3px; }
 .list-toolbar, .adapter-tools { --filter-control-height: 40px; }

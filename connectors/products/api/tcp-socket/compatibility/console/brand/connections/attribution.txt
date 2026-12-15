@@ -1,1 +1,0 @@
-assessments/tcp-socket.png | TCP Socket | Lucide cable pictogram, not a brand mark | https://lucide.dev/icons/cable

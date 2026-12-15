@@ -1,1 +1,0 @@
-assessments/duckdb.png | DuckDB | https://github.com/gilbarbara/logos/blob/main/logos/duckdb-icon.svg

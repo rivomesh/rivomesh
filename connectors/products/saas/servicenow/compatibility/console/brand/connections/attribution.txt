@@ -1,1 +1,0 @@
-assessments/servicenow.png | ServiceNow | https://www.google.com/s2/favicons?domain=developer.servicenow.com&sz=128

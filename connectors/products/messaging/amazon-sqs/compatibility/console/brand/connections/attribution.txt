@@ -1,1 +1,0 @@
-assessments/amazon-sqs.png | Amazon SQS | https://github.com/gilbarbara/logos/blob/main/logos/aws-sqs.svg

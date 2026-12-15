@@ -1,1 +1,0 @@
-assessments/questdb.png | QuestDB | https://www.google.com/s2/favicons?domain=questdb.com&sz=128

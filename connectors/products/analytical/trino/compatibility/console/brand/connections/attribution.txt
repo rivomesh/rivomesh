@@ -1,1 +1,0 @@
-assessments/trino.png | Trino | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/trino.svg

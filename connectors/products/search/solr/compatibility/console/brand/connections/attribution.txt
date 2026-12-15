@@ -1,3 +1,0 @@
-solr.png — Apache Solr
-  Homepage https://solr.apache.org/
-  Artwork  https://www.apache.org/logos/originals/solr.svg

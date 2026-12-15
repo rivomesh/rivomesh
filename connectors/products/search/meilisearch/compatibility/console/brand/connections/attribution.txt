@@ -1,3 +1,0 @@
-meilisearch.png — Meilisearch
-  Homepage https://www.meilisearch.com/
-  Artwork  https://www.meilisearch.com/favicon.ico

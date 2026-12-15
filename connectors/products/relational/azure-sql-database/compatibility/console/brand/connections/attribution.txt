@@ -1,1 +1,0 @@
-assessments/azure-sql-database.png | Azure SQL Database, Azure Service Bus, Azure Event Hubs, Azure Cosmos DB, Azure AI Search, Azure Blob Storage, Azure Data Lake Storage, Azure Monitor Logs | https://github.com/gilbarbara/logos/blob/main/logos/microsoft-azure.svg

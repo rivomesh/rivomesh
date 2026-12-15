@@ -1,3 +1,0 @@
-typesense.png — Typesense
-  Homepage https://typesense.org/
-  Artwork  https://typesense.org/favicon.png

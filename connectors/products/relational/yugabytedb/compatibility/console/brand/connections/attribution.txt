@@ -1,1 +1,0 @@
-assessments/yugabytedb.png | YugabyteDB | https://github.com/gilbarbara/logos/blob/main/logos/yugabyte-icon.svg

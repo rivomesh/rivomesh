@@ -1,1 +1,0 @@
-assessments/sap-ase.png | SAP ASE, SAP BW | https://www.google.com/s2/favicons?domain=help.sap.com&sz=128

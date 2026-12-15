@@ -1,1 +1,0 @@
-assessments/tigergraph.png | TigerGraph | https://www.google.com/s2/favicons?domain=docs.tigergraph.com&sz=128

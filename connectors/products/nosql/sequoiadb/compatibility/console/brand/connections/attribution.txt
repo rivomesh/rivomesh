@@ -1,1 +1,0 @@
-assessments/sequoiadb.png | SequoiaDB | https://www.google.com/s2/favicons?domain=doc.sequoiadb.com&sz=128

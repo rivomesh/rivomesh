@@ -1,1 +1,0 @@
-assessments/dgraph.png | Dgraph | https://www.google.com/s2/favicons?domain=docs.dgraph.io&sz=128

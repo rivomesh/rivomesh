@@ -1,1 +1,0 @@
-assessments/infinity.png | Infinity | https://github.com/infiniflow.png?size=128

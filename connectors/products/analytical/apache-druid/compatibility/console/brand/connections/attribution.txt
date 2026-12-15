@@ -1,1 +1,0 @@
-assessments/apache-druid.png | Apache Druid | https://cdn.jsdelivr.net/npm/simple-icons@v16/icons/apachedruid.svg
