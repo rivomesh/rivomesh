@@ -1,6 +1,9 @@
 """Verify artifact discovery and developer refresh argument handling without Docker."""
 
+import io
+import json
 import os
+from urllib.error import HTTPError
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "build"))
 
 from runtime_artifact import packaged_artifact
-from verify import checkpoint_comparison, checkpoint_wait_seconds
+from verify import checkpoint_comparison, checkpoint_wait_seconds, verify
 
 
 class RuntimeArtifactTest(unittest.TestCase):
@@ -37,6 +40,122 @@ class RuntimeArtifactTest(unittest.TestCase):
             </project>"""
         )
         self.jar = self.build / "target/rivomesh-app-2.3.4-SNAPSHOT.jar"
+
+    def test_platform_smoke_cannot_publish_or_compare_business_checkpoints(self):
+        token = self.repo / 'token'
+        token.write_text('RIVOMESH_TOKEN=test-token')
+        report = self.repo / 'report.json'
+        snapshot = self.repo / 'snapshot.json'
+        responses = {'/readyz': {'status': 'UP'}, '/': 'RivoMesh',
+                     '/api/session': {'platformOnly': True, 'csrfToken': 'test'},
+                     '/api/nodes': {'nodes': []}, '/api/capabilities': [],
+                     '/api/platform/tenants': {'revision': 'revision', 'tenants': {'default': {}}}}
+
+        def serve(request, timeout):
+            self.assertEqual('127.0.0.1:8080', request.host)
+            if request.get_method() == 'POST':
+                self.assertEqual('http://console.example', request.get_header('Origin'))
+                self.assertEqual('/console/api/session', request.selector)
+            path = request.selector.removeprefix('/console')
+            if path not in responses:
+                raise HTTPError(request.full_url, 403, 'FORBIDDEN', {}, None)
+            return io.BytesIO(json.dumps(responses[path]).encode())
+
+        with patch.dict(os.environ, {'RIVOMESH_DEV_BROWSER_ORIGIN': 'http://console.example/console'}, clear=True), \
+                patch('verify.urllib.request.build_opener') as client, patch('verify.subprocess.check_output', return_value='artifact'):
+            client.return_value.open.side_effect = serve
+            verify(token_file=token, output=report)
+            smoke = json.loads(report.read_text())
+            self.assertTrue(smoke['platformOnly'])
+            self.assertNotIn('connectionCount', smoke)
+            self.assertNotIn('capabilities', smoke)
+            report.unlink()
+            for operation in ('capture', 'baseline'):
+                with self.assertRaisesRegex(RuntimeError, 'Refresh blocked'):
+                    verify(token_file=token, output=report, **{operation: snapshot})
+                self.assertFalse(snapshot.exists())
+                self.assertFalse(report.exists())
+            responses['/api/tasks'] = {'tasks': []}
+            with self.assertRaisesRegex(RuntimeError, 'unexpectedly accessed'):
+                verify(token_file=token, output=report)
+            self.assertFalse(report.exists())
+
+    def test_default_tenant_reader_checks_every_baseline_task_without_platform_cookies(self):
+        platform = self.repo / 'platform.env'
+        platform.write_text('RIVOMESH_TOKEN=platform-token')
+        token = self.repo / 'reader.token'
+        token.write_text('reader-token\n')
+        report = self.repo / 'report.json'
+        snapshot = self.repo / 'snapshot.json'
+        task = {'id': 'sync', 'desired': 'RUNNING', 'revision': 'r1', 'workerState': 'RUNNING',
+                'statusAvailable': True, 'status': {'run_state': 'RUNNING',
+                'subscriptions': [{'id': 'target', 'acknowledged': 17}]},
+                'connectionBindings': {'source': {'id': 'source', 'revision': 'v1'}}}
+        page = {'revision': 'auth', 'tenantId': 'default', 'tasks': [task]}
+
+        expected_token = 'reader-token'
+        permissions = ['TASK_READ']
+
+        def serve(request, timeout):
+            path = request.selector
+            if path in ('/api/session/tenants/default', '/api/tenants/default/tasks'):
+                self.assertEqual('Bearer ' + expected_token, request.get_header('Authorization'))
+                self.assertFalse(request.has_header('Cookie'))
+                if path == '/api/session/tenants/default':
+                    body = {'revision': 'auth', 'tenant': {'id': 'default', 'roles': ['TENANT_VIEWER'], 'permissions': permissions}}
+                else:
+                    self.assertEqual('/api/tenants/default/tasks', path)
+                    self.assertEqual('default', request.get_header('X-rivomesh-tenant'))
+                    self.assertEqual('auth', request.get_header('X-authorization-revision'))
+                    body = page
+            elif path == '/api/nodes':
+                body = {'nodes': []}
+            elif path == '/api/capabilities':
+                body = []
+            elif path == '/api/platform/tenants':
+                body = {'revision': 'platform', 'tenants': {'default': {}}}
+            elif path == '/api/session':
+                body = {'platformOnly': True, 'csrfToken': 'test'}
+            elif path in ('/', '/readyz'):
+                body = 'RivoMesh' if path == '/' else {'status': 'UP'}
+            else:
+                self.assertNotIn('/api/tenants/', path)
+                raise HTTPError(request.full_url, 403, 'FORBIDDEN', {}, None)
+            return io.BytesIO(json.dumps(body).encode())
+
+        with patch.dict(os.environ, {'RIVOMESH_DEV_TENANT_TOKEN_FILE': str(token)}, clear=True), \
+                patch('verify.urllib.request.build_opener') as client, patch('verify.subprocess.check_output', return_value='artifact'):
+            client.return_value.open.side_effect = serve
+            verify(capture=snapshot, token_file=platform, output=report)
+            self.assertEqual(task['connectionBindings'], json.loads(snapshot.read_text())['sync']['bindings'])
+            task['status']['subscriptions'][0]['acknowledged'] += 1
+            verify(baseline=snapshot, token_file=platform, output=report)
+            self.assertEqual(1, json.loads(report.read_text())['comparedBoundTaskCount'])
+            self.assertNotIn('reader-token', report.read_text() + snapshot.read_text())
+            report.unlink()
+            token.write_text('invalid token')
+            with self.assertRaisesRegex(ValueError, 'Invalid tenant token'):
+                verify(capture=snapshot, token_file=platform, output=report)
+            del os.environ['RIVOMESH_DEV_TENANT_TOKEN_FILE']
+            expected_token = 'platform-token'
+            permissions.clear()
+            with self.assertRaisesRegex(RuntimeError, 'TASK_READ'):
+                verify(capture=snapshot, token_file=platform, output=report)
+            permissions.append('TASK_READ')
+            verify(capture=snapshot, token_file=platform, output=report)
+            verify(baseline=snapshot, token_file=platform, output=report)
+            self.assertNotIn('platform-token', report.read_text() + snapshot.read_text())
+            report.unlink()
+            task['connectionBindings']['source']['revision'] = 'v2'
+            with patch('verify.time.monotonic', side_effect=[0, 31]), self.assertRaisesRegex(RuntimeError, 'unavailable'):
+                verify(baseline=snapshot, token_file=platform, output=report)
+            page['tasks'] = []
+            with self.assertRaisesRegex(RuntimeError, 'Baseline tasks missing'):
+                verify(baseline=snapshot, token_file=platform, output=report)
+            page['revision'] = 'revoked'
+            with self.assertRaisesRegex(RuntimeError, 'authorization changed'):
+                verify(baseline=snapshot, token_file=platform, output=report)
+            self.assertFalse(report.exists())
 
     def test_resolves_moved_module_and_profile_filename(self):
         self.assertEqual(packaged_artifact(root=self.repo), self.jar)

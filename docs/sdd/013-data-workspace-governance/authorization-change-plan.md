@@ -62,7 +62,7 @@ P1 各项可以并行准备，先分离只读接口、UI 与审批服务的改�
 | AC-AUTH-17 | 审计按申请编号筛选，并模拟状态保存后审计暂不可写 | 提交、批准、拒绝、撤回、执行和事务结果都有可读事件，故障恢复后补发且去重，原始 SQL 仍按明细资格显示。 |
 | AC-AUTH-18 | 两个执行节点、一个仅有特定 CSV 连接只读权限的账号 | 选中连接后路由到持有文件的节点。只有局部挂载时另一个本地目录不视为同一数据集。共用持久挂载可在受权节点上读取，缺失路径或执行节点不可用时显示具体状态。 |
 
-优先复用 [控制台测试](../../../tests/ui/console.test.mjs)、[任务角色测试](../../../runtime/src/test/java/io/github/rivomesh/platform/TaskRoleGrantsTest.java)、[工作区测试](../../../runtime/src/test/java/io/github/rivomesh/platform/WorkspaceReaderRolesTest.java)、[审计测试](../../../runtime/src/test/java/io/github/rivomesh/platform/PlatformAuditTest.java)、[浏览器受控写入](../../../tests/ui/browser-workspace-writes.mjs)、[PostgreSQL 实库审批写入](../../../tests/workspace-write-postgres-native.py)、[openGauss 目录实库](../../../tests/connection-catalog-opengauss-native.py) 和 [Ratis 授权迁移](../../../tests/ratis-authorization-migration-native.py)。真实 MaxKey 和商业数据库用指定测试环境验收，其结果与模拟器结果分别记录。
+优先复用 [控制台测试](../../../tests/ui/console.test.mjs)、[任务角色测试](../../../runtime/src/test/java/io/github/rivomesh/platform/TaskRoleGrantsTest.java)、[工作区测试](../../../runtime/src/test/java/io/github/rivomesh/platform/WorkspaceReaderRolesTest.java)、[审计测试](../../../runtime/src/test/java/io/github/rivomesh/platform/PlatformAuditTest.java)、[浏览器受控写入](../../../tests/ui/browser-workspace-writes.mjs)、[PostgreSQL 实库审批写入](../../../tests/workspace-write-postgres-native.py)、[openGauss 目录实库](../../../tests/connection-catalog-opengauss-native.py) 和 [Ratis 统一角色重启与冷恢复](../../../tests/ratis-authorization-migration-native.py)。真实 MaxKey 和商业数据库用指定测试环境验收，其结果与模拟器结果分别记录。
 
 ## 4. 发布、观测与回退
 

@@ -27,7 +27,10 @@ public final class GaussWorkerDiagnostics implements WorkerDiagnosticProvider {
             copyText(proof,safe,"stream","DDL|ROWS");
             for (String key : List.of("cut","packets","commits","empty","lastCsn"))
                 copyText(proof,safe,key,"[0-9]{1,20}");
-            if (safe.size()==6) context.set("gaussProofTimeout",safe);
+            if (safe.size()==6) {
+                for (String key : List.of("elapsedSeconds","readerAdvances")) copyText(proof,safe,key,"[0-9]{1,10}");
+                context.set("gaussProofTimeout",safe);
+            }
         }
         var dnAccess = input.path("gaussDnReplicationAccess");
         if (GaussDbCnSlots.DN_REPLICATION_AUTH_REQUIRED.equals(code) && dnAccess.isObject()) {

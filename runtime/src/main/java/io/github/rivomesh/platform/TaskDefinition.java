@@ -16,7 +16,13 @@ public final class TaskDefinition {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     static String yamlTaskId(String yaml) throws java.io.IOException {
-        return documentTaskId(STRICT_YAML.readTree(yaml));
+        return validatedDocument(yaml).path("pipelineId").asText();
+    }
+
+    static JsonNode validatedDocument(String yaml) throws java.io.IOException {
+        var document = STRICT_YAML.readTree(yaml);
+        documentTaskId(document);
+        return document;
     }
 
     private static String documentTaskId(JsonNode document) {
@@ -114,11 +120,14 @@ public final class TaskDefinition {
     }
     String databases(){return String.join(", ",pipeline.databases);}
     /** Explicit allowlist for consumer setup; never return connection URLs or credentials. */
+    static String consistency(PipelineConfig.Target destination) {
+        return destination.product==TargetProduct.PROVIDED_FILE?"ATOMIC_FILE_PUBLICATION":destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL";
+    }
     List<Map<String,Object>> destinations(){return destinations(null);}
     List<Map<String,Object>> destinations(String generation){
         List<Map<String,Object>> result=new ArrayList<>();
         for(PipelineConfig.Target destination:pipeline.targets){
-            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.productId());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",destination.product==TargetProduct.PROVIDED_FILE?"ATOMIC_FILE_PUBLICATION":destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL");
+            Map<String,Object> row=new LinkedHashMap<>();row.put("id",destination.id);row.put("product",destination.productId());row.put("mappings",new TreeMap<>(destination.mappings));row.put("consistency",consistency(destination));
             if(!destination.tableRoutes.isEmpty()){
                 row.put("tableRoutes",List.copyOf(destination.tableRoutes));
                 row.put("explicitTablesOnly",destination.explicitTablesOnly);

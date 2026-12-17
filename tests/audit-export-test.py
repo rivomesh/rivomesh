@@ -75,6 +75,13 @@ class ExportTest(unittest.TestCase):
         records.append({"type": "COMPLETE", "events": through - after, "through": through, "hash": tail})
         path.write_text("".join(json.dumps(item) + "\n" for item in records), encoding="utf-8")
 
+    def test_scoped_projection_is_not_a_chain_or_a_valid_empty_export(self):
+        self.pages = [{"events": [], "next": None, "retentionAdvanced": False}]
+        with self.assertRaisesRegex(ValueError, "Scoped audit"):
+            self.run_export()
+        self.assertFalse(self.output.exists())
+        self.assertEqual(1, len(self.requests))
+
     def test_streams_fixed_window_and_publishes_private_completed_file(self):
         self.assertEqual(3, self.run_export())
         records = [json.loads(line) for line in self.output.read_text().splitlines()]

@@ -1,12 +1,16 @@
 'use strict';
 window.RivomeshRecovery=(()=>{
- const bridge=window.RivomeshConfiguration,{api,can,t,notify,refresh,requestId}=bridge;
+ const bridge=window.RivomeshConfiguration,{t,notify,requestId}=bridge;
+ const tenant=()=>Boolean(bridge.tenantAdministrator?.());
+ const can=permission=>tenant()?permission==='TASK_CONFIG':bridge.can(permission);
+ const api=(path,options)=>bridge.resourceApi(path,options);
+ const refresh=()=>tenant()?bridge.refreshTenantTasks():bridge.refresh();
  let dialog=null,ticket=0;
  let lastLedgerTarget=null;
  const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
  const label=(tag,key)=>{const e=text(tag,t(key));e.dataset.recoveryLabel=key;return e;};
  const active=()=>Boolean(bridge.session()?.recoverySkip&&can('TASK_CONFIG'));
- const currentTask=task=>bridge.task(task.id)||task;
+ const currentTask=task=>(tenant()?bridge.tenantTask(task.id):bridge.task(task.id))||task;
  const paused=task=>task.desired==='PAUSED'&&task.status?.run_state==='PAUSED'&&task.statusAvailable!==false;
  const base=task=>'/tasks/'+encodeURIComponent(task.id);
  function close(){
@@ -262,6 +266,7 @@ window.RivomeshRecovery=(()=>{
   view.body.append(reasonLabel,confirm,button,message);
  }
  function renderCorrection(root,task,id,hash,summary,observation,onOpen){
+  if(tenant())return;
   if(!active()||!paused(task)||observation?.verdict!=='CHECKPOINT_NOT_ADVANCED'
       ||observation.targetFenceRequired||summary.failurePhase!=='TARGET_APPLY')return;
   const sub=task.status?.subscriptions?.find(item=>item.id===observation.subscriptionId);

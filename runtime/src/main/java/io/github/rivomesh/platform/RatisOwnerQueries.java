@@ -703,7 +703,8 @@ final class RatisOwnerQueries implements AutoCloseable {
         if (previous != null && previous.expiresAt() > System.currentTimeMillis()) {
             throw new TaskService.Conflict(capacity);
         }
-        String content = Model.JSON.writeValueAsString(new RatisTaskCommands.Payload(request, RatisTaskCommands.Principal.from(principal)));
+        var binding = taskReview(request) ? nodes.execution(request.taskId,node,request.revision,null) : null;
+        String content = Model.JSON.writeValueAsString(new RatisTaskCommands.Payload(request, RatisTaskCommands.Principal.from(principal),binding));
         String signature = commands.payloadSignature(content);
         String sealed = commands.stagePayload(key, signature, content);
         long timeout = probe ? CONNECTION_PROBE_TIMEOUT_MILLIS
@@ -811,6 +812,11 @@ final class RatisOwnerQueries implements AutoCloseable {
         }
     }
 
+    private static boolean taskReview(TaskRequest request) {
+        return !isNodeReview(request) && request.kind != TaskRequest.Kind.NODE_METRICS
+                && request.kind != TaskRequest.Kind.NODE_RECOVERY_BUNDLE && !request.nodeDiagnostics();
+    }
+
     private void review(RatisControlStore.Item entry, ControlStore.Lease current) throws IOException {
         var query = slot(entry.value());
         if (query == null || !query.pending(System.currentTimeMillis()) || !directory.equals(query.directory())) return;
@@ -828,6 +834,7 @@ final class RatisOwnerQueries implements AutoCloseable {
                     || !connection && !supported(request) || !query.task().equals(request.taskId)) {
                 throw new TaskService.Conflict("CONTROL_PAYLOAD_INVALID");
             }
+            if (taskReview(request)) commands.checkExecution(payload,current.nodeId);
             var principal = payload.actor().resolve(tasks);
             boolean metrics = request.kind == TaskRequest.Kind.TASK_METRICS;
             Map<String, Object> value;

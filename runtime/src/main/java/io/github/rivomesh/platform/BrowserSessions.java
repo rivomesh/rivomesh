@@ -119,9 +119,14 @@ final class BrowserSessions implements AutoCloseable {
         return create(principal,credentialExpiresAt,null);
     }
     Issued create(AccessControl.Principal principal,long credentialExpiresAt,OidcSession oidcSession) {
+        return create(principal,credentialExpiresAt,oidcSession,
+                oidcSession == null ? TenantDirectory.Login.TOKEN : TenantDirectory.Login.OIDC);
+    }
+    Issued create(AccessControl.Principal principal,long credentialExpiresAt,OidcSession oidcSession,
+                  TenantDirectory.Login login) {
         long now=clock.millis();
         if(credentialExpiresAt<=now)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
-        String id=credential(principal);
+        String id=credential(principal,login);
         BrowserSessionPolicy.Settings settings = policy.current();
         Session session = new Session(principal, secret(), now, settings.absoluteSeconds() * 1000L,
                 settings.idleSeconds() * 1000L, credentialExpiresAt, oidcSession);
@@ -138,7 +143,7 @@ final class BrowserSessions implements AutoCloseable {
             provider = new OidcSession(provider.hash(), Math.min(old.expiresAt, now + 30_000), provider.sealedMaxKeyTicket());
         }
         revoke(oldId);
-        String id = credential(principal);
+        String id = credential(principal,loginMethod(oldId));
         var settings = policy.current();
         var session = new Session(principal, old.csrf, now, old.expiresAt - now,
                 Math.min(old.idleMillis, settings.idleSeconds() * 1000L), old.expiresAt, provider);
@@ -164,7 +169,7 @@ final class BrowserSessions implements AutoCloseable {
         long now = clock.millis();
         if (previous.expiresAt <= now || now - previous.lastSeen >= previous.idleMillis)
             throw new TaskService.Conflict("SESSION_REFRESH_REQUIRED");
-        String replacementId = credential(actor);
+        String replacementId = credential(actor,loginMethod(id));
         var replacement = new Session(actor, secret(), previous.lastSeen, previous.expiresAt - previous.lastSeen,
                 previous.idleMillis, previous.credentialExpiresAt, previous.oidcSession);
         boolean rememberBrowser = policy.current().rememberBrowser();
@@ -173,16 +178,39 @@ final class BrowserSessions implements AutoCloseable {
         return new Issued(replacementId, replacement, rememberBrowser);
     }
 
-    private String credential(AccessControl.Principal actor) {
+    private String credential(AccessControl.Principal actor, TenantDirectory.Login login) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         System.arraycopy(VERSION, 0, bytes, 0, VERSION.length);
+        // The session store authenticates the digest of the entire ID, including this marker.
+        if (login != null) bytes[VERSION.length-1] = switch (login) {
+            case TOKEN -> 'T';
+            case PASSWORD -> 'P';
+            case OIDC -> 'O';
+        };
         System.arraycopy(stamp(bytes, actor), 0, bytes, STAMP_START, bytes.length - STAMP_START);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private static boolean versioned(byte[] bytes) {
-        return Arrays.equals(bytes, 0, VERSION.length, VERSION, 0, VERSION.length);
+        return Arrays.equals(bytes,0,VERSION.length-1,VERSION,0,VERSION.length-1)
+                && (bytes[VERSION.length-1] == '1' || method(bytes) != null);
+    }
+
+    // Only call after the store matched the exact session digest. Old cookies have no login proof.
+    static TenantDirectory.Login loginMethod(String id) {
+        if (!valid(id)) return null;
+        var bytes = Base64.getUrlDecoder().decode(id);
+        return versioned(bytes) ? method(bytes) : null;
+    }
+
+    private static TenantDirectory.Login method(byte[] bytes) {
+        return switch (bytes[VERSION.length-1]) {
+            case 'T' -> TenantDirectory.Login.TOKEN;
+            case 'P' -> TenantDirectory.Login.PASSWORD;
+            case 'O' -> TenantDirectory.Login.OIDC;
+            default -> null;
+        };
     }
 
     private static byte[] stamp(byte[] bytes, AccessControl.Principal actor) {

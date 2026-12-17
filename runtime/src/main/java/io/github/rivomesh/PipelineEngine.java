@@ -154,7 +154,8 @@ public final class PipelineEngine implements AutoCloseable {
                 }
                 List<SourcePosition> dependencies=journal.dependencies();
                 phase=Phase.SOURCE_CONNECT;
-                source.validateFailover(captured,dependencies);
+                if (streaming && slot != null && captured != null) slot.validateWorkerResume(captured,dependencies);
+                else source.validateFailover(captured,dependencies);
                 long[] checked={System.nanoTime()};
                 topology=streaming?()->{
                     if(System.nanoTime()-checked[0]<TimeUnit.MILLISECONDS.toNanos(config.source.healthCheckMillis))return;
@@ -618,6 +619,14 @@ public final class PipelineEngine implements AutoCloseable {
         return result;
     }
     public static Map<String,Object> check(PipelineConfig config)throws Exception{
+        return check(config,false,false);
+    }
+
+    public static Map<String,Object> checkInitialized(PipelineConfig config, boolean live)throws Exception{
+        return check(config,true,live);
+    }
+
+    private static Map<String,Object> check(PipelineConfig config, boolean initialized, boolean live)throws Exception{
         Map<String,Object> result=new LinkedHashMap<>();
         var permissions = new FlowPermissionReview();
         List<TableSchema> tables;
@@ -626,11 +635,28 @@ public final class PipelineEngine implements AutoCloseable {
             if (externalJournal != null && externalJournal.providerProduct != null)
                 result.put("journal", JdbcJournal.inspectExternal(externalJournal, source));
             if (config.configuredSourceHistoricalStart()) HistoricalStarts.require(source.type());
+            // Use the same identity-bound receipts as capture. Draft checks never open a journal.
+            if (initialized && source instanceof SlotCaptureSource slot) {
+                try (var journal = new JdbcJournal(config.existingJournalSettings())) {
+                    journal.verifyIdentity(config.fingerprint(),config.subscribers());
+                    var approved = SourceCaptureRecovery.approvedRecovery(config,journal);
+                    if (approved != null) slot.loadApprovedRecovery(journal.captured() == null,approved);
+                }
+            }
             tables = discoverForReview(source, permissions, false);
             source.checkReadAccess();
             if (PipelineFileSnapshots.selected(config) || PipelineNativeSnapshots.selected(config))
                 PipelineSources.checkSnapshotReads(source, tables);
-            if (source instanceof SlotCaptureSource slot) result.putAll(slot.preflightEvidence());
+            if (source instanceof SlotCaptureSource slot) {
+                if (initialized) {
+                    // Discovery can be slow. Read the durable boundary again just before inspecting slots.
+                    try (var journal = new JdbcJournal(config.existingJournalSettings())) {
+                        journal.verifyIdentity(config.fingerprint(),config.subscribers());
+                        var captured = journal.captured();
+                        result.putAll(captured == null ? slot.preflightEvidence() : slot.inspectCheckpoint(captured,live));
+                    }
+                } else result.putAll(slot.preflightEvidence());
+            }
             if (config.configuredHistoricalPreview()) result.putAll(HistoricalStarts.require(source.type())
                     .preview(source, config.configuredSourceHistoricalStart(), tables));
             result.put("sourceTables",tables.size());

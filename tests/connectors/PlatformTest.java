@@ -23,6 +23,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlatformTest {
     @TempDir Path directory;
+    @Test void automaticDdlScansLeaveControlsAndValidationAvailable() throws Exception {
+        var started = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        try (var service = new TaskService(config(),new Backend(),new Workers())) {
+            var automatic = service.executorFor(false,true);
+            try {
+                for (int i=0;i<2;i++) automatic.execute(() -> {
+                    started.countDown();
+                    try { release.await(); }
+                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                });
+                assertTrue(started.await(5,TimeUnit.SECONDS));
+                assertThrows(RejectedExecutionException.class,()->automatic.execute(()->fail("unexpected scan")));
+                assertTrue(service.executorFor(true,false).submit(()->true).get(5,TimeUnit.SECONDS));
+                assertTrue(service.executorFor(false,false).submit(()->true).get(5,TimeUnit.SECONDS));
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
     static final String TOKEN="platform-test-token-at-least-24-characters";
     static PlatformConfig.User user(String id,PlatformConfig.Role role,String token){PlatformConfig.User user=new PlatformConfig.User();user.id=id;user.role=role;user.token=token;return user;}
     PlatformConfig config() { return config(directory); }

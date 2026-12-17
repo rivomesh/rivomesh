@@ -128,12 +128,20 @@ final class OwnerRuntime implements AutoCloseable {
                 ||!actor.node(plan.evidence().original().node()))throw new SecurityException("FORBIDDEN");
     }
     private void verifyDefinitions()throws Exception{
+        if (!config.cluster.tenantNodes.isEmpty()) local.stopInactiveTenants(local.sharedAccess().accounts());
         Map<String,String> documents=local.ownerDocuments();
         Map<String,TaskService.UnavailableConnector> blocked = local.ownerUnavailableConnectors();
         Map<String,String> starts=local.ownerRecipientStarts();
+        Set<String> running = new HashSet<>();
+        for (var task : local.nodeObservations()) if ("RUNNING".equals(task.desired)) running.add(task.id);
         Set<String> retired=authority.service((c,accounts)->{
             ControlStore.Lease lease=leases.get();agents.require(c,lease,directory);ObjectMapper yaml=new ObjectMapper(new YAMLFactory());
             Set<String> prior=new HashSet<>();
+            var stopped = new HashSet<String>();
+            for (var owner : accounts.tenantOwners)
+                if (owner.resource().kind() == TenantOwnership.Kind.TASK
+                        && accounts.tenants.get(owner.tenant()).status() != TenantDirectory.Status.ACTIVE)
+                    stopped.add(owner.resource().id());
             for(Map.Entry<String,String> entry:documents.entrySet()){
                 GlobalTaskStore.Record record;try{record=authority.record(c,entry.getKey());}catch(NoSuchElementException missing){throw new TaskService.Conflict("OWNER_TASK_NOT_REGISTERED");}
                 String historical=authority.retiredConfiguration(c,record,lease.nodeId,directory);
@@ -147,7 +155,8 @@ final class OwnerRuntime implements AutoCloseable {
                         ||admitted!=null&&(!starts.containsKey(record.id)
                         ||request==null&&"WORKER_PROJECTED".equals(admitted.committed().phase())))
                     throw new TaskService.Conflict("HANDOFF_WORKER_LOCAL_ADMISSION_CHANGED");
-                durable.reserveExisting(c,record,expected);
+                if (stopped.contains(record.id) && !running.contains(record.id)) durable.retainExisting(c,record);
+                else durable.reserveExisting(c,record,expected,running.contains(record.id));
             }
             for (var entry : blocked.entrySet()) {
                 GlobalTaskStore.Record record;

@@ -1,7 +1,11 @@
 (() => {
 'use strict';
 const bridge = window.RivomeshConfiguration;
-const {api, t} = bridge;
+const {resourceApi:api, t} = bridge;
+function fileRoles(){
+ const choices=bridge.session()?.tenantChoices;
+ return choices ? choices.find(row=>row.id===$('tenant-select').value)?.fileRoles??[] : null;
+}
 const $ = id => document.getElementById(id);
 const root = '/managed-files';
 const maxFileBytes = 1024 * 1024;
@@ -103,12 +107,16 @@ async function getPage(append = false) {
  render();
 }
 function post(path, value) {
- return api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(value)});
+ const headers={'Content-Type':'application/json'};
+ if(path===root&&fileRoles())headers['X-Request-ID']=createRequest??=bridge.requestId();
+ return api(path, {method:'POST', headers, body:JSON.stringify(value)});
 }
 async function upload(file, path, options) {
  if (!file || !file.size) throw new Error(t('MANAGED_FILE_EMPTY'));
  if (file.size > maxFileBytes) throw new Error(t('MANAGED_FILE_TOO_LARGE'));
+ const ticket=generation;
  const bytes = new Uint8Array(await file.arrayBuffer());
+ if(ticket!==generation)throw new Error(t('SESSION_CHANGED'));
  let binary = '';
  for (let offset = 0; offset < bytes.length; offset += 16384) {
   binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
@@ -141,14 +149,16 @@ function card(file) {
    for (const item of await api(path + '/versions')) {
     const row = element('p');
     const expiry = item.expiresAt ? ' · ' + t('managedFileExpiredAt') + ' ' + new Date(item.expiresAt).toLocaleDateString() : '';
-    row.append('v' + item.version + ' · ' + item.size + ' B' + expiry + ' ',
-      action('managedFileDownload', () => download(file, item.version)));
+    row.append('v' + item.version + ' · ' + item.size + ' B' + expiry + ' ');
+    const roles=fileRoles();
+    if(!roles||roles.includes('FILE_DOWNLOADER'))row.append(action('managedFileDownload', () => download(file, item.version)));
     contents.append(row);
    }
   } catch (failure) { if (visible) message.textContent = failure.message; }
  };
  article.append(versions);
- if (file.kind === 'CA') {
+ const roles=fileRoles();
+ if (file.kind === 'CA' && !roles) {
   const references = element('details');
   const list = element('ul');
   references.append(element('summary', t('managedFileReferences')), list);
@@ -163,7 +173,7 @@ function card(file) {
   };
   article.append(references);
  }
- if (!file.archived) {
+ if (!file.archived && (!roles||roles.includes('FILE_MANAGER'))) {
   const form = element('form');
   const input = element('input');
   input.type = 'file';
@@ -195,15 +205,18 @@ function render() {
  $('managed-files-next').hidden = !next;
 }
 $('managed-files-nav').onclick = () => {
- if (bridge.session()?.managedFilesAvailable) bridge.openPage('managed-files');
+ if (bridge.session()?.managedFilesAvailable||fileRoles()?.length) bridge.openPage('managed-files');
 };
 $('managed-files-reload').onclick = event => run(event.currentTarget, () => getPage());
 $('managed-files-next').onclick = event => run(event.currentTarget, () => getPage(true));
+let createRequest;
+$('managed-file-upload').onchange = () => {createRequest=null;};
 $('managed-file-upload').onsubmit = event => {
  event.preventDefault();
  const form = event.currentTarget;
  run(form.querySelector('button'), async () => {
   await upload(form.elements.file.files[0], root, {kind:form.elements.kind.value});
+  createRequest=null;
   form.reset();
   await getPage();
   message.textContent = t('managedFileSaved');
@@ -214,7 +227,8 @@ const caFields = $('connection-ca-fields'), caFiles = $('connection-ca-file'), c
 const caMessage = $('connection-ca-message'), browseCa = $('connection-ca-select');
 const caUpload = $('connection-ca-upload'), form = $('connection-form');
 const caHome = caTools.parentNode, caNext = caTools.nextSibling;
-let brokerInput = null;
+let brokerInput = null, tenantEditor = null;
+const activeEditor=()=>tenantEditor||editor;
 let editorRequest = 0;
 function caVisible(open) {
  caFields.hidden = !open;
@@ -261,7 +275,7 @@ function connectionAddress(product, value) {
 function insert(id, version, name) {
  if (!id || !version) throw new Error(t('managedFileChooseCa'));
  if (brokerInput) {
-  if (brokerInput.disabled || !editor.open) return;
+  if (brokerInput.disabled || !activeEditor().open) return;
   brokerInput.value = 'rivomesh://files/' + id + '@' + version;
   brokerInput.dispatchEvent(new Event('input', {bubbles:true}));
   caMessage.textContent = name + ' · v' + version;
@@ -269,7 +283,7 @@ function insert(id, version, name) {
   brokerInput.focus();
   return;
  }
- const {endpoint:input, product} = form.elements;
+ const {endpoint:input, product} = (tenantEditor?.querySelector("form")||form).elements;
  const parameter = bridge.session()?.managedCaParameters?.[product.value];
  if (!parameter) throw new Error(t('CONNECTION_MANAGED_CA_UNSUPPORTED'));
  const endpoint = endpointWithoutCa(connectionAddress(product.value, input.value), parameter);
@@ -285,7 +299,7 @@ async function chooseVersions() {
  caVersions.replaceChildren();
  if (!id) return;
  const versions = await api(root + '/' + id + '/versions');
- if (ticket !== editorRequest || !editor.open || caFiles.value !== id) return;
+ if (ticket !== editorRequest || !activeEditor().open || caFiles.value !== id) return;
  for (const row of versions) caVersions.append(new Option('v' + row.version, row.version));
 }
 browseCa.onclick = async () => {
@@ -297,7 +311,7 @@ browseCa.onclick = async () => {
   let cursor = '';
   do {
    const data = await api(root + (cursor ? '?after=' + encodeURIComponent(cursor) : ''));
-   if (!editor.open || ticket !== editorRequest) return;
+   if (!activeEditor().open || ticket !== editorRequest) return;
    options.push(...data.files.filter(file => file.kind === 'CA' && !file.archived)
     .map(file => new Option(file.name, file.id)));
    cursor = data.next;
@@ -305,7 +319,7 @@ browseCa.onclick = async () => {
   caFiles.replaceChildren(...options);
   caVisible(true);
   await chooseVersions();
- } catch (failure) { if (editor.open) caMessage.textContent = failure.message; }
+ } catch (failure) { if (activeEditor().open) caMessage.textContent = failure.message; }
  finally { browseCa.disabled = false; }
 };
 caFiles.onchange = () => chooseVersions().catch(failure => { caMessage.textContent = failure.message; });
@@ -326,21 +340,39 @@ caUpload.onchange = async () => {
  if (!file) return;
  try {
   const saved = await upload(file, root, {kind:'CA'});
-  if (editor.open && ticket === editorRequest) insert(saved.id, saved.version, saved.name);
- } catch (failure) { if (editor.open && ticket === editorRequest) caMessage.textContent = failure.message; }
+  if (activeEditor().open && ticket === editorRequest) insert(saved.id, saved.version, saved.name);
+ } catch (failure) { if (activeEditor().open && ticket === editorRequest) caMessage.textContent = failure.message; }
 };
-editor.addEventListener('close', () => {
+function resetCa(){
  editorRequest++;
  caVisible(false);
  caFiles.replaceChildren();
  caVersions.replaceChildren();
  caMessage.textContent = '';
-});
+}
+editor.addEventListener('close',()=>{if(!tenantEditor)resetCa();});
 window.RivomeshManagedFiles = {
  render,
+ tenantCaTools(dialog,fields,product){
+  this.releaseTenantTools(dialog);
+  if(!fileRoles()?.includes('FILE_USER')||!connectionExample(product)||['SQLSERVER','ORACLE'].includes(product))return false;
+  tenantEditor=dialog;
+  this.showConnectionTools(product);
+  fields.elements.endpoint.parentElement.after(caTools);
+  $('connection-ca-new').hidden=true;
+  return true;
+ },
+ releaseTenantTools(dialog){
+  if(tenantEditor!==dialog)return;
+  tenantEditor=null;
+  resetCa();
+  caHome.insertBefore(caTools,caNext);
+  $('connection-ca-new').hidden=false;
+  caTools.hidden=true;
+ },
  endpointWithoutCa,
  chooseBrokerCa(input, button) {
-  if (input.disabled || !bridge.session()?.managedFilesAvailable) return;
+  if (input.disabled || !(bridge.session()?.managedFilesAvailable || fileRoles()?.includes('FILE_USER'))) return;
   editorRequest++;
   brokerInput = input;
   button.parentNode.insertBefore(caTools,button.nextSibling);
@@ -370,6 +402,7 @@ window.RivomeshManagedFiles = {
   if (value === visible) return;
   visible = value;
   if (value) {
+   $('managed-file-upload').classList.toggle('hidden',fileRoles()?.includes('FILE_MANAGER')===false);
    const examples = Object.keys(bridge.session()?.managedCaParameters || {}).map(product => {
     const address = connectionExample(product);
     if (!address) return null;
@@ -388,6 +421,7 @@ window.RivomeshManagedFiles = {
    next = null;
    list.replaceChildren();
    message.textContent = '';
+   createRequest=null;
    $('managed-file-upload').reset();
   }
  }

@@ -197,7 +197,7 @@ function open(path,parameters,name,scope){
   const query=new URLSearchParams({...parameters,metric:metric.select.value,days:days.select.value});
   if(state.selection)query.set('assignment',state.selection);
   try{
-   const response=await bridge.api(path+'?'+query);
+   const response=await bridge.resourceApi(path+'?'+query);
    if(current===state&&version===state.version){
     state.response=response;
     if(!state.selection){

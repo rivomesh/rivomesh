@@ -70,6 +70,23 @@ class JdbcSinkTest {
             assertThrows(IllegalStateException.class,()->new JdbcSink(lost));
         }
     }
+    @Test void progressOnlyCommitIsIdempotentAndDoesNotChangeBusinessRows() throws Exception {
+        var cfg=settings();
+        var table=schema(false);
+        try(var sink=new JdbcSink(cfg)){
+            sink.activate(1);
+            emptySnapshot(sink,1,table);
+            sink.apply(1,1,transaction(1,insert(table,1,"one")));
+            var progress=transaction(2);
+            sink.apply(1,2,progress);
+            sink.apply(1,2,progress);
+            assertEquals(2,sink.checkpoint().sequence);
+            assertEquals(1,count(cfg,"items"));
+            sink.apply(1,3,transaction(3,insert(table,2,"two")));
+            assertEquals(2,count(cfg,"items"));
+        }
+    }
+
     @Test void atomicBusinessCheckpointRecoveryAndEpochFencing()throws Exception{contract(settings());}
     @Test void parkedFenceRechecksTheExactSnapshotAndReceiptAndReplaysOnlyTheSameCut()throws Exception{
         JdbcSink.Settings config=settings();

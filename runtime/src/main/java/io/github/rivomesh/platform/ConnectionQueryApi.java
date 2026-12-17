@@ -89,12 +89,12 @@ final class ConnectionQueryApi implements AutoCloseable {
     }
 
     Map<String, Object> execute(AccessControl.Principal actor, String id, JsonNode input, String profileRevision,
-                                Runnable authorizeResult, String historyScope) {
+                                Runnable authorizeResult, String historyScope, TenantInFlight.Permit permit) {
         fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit");
         ConnectionQuery.Scope scope = scope(actor, id, input, profileRevision);
         if (!input.path("limit").isIntegralNumber() || !input.path("limit").canConvertToInt()) throw invalid();
         var result = query.execute(scope, queryId(input), required(input, "sql", 4096),
-                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope, actor.auditDisplayName);
+                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope, actor.auditDisplayName, permit);
         return Map.of("queryId", result.queryId(), "revision", result.revision(), "executor", result.executor(),
                 "observedAt", result.observedAt().toString(), "columns", result.columns(), "rows", result.rows(),
                 "truncated", result.truncated());

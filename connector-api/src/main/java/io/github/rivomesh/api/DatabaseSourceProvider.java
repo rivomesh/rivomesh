@@ -250,6 +250,9 @@ public interface DatabaseSourceProvider<S> {
     default boolean coversRetainedPosition(SourcePosition captured, SourcePosition required) { return false; }
 
     String product();
+
+    /** Whether the adapter implements a source snapshot tied to a CDC position. */
+    default boolean supportsCommonCutValidation() { return false; }
     record ProtocolFailure(java.sql.SQLException diagnostic, boolean retryable) {}
 
     /** Recognizes a native protocol error before the host applies transport-level retry rules. */

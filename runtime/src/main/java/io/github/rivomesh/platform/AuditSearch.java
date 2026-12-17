@@ -118,8 +118,14 @@ final class AuditSearch {
 
     static Map<String,Object> dateOrder(History history, Timeline timeline, String before, int limit,
                                         Map<String,String> filters) throws Exception {
+        return dateOrder(history,timeline,before,limit,filters,null);
+    }
+
+    static Map<String,Object> dateOrder(History history, Timeline timeline, String before, int limit,
+                                        Map<String,String> filters, AuditProjection scope) throws Exception {
         Instant from = instant(filters.get("from")), to = instant(filters.get("to"));
         validateFilters(filters, from, to);
+        if (scope != null && before != null) before = scope.open(history.storeId(),before);
         var cursor = Cursor.parse(before, history);
         if (!history.storeId().equals(cursor.storeId()) || cursor.through() > history.last() || cursor.anchor() > history.anchor())
             throw new TaskService.Conflict("AUDIT_HISTORY_CHANGED");
@@ -131,29 +137,37 @@ final class AuditSearch {
             var upperTime = new Position(to, Long.MAX_VALUE);
             if (position == null || position.compareTo(upperTime) > 0) position = upperTime;
         }
+        Position lastMatch = null;
         boolean more = false;
         scan:
         while (cursor.through() > history.anchor()) {
             // Most requests need a single batch, with one extra row to check for another page.
-            int count = filters.isEmpty() ? Math.min(128, limit + 1 - matching.size()) : 256;
+            int count = scope == null && filters.isEmpty() ? Math.min(128, limit + 1 - matching.size()) : 256;
             var rows = timeline.read(cursor.through(), position, count);
             for (var row : rows) {
                 if (row.position().sequence() <= history.anchor() || row.position().sequence() > cursor.through()
                         || position != null && row.position().compareTo(position) >= 0)
                     throw new IOException("AUDIT_TIME_INDEX_INVALID");
                 if (from != null && row.position().at().isBefore(from)) break scan;
-                if (matches(row.event(), filters, from, to)) {
+                if ((scope == null || scope.includes(row.event())) && matches(row.event(), filters, from, to)) {
                     if (matching.size() == limit) {
                         more = true;
                         break scan;
                     }
-                    matching.add(row.event());
+                    lastMatch = row.position();
+                    matching.add(scope == null ? row.event() : scope.summary(row.event()));
                 }
                 position = row.position();
             }
             if (rows.size() < count) break;
         }
         var result = new LinkedHashMap<String,Object>();
+        if (scope != null) {
+            result.put("events",matching);
+            result.put("next",more ? scope.seal(history.storeId(),cursor.next(lastMatch)) : null);
+            result.put("retentionAdvanced",history.anchor() > cursor.anchor());
+            return result;
+        }
         result.put("storeId", history.storeId());
         result.put("events", matching);
         result.put("after", history.anchor());
@@ -202,13 +216,20 @@ final class AuditSearch {
                 && name.toLowerCase(java.util.Locale.ROOT).contains(filter.strip().toLowerCase(java.util.Locale.ROOT));
     }
 
+    static boolean sqlExecution(Object statement, Object elapsedMillis) {
+        return statement != null && elapsedMillis != null;
+    }
+
+    static boolean workspaceChange(Object kind, Object action, Object httpStatus) {
+        return "WORKSPACE_WRITE_FINISHED".equals(kind)
+                || httpStatus instanceof Number status && status.intValue() >= 400
+                && "HTTP_END".equals(kind) && Objects.toString(action, "").contains("WORKSPACE_WRITE");
+    }
+
     private static boolean matchesType(String type, Map<?,?> event, Map<?,?> sql) {
-        if ("SQL_EXECUTION".equals(type)) return sql.get("statement") != null && sql.get("elapsedMillis") != null;
+        if ("SQL_EXECUTION".equals(type)) return sqlExecution(sql.get("statement"), sql.get("elapsedMillis"));
         if ("WORKSPACE_CHANGE".equals(type))
-            return "WORKSPACE_WRITE_FINISHED".equals(event.get("kind"))
-                    || event.get("httpStatus") instanceof Number status && status.intValue() >= 400
-                    && "HTTP_END".equals(event.get("kind"))
-                    && Objects.toString(event.get("action"), "").contains("WORKSPACE_WRITE");
+            return workspaceChange(event.get("kind"), event.get("action"), event.get("httpStatus"));
         if (!"OPERATION".equals(type)) return true;
         if ("HTTP_BEGIN".equals(event.get("kind"))) return false;
         if (event.get("httpStatus") instanceof Number status && status.intValue() >= 400) return true;

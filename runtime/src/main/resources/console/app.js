@@ -179,6 +179,7 @@ async function loadTaskPage(after=taskAfter,filters=taskFilters){
  }finally{if(ticket===taskTicket)taskLoading=false;}
 }
 async function applyTaskFilters(filters){
+ if(session?.tenantChoices){taskFilters=filters;renderTenant();return;}
  try{if(await loadTaskPage('',filters)){taskHistory=[];render();}}catch(error){render();notify(error.message);}
 }
 async function taskPage(direction){if(taskLoading)return;const before=taskAfter,history=[...taskHistory],after=direction==='first'?'':direction==='previous'?history.at(-1)||'':latest.next;if(after==null)return;
@@ -194,7 +195,7 @@ Object.assign(messages.zh,{ROLE_MEMBER:'成员',accessWelcomeTitle:'欢迎使用
 Object.assign(messages.en,{ROLE_MEMBER:'Member',accessWelcomeTitle:'Welcome to RivoMesh',
  accessWelcomeDescription:'Manage synchronization tasks, connections and data queries here.',
  accessWelcomeHelp:'Your account is awaiting access. Contact an administrator to request the features you need.'});
-const viewTitleKeys={'managed-files':'managedFiles','system-settings':'systemSettingsTitle',accounts:'accountsTitle',audit:'auditTitle',operations:'operationsGuide'};
+const viewTitleKeys={tenant:'tasks','tenant-settings':'tenantSettings','managed-files':'managedFiles','system-settings':'systemSettingsTitle',accounts:'accountsTitle',audit:'auditTitle',operations:'operationsGuide'};
 Object.assign(messages.zh,{skipToContent:'跳到主要内容',darkTheme:'深色外观',loginOidc:'使用组织账号登录'});
 Object.assign(messages.en,{skipToContent:'Skip to main content',darkTheme:'Dark theme',loginOidc:'Sign in with your organization'});
 Object.assign(messages.zh,{
@@ -496,7 +497,22 @@ for(const option of document.querySelectorAll('[data-default-jdbc-workspace]')){
  option.value=defaultJdbcWorkspace||'';
  option.textContent=legacyJdbcProfiles[defaultJdbcWorkspace]?.workspace?.name||'';
 }
-function forgetSession(){stopRealtime();closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function showUserActions(open){
+ $('user-actions').hidden=!open;
+ $('session-info').setAttribute('aria-expanded',String(open));
+}
+const userMenu=$('user-menu');
+userMenu.onpointerenter=e=>{if(e.pointerType==='mouse')showUserActions(true);};
+userMenu.onpointerleave=e=>{if(e.pointerType==='mouse'&&document.activeElement!==$('logout'))showUserActions(false);};
+$('session-info').onclick=()=>showUserActions($('user-actions').hidden);
+userMenu.onfocusout=e=>{if(!userMenu.contains(e.relatedTarget))showUserActions(false);};
+userMenu.onkeydown=e=>{
+ if(e.key==='Escape'&&!$('user-actions').hidden){
+  e.stopPropagation();showUserActions(false);$('session-info').focus();
+ }
+};
+document.addEventListener('pointerdown',e=>{if(!$('user-actions').hidden&&!userMenu.contains(e.target))showUserActions(false);});
+function forgetSession(){showUserActions(false);document.body.classList.add('session-pending');resetTenant();stopRealtime();closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
 const catalogObjectPaths = {
   DATABASE:'M3 5c0-4 14-4 14 0s-14 4-14 0Zm0 0v10c0 4 14 4 14 0V5M3 10c0 4 14 4 14 0',
@@ -555,9 +571,12 @@ function showManagedDialog(dialog){
  },{once:true});
  dialog.showModal();
 }
+function managedTenantPath(){
+ return tenantPage?.id&&session?.managedTenants?.some(row=>row.id===tenantPage.id)?'/tenants/'+tenantPage.id:'';
+}
 function openOperationsGuide(section){
- if(!session||session.managedNavigation&&!can('GUIDE_READ'))return;
- view('operations');
+ if(!session||!managedTenantPath()&&session.managedNavigation&&!can('GUIDE_READ'))return;
+ translateOperationsManuals();view('operations');
  const guide=$('operations-view');
  if(section){
   for(const topic of guide.querySelectorAll('details'))topic.open=topic.id===section;
@@ -594,8 +613,9 @@ function translateOperationsManuals(){
   if(receiptMigration.operatingHint)item.append(text('p',t(receiptMigration.operatingHint),'subtle'));
   return [item];
  }));
+ const tenant=managedTenantPath(),prefix=tenant||session?.managedNavigation?'/api'+tenant:'';
  for(const manual of $('operations-view').querySelectorAll('[data-operator-manual]'))
-  manual.href=publicPath((session?.managedNavigation?'/api':'')+'/operations/'+language+'/'+manual.dataset.operatorManual);
+  manual.href=publicPath(prefix+'/operations/'+language+'/'+manual.dataset.operatorManual);
 }
 function translate(){translateOperationsManuals();if(failureDialog){failureDialog.querySelectorAll('[data-failure-label]').forEach(e=>e.textContent=t(e.dataset.failureLabel));const events=failureDialog.querySelector('.failure-event-list');if(events?._failureEvents)renderFailureEvents(events,events._failureEvents);}document.documentElement.lang=lang==='zh'?'zh-CN':'en';document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').textContent=lang==='zh'?'English':'中文';[0,1,2].forEach(i=>$('step-label-'+i).textContent=t('step'+i));render();renderAdapters();renderNodes();$('page-title').textContent=viewTitle(activeView);if($('create-dialog').open)wizardMode();window.RivomeshEditor?.translate();window.RivomeshAudit?.translate();window.RivomeshAccounts?.translate();window.RivomeshRecovery?.translate();window.RivomeshNodeSettings?.render();window.RivomeshWorkspaceMetrics?.render();window.RivomeshSqlWorkspace?.render();window.RivomeshWorkspaceWrites?.render();window.RivomeshManagedFiles?.render();}
 Object.assign(messages.zh,{
@@ -638,6 +658,8 @@ async function api(path,options={}){
  const sessionRead=path==='/session'&&(!options.method||options.method==='GET');
  const readOptions={...options,credentials:'same-origin',headers:{
   ...(sessionRead?{'X-Rivomesh-Session-Refresh':'1'}:{}),
+  ...(sessionRead&&selectedTenant()||session?.canReturnToPlatform&&path.startsWith('/tenants/')?
+    {'X-Rivomesh-Tenant':selectedTenant()}:{}),
   ...(options.method&&options.method!=='GET'&&session?.csrfToken?{'X-CSRF-Token':session.csrfToken}:{}),...options.headers}};
  for(const delay of [0,120,350,700]){
   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
@@ -655,6 +677,580 @@ async function api(path,options={}){
   throw error;
  }
 }
+Object.assign(messages.zh,{platformContext:'平台管理',tenantLabel:'租户',tenantChoose:'选择租户',tenantWorkspaceGrant:'此租户没有可用的数据工作区授权。请联系授权管理员为账号分配指定连接的查询或变更权限。',tenantWaiting:'暂无可访问的租户，请联系管理员确认邀请和登录方式。',
+ tenantRevision:'配置版本',tenantWorker:'Worker 状态',tenantSource:'源连接',tenantTarget:'目标连接',tenantPick:'请在侧栏选择租户。',tenantReload:'刷新',tenantProgress:'订阅确认序号',tenantEmpty:'当前租户没有可查看的任务。',tenantTaskList:'任务操作取决于当前租户授权和任务状态。',tenantTaskConfirm:'确认对任务 {id} 执行“{action}”？',
+ tenantYamlInvalid:'请选择不超过 512 KiB 的引用式 YAML 文件。',
+ tenantYamlHelp:'也可选择不超过 512 KiB 的引用式 YAML，仅使用本租户连接，不要包含凭据。',
+ tenantImportHelp:'选择不超过 64 KiB 的任务 JSON。source 和 target 只填写当前租户的连接 id 和 revision，不要包含凭据。预览通过后确认导入。',
+ tenantImportInvalid:'请选择 64 KiB 以内的有效任务 JSON 文件。',tenantImportConfirm:'确认导入',
+ tenantDiscard:'切换租户会清空 SQL 草稿和未保存的修改，是否继续？',TENANT_LOCAL_REQUIRED:'当前集群尚未开放租户业务操作。请联系平台管理员核对部署方式。',tenantUnavailable:'当前登录方式无法访问此租户，请重新选择。'});
+Object.assign(messages.en,{platformContext:'Platform management',tenantLabel:'Tenant',tenantChoose:'Select a tenant',tenantWorkspaceGrant:'No workspace access is available in this tenant. Ask an administrator for query or change access to a specific connection.',tenantWaiting:'No tenant is available. Ask an administrator to check your invitation and sign-in method.',
+ tenantRevision:'Configuration revision',tenantWorker:'Worker status',tenantSource:'Source connection',tenantTarget:'Target connection',tenantPick:'Select a tenant in the sidebar.',tenantReload:'Refresh',tenantProgress:'Subscription acknowledgements',tenantEmpty:'No tasks are visible in this tenant.',tenantTaskList:'Available actions depend on tenant permissions and task state.',tenantTaskConfirm:'Confirm “{action}” for task {id}?',
+ tenantYamlInvalid:'Select a reference-only YAML file up to 512 KiB.',
+ tenantYamlHelp:'You can also select reference-only YAML up to 512 KiB. Use connections from this tenant and omit credentials.',
+ tenantImportHelp:'Select a task JSON file up to 64 KiB. Use only connection id and revision from this tenant for source and target. Do not include credentials. Review before importing.',
+ tenantImportInvalid:'Select a valid task JSON file up to 64 KiB.',tenantImportConfirm:'Confirm import',
+ tenantDiscard:'Switch tenants and discard SQL drafts and unsaved changes?',TENANT_LOCAL_REQUIRED:'Tenant operations are unavailable on this cluster. Ask the platform administrator to check the deployment.',tenantUnavailable:'This tenant is unavailable for this sign-in. Select another tenant.'});
+let tenantPage=null;
+function resetTenant(keepSettings=false){
+ if(tenantPage){
+  clearTaskFilters();
+  $('task-cluster-catalog-slot').before($('task-filter'));
+  $('task-list').before($('task-list-columns'));
+  $('task-counts').classList.remove('hidden');
+  $('task-list-page').prepend($('task-counts'));
+  $('task-filter').elements.q.setAttribute('aria-controls','task-list');
+ }
+ if(tenantPage){stopRealtime();closeTaskDialogs();$('create-dialog').close();clearDraft();window.RivomeshWorkspaceMetrics?.close();}
+ if(tenantPage){window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();window.RivomeshSqlWorkspace?.clear();window.RivomeshConnections?.clear();window.RivomeshManagedFiles?.setVisible(false);}
+ tenantPage?.controller.abort();tenantPage=null;
+ if(!keepSettings)window.RivomeshAccounts?.closeTenantSettings();
+ $('tenant-detail').replaceChildren();$('tenant-detail-page').classList.add('hidden');
+ $('tenant-tasks').replaceChildren();$('tenant-select').replaceChildren();$('tenant-select').removeAttribute('title');
+ closeTenantMenu();
+ $('tenant-menu').replaceChildren();$('tenant-current').textContent='';$('tenant-trigger').removeAttribute('title');
+ $('tenant-switcher').hidden=true;
+ $('tenant-switcher').classList.add('hidden');
+ flowObservation=null;
+ $('tenant-heading').textContent=$('tenant-feedback').textContent='';
+}
+function tenantPath(id){return publicPath(id?'/t/'+id+'/tasks':'/');}
+function selectedTenant(){
+ const path=location.pathname.slice(browserBasePath.length);
+ return /^\/t\/([a-z0-9][a-z0-9_-]{0,63})\/tasks$/.exec(path)?.[1]??'';
+}
+function tenantDisplayName(id,name){
+ return lang==='zh'&&id==='default'&&name==='Default'?'默认租户':name;
+}
+function closeTenantMenu(){
+ $('tenant-menu').hidden=true;
+ $('tenant-trigger').setAttribute('aria-expanded','false');
+}
+function toggleTenantMenu(){
+ const trigger=$('tenant-trigger'),menu=$('tenant-menu'),select=$('tenant-select');
+ if(!menu.hidden)return closeTenantMenu();
+ menu.replaceChildren();
+ for(const option of select.options){
+  if(!option.value&&!session.platformOnly&&!session.canReturnToPlatform)continue;
+  const item=text('button',option.textContent,'quiet');
+  item.type='button';
+  if(option.selected)item.setAttribute('aria-current','true');
+  item.onclick=()=>{
+   closeTenantMenu();trigger.focus();
+   if(select.value!==option.value)switchTenant(option.value);
+  };
+  menu.append(item);
+ }
+ trigger.setAttribute('aria-expanded','true');menu.hidden=false;
+ const current=menu.querySelector('[aria-current]')||menu.firstChild;
+ current?.focus({preventScroll:true});
+ if(current)menu.scrollTop=Math.max(0,current.offsetTop-(menu.clientHeight-current.offsetHeight)/2);
+}
+$('tenant-trigger').onclick=toggleTenantMenu;
+$('tenant-switcher').onkeydown=event=>{
+ const menu=$('tenant-menu');
+ if(event.key==='Escape'){closeTenantMenu();$('tenant-trigger').focus();return;}
+ if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+ event.preventDefault();
+ if(menu.hidden)return toggleTenantMenu();
+ const item=document.activeElement;
+ if(!menu.contains(item)){menu.firstChild?.focus();return;}
+ (event.key==='ArrowDown'?item.nextElementSibling||menu.firstChild:item.previousElementSibling||menu.lastChild)?.focus();
+};
+document.addEventListener('pointerdown',event=>{if(!$('tenant-switcher').contains(event.target))closeTenantMenu();});
+$('tenant-switcher').onfocusout=event=>{if(event.relatedTarget&&!$('tenant-switcher').contains(event.relatedTarget))closeTenantMenu();};
+function renderTenantPicker(choices,page){
+ choices=choices.map(row=>({...row,label:tenantDisplayName(row.id,row.name)}));
+ const picker=$('tenant-select'),platform=session.platformOnly||session.canReturnToPlatform;
+ const current=choices.find(row=>row.id===page?.id);
+ const names=new Map();
+ for(const row of choices){
+  const key=row.label.toLowerCase();
+  names.set(key,(names.get(key)??0)+1);
+ }
+ picker.replaceChildren(...choices.map(row=>{
+  const key=row.label.toLowerCase();
+  const short=names.get(key)===1&&row.name.toLowerCase()===row.id.toLowerCase();
+  const label=short?row.label:row.label+' · '+row.id;
+  return new Option(label,row.id);
+ }));
+ picker.title=current?current.label+' · '+current.id:t('tenantChoose');
+ if(platform)picker.prepend(new Option(t('platformContext'),''));
+ else if(!current)picker.prepend(new Option(t('tenantChoose'),''));
+ picker.value=current?.id??'';
+ picker.disabled=picker.options.length<=1;
+ $('tenant-switcher').hidden=picker.disabled;
+ $('tenant-switcher').classList.toggle('hidden',picker.disabled);
+ $('tenant-current').textContent=picker.selectedOptions[0]?.textContent||'';
+ $('tenant-trigger').title=current?picker.title:$('tenant-current').textContent;
+ if(picker.disabled)closeTenantMenu();
+ return current;
+}
+function renderTenant(){
+ const page=tenantPage,current=renderTenantPicker(session.tenantChoices,page);
+ for(const nav of document.querySelectorAll('.workspace-nav .nav'))nav.classList.add('hidden');
+ if(current){
+  $('tasks-nav').classList.remove('hidden');
+  $('tasks-nav').classList.toggle('active',activeView==='tenant');
+  if(activeView==='tenant')$('tasks-nav').setAttribute('aria-current','page');
+  if(session.connectionStatusAvailable)$('connections-nav').classList.remove('hidden');
+  if(current.auditAvailable){$('audit-nav').classList.remove('hidden');window.RivomeshAudit?.render();}
+  if(current.fileRoles?.length)$('managed-files-nav').classList.remove('hidden');
+  const manages=!!managedTenantPath();
+  if(manages)for(const id of ['adapters-nav','operations-nav']){
+   $(id).classList.remove('hidden');$(id).disabled=false;
+  }
+  if(current.queryAvailable||current.workspaceWritesAvailable||current.localOperations&&manages){
+   const nav=$('query-workspace-nav');
+   nav.textContent=t('query-workspace');
+   nav.classList.remove('hidden');
+   nav.disabled=false;
+   window.RivomeshSqlWorkspace?.render();
+  }
+ }
+ window.RivomeshConnections?.render();
+ window.RivomeshManagedFiles?.render();
+ window.RivomeshAccounts?.render();
+ document.body.classList.remove('session-pending');
+ $('session-info').textContent=session.displayName??session.id;
+ $('session-info').title='';
+ syncRealtime();
+ $('tenant-heading').textContent=current?.label??t('tenantLabel');
+ $('tenant-feedback').textContent=page?.error||t(page?.status??'pending');
+ $('tenant-refresh').hidden=current?.localOperations===false;
+ $('tenant-refresh').disabled=page?.status==='pending';
+ for(const id of ['tenant-import','tenant-new']){
+  $(id).classList.toggle('hidden',!page?.canImport);
+  $(id).disabled=!page?.canImport||page.status==='pending';
+ }
+ const list=$('tenant-tasks');
+ const existing=new Map([...list.children].map(row=>[row.dataset.taskId,row]));
+ const filter=$('task-filter'),columns=$('task-list-columns'),counts=$('task-counts');
+ if(filter.parentElement!==list.parentElement){
+  $('tenant-view').prepend(counts);
+  $('tenant-feedback').before(filter);
+  list.before(columns);
+  filter.elements.q.setAttribute('aria-controls',list.id);
+ }
+ const selectedRow=page?.rows?.find(task=>task.id===page.detailId);
+ if(page&&!selectedRow)page.detailId=null;
+ $('tenant-detail-page').classList.toggle('hidden',!selectedRow);
+ list.closest('.task-panel').classList.toggle('hidden',!!selectedRow);
+ if(selectedRow)renderTenantDetail(page,selectedRow);
+ else $('tenant-detail').replaceChildren();
+ const available=current&&current.localOperations!==false&&!selectedRow;
+ filter.classList.toggle('hidden',!available);
+ counts.classList.toggle('hidden',!available);
+ $('task-filter-owner').classList.add('hidden');
+ const {q,archive,desired}=taskFilters;
+ const rows=(page?.rows??[]).filter(task=>
+  (archive==='ALL'||(task.desired==='ARCHIVED')===(archive==='ARCHIVED'))&&
+  (!desired||task.desired===desired)&&(!q||task.id.toLowerCase().includes(q.toLowerCase())));
+ columns.classList.toggle('hidden',!rows.length);
+ renderTaskCounts(rows);
+ if(!rows.length&&page?.rows?.length&&!page.error)$('tenant-feedback').textContent=t('noTaskMatch');
+ rows.forEach((task,index)=>{
+  const row=existing.get(task.id)||text('li');
+  row.dataset.taskId=task.id;
+  const busy=page.status==='pending';
+  if(row.renderedTask===task&&row.renderedLang===lang&&row.renderedBusy===busy){
+   if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
+   existing.delete(task.id);
+   return;
+  }
+  row.renderedTask=task;row.renderedLang=lang;row.renderedBusy=busy;
+  if(!row.firstChild){
+   const card=text('button','','task-card');
+   card.type='button';
+   row.append(card);
+  }
+  row.firstChild.onclick=()=>openTenantDetail(page,task.id);
+  row.firstChild.title=t('taskDetailTitle');
+  renderTaskCard(row.firstChild,task,true);
+  const expanded=row.querySelector('details')?.open??true;
+  while(row.lastChild!==row.firstChild)row.lastChild.remove();
+  renderTenantControls(page,task,row,expanded);
+  if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
+  existing.delete(task.id);
+ });
+ for(const row of existing.values())row.remove();
+}
+function tenantTaskRow(task,old){
+ const next={status:{},...task};
+ const prior=old?.checkControls??old?.actions;
+ if(next.lastCheck?.status==='PENDING'&&!next.actions?.length&&prior?.includes('CHECK'))
+  next.checkControls=prior;
+ return next;
+}
+async function openTenantDetail(page,id){
+ if(page!==tenantPage)return;
+ page.detailId=id;
+ page.detailScroll=window.scrollY;
+ page.detailError='';
+ renderTenant();
+ $('tenant-list-back').focus();
+ window.scrollTo(0,0);
+ const rows=page.rows;
+ try{
+  const result=await resourceApi('/tasks/'+encodeURIComponent(id));
+  if(page!==tenantPage||page.detailId!==id||rows!==page.rows)return;
+  const task=result.tasks?.[0];
+  if(result.tenantId!==page.id||result.revision!==page.revision||task?.id!==id)throw new Error(t('SESSION_CHANGED'));
+  page.rows=rows.map(row=>row.id===id?tenantTaskRow(task,row):row);
+ }catch(error){
+  if(page!==tenantPage||page.detailId!==id||rows!==page.rows)return;
+  if(error.status===403||error.status===409){
+   page.rows=[];page.detailId=null;page.error=error.message;
+  }else page.detailError=error.message;
+ }
+ renderTenant();
+}
+function closeTenantDetail(){
+ const page=tenantPage;
+ if(!page?.detailId)return;
+ const id=page.detailId;
+ page.detailId=null;
+ renderTenant();
+ const row=[...$('tenant-tasks').children].find(item=>item.dataset.taskId===id);
+ row?.firstChild.focus();
+ window.scrollTo(0,page.detailScroll||0);
+}
+$('tenant-list-back').onclick=closeTenantDetail;
+function appendSourceProgress(root,body,task,page=null){
+ if(page ? activeView!=='tenant'||!tenantAdministrator()||!task.canDiagnose||!task.status?.captureProfile
+         : activeView!=='tasks'||!taskDetailOpen||session?.tenantChoices||!can('ACCOUNT_ADMIN'))return;
+ const create=sourceRecoveryViews[task.sourceType]?.detailProgress;
+ if(!create)return;
+ const key=JSON.stringify([sessionGeneration,page?.id,page?.revision,task.id,task.revision,task.workerState,lang,
+  task.status?.captureProfile,task.status?.sourcePosition?.payload?.profile]);
+ const previous=root.querySelector('.task-source-progress');
+ const panel=previous?.progressKey===key?previous:create(task,{text,t,api:page?resourceApi:api});
+ if(!panel)return;
+ panel.progressKey=key;
+ body.append(panel);
+ if(!document.hidden)panel.refreshIfDue();
+}
+function renderTenantDetail(page,task){
+ const root=$('tenant-detail'),body=text('div','','detail-body tenant-task-detail');
+ const title=text('div','','detail-title'),heading=text('div'),products=text('div','','task-products task-detail-products');
+ renderTaskProducts(products,task);
+ heading.append(products,text('h3',task.id));
+ const indicator=text('span','','task-status-badge'),key=taskStatusKey(task);
+ renderTaskBadge(indicator,key);
+ title.append(heading,indicator);
+ const progress=taskProgressElement('task-detail-progress');
+ renderTaskProgress(progress,task,key);
+ body.append(title,progress);
+ appendSourceProgress(root,body,task,page);
+ if(page.error||page.detailError)body.append(text('p',page.error||page.detailError,'error'));
+ const sections=root.dataset.renderedTask===task.id
+  ?new Map(taskDetailSections(root).map(({section,key})=>[key,section.open])):new Map();
+ root.dataset.renderedTask=task.id;
+ const expanded=sections.size?root.querySelector('details').open:true;
+ const recovering=['AUTO_REPLAY','REPLAY_WAIT','RESUME_PENDING'].includes(key);
+ if(task.archivedAt)body.append(text('p',t('archivedAt')+' · '+new Date(task.archivedAt).toLocaleString(),'subtle'));
+ if(task.schemaReplay?.stages?.length)body.append(text('p',replayTimings(task.schemaReplay),'subtle'));
+ if(recovering)body.append(text('div',t(key==='RESUME_PENDING'?'replayQueue':'replayBusy'),'callout'));
+ const startup=task.desired!=='ARCHIVED'&&workerStartupNotice(task);
+ if(startup)body.append(startupNoticeCard(startup));
+ if(!recovering&&(task.status?.run_state==='ERROR'||task.workerState==='ERROR'||task.workerErrorStage)){
+  if(!renderPipelineFault(body,task)){
+   const card=text('section','','callout warning pipeline-failure');
+   card.append(text('strong',task.status?.error_code||task.status?.worker_error_code||t('ERROR')));
+   if(task.canDiagnose)card.append(workerDiagnosticsButton(task));
+   body.append(card);
+  }
+ }
+ renderTenantControls(page,task,body,expanded);
+ const facts=text('dl');
+ const fact=(label,value)=>{
+  if(value==null)return;
+  const pair=text('div');
+  pair.append(text('dt',label),text('dd',String(value)));facts.append(pair);
+ };
+ renderTaskObservations(body,task);
+ fact(t('tenantRevision'),task.revision);
+
+ const pins=task.connectionBindings;
+ if(pins){
+  fact(t('tenantSource'),pins.source?.id);
+  for(const [id,pin] of Object.entries(pins.targets??{}))fact(t('tenantTarget')+' · '+id,pin.id);
+  fact(t('journal'),pins.journal?.id);
+ }
+ body.append(facts);
+ const position=text('details');
+ position.append(text('summary',t('position')),text('pre',JSON.stringify(task.status,null,2)));
+ body.append(position);
+ if(task.operations?.length){
+  body.append(text('h2',t('history')));
+  renderTaskHistory(body,task,page.status==='pending');
+ }
+ const restoreFocus=window.RivomeshValidation?.rememberFocus?.(root,task.id);
+ if(tenantAdministrator()&&task.connectionBindings&&task.desired!=='ARCHIVED'){
+  const detail={...task,operations:task.operations??[]};
+  window.RivomeshValidation?.render(body,detail,page.status==='pending'||detail.operations.some(op=>op.status==='PENDING'));
+  window.RivomeshRecovery?.render(body,detail);
+ }
+ for(const {section,key} of taskDetailSections(body)){
+  if(sections.has(key))section.open=sections.get(key);
+ }
+ root.replaceChildren(body);restoreFocus?.();
+ window.RivomeshEditor?.refreshState();
+}
+Object.assign(messages.zh,{checkBusy:'正在检查连接与对象…',checkOk:'连接与对象检查通过',checkFailed:'连接与对象检查失败'});
+Object.assign(messages.en,{checkBusy:'Checking connections and objects…',checkOk:'Connection and object check passed',checkFailed:'Connection and object check failed'});
+function renderTenantControls(page,task,row,expanded){
+  const check=task.lastCheck,checking=page.checkId===task.id||check?.status==='PENDING';
+  const controls=text('div','','tenant-task-controls'),stats=task.status;
+  if(stats?.subscriptions?.length){
+   const progress=text('details');
+   progress.open=expanded;
+   progress.append(text('summary',t('tenantProgress')));
+   for(const sub of stats.subscriptions){
+    const line=text('div',[sub.id,sub.state&&t(sub.state),sub.syncMode&&t('mode_'+sub.syncMode),sub.acknowledged].filter(v=>v!=null).join(' · ')+' ');
+    if(sub.errorCode)line.append(text('span',explain(sub.errorCode)+' · '+sub.errorCode,'warning'));
+    const history=task.canDiagnose&&taskMetricsButton(task,sub.id);
+    if(history)line.append(history);
+    if(tenantAdministrator()&&task.desired!=='ARCHIVED'&&sub.state==='PAUSED'&&Number.isSafeInteger(sub.errorGeneration)){
+     const resume=text('button',t('resume_target'),'quiet');
+     resume.dataset.resumeTarget=sub.id;
+     resume.disabled=page.status==='pending'||task.operations?.some(op=>op.status==='PENDING');
+     resume.onclick=()=>runTenantAction(page,task,'RESUME_TARGET',t('resume_target')+' · '+sub.id,sub);
+     if(task.connectionBindings)renderFailureActions(line,task,sub,resume.disabled);
+     line.append(resume);
+    }
+    progress.append(line);
+   }
+   row.append(progress);
+  }
+  if(task.canDiagnose){
+   const metrics=taskMetricsButton(task);
+   if(metrics)controls.append(metrics);
+   controls.append(workerDiagnosticsButton(task));
+  }
+  if(row.classList.contains('tenant-task-detail')&&tenantAdministrator()&&task.revision&&task.connectionBindings){
+   const add=(key,action)=>{
+    const button=text('button',t(key),'quiet');
+    button.type='button';button.onclick=action;controls.append(button);
+    return button;
+   };
+   appendCaptureExclusions(row,task);
+   add('structureBrowser',()=>openDatabaseStructure(task)).dataset.databaseStructure='';
+   add('configuration',()=>window.RivomeshEditor.open(task)).dataset.tenantConfiguration='';
+   if(task.desired!=='ARCHIVED'&&task.formatVersion===1)appendTopologyActions(controls,task);
+   const download=add('configurationExport',()=>window.RivomeshEditor.downloadSaved(task,download));
+   const stage=task.status?.error_stage||task.status?.worker_error_stage||task.workerErrorStage||'';
+   if(task.status?.run_state==='ERROR'&&task.desired!=='ARCHIVED'&&/^(SOURCE_|DDL$|NORMALIZE$)/.test(stage)){
+    const review=add('reviewSource',()=>openCaptureRecovery(task));
+    review.disabled=page.status==='pending'||task.workerSlotOccupied||['ACTIVE','WAITING'].includes(task.schemaReplay?.state)||task.operations?.some(op=>op.status==='PENDING');
+    if(review.disabled)review.title=t('replayBusy');
+    const fault=row.querySelector('.pipeline-failure');
+    if(fault)fault.insertBefore(review,fault.querySelector('[data-worker-diagnostics]'));
+   }
+  }
+  if(task.canTune&&task.tuning){
+   const tune=text('button',t('taskRuntimeTuning'),'quiet');
+   tune.dataset.taskTuning='';tune.disabled=page.status==='pending';
+   tune.onclick=()=>openTaskTuning(task,page);controls.append(tune);
+  }
+  for(const [action,label] of Object.entries({CHECK:'check',START:'start',STOP:'taskStopIntent',PAUSE:'localPause',RESUME:'resume',
+    ARCHIVE_TASK:'archive_task',RESTORE_ARCHIVED_TASK:'restore_archived_task'})){
+   if(!(task.checkControls??task.actions)?.includes(action))continue;
+   if(action==='RESUME'&&['AUTO_REPLAY','REPLAY_WAIT','RESUME_PENDING'].includes(taskStatusKey(task)))continue;
+   const button=text('button',t(label),'quiet');
+   button.dataset.tenantAction=action;button.disabled=checking||page.status==='pending';
+   if(action==='CHECK'&&checking)button.setAttribute('aria-busy','true');
+   button.onclick=()=>runTenantAction(page,task,action,t(label));
+   controls.append(button);
+  }
+  if(controls.childElementCount)row.append(controls);
+  if(checking||check){
+   const failed=!checking&&check.status!=='SUCCEEDED';
+   const result=text('div',t(checking?'checkBusy':failed?'checkFailed':'checkOk'),'tenant-check-result subtle');
+   result.setAttribute('role','status');
+   if(failed&&check.code)result.append(' · '+explain(check.code));
+   if(!checking&&check.finishedAt)result.append(' · '+new Date(check.finishedAt).toLocaleString());
+   row.append(result);
+  }
+}
+$('tenant-new').onclick=async()=>{
+ const page=tenantPage;
+ if(!page?.canImport)return;
+ if(!tenantAdministrator())return openDelegatedTask();
+ try{
+  if(!capabilities.length&&managedTenantPath()){
+   const rows=await resourceApi('/capabilities');
+   if(page!==tenantPage)return;
+   capabilities=rows;loadNativeSnapshotText();translateOperationsManuals();
+  }
+  openCreate();
+ }catch(error){if(page===tenantPage)notify(error.message);}
+};
+$('tenant-import').onclick=()=>{
+ const page=tenantPage;
+ if(!page?.canImport||page.status==='pending')return;
+ const dialog=text('dialog'),title=text('h2',t('importTask')+' · '+page.id),close=text('button',t('diagnosticsClose'),'quiet');
+ const file=text('input'),feedback=text('p'),preview=text('pre'),save=text('button',t('tenantImportConfirm'),'primary');
+ const footer=text('div');footer.append(save);save.disabled=true;
+ file.type='file';file.accept=tenantAdministrator()?'.json,.yaml,.yml':'.json';file.setAttribute('aria-label',t('importTask'));
+ feedback.setAttribute('role','status');preview.hidden=true;dialog.setAttribute('aria-label',title.textContent);
+ const dismiss=()=>dialog.close(),signal=page.controller.signal;
+ close.onclick=dismiss;signal.addEventListener('abort',dismiss,{once:true});
+ dialog.addEventListener('close',()=>{signal.removeEventListener('abort',dismiss);dialog.remove();},{once:true});
+ const current=()=>dialog.open&&page===tenantPage&&page.canImport;
+ const post=(path,body,id)=>resourceApi(path,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':id},body});
+ let body,request,sequence=0;
+ file.onchange=async()=>{
+  const turn=++sequence,input=file.files[0];
+  save.disabled=true;preview.hidden=true;feedback.textContent='';
+  if(!input)return;
+  feedback.textContent=t('pending');
+  try{
+   const yaml=tenantAdministrator()&&/\.ya?ml$/i.test(input.name);
+   if(input.size>(yaml?524288:65536))throw new Error(t(yaml?'tenantYamlInvalid':'tenantImportInvalid'));
+   const source=await input.text();
+   const task=yaml?{yaml:source}:JSON.parse(source);
+   if(!current()||sequence!==turn)return;
+   // Never forward an exported full configuration or inline credentials for a reference-only import.
+   const fields=['id','source','target','sourceScope','targetScope','table','tables','syncMode','sourcePublication','additionalTargets'];
+   const invalidPin=ref=>!ref||typeof ref.id!=='string'||typeof ref.revision!=='string'||Object.keys(ref).length!==2;
+   if(!yaml&&(!task||Object.keys(task).some(key=>!fields.includes(key))
+      ||invalidPin(task.source)||invalidPin(task.target)
+      ||'additionalTargets' in task&&(!Array.isArray(task.additionalTargets)||task.additionalTargets.some(
+       item=>!item||invalidPin(item.target)||typeof item.targetScope!=='string'||Object.keys(item).length!==2))))
+    throw new Error(t('tenantImportInvalid'));
+   const data=JSON.stringify(task);
+   const result=await post('/tasks/import/preview',data,requestId());
+   if(!current()||sequence!==turn)return;
+   if(!result.taskId||(!yaml&&result.taskId!==task.id))throw new Error(t('SESSION_CHANGED'));
+   feedback.textContent=result.taskId+' · '+(message(result.desired)||result.desired);
+   preview.textContent=yaml?source:JSON.stringify(task,null,2);preview.hidden=false;
+   body=data;request=requestId();save.disabled=false;
+  }catch(error){
+   if(current()&&sequence===turn)feedback.textContent=error instanceof SyntaxError?t('tenantImportInvalid'):error.message;
+  }
+ };
+ save.onclick=async()=>{
+  if(save.disabled||!current())return;
+  save.disabled=true;file.disabled=true;feedback.textContent=t('pending');
+  try{
+   await post('/tasks',body,request);
+   if(page!==tenantPage)return;
+   dismiss();await refresh();
+   if(page===tenantPage)await loadTenantTasks(page);
+  }catch(error){
+   if(current()){feedback.textContent=error.message;file.disabled=false;save.disabled=error.status===403||error.status===409;}
+  }
+ };
+ layoutDialog(dialog,title,close,[text('p',t('tenantImportHelp')+(tenantAdministrator()?' '+t('tenantYamlHelp'):''),'subtle'),file,feedback,preview],footer);
+ document.body.append(dialog);showManagedDialog(dialog);
+};
+async function runTenantAction(page,task,action,label,sub){
+ if(page!==tenantPage||page.status==='pending'||!page.rows.includes(task)||task.revision==null)return;
+ if(action!=='CHECK'&&!window.confirm(t('tenantTaskConfirm').replace('{action}',label).replace('{id}',()=>task.id)))return;
+ page.checkId=action==='CHECK'?task.id:null;
+ page.status='pending';page.error='';renderTenant();
+ try{
+  const body={action,expectedRevision:task.revision};
+  if(action==='RESUME')body.errorCount=task.errorCount;
+  if(sub){body.subscriptionId=sub.id;body.errorCount=sub.errorGeneration;}
+  await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',
+   headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});
+  page.checkId=null;
+  if(page===tenantPage)await loadTenantTasks(page);
+ }catch(error){
+  page.checkId=null;
+  if(page!==tenantPage)return;
+  page.status='tenantTaskList';page.error=error.message;
+  if(error.status===403||error.status===409)page.rows=[];
+  renderTenant();
+ }
+}
+async function openTenant(force=false){
+ const choices=session.tenantChoices,route=selectedTenant();
+ const current=route?choices.find(row=>row.id===route):choices.length===1?choices[0]:null;
+ if(!route&&current)history.replaceState(null,'',tenantPath(current.id));
+ const savingSettings=activeView==='tenant-settings'&&current&&current.id===tenantPage?.id
+  &&session.managedTenants?.some(row=>row.id===current.id)&&window.RivomeshAccounts?.savingTenant(current.id);
+ if(!savingSettings&&activeView!=='tenant'&&(!['connections','managed-files','query-workspace','audit','adapters','operations','tenant-settings'].includes(activeView)||!current||current.id!==tenantPage?.id
+     ||current.revision!==tenantPage.revision))view('tenant');
+ const directory=JSON.stringify(choices);
+ if(!force&&tenantPage?.route===selectedTenant()&&tenantPage.directory===directory){syncRealtime();return;}
+ if(current&&tenantPage?.id===current.id&&tenantPage.revision===current.revision&&current.localOperations!==false){
+  tenantPage.directory=directory;
+  if(force)return loadTenantTasks(tenantPage);
+  renderTenant();return;
+ }
+ if(tenantPage?.id!==current?.id||tenantPage?.revision!==current?.revision)resetTenant(!!savingSettings);
+ tenantPage?.controller.abort();
+ const page=tenantPage={directory,id:current?.id,revision:current?.revision,route:selectedTenant(),controller:new AbortController(),
+  status:current?'pending':!choices.length?'tenantWaiting':route?'tenantUnavailable':'tenantPick'};
+ renderTenant();
+ if(current?.localOperations===false){
+  page.status='TENANT_LOCAL_REQUIRED';renderTenant();
+ }else if(current)await loadTenantTasks(page);
+}
+async function loadTenantTasks(page){
+ const request=page.loading=Symbol();
+ try{
+  if(!page.revision)throw new Error(t('SESSION_CHANGED'));
+  const result=await resourceApi('/tasks');
+  if(page!==tenantPage||page.loading!==request)return;
+  page.detailError='';
+  if(result.tenantId!==page.id||result.revision!==page.revision||!Array.isArray(result.tasks))throw new Error(t('SESSION_CHANGED'));
+  const previous=new Map((page.rows||[]).map(row=>[row.id,row]));
+  const rows=result.tasks.map(task=>{
+   const old=previous.get(task.id),next=tenantTaskRow(task,old);
+   // The list uses observation availability, not the timestamp of each poll.
+   if(old&&!!old.observedAt===!!next.observedAt&&JSON.stringify({...old,observedAt:next.observedAt})===JSON.stringify(next)){
+    old.observedAt=next.observedAt;
+    return old;
+   }
+   return next;
+  });
+  if(!page.detailId&&page.status==='tenantTaskList'&&!page.error&&page.canImport===(result.canImport===true)
+   &&page.rows?.length===rows.length&&rows.every((row,i)=>row===page.rows[i]))return;
+  page.error='';page.canImport=result.canImport===true;page.rows=rows;page.status=rows.length?'tenantTaskList':'tenantEmpty';
+ }catch(error){
+  if(page!==tenantPage||page.loading!==request)return;
+  if(page.status==='tenantTaskList'&&page.rows?.length&&(error.status>=500||error.name==='TypeError')){
+   $('tenant-feedback').textContent=error.message;
+   page.error=error.message;
+   return;
+  }
+  page.canImport=false;page.rows=[];page.status=error.code==='TENANT_LOCAL_REQUIRED'?error.code:'tenantUnavailable';
+  if(error.status!==403&&error.status!==409)page.error=error.message;
+ }finally{if(page.loading===request)page.loading=null;}
+ renderTenant();
+}
+async function resourceApi(path,options={}){
+ if(!session?.tenantChoices)return api(path,options);
+ const page=tenantPage;
+ if(!page?.id||!page.revision)throw new Error(t('tenantUnavailable'));
+ const scoped=path.replace(/^\/connection-status(?=\?|$)/,'/connections');
+ const signal=options.signal?AbortSignal.any([options.signal,page.controller.signal]):page.controller.signal;
+ const result=await api('/tenants/'+page.id+scoped,{...options,signal,
+  headers:{...options.headers,'X-Authorization-Revision':page.revision}});
+ if(page!==tenantPage||path.startsWith('/connection-status')&&(result.tenantId!==page.id||result.revision!==page.revision))
+  throw new Error(t('SESSION_CHANGED'));
+ return result;
+}
+function switchTenant(id){
+ if(!session?.tenantChoices&&!session?.platformOnly)return;
+ const settings=$('tenant-settings-body').querySelector('form');
+ const dirty=settings&&(settings.dataset.dirty||$('policy-name')?.value!==$('policy-name')?.defaultValue);
+ if((document.querySelector('dialog[open]:not(#inbox-dialog)')||dirty||$('sql-input')?.value)&&!window.confirm(t('tenantDiscard'))){
+  $('tenant-select').value=tenantPage?.id??'';
+  history.replaceState(null,'',tenantPath(tenantPage?.id));return;
+ }
+ if(session.platformOnly||session.canReturnToPlatform&&!id){
+  stopRealtime();renderInbox();location.assign(tenantPath(id));return;
+ }
+ history.replaceState(null,'',tenantPath(id));void openTenant();
+}
+$('tenant-select').onchange=event=>switchTenant(event.target.value);
+window.addEventListener('popstate',()=>switchTenant(selectedTenant()));
+$('tenant-refresh').onclick=()=>{if(session?.tenantChoices)void openTenant(true);};
 let pendingSessionVerification=null,accountMutations=0;
 async function refresh(sessionVerified=false){
  let generation=sessionGeneration;
@@ -688,18 +1284,27 @@ async function refresh(sessionVerified=false){
     view(currentView);
    }
   }
+  if(session.tenantChoices){await openTenant();return;}
+  if(activeView==='tenant'){resetTenant();view('tasks');}
   if(activeView==='accounts'&&can('ACCOUNT_ADMIN')){render();return;}
   if(session.managedNavigation){
    if((can('TASK_READ')||session.delegatedTaskCreateAvailable)&&!taskLoading)await loadTaskPage();
    if(generation!==sessionGeneration)return;
-   if(can('CONNECTORS_READ')&&!capabilities.length){
+   if(can('CONNECTORS_READ')&&!capabilities.length&&!session.platformOnly){
     capabilities=await api('/capabilities');
     if(generation!==sessionGeneration)return;
    }
    const views=[(can('TASK_READ')||session.delegatedTaskCreateAvailable)&&'tasks',canOpenWorkspace()&&'query-workspace',
     can('AUDIT_READ')&&'audit',can('CONNECTORS_READ')&&'adapters',can('NODE_READ')&&'nodes',session.connectionStatusAvailable&&'connections',session.managedFilesAvailable&&'managed-files',can('GUIDE_READ')&&'operations',can('ACCOUNT_MEMBERSHIP_MANAGE')&&'accounts',(can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))&&'system-settings'].filter(Boolean);
+   if(activeView==='tenant-settings'&&session.managedTenants?.length)views.push('tenant-settings');
    if(!views.includes(activeView)){
-    if(views[0]==='audit')await window.RivomeshAudit?.open();
+    if(session.platformOnly&&views.includes('accounts')){
+     const opening=window.RivomeshAccounts?.open();
+     render();
+     await opening;
+     return;
+    }
+    else if(views[0]==='audit')await window.RivomeshAudit?.open();
     else if(views[0]==='nodes'){view('nodes');await loadNodes('');}
     else if(views[0]==='accounts')await window.RivomeshAccounts?.open();
     else if(views[0]==='operations')openOperationsGuide();
@@ -975,6 +1580,7 @@ async function loadClusterTasks(after=''){
 }
 function clearNodes(){window.RivomeshNodeSettings?.close();window.RivomeshVoters?.reset();window.RivomeshNodeRecovery?.reset();nodeCommandReceipts.clear();nodeTicket++;nodePage=null;nodeAfter='';nodeLoading=false;$('nodes-list').replaceChildren();$('nodes-state').replaceChildren();$('nodes-help').textContent='';$('nodes-loading').classList.add('hidden');$('nodes-error').textContent='';$('nodes-next').classList.add('hidden');clusterTaskTicket++;clusterTaskOpenTicket++;clusterTaskPage=null;clusterTaskLoading=false;$('cluster-task-error').textContent='';$('cluster-task-lookup').reset();$('cluster-task-lookup-result').textContent='';$('cluster-task-catalog').open=false;renderClusterTasks();}
 Object.assign(messages.zh,{
+ platformNodesHelp:'查看节点运行指标、调整运行参数或下载脱敏日志。日志不包含租户任务标识。',nodeSnapshot:'下载节点概况',
  nodesOverview:'运行概况',nodesLoading:'正在读取节点状态',nodesStandalone:'单机模式',nodesRefreshed:'状态采集时间',
  nodesStandaloneHelp:'此节点管理并执行同步任务。',nodesLocalTitle:'本机节点',nodesAvailable:'运行正常',
  nodesHelp:'通过共享目录查看各节点的心跳和任务状态。任务由所属节点执行。',
@@ -1049,6 +1655,7 @@ function nodeValueList(className,fields){
  }
  return list;
 }
+Object.assign(messages.en,{platformNodesHelp:'View node metrics, edit runtime settings or download logs without tenant task identifiers.',nodeSnapshot:'Download node summary'});
 function renderNodeOverview(standalone,ratis){
  const root=$('nodes-state'),raft=nodePage.raft,members=nodePage.voterConfiguration;
  const line=text('div','','nodes-overview-indicators');
@@ -1070,7 +1677,7 @@ function renderNodeOverview(standalone,ratis){
  }
  root.replaceChildren(line,collected);
  const help=standalone?'nodesStandaloneHelp':nodePage.ratisTaskCommands?'ratisNodeCommands':globalTasks()?'globalNodesHelp':'nodesHelp';
- $('nodes-help').textContent=t(help);
+ $('nodes-help').textContent=session?.platformOnly?t('platformNodesHelp'):t(help);
 }
 function renderNodeTasks(node,card){
  const tasks=text('section','','node-tasks');
@@ -1106,6 +1713,12 @@ function renderNodeCard(node,{standalone,ratis,expanded}){
  header.append(identity);card.append(header);
  const allowed=!session?.nodeScope||session.nodeScope.includes(node.id);
  const actions=text('div','','node-card-actions');
+ if(session?.platformOnly){
+  const download=text('button',t('nodeSnapshot'),'quiet');
+  download.type='button';
+  download.onclick=()=>downloadDiagnosticJson('node-'+node.id+'.json',{observedAt:nodePage.observedAt,mode:nodePage.mode,raft:nodePage.raft,node});
+  actions.append(download);
+ }
  const routedHistory=ratis&&nodePage.ratisNodeMetrics&&node.state==='HEALTHY';
  if((current||routedHistory)&&allowed){
   const history=window.RivomeshWorkspaceMetrics?.button('/nodes/'+encodeURIComponent(node.id)+'/metrics',{},node.id,'node');
@@ -1117,7 +1730,7 @@ function renderNodeCard(node,{standalone,ratis,expanded}){
   logs.onclick=()=>openNodeDiagnostics(node.id);actions.append(logs);
  }
  const policy=nodePage.executionPolicy;
- if(policy?.nodeActionsAllowed&&node.role!=='CONTROLLER'&&nodePage.voterConfiguration?.members?.includes(node.id)&&allowed){
+ if(!session?.platformOnly&&policy?.nodeActionsAllowed&&node.role!=='CONTROLLER'&&nodePage.voterConfiguration?.members?.includes(node.id)&&allowed){
   const paused=policy.pausedNodes.includes(node.id),action=text('button',t(paused?'resumeNodeTasks':'pauseNodeTasks'),'quiet');
   action.type='button';action.disabled=executionPolicyBusy||nodeLoading;action.dataset.executionNode=node.id;
   action.dataset.nodeFocus=node.id+'/execute';
@@ -1136,6 +1749,8 @@ function renderNodeCard(node,{standalone,ratis,expanded}){
  }
  const limits=[];
  if(node.role!=='CONTROLLER'){
+  if(Number.isInteger(node.taskCount))limits.push([t('totalTasks'),String(node.taskCount)]);
+  if(Number.isInteger(node.runningWorkers))limits.push([t('running'),String(node.runningWorkers)]);
   if(Number.isInteger(node.taskCapacity))limits.push([t('nodesTaskLimit'),String(node.taskCapacity)]);
   if(Number.isInteger(node.runningCapacity))limits.push([t('nodesRunningLimit'),String(node.runningCapacity)]);
  }
@@ -1256,12 +1871,12 @@ const taskStatusStyles = {
 };
 Object.assign(messages.zh,{
  AUTO_REPLAY:'自动恢复中',REPLAY_WAIT:'等待自动重试',RESUME_PENDING:'恢复请求已排队',REPLAY_BLOCKED:'自动恢复受阻',
- CHECK_POSITION:'核对原断点',READ_DDL:'读取源端结构变更',VERIFY_ROWS:'核对订阅范围内的行变更',VERIFY_PLAN:'校验结构变更方案',APPLY_PLAN:'应用并校验变更方案',
+ CHECK_POSITION:'核对原断点',WAIT_TASK_LOCK:'等待采集任务锁释放',WAIT_DDL_SLOT:'等待复制槽释放并核对断点',READ_DDL:'读取源端结构变更',VERIFY_ROWS:'核对订阅范围内的行变更',VERIFY_PLAN:'校验结构变更方案',APPLY_PLAN:'应用并校验变更方案',
  replayBusy:'请勿重复恢复。核验通过后将自动继续同步。',replayQueue:'等待当前操作完成，请勿重复提交。'
 });
 Object.assign(messages.en,{
  AUTO_REPLAY:'Recovering automatically',REPLAY_WAIT:'Waiting to retry',RESUME_PENDING:'Resume queued',REPLAY_BLOCKED:'Automatic recovery blocked',
- CHECK_POSITION:'Checking checkpoint',READ_DDL:'Reading source DDL',VERIFY_ROWS:'Verifying subscribed row changes',VERIFY_PLAN:'Validating schema plan',APPLY_PLAN:'Applying and verifying schema plan',
+ CHECK_POSITION:'Checking checkpoint',WAIT_TASK_LOCK:'Waiting for the capture lock',WAIT_DDL_SLOT:'Waiting for slot release and checking the checkpoint',READ_DDL:'Reading source DDL',VERIFY_ROWS:'Verifying subscribed row changes',VERIFY_PLAN:'Validating schema plan',APPLY_PLAN:'Applying and verifying schema plan',
  replayBusy:'Sync will continue after verification. Do not resume again.',replayQueue:'Waiting for the current operation. Do not resubmit.'
 });
 function replayElapsed(start){
@@ -1426,6 +2041,44 @@ function showTaskList(){
   window.scrollTo(0,taskListScroll);
  }
 }
+function renderTaskCounts(tasks,total=tasks.length){
+ $('task-counts').querySelector('[data-i18n="totalTasks"]').textContent=t(filteredTasks()?'filteredTotal':globalTasks()?'globalTotal':'totalTasks');
+ $('total-count').textContent=total;$('running-count').textContent=tasks.filter(taskSlotOccupied).length;$('attention-count').textContent=tasks.filter(x=>['PAUSED','START_BLOCKED','CRASH_LOOP','RETRYING','SOURCE_RETRYING','WAITING_SOURCE','ERROR','PARTIAL_FAILURE'].includes(status(x))||(x.problem&&x.problem!=='NOT_INITIALIZED')).length;$('pending-count').textContent=tasks.reduce((n,x)=>n+(Number(x.status.pending_transactions)||0),0).toLocaleString();
+}
+function renderTaskCard(card,task,tenant){
+  if(!card.children.length){
+   const ident=text('span','','task-list-identity'),route=text('span','','task-list-route');
+   ident.append(text('strong'),text('small'));
+   route.append(text('strong','','task-products'),text('small'));
+   const progress=taskProgressElement('task-list-progress');
+   const state=text('span','','task-list-state');state.append(text('span','','task-status-badge'),text('small'),text('small'));
+   const arrow=text('span','›','task-list-arrow');arrow.setAttribute('aria-hidden','true');
+   card.append(ident,route,progress,state,arrow);
+
+  }
+  card.classList.toggle('selected',!tenant&&task.id===selected);
+  const [ident,route,progress,state]=card.children;
+  ident.firstChild.textContent=task.id;ident.lastChild.textContent=task.ownerNodeId?t('ownerNode')+' · '+task.ownerNodeId:'';
+  renderTaskProducts(route.firstChild,task);
+  const targetNames=[...new Set((task.destinations||[]).flatMap(target=>Object.values(target.mappings||{})))];
+  const destination=targetNames.length===1?targetNames[0]:targetNames.length>1||task.targetCount>1?t('targetInstances')+' '+task.targetCount:task.targetSchema;
+  route.lastChild.textContent=[task.sourceDatabase,destination].filter(Boolean).join(' → ');
+  if(tenant){
+   ident.lastChild.textContent=t('desiredTaskState')+' · '+(message(task.desired)||task.desired);
+   const pins=task.connectionBindings;
+   if(pins?.source?.id&&pins.targets)route.lastChild.textContent=pins.source.id+' → '+Object.values(pins.targets).map(pin=>pin.id).join(', ');
+  }
+  const current=status(task);
+  const statusKey=taskStatusKey(task);
+  renderTaskProgress(progress,task,statusKey);
+  card.dataset.taskTone=progress.dataset.taskTone;
+  renderTaskBadge(state.firstChild,statusKey);
+  const s=task.status;
+  const fault=s.error_code||s.worker_error_code||task.workerErrorCode||s.subscriptions?.find(sub=>sub.errorCode)?.errorCode;
+  const stale=task.statusAvailable===false&&task.observedAt;
+  state.children[1].textContent=stale?t('staleTaskObservation'):task.schemaReplay||statusKey==='RESUME_PENDING'?'':fault?explain(fault):'';
+  state.lastChild.textContent=!task.schemaReplay&&statusKey!=='RESUME_PENDING'&&['SNAPSHOT_DONE','ERROR','START_BLOCKED'].includes(current)&&task.workerSlotOccupied===false?t('taskSlotReleased'):'';
+}
 function renderTaskList(){
  const list=$('task-list'),tasks=latest.tasks;
  $('task-list-columns').classList.toggle('hidden',!tasks.length);
@@ -1441,31 +2094,8 @@ function renderTaskList(){
   let card=existing.get(task.id);
   if(!card){
    card=text('button','','task-card');card.type='button';card.dataset.taskId=task.id;
-   const ident=text('span','','task-list-identity'),route=text('span','','task-list-route');
-   ident.append(text('strong'),text('small'));
-   route.append(text('strong','','task-products'),text('small'));
-   const progress=taskProgressElement('task-list-progress');
-   const state=text('span','','task-list-state');state.append(text('span','','task-status-badge'),text('small'),text('small'));
-   const arrow=text('span','›','task-list-arrow');arrow.setAttribute('aria-hidden','true');
-   card.append(ident,route,progress,state,arrow);
   }
-  card.classList.toggle('selected',task.id===selected);
-  const [ident,route,progress,state]=card.children;
-  ident.firstChild.textContent=task.id;ident.lastChild.textContent=task.ownerNodeId?t('ownerNode')+' · '+task.ownerNodeId:'';
-  renderTaskProducts(route.firstChild,task);
-  const targetNames=[...new Set((task.destinations||[]).flatMap(target=>Object.values(target.mappings||{})))];
-  const destination=targetNames.length===1?targetNames[0]:targetNames.length>1||task.targetCount>1?t('targetInstances')+' '+task.targetCount:task.targetSchema;
-  route.lastChild.textContent=[task.sourceDatabase,destination].filter(Boolean).join(' → ');
-  const current=status(task);
-  const statusKey=taskStatusKey(task);
-  renderTaskProgress(progress,task,statusKey);
-  card.dataset.taskTone=progress.dataset.taskTone;
-  renderTaskBadge(state.firstChild,statusKey);
-  const s=task.status;
-  const fault=s.error_code||s.worker_error_code||task.workerErrorCode||s.subscriptions?.find(sub=>sub.errorCode)?.errorCode;
-  const stale=task.statusAvailable===false&&task.observedAt;
-  state.children[1].textContent=stale?t('staleTaskObservation'):task.schemaReplay||statusKey==='RESUME_PENDING'?'':fault?explain(fault):'';
-  state.lastChild.textContent=!task.schemaReplay&&statusKey!=='RESUME_PENDING'&&['SNAPSHOT_DONE','ERROR','START_BLOCKED'].includes(current)&&task.workerSlotOccupied===false?t('taskSlotReleased'):'';
+  renderTaskCard(card,task,false);
   card.onclick=()=>{
    if(task.ratisRemote&&task.statusAvailable===undefined){void openRatisTask(task.id);return;}
    clusterTaskOpenTicket++;$('cluster-task-lookup-result').textContent='';
@@ -1482,6 +2112,8 @@ function renderTaskList(){
 }
 $('task-list-back').onclick=showTaskList;
 function render(){
+ if(session?.tenantChoices){renderTenant();return;}
+ if(session?.platformOnly)renderTenantPicker(session.platformTenants??[],null);
  syncRealtime();
  window.RivomeshAudit?.render();window.RivomeshAccounts?.render();window.RivomeshConnections?.render();
  mountClusterTaskCatalog();
@@ -1510,15 +2142,16 @@ function render(){
  $('task-filter').classList.toggle('hidden',!session);
  $('task-filter-owner').classList.toggle('hidden',!global);
  const paged=global||Boolean(latest.next)||taskHistory.length>0;
- for(const [key,pageLabel]of [['totalTasks',filteredTasks()?'filteredTotal':global?'globalTotal':'totalTasks'],['running',paged?'pageRunning':'running'],['attention',paged?'pageAttention':'attention'],['pendingTransactions',paged?'pagePending':'pendingTransactions']])document.querySelector('[data-i18n='+key+']').textContent=t(pageLabel);
+ for(const [key,pageLabel]of [['running',paged?'pageRunning':'running'],['attention',paged?'pageAttention':'attention'],['pendingTransactions',paged?'pagePending':'pendingTransactions']])document.querySelector('[data-i18n='+key+']').textContent=t(pageLabel);
  $('task-pagination').classList.toggle('hidden',!session||!paged);
  $('tasks-first').disabled=taskLoading||!taskHistory.length;$('tasks-previous').disabled=taskLoading||!taskHistory.length;$('tasks-next').disabled=taskLoading||!latest.next;
  $('task-page-status').textContent=t('listPage').replace('{page}',taskHistory.length+1).replace('{count}',latest.tasks.length);
  $('operations-nav').disabled=!session;
  $('system-settings-nav').classList.toggle('hidden',!can('ACCOUNT_ADMIN')&&!can('SESSION_POLICY_MANAGE')&&!can('SESSION_REVOKE_ALL'));
  window.RivomeshSystemSettings?.render();
+ document.body.classList.toggle('session-pending',!session||(session.platformOnly===true&&activeView==='tasks'));
  $('nodes-nav').disabled=!can('ACCOUNT_ADMIN')&&!can('NODE_READ');$('new-task').disabled=!can('TASK_CREATE')&&!session?.delegatedTaskCreateAvailable;$('import-task').disabled=!can('TASK_CREATE');$('session-info').textContent=session?(session.displayName??session.id)+' · '+t('ROLE_'+session.role)+(Array.isArray(session.taskScope)?' · '+t('taskScope')+' '+session.taskScope.length:'')+(Array.isArray(session.nodeScope)?' · '+t('nodeScope')+' '+session.nodeScope.length:''):'';$('session-info').title=[Array.isArray(session?.taskScope)?session.taskScope.join(', '):'',Array.isArray(session?.nodeScope)?t('nodeScope')+': '+session.nodeScope.join(', '):''].filter(Boolean).join(' | ');
- $('total-count').textContent=latest.total??latest.tasks.length;$('running-count').textContent=latest.tasks.filter(taskSlotOccupied).length;$('attention-count').textContent=latest.tasks.filter(x=>['PAUSED','START_BLOCKED','CRASH_LOOP','RETRYING','SOURCE_RETRYING','WAITING_SOURCE','ERROR','PARTIAL_FAILURE'].includes(status(x))||(x.problem&&x.problem!=='NOT_INITIALIZED')).length;$('pending-count').textContent=latest.tasks.reduce((n,x)=>n+(Number(x.status.pending_transactions)||0),0).toLocaleString();
+ renderTaskCounts(latest.tasks,latest.total);
  if(!latest.tasks.some(task=>task.id===selected)){
   selected=latest.tasks[0]?.id||'';selectedDestination='';taskDetailOpen=false;
  }
@@ -1671,7 +2304,7 @@ function showDdlApproval(content,dialog,task,report){
  const profiles=Object.values(legacyJdbcProfiles).map(profile=>profile.ddlReview).filter(Boolean);
  const profile=['TRUNCATE','ARCHIVED_COLUMN','DECODED','TRANSACTION']
   .map(kind=>profiles.find(candidate=>candidate.kind===kind&&report[candidate.availability])).find(Boolean);
- if(!profile||!can('TASK_CONFIG')||task.operations.some(op=>op.status==='PENDING')
+ if(!profile||!(session?.tenantChoices?tenantAdministrator():can('TASK_CONFIG'))||task.operations?.some(op=>op.status==='PENDING')
     ||!Number.isSafeInteger(report.errorGeneration)||!task.revision)return;
  const renderPlan=ddlReviewPlans[profile.kind]||(profile.kind==='ARCHIVED_COLUMN'?renderArchivedDdlPlan:null);
  if(!renderPlan)return;
@@ -1684,7 +2317,18 @@ function showDdlApproval(content,dialog,task,report){
   review.disabled=true;
   details.replaceChildren(text('p',t('pending')));
   try{
-   const {plan,sha256,commitInProgress}=await api(endpoint+'review',{method:'POST',headers,body:JSON.stringify(scope)});
+   const background=!!(session?.tenantChoices&&profile.kind==='DECODED');
+   const options={method:'POST',headers:background?{...headers,Prefer:'respond-async'}:headers,body:JSON.stringify(scope)};
+   const started=Date.now(),page=tenantPage;
+   let response=await resourceApi(endpoint+'review',options);
+   while(background&&response.reviewPending){
+    if(captureRecoveryDialog!==dialog||page!==tenantPage)return;
+    details.replaceChildren(text('p',t('gaussReviewRunning')+' · '+Math.floor((Date.now()-started)/1000)+' s'));
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    if(captureRecoveryDialog!==dialog||page!==tenantPage)return;
+    response=await resourceApi(endpoint+'review',options);
+   }
+   const {plan,sha256,commitInProgress}=response;
    if(captureRecoveryDialog!==dialog)return;
    if(plan?.failureGeneration!==scope.failureGeneration||!(/^[0-9a-f]{64}$/).test(sha256))
     throw new Error(t(profile.planChanged||'SOURCE_DDL_REVIEW_UNAVAILABLE'));
@@ -1703,10 +2347,12 @@ function showDdlApproval(content,dialog,task,report){
     if(!agree.checked)return;
     apply.disabled=true;agree.disabled=true;
     try{
-     await api(endpoint+profile.approval,{method:'POST',headers:{...headers,'X-Request-ID':uuid},
+     await resourceApi(endpoint+profile.approval,{method:'POST',headers:{...headers,'X-Request-ID':uuid},
       body:JSON.stringify({...scope,approvedSha256:sha256})});
-     if(captureRecoveryDialog===dialog)closeCaptureRecovery();
-     notify(t('accepted'));await refresh();
+     if(captureRecoveryDialog!==dialog)return;
+     closeCaptureRecovery();
+     notify(t('accepted'));
+     if(session?.tenantChoices)await loadTenantTasks(tenantPage);else await refresh();
     }catch(error){if(captureRecoveryDialog===dialog){notify(error.message);agree.disabled=false;apply.disabled=!agree.checked;}}
    };
    details.replaceChildren(text('p',presentation.title),text('p',presentation.position),
@@ -1718,7 +2364,7 @@ function showDdlApproval(content,dialog,task,report){
  };
  content.append(section);
 }
-async function openCaptureRecovery(task){
+async function openCaptureRecovery(task,live=false){
  closeCaptureRecovery();
  const dialog=text('dialog','','failure-review-dialog'),content=text('section'),close=text('button',t('closeFailureEvidence'));
  captureRecoveryDialog=dialog;dialog.setAttribute('aria-label',t('reviewSource'));
@@ -1727,14 +2373,21 @@ async function openCaptureRecovery(task){
  layoutDialog(dialog,text('h2',t('reviewSource')),close,[content]);
  content.append(text('p',t('pending')));document.body.append(dialog);showManagedDialog(dialog);
  try{
-  const report=await api('/tasks/'+encodeURIComponent(task.id)+'/capture-recovery');
+  const report=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/capture-recovery',
+   session?.tenantChoices&&!live?{headers:{Prefer:'return=minimal'}}:{});
+  if(captureRecoveryDialog!==dialog)return;
   const steps=text('ul');
   for(const action of report.actions)steps.append(text('li',t(action)));
   content.replaceChildren(text('p',t('sourceAdmission')+' · '+explain(report.sourceAdmission)),
    text('p',t('affectedSubscriptions')+' · '+report.affectedSubscriptions.join(', ')));
+  if(report.sourceAdmission==='GAUSSDB_SOURCE_PROBE_DEFERRED'){
+   const inspect=text('button',t('gaussLiveProbe'),'quiet');
+   inspect.onclick=()=>openCaptureRecovery(task,true);
+   content.append(inspect);
+  }
   const views=Object.values(sourceRecoveryViews);
   if(!views.some(view=>view.hasPositionGuidance?.(report)))content.prepend(text('p',t('UNPROVEN_SOURCE_RANGE')));
-  const context={text,t,explain,can,api,layoutDialog,showManagedDialog,requestId,renderMappingPreview,
+  const context={text,t,explain,can:key=>key==='TASK_CONFIG'?canManageCapture():can(key),api:resourceApi,layoutDialog,showManagedDialog,requestId,renderMappingPreview,
    closeCaptureRecovery,openCaptureExclusion,appendDiagnosticSourceColumn,
    setDialog:next=>{captureRecoveryDialog=next;},isCurrent:current=>captureRecoveryDialog===current,
    async taskCreated(result){
@@ -1755,15 +2408,15 @@ async function openCaptureRecovery(task){
    evidence.append(text('strong',t('decodeBoundary')),text('p',t('decodeBoundaryScope')),
     text('p',boundary.transactionId),text('p',`${boundary.logFile} · ${boundary.startOffset}–${boundary.endOffset}`),
     text('p',boundary.tables.join(', ')));
-   if(can('TASK_CONFIG')&&task.captureLeaseState!=='CLAIMED'&&Number.isSafeInteger(report.errorGeneration)
+   if(canManageCapture()&&task.captureLeaseState!=='CLAIMED'&&Number.isSafeInteger(report.errorGeneration)
       &&report.errorGeneration>=0&&/^[a-f0-9]{64}$/.test(boundary.boundaryHash||'')){
     const retain=text('button',t('retainCapture'),'quiet'),request=requestId();
     retain.onclick=async()=>{
      retain.disabled=true;
      try{
-      await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
+      await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
        body:JSON.stringify({action:'CAPTURE_RETAIN',expectedRevision:task.revision,errorCount:report.errorGeneration,boundaryHash:boundary.boundaryHash})});
-      closeCaptureRecovery();notify(t('accepted'));await refresh();
+      closeCaptureRecovery();notify(t('accepted'));await (tenantAdministrator()?loadTenantTasks(tenantPage):refresh());
      }catch(error){notify(error.message);retain.disabled=false;}
     };
     evidence.append(retain);
@@ -1795,11 +2448,11 @@ function openCaptureExclusion(task,plan){
  submit.onclick=async()=>{
   submit.disabled=true;
   try{
-   await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
+   await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
     body:JSON.stringify({action:'CAPTURE_EXCLUDE',expectedRevision:task.revision,errorCount:plan.errorGeneration,
      captureExclusion:{scope:plan.scope,planHash:plan.planHash,archiveSha256:plan.archiveSha256,boundaryHash:plan.boundaryHash,
       ...review?.fields,acceptDataLoss:agreement.checked,reason:reason.value.trim()}})});
-   closeCaptureRecovery();notify(t('accepted'));await refresh();
+   closeCaptureRecovery();notify(t('accepted'));await (tenantAdministrator()?loadTenantTasks(tenantPage):refresh());
   }catch(error){notify(error.message);update();}
  };
  const actions=text('div');actions.append(submit);
@@ -1824,7 +2477,7 @@ async function openCaptureExclusions(task){
  async function load(after=''){
   content.replaceChildren(text('p',t('pending')));
   try{
-   const page=await api('/tasks/'+encodeURIComponent(task.id)+'/capture-exclusions?limit=20'
+   const page=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/capture-exclusions?limit=20'
     +(after?'&after='+encodeURIComponent(after):''));
    if(captureRecoveryDialog!==dialog)return;
    content.replaceChildren();
@@ -2344,7 +2997,7 @@ function diagnosticHistoryButton(dialog,filename,route,query,error){
    const isOpen=()=>workerDiagnosticsDialog===dialog;
    do{
     if(cursor)params.set('after',cursor);
-    const page=await api(route+'?'+params);
+    const page=await resourceApi(route+'?'+params);
     if(!isOpen())return;
     nodeId=page.nodeId||page.ownerNodeId;
     observedAt=page.observedAt;
@@ -2376,7 +3029,8 @@ function diagnosticCleanup(dialog,route,refresh){
  submit.onclick=async()=>{
   submit.disabled=true;
   try{
-   const cleaned=await api(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
+   if(session?.tenantChoices&&!window.confirm(t('diagnosticsPruneHelp')+'\n'+t('diagnosticsPruneDays')+' · '+days.value))return;
+   const cleaned=await resourceApi(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
     body:JSON.stringify({days:Number(days.value)})});
    if(workerDiagnosticsDialog!==dialog)return;
    result.textContent=t('diagnosticsPruneResult')+' · '+cleaned.removedSegments;
@@ -2468,7 +3122,8 @@ function openNodeDiagnostics(nodeId){
  taskId.maxLength=128;since.type='datetime-local';
  taskLabel.append(text('span',t('diagnosticsTaskId')),taskId);
  sinceLabel.append(text('span',t('diagnosticsSince')),since);
- filters.append(taskLabel,sinceLabel,refresh);
+ if(!session?.platformOnly)filters.append(taskLabel);
+ filters.append(sinceLabel,refresh);
  const query=()=>{
   const values={};
   if(taskId.value.trim())values.taskId=taskId.value.trim();
@@ -2503,7 +3158,7 @@ function openNodeDiagnostics(nodeId){
  dialog.addEventListener('cancel',event=>{event.preventDefault();closeWorkerDiagnostics();});
  actions.append(diagnosticHistoryButton(dialog,'rivomesh-'+nodeId+'-logs.json',route,query,error));
  const body=[filters,error,content];
- if(!session?.taskScope)body.push(diagnosticCleanup(dialog,route,load));
+ if(!session?.platformOnly&&!session?.taskScope)body.push(diagnosticCleanup(dialog,route,load));
  layoutDialog(dialog,text('h2',title),close,body,actions);
  workerDiagnosticsDialog=dialog;
  document.body.append(dialog);showManagedDialog(dialog);load();
@@ -2518,10 +3173,11 @@ function openWorkerDiagnostics(task){
  closeWorkerDiagnostics();
  const dialog=text('dialog','','failure-review-dialog worker-diagnostics'),content=text('section'),close=text('button',t('diagnosticsClose'));
  const summary=text('div','','diagnostics-summary');
- const currentTask=latest?.tasks.find(item=>item.id===task.id)||task;
- const technicalAccess=can('ACCOUNT_ADMIN');
- const connectorDiagnostics=technicalAccess?sourceRecoveryViews[currentTask.sourceType]?.diagnosticPanel?.(currentTask,
-  {text,t,api,renderCaptureProtocolReview,isCurrent:()=>workerDiagnosticsDialog===dialog}):null;
+ const currentTask=session?.tenantChoices?task:latest?.tasks.find(item=>item.id===task.id)||task;
+ const technicalAccess=!session?.tenantChoices&&can('ACCOUNT_ADMIN');
+ const tenantProgress=tenantAdministrator()&&task.canDiagnose&&task.status?.captureProfile;
+ const connectorDiagnostics=technicalAccess||tenantProgress?sourceRecoveryViews[currentTask.sourceType]?.diagnosticPanel?.(currentTask,
+  {text,t,api:tenantProgress?resourceApi:api,progressOnly:!!tenantProgress,renderCaptureProtocolReview,isCurrent:()=>workerDiagnosticsDialog===dialog}):null;
  const title=t('workerDiagnostics')+' · '+task.id;
  const scope=text('select'),source=text('option',t('diagnosticsCapture'));
  let requestSequence=0,loadedEvents=[],failureContexts=[],sourceEndpoints=[],sourceConnectionFailures={};
@@ -2552,7 +3208,7 @@ function openWorkerDiagnostics(task){
  download.onclick=async()=>{
   download.disabled=true;downloadError.hidden=true;
   try{
-   const bundle=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostic-bundle');
+   const bundle=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/diagnostic-bundle');
    if(workerDiagnosticsDialog!==dialog)return;
    if(connectorDiagnostics?.decodeProgress)bundle.decodeProgress=connectorDiagnostics.decodeProgress;
    downloadDiagnosticJson('rivomesh-'+task.id+'-diagnostics.json',bundle);
@@ -2560,7 +3216,7 @@ function openWorkerDiagnostics(task){
   finally{download.disabled=false;}
  };
  const taskDiagnosticRoute='/tasks/'+encodeURIComponent(task.id)+'/diagnostics';
- if(technicalAccess)exportActions.append(download);
+ if(technicalAccess||task.canDiagnose)exportActions.append(download);
  exportActions.append(diagnosticHistoryButton(dialog,'rivomesh-'+task.id+'-logs.json',taskDiagnosticRoute,()=>{
   const values={};
   if(scope.value)values.subscriptionId=scope.value;
@@ -2582,18 +3238,18 @@ function openWorkerDiagnostics(task){
  category.onchange=()=>load();since.onchange=()=>load();
  updateCategories();
  const sections=[summary,filters,downloadError,...(connectorDiagnostics?[connectorDiagnostics.element]:[]),content];
- if(technicalAccess)sections.push(diagnosticCleanup(dialog,taskDiagnosticRoute,load));
+ if(technicalAccess||task.canCleanupDiagnostics)sections.push(diagnosticCleanup(dialog,taskDiagnosticRoute,load));
  layoutDialog(dialog,text('h2',title),close,sections,exportActions);
  document.body.append(dialog);showManagedDialog(dialog);
  connectorDiagnostics?.load();
  async function load(cursor=''){
   const sequence=++requestSequence,target=scope.value,categoryValue=category.value,sinceValue=since.value;
   const merged=!target&&!categoryValue;
-  const current=latest?.tasks.find(item=>item.id===task.id)||task;
-  const notice=workerStartupNotice(current);
+  const current=session?.tenantChoices?task:latest?.tasks.find(item=>item.id===task.id)||task;
+  const notice=current.status&&workerStartupNotice(current);
   summary.replaceChildren(...(notice?[startupNoticeCard(notice)]:[]));
   summary.hidden=!notice;
-  const pipeline=merged?current:null;
+  const pipeline=merged&&current.status?current:null;
   const earliest=sinceValue?Date.parse(sinceValue):-Infinity;
   if(!cursor){loadedEvents=[];failureContexts=[];sourceConnectionFailures={};}
   content.replaceChildren(text('p',t('pending')));
@@ -2622,7 +3278,7 @@ function openWorkerDiagnostics(task){
    }
   }
   try{
-   const page=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?limit=20'
+   const page=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?limit=20'
     +(target?'&subscriptionId='+encodeURIComponent(target):'')
     +(categoryValue?'&category='+encodeURIComponent(categoryValue):'')
     +(sinceValue?'&since='+encodeURIComponent(new Date(sinceValue).toISOString()):'')
@@ -2667,7 +3323,7 @@ function renderPipelineFault(root,task){
  const originalStage=task.workerErrorStage||status.error_stage||status.worker_error_stage;
  const originalCode=task.workerErrorCode||status.error_code||status.worker_error_code;
  const fault=view?.fault?.(task,originalStage,originalCode);
- const stage=fault?.stage??originalStage,code=fault?.code??originalCode;
+ const stage=fault?.stage??(originalStage==='SOURCE_DDL'?'DDL':originalStage),code=fault?.code??originalCode;
  if(!pipelineFaultStages.has(stage))return false;
  const rejected=stage==='SOURCE_CONNECT'&&code==='SOURCE_AUTHENTICATION_FAILED';
  const capacity=journalCapacityFaults.has(code);
@@ -2683,8 +3339,13 @@ function renderPipelineFault(root,task){
  view?.faultDetails?.(card,task,fault,stage,code,faultUi);
  const accessGuide=view?.accessGuide?.(code,{text,t,explain});
  if(accessGuide)card.append(accessGuide);
- if(code)card.append(text('span',fault?.rawCode||help===code?code:explain(code),'subtle'));
- if(can('TASK_CONFIG')){
+ if(code){
+  const label=fault?.rawCode||help===code?code:explain(code);
+  card.append(text('span',session?.tenantChoices&&!label.includes(code)?label+' · '+code:label,'subtle'));
+ }
+ if(session?.tenantChoices){
+  if(task.canDiagnose)card.append(workerDiagnosticsButton(task));
+ }else if(can('TASK_CONFIG')){
   view?.faultActions?.(card,task,fault,faultUi);
   if(task.desired!=='ARCHIVED'&&status.run_state==='ERROR'&&(stage.startsWith('SOURCE_')||['DDL','NORMALIZE'].includes(stage))){
    const review=text('button',t('reviewSource'),'quiet');
@@ -3279,6 +3940,8 @@ Object.assign(messages.zh,{
  structureYes:'是',structureNo:'否',structureAscending:'升序',structureDescending:'降序',
  structureTable:'表',structureView:'视图',structureMaterializedView:'物化视图',
  structurePartial:'驱动未提供部分结构信息。',structureReading:'正在读取结构…',
+ structureTimeout:'读取结构超时（15 秒）。请检查执行节点到数据库的网络和数据库状态，再刷新结构。',
+ structureFailed:'读取结构失败。',structureConnectFailed:'无法连接数据库，请检查执行节点到数据库的网络和连接配置。',
  STRUCTURE_READ_BUSY:'执行节点正在读取其他结构。请稍后刷新。',
  STRUCTURE_NAMESPACE_NOT_CONFIGURED:'此库或 Schema 不在任务配置范围内。',
  STRUCTURE_NAMESPACE_NOT_VISIBLE:'已连接的数据库与任务中配置的数据库不同。',
@@ -3300,6 +3963,8 @@ Object.assign(messages.en,{
  structureYes:'Yes',structureNo:'No',structureAscending:'Ascending',structureDescending:'Descending',
  structureTable:'Table',structureView:'View',structureMaterializedView:'Materialized view',
  structurePartial:'The driver omitted some structure metadata.',structureReading:'Reading structure…',
+ structureTimeout:'Reading metadata timed out after 15 seconds. Check the database and network from the execution node, then refresh.',
+ structureFailed:'Failed to read metadata.',structureConnectFailed:'Cannot connect to the database. Check the connection settings and network from the execution node.',
  STRUCTURE_READ_BUSY:'The execution node is reading other structures. Refresh shortly.',
  STRUCTURE_NAMESPACE_NOT_CONFIGURED:'This database or schema is outside the configured task scope.',
  STRUCTURE_NAMESPACE_NOT_VISIBLE:'The connection is using a different database from the one configured for this task.',
@@ -3369,7 +4034,8 @@ function openDatabaseStructure(task){
  paging.append(pageStatus,previous,next);actions.append(refresh,paging);
  layoutDialog(dialog,title,close,[controls,observed,message,layout],actions);
  close.onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{dialog.remove();if(structureDialog===dialog)structureDialog=null;},{once:true});
+ let request;
+ dialog.addEventListener('close',()=>{request?.abort();dialog.remove();if(structureDialog===dialog)structureDialog=null;},{once:true});
  refresh.disabled=previous.disabled=next.disabled=true;
  const option=(name,value)=>{const item=text('option',name);item.value=value;return item;};
  function showDetails(found){
@@ -3409,9 +4075,14 @@ function openDatabaseStructure(task){
  }
  async function load(selection,draw){
   const ticket=++sequence;refresh.disabled=previous.disabled=next.disabled=true;
+  request?.abort();
+  const current=request=new AbortController();
+  const timeout=setTimeout(()=>current.abort(),15000);
+  message.className='subtle structure-message';message.setAttribute('role','status');
+  observed.textContent='';
   message.textContent=t('structureReading');
   try{
-   const result=await api('/tasks/'+encodeURIComponent(task.id)+'/structure',{method:'POST',
+   const result=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/structure',{method:'POST',signal:current.signal,
     headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevision:task.revision,selection})});
    if(!dialog.open||ticket!==sequence)return;
    if(result.revision!==task.revision)throw new Error(explain('REVISION_CHANGED'));
@@ -3419,12 +4090,23 @@ function openDatabaseStructure(task){
    if(result.observedAt)observed.textContent=[result.catalog,result.schema,result.ownerNodeId,
     t('structureObserved')+' · '+new Date(result.observedAt).toLocaleString()].filter(Boolean).join(' · ');
    draw(result);
-  }catch(error){if(dialog.open&&ticket===sequence)message.textContent=error.message;}
-  finally{if(dialog.open&&ticket===sequence){
-   refresh.disabled=!choices[Number(entry.value)]?.available||!namespace.value;
-   previous.disabled=activePage===0||refresh.disabled;
-   next.disabled=!cursor||refresh.disabled;
-  }}
+  }catch(error){
+   if(!dialog.open||ticket!==sequence)return;
+   const connection=/^(SQL_08|SOURCE_CONNECTION_UNAVAILABLE|STRUCTURE_CONNECTION_FAILED)/.test(error.code||'');
+   message.className='callout warning structure-message';message.setAttribute('role','alert');
+   message.textContent=current.signal.aborted?t('structureTimeout'):connection
+    ?t('structureConnectFailed')+' ['+error.code+']'
+    :[t('structureFailed'),error.code?error.message:''].filter(Boolean).join(' ');
+   section.replaceChildren();
+   if(!selection.table){layout.hidden=true;paging.hidden=true;}
+  }finally{
+   clearTimeout(timeout);
+   if(dialog.open&&ticket===sequence){
+    refresh.disabled=choices.length>0&&(!choices[Number(entry.value)]?.available||!namespace.value);
+    previous.disabled=activePage===0||refresh.disabled;
+    next.disabled=!cursor||refresh.disabled;
+   }
+  }
  }
  function selection(){return {target:choices[Number(entry.value)]?.id,namespace:namespace.value};}
  function readTable(button,name){
@@ -3435,7 +4117,8 @@ function openDatabaseStructure(task){
   load({...selection(),table:name},detail=>showDetails(detail.table));
  }
  function page(index,offset,focus=false){
-  ++sequence;table=null;
+  ++sequence;table=null;request?.abort();
+  message.className='subtle structure-message';message.setAttribute('role','status');
   section.replaceChildren(text('p',t('structureSelectTable'),'subtle structure-empty'));list.replaceChildren();
   noMatch.hidden=true;filter.value='';
   layout.hidden=false;
@@ -3477,23 +4160,30 @@ function openDatabaseStructure(task){
  });
  entry.onchange=()=>{decorateEntry();setNamespaces();};
  namespace.onchange=()=>{observed.textContent='';resetPage();};
- refresh.onclick=()=>table===null?page(activePage,offsets[activePage]):load({...selection(),table},result=>showDetails(result.table));
+ refresh.onclick=()=>{
+  if(!choices.length)loadConfiguration();
+  else if(table===null)page(activePage,offsets[activePage]);
+  else load({...selection(),table},result=>showDetails(result.table));
+ };
  next.onclick=()=>{if(cursor)page(activePage+1,cursor,true);};
  previous.onclick=()=>{if(activePage>0)page(activePage-1,offsets[activePage-1],true);};
  document.body.append(dialog);structureDialog=dialog;showManagedDialog(dialog);
+ loadConfiguration();
+ function loadConfiguration(){
  load({},result=>{
-  choices=[result.configuration.source,...result.configuration.targets];
-  entry.replaceChildren(...choices.map((choice,index)=>{
-   const name=choice.id||t('structureSource');
-   const product=window.RivomeshConnections?.productLabel(choice.product)||choice.product;
-   const item=option(name+' · '+product,String(index));
-   item.dataset.product=choice.product;
-   item.dataset.pickerName=name;item.dataset.pickerContext=product;
-   return item;
-  }));
-  decorateEntry();
-  setNamespaces();
- });
+   choices=[result.configuration.source,...result.configuration.targets];
+   entry.replaceChildren(...choices.map((choice,index)=>{
+    const name=choice.id||t('structureSource');
+    const product=window.RivomeshConnections?.productLabel(choice.product)||choice.product;
+    const item=option(name+' · '+product,String(index));
+    item.dataset.product=choice.product;
+    item.dataset.pickerName=name;item.dataset.pickerContext=product;
+    return item;
+   }));
+   decorateEntry();
+   setNamespaces();
+  });
+ }
 }
 
 Object.assign(messages.zh,{migrate_local_journal:'迁移本地日志',
@@ -3537,8 +4227,8 @@ Object.assign(messages.en,{
  taskTuningSaved:'Runtime settings saved.',taskJournalBytes:'Journal capacity (bytes)',TASK_TUNING:'Adjust runtime settings',
  TASK_TUNING_INVALID:'Check the batch size, polling interval and journal capacity.'
 });
-function openTaskTuning(task){
- if(!task.tuning||!canControlTask(task.id))return;
+function openTaskTuning(task,page){
+ if(!task.tuning||(page?page!==tenantPage||!task.canTune:!canControlTask(task.id)))return;
  const dialog=text('dialog'),title=text('h2',t('taskRuntimeTuning')),close=text('button','×','quiet');
  const form=text('form'),feedback=text('p','','subtle'),save=text('button',t('saveTask'),'primary');
  title.id='task-tuning-title';dialog.setAttribute('aria-labelledby',title.id);
@@ -3557,25 +4247,51 @@ function openTaskTuning(task){
  let id=requestId();
  form.addEventListener('input',()=>{id=requestId();});
  form.onsubmit=async event=>{
-  event.preventDefault();if(save.disabled)return;
+  event.preventDefault();if(save.disabled||page&&page!==tenantPage)return;
   const entries=[...fields].map(([key,input])=>[key,input.valueAsNumber]).filter(([key,value])=>value!==task.tuning[key]);
   if(!entries.length){dialog.close();return;}
   save.disabled=true;feedback.textContent='';
   try{
-   const receipt=await api('/tasks/'+encodeURIComponent(task.id)+'/tuning',{
+   const receipt=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/tuning',{
     method:'PUT',headers:{'Content-Type':'application/json','X-Request-ID':id},
     body:JSON.stringify({expectedRevision:task.revision,tuning:Object.fromEntries(entries)})
    });
    dialog.close();
    if(receipt.requestId)notifyPlacement(receipt);
    else notify(t('taskTuningSaved'));
-   await refresh();
+   if(page)await loadTenantTasks(page);else await refresh();
   }catch(error){feedback.textContent=error.message;}
   finally{save.disabled=false;}
  };
  layoutDialog(dialog,title,close,[form,feedback],save);
- dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ const dismiss=()=>dialog.close();
+ page?.controller.signal.addEventListener('abort',dismiss,{once:true});
+ dialog.addEventListener('close',()=>{page?.controller.signal.removeEventListener('abort',dismiss);dialog.remove();},{once:true});
  document.body.append(dialog);showManagedDialog(dialog);
+}
+function appendTopologyActions(actions,task){
+ for(const [section,key,id] of [['addition','configurationAddDestination','task-add-destination'],
+  ['routes','configurationReviewRoutes','task-review-routes'],['bindings','configurationRevisionReview','task-connection-revisions']]){
+  const button=text('button',t(key),'quiet');
+  button.id=id;button.type='button';button.onclick=()=>window.RivomeshEditor.open(task,section);
+  actions.append(button);
+ }
+}
+function canManageCapture(){
+ return session?.tenantChoices?tenantAdministrator():can('TASK_CONFIG');
+}
+function appendCaptureExclusions(body,task){
+ if(task.status?.hasSourceExclusions){
+  const gap=text('section','','callout warning');
+  gap.append(text('p',t('sourceExclusionOpen')));
+  sourceRecoveryViews[task.sourceType]?.exclusionNotice?.(gap,task,{text,t});
+  if(canManageCapture()){
+   const view=text('button',t('viewCaptureExclusions'),'quiet');
+   view.onclick=()=>openCaptureExclusions(task);
+   gap.append(view);
+  }
+  body.append(gap);
+ }
 }
 function renderDetail(task){
  const root=$('task-detail');
@@ -3590,6 +4306,7 @@ function renderDetail(task){
  const statusKey=taskStatusKey(task);
  renderTaskBadge(indicator,statusKey);renderTaskProgress(progress,task,statusKey);
  title.append(heading,indicator);body.append(title,progress);
+ appendSourceProgress(root,body,task);
  const actions=text('div','','detail-actions'),pending=task.operations.some(x=>x.status==='PENDING');
  const archived=task.desired==='ARCHIVED';
  const journalState=task.status.run_state;
@@ -3635,16 +4352,7 @@ function renderDetail(task){
   exportYaml.onclick=()=>window.RivomeshEditor.downloadSaved(task,exportYaml);
   actions.append(exportYaml);
   if(!archived&&task.formatVersion===1&&can('ACCOUNT_ADMIN')){
-   const addDestination=text('button',t('configurationAddDestination'),'quiet');
-   addDestination.id='task-add-destination';
-   addDestination.onclick=()=>window.RivomeshEditor.open(task,'addition');
-   const reviewRoutes=text('button',t('configurationReviewRoutes'),'quiet');
-   reviewRoutes.id='task-review-routes';
-   reviewRoutes.onclick=()=>window.RivomeshEditor.open(task,'routes');
-   const revisions=text('button',t('configurationRevisionReview'),'quiet');
-   revisions.id='task-connection-revisions';
-   revisions.onclick=()=>window.RivomeshEditor.open(task,'bindings');
-   actions.append(addDestination,reviewRoutes,revisions);
+   appendTopologyActions(actions,task);
   }
  }
  const handoff=archived?null:window.RivomeshHandoff?.button(task);
@@ -3677,17 +4385,7 @@ function renderDetail(task){
  if(startup)body.append(startupNoticeCard(startup));
  const faultShown=!recovering&&(hasPrioritySourceFault(task)||!archived&&startup?.state!=='START_BLOCKED')&&renderPipelineFault(body,task);
  if(task.formatVersion===1&&can('TASK_READ')&&(!faultShown||!can('ACCOUNT_ADMIN')))body.append(workerDiagnosticsButton(task));
- if(task.status.hasSourceExclusions){
-  const gap=text('section','','callout warning');
-  gap.append(text('p',t('sourceExclusionOpen')));
-  sourceRecoveryViews[task.sourceType]?.exclusionNotice?.(gap,task,{text,t});
-  if(can('TASK_CONFIG')){
-   const view=text('button',t('viewCaptureExclusions'),'quiet');
-   view.onclick=()=>openCaptureExclusions(task);
-   gap.append(view);
-  }
-  body.append(gap);
- }
+ appendCaptureExclusions(body,task);
  if(task.problem)body.append(text('div',task.problem==='NOT_INITIALIZED'?t('uninitialized'):(task.statusAvailable?'':t('stale')+' ')+explain(task.problem),'callout warning'));
  if(task.journalMigrationAction&&can('TASK_CONFIG')){
   const migration=text('details','','callout warning');
@@ -3698,8 +4396,7 @@ function renderDetail(task){
   migration.append(text('summary',t(task.journalMigrationAction.toLowerCase())),text('p',t(local?'localJournalMigrationOffline':'journalMigrationOffline')),apply);
   body.append(migration);
  }
- renderTaskStatus(body,task);if(task.formatVersion===1)renderTaskFlow(body,task);if(task.formatVersion===1&&task.status.maxBytes){const used=Number(task.status.pendingBytes||0)+Number(task.status.snapshotBytes||0)+Number(task.status.identityBytes||0),quota=Number(task.status.maxBytes),storage=text('section','','callout'+(used/quota>.8?' warning':'')),progress=document.createElement('progress');progress.max=quota;progress.value=used;progress.setAttribute('aria-label',t('journal'));storage.append(text('strong',t('journal')+': '+formatStorage(used)+' / '+formatStorage(quota)),progress,text('p',t('journalUsageHelp')));body.append(storage);}
- if(task.status.tables?.length){const table=text('table'),head=text('tr');['table',task.formatVersion===1?'sourceSnapshotRows':'copied','snapshot'].forEach(x=>head.append(text('th',t(x))));table.append(head);task.status.tables.forEach(row=>{const tr=text('tr');tr.append(text('td',row.table),text('td',Number(row.copiedRows).toLocaleString()),text('td',t(row.done?'complete':'pending')));table.append(tr);});if(task.formatVersion===1)body.append(text('p',t('sourceSnapshotHelp'),'subtle'));body.append(table);if(Number(task.status.table_count)>task.status.tables.length)body.append(text('p',t('tablePreview')+task.status.tables.length+' / '+task.status.table_count,'subtle'));}
+ renderTaskObservations(body,task);
  renderSubscriptions(body,task,pending||archived);
  if(can('TASK_CONFIG'))renderPreparedSourceCut(body,task);
  const details=text('details');
@@ -3715,6 +4412,33 @@ function renderDetail(task){
 
 Object.assign(messages.zh,{checkDetailsNode:'核查节点'});
 Object.assign(messages.en,{checkDetailsNode:'Checking node'});
+function renderTaskObservations(body,task){
+ renderTaskStatus(body,task);
+ const {status}=task,v1=task.formatVersion===1;
+ if(v1)renderTaskFlow(body,task);
+ const quota=Number(status.maxBytes);
+ if(v1&&quota>0){
+  const used=Number(status.pendingBytes||0)+Number(status.snapshotBytes||0)+Number(status.identityBytes||0);
+  const storage=text('section','','callout'+(used/quota>.8?' warning':''));
+  const progress=document.createElement('progress');
+  progress.max=quota;progress.value=used;progress.setAttribute('aria-label',t('journal'));
+  storage.append(text('strong',t('journal')+': '+formatStorage(used)+' / '+formatStorage(quota)),progress,text('p',t('journalUsageHelp')));
+  body.append(storage);
+ }
+ if(!status.tables?.length)return;
+ const table=text('table'),head=text('tr');
+ for(const label of ['table',v1?'sourceSnapshotRows':'copied','snapshot'])head.append(text('th',t(label)));
+ table.append(head);
+ for(const row of status.tables){
+  const tr=text('tr');
+  tr.append(text('td',row.table),text('td',Number(row.copiedRows).toLocaleString()),text('td',t(row.done?'complete':'pending')));
+  table.append(tr);
+ }
+ if(v1)body.append(text('p',t('sourceSnapshotHelp'),'subtle'));
+ body.append(table);
+ if(Number(status.table_count)>status.tables.length)
+  body.append(text('p',t('tablePreview')+status.tables.length+' / '+status.table_count,'subtle'));
+}
 function formatStorage(bytes){
  return window.RivomeshConnectionMetrics?.formatQuantity(bytes,'bytes')||bytes+' B';
 }
@@ -3742,12 +4466,12 @@ function renderTaskHistory(body,task,pending){
   }
   const plan=op.result?.exclusionPlan;
   if(plan&&op.action==='CAPTURE_RETAIN'&&op.status==='SUCCEEDED'&&task.statusAvailable&&task.status.run_state==='ERROR'
-   &&task.status.error_count===plan.errorGeneration&&!pending&&can('TASK_CONFIG')){
+   &&task.status.error_count===plan.errorGeneration&&!pending&&canManageCapture()){
    const review=text('button',t('reviewCaptureExclusion'),'quiet');
    review.onclick=()=>openCaptureExclusion(task,plan);
    row.append(review);
   }
-  if(op.failureEvidenceId&&op.status==='SUCCEEDED'&&session?.recoveryReview&&can('TASK_CONFIG')){
+  if(op.failureEvidenceId&&op.status==='SUCCEEDED'&&session?.recoveryReview&&(tenantAdministrator()||can('TASK_CONFIG'))){
    const review=text('button',t('viewFailureEvidence'),'quiet');
    review.onclick=()=>openFailureEvidence(task,op.failureEvidenceId);
    row.append(review);
@@ -4198,7 +4922,7 @@ function renderPreparedSourceCut(root,task){
  }
 }
 
-function openCreate(){if(!can('TASK_CREATE'))return;step=0;$('create-form').reset();$('create-form').elements.jobId.value=suggestedResourceId('task');delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
+function openCreate(){if(!can('TASK_CREATE')&&!tenantAdministrator())return;step=0;$('create-form').reset();$('create-form').elements.jobId.value=suggestedResourceId('task');delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
 function updateBrokerSourceFields(form){
  const profile=brokerWizards[wizardSource()]?.source;
  for(const field of profile?.fields||[]){
@@ -4351,7 +5075,7 @@ Object.assign(messages.en,{
  CONNECTION_TASK_INLINE_ENDPOINT:'Manage endpoints on saved connections.'
 });
 function taskCreation(){
- return {route:'/v1/tasks',body:{config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()}};
+ return {route:tenantAdministrator()?'/tasks':'/v1/tasks',body:{config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()}};
 }
 function connectionBindingPreview(){const value=connectionBindingsForCreate().bindings;return value?{connectionBindings:value}:{};}
 let projectionPreviewGeneration=0;
@@ -4361,11 +5085,11 @@ function resetWizardProjection(){
  $('preview-wizard-projection').disabled=false;
 }
 $('preview-wizard-projection').onclick=async()=>{
- if(step!==2||!$('create-dialog').open||!can('TASK_CREATE'))return;
+ if(step!==2||!$('create-dialog').open||!can('TASK_CREATE')&&!tenantAdministrator())return;
  const generation=++projectionPreviewGeneration,button=$('preview-wizard-projection'),root=$('wizard-projection');
  button.disabled=true;root.replaceChildren(text('p',t('pending'),'subtle'));
  try{
-  const result=await api('/tasks/preview-mapping',{method:'POST',
+  const result=await resourceApi(tenantAdministrator()?'/tasks/import/preview-mapping':'/tasks/preview-mapping',{method:'POST',
    headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
    body:JSON.stringify({config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()})});
   if(generation!==projectionPreviewGeneration||step!==2||!$('create-dialog').open)return;
@@ -4452,8 +5176,9 @@ function notifyPlacement(task){
  notify(explain(task.code));message.append(' ',receipt);
 }
 Object.assign(messages.zh,{
+ delegatedDuplicate:'请为每个目标选择不同的连接。',
  delegatedTaskHelp:'选择获授权的连接、同步模式和源表。保存后可以检查任务再启动。',
- delegatedSourceScope:'源数据库或 Schema',delegatedTargetScope:'目标数据库或 Schema',
+ delegatedTableScope:'一次只能选择同一个库或 Schema 下的表，最多 100 张。',delegatedTargetStep:'02 · 目标与同步模式',delegatedSourceScope:'源数据库或 Schema',delegatedTargetScope:'目标数据库或 Schema',
  delegatedTaskTable:'源表（每行一个，最多 100 张）',delegatedTaskPublication:'源端 Publication（仅包含所选表）',
  delegatedTaskInvalidTables:'请输入 1 到 100 个不同的表名，每行一个。表名可包含字母、数字和下划线，并以字母或下划线开头。',
  delegatedTaskExistingBaseline:'仅增量要求目标已有与源端一致的表结构和数据。启动时会核对基线，匹配后继续同步后续变更。',
@@ -4465,8 +5190,9 @@ Object.assign(messages.zh,{
  DELEGATED_TASK_PAIRING_UNAVAILABLE:'所选连接暂不支持通过委派创建单表全量任务。'
 });
 Object.assign(messages.en,{
+ delegatedDuplicate:'Choose a different connection for each destination.',
  delegatedTaskHelp:'Choose authorized connections, a sync mode and the source tables. Save the task before checking and starting it.',
- delegatedSourceScope:'Source database or schema',delegatedTargetScope:'Destination database or schema',
+ delegatedTableScope:'Select up to 100 tables from one database or schema.',delegatedTargetStep:'02 · Target and sync mode',delegatedSourceScope:'Source database or schema',delegatedTargetScope:'Destination database or schema',
  delegatedTaskTable:'Source tables (one per line, up to 100)',delegatedTaskPublication:'Existing source publication (selected tables only)',
  delegatedTaskInvalidTables:'Enter 1 to 100 distinct table names, one per line. Names can contain letters, digits and underscores and must begin with a letter or underscore.',
  delegatedTaskExistingBaseline:'Changes only requires matching tables and data on the destination. Startup verifies the baseline before applying subsequent changes.',
@@ -4478,8 +5204,9 @@ Object.assign(messages.en,{
  DELEGATED_TASK_PAIRING_UNAVAILABLE:'The selected connections do not support delegated one-table snapshot tasks.'
 });
 function openDelegatedTask(){
+ const tenant=tenantPage;
  const dialog=text('dialog'),title=text('h2',t('createTitle')),close=text('button','×','quiet');
- const form=text('form'),fields=text('div','','form-grid'),footer=text('div');
+ const form=text('form'),fields=text('section','','form-grid'),footer=text('div');
  const feedback=text('p','','subtle'),help=text('p',t('delegatedTaskHelp'),'subtle');
  const more=text('button',t('connectionWizardMore'),'quiet'),save=text('button',t('saveTask'),'primary');
  title.id='delegated-task-title';dialog.setAttribute('aria-labelledby',title.id);
@@ -4487,7 +5214,7 @@ function openDelegatedTask(){
  form.id='delegated-task-form';save.type='submit';save.setAttribute('form',form.id);save.disabled=true;
  more.type='button';more.hidden=true;feedback.setAttribute('role','status');
  const source=text('select'),target=text('select');
- function field(label,input){const row=text('label',t(label));input.required=true;row.append(input);fields.append(row);return input;}
+ function field(label,input){const row=text('label');input.required=true;row.append(text('span',t(label)),input);fields.append(row);return input;}
  function name(label){const input=text('input');input.pattern='[A-Za-z_][A-Za-z0-9_]{0,62}';return field(label,input);}
  const id=field('taskId',text('input'));id.pattern='[A-Za-z0-9][A-Za-z0-9._\\-]{0,127}';
  id.value=suggestedResourceId('sync','snapshot');
@@ -4500,7 +5227,151 @@ function openDelegatedTask(){
  const baseline=text('p',t('delegatedTaskExistingBaseline'),'subtle');baseline.hidden=true;
  const publication=field('delegatedTaskPublication',text('input'));
  publication.pattern='[a-z_][a-z0-9_]{0,30}';publication.maxLength=31;
+ const destination=text('section','','form-grid'),review=text('section','','wizard-plan-summary');
+ destination.append(target.parentElement,targetScope.parentElement,mode.parentElement);
+ fields.append(sourceScope.parentElement,publication.parentElement,tables.parentElement);
+ tables.parentElement.className='connection-editor-span';
+ const steps=text('div','','steps'),panels=[fields,destination,review];
+ const previous=text('button',t('previous'),'quiet'),next=text('button',t('next'),'primary');
+ previous.type=next.type='button';form.noValidate=true;
+ for(const key of ['step0','delegatedTargetStep','step2'])steps.append(text('span',t(key)));
  const options=new Map();
+ let stage=0;
+ dialog.classList.add('task-create-dialog');
+ const mapping=text('section','','wizard-target-mappings connection-editor-span');
+ const route=text('div','','wizard-target-mapping'),origin=text('div','','wizard-mapping-source');
+ route.append(origin,targetScope.parentElement);
+ mapping.append(text('h3',t('tableRouting')),route);
+ destination.append(mapping);
+ const readable=new Map(),pickers=[],extra=[];
+ const targets=()=>[target,...extra.map(item=>item.select)];
+ const add=text('button',t('addTarget'),'quiet');
+ add.type='button';add.dataset.delegatedAddTarget='';
+ if(tenant)destination.append(add);
+ function updateAdd(){
+  add.disabled=target.options.length<=targets().length;
+ }
+ function decorate(select){
+  window.RivomeshConnections.decorateProduct(select,{
+   compact:true,searchLabel:'structureFindConnection',emptyLabel:'structureNoConnectionMatch'
+  });
+ }
+ add.onclick=()=>{
+  if(add.disabled||stage!==1)return;
+  const panel=text('section','','wizard-target-mappings connection-editor-span');
+  const select=text('select'),scope=text('input'),remove=text('button',t('removeTarget'),'quiet');
+  remove.type='button';scope.pattern=targetScope.pattern;select.required=scope.required=true;
+  const used=new Set(targets().map(control=>control.value));
+  for(const option of target.options)select.append(option.cloneNode(true));
+  select.value=[...select.options].find(option=>!used.has(option.value)).value;
+  const row={select,scope};
+  extra.push(row);
+  const connection=text('label'),mapping=text('label');
+  connection.append(text('span',t('connectionTargetChoice')),select);
+  mapping.append(text('span',t('delegatedTargetScope')),scope);
+  const grid=text('div','','form-grid');grid.append(connection,mapping);
+  panel.append(grid,remove);add.before(panel);
+  if(chooseScope)chooseScope(scope,'wizardPickSourceValue',select);
+  function changed(){
+   request=requestId();syncPickers();syncModes();updateAdd();
+  }
+  select.onchange=()=>{scope.value='';decorate(select);changed();};
+  remove.onclick=()=>{
+   const index=pickers.findIndex(([,control])=>control===select);
+   if(index>=0)pickers.splice(index,1);
+   extra.splice(extra.indexOf(row),1);panel.remove();changed();
+  };
+  decorate(select);changed();scope.focus();
+ };
+ let chooseScope;
+ function syncPickers(){
+  for(const [button,select] of pickers){
+   const row=options.get(select.value);
+   button.hidden=!row||readable.get(row.id)!==row.revision;
+  }
+ }
+ async function loadReadable(){
+  if(!pickers.length)return;
+  let cursor;
+  try{
+   do{
+    const query=new URLSearchParams({limit:'50',...(cursor?{after:cursor}:{})});
+    const page=await resourceApi('/query-connections?'+query);
+    if(!dialog.open||tenant!==tenantPage)return;
+    for(const row of page.connections)if(!row.filePreview)readable.set(row.id,row.revision);
+    syncPickers();
+    cursor=page.next;
+   }while(cursor);
+  }catch(error){if(dialog.open&&tenant===tenantPage)feedback.textContent=error.message;}
+ }
+ if(tenant&&canOpenSqlWorkspace()&&window.RivomeshConnectionExplorer){
+  const valid=value=>/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(value);
+  function catalogButton(control,caption,select,multiple=false){
+   const button=text('button',t(caption),'quiet');
+   button.type='button';button.dataset.wizardObjectPicker='';
+   const container=text('div','','task-object-choice');
+   const field=control.parentElement;
+   field.replaceWith(container);container.append(field,button);
+   button.hidden=true;pickers.push([button,select]);
+   if(multiple)container.classList.add('connection-editor-span');
+   button.onclick=()=>{
+    const row=options.get(select.value);
+    if(!row||readable.get(row.id)!==row.revision)return;
+    const role=select===source?'SOURCE':'SINK',level=select===source?row.sourceLevel:'SCHEMA';
+    const namespace=entry=>level==='CATALOG'?entry.scope.catalog:entry.scope.schema;
+    const current=()=>tenant===tenantPage&&dialog.open&&select.value===row.id&&button.isConnected;
+    const write=(input,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+    const picker={role,current,tenantCatalog:true,selectionKind:multiple?'TABLE':level};
+    if(multiple){
+     picker.eligible=entry=>entry.kind==='TABLE'&&valid(entry.item.name)&&valid(namespace(entry))&&!/VIEW/i.test(entry.item.type||'');
+     picker.apply=entries=>{
+      const names=new Set(entries.map(entry=>entry.item.name));
+      if(!entries.length||entries.length>100||names.size!==entries.length||new Set(entries.map(namespace)).size!==1
+         ||new Set(entries.map(entry=>entry.scope.catalog)).size!==1)
+       return 'delegatedTableScope';
+      write(sourceScope,namespace(entries[0]));write(tables,[...names].join('\n'));return button;
+     };
+    }else{
+     picker.updates=(kind,scope,item)=>kind===level&&valid(item.name);
+     picker.onChoose=(kind,scope,item)=>{write(control,item.name);return button;};
+    }
+    window.RivomeshConnectionExplorer.open({...row,roles:{[role]:{}}},{preview:false},picker);
+   };
+  }
+  chooseScope=catalogButton;
+  catalogButton(sourceScope,'wizardPickSourceValue',source);
+  catalogButton(tables,'wizardChooseSourceTables',source,true);
+  catalogButton(targetScope,'wizardPickSourceValue',target);
+ }
+ function show(index){
+  stage=index;
+  origin.textContent=sourceScope.value;
+  panels.forEach((panel,i)=>{
+   panel.classList.toggle('hidden',i!==index);
+   steps.children[i].classList.toggle('current',i===index);
+   if(i===index)steps.children[i].setAttribute('aria-current','step');
+   else steps.children[i].removeAttribute('aria-current');
+  });
+  previous.disabled=!index;next.hidden=index===2;save.hidden=index!==2;
+  help.hidden=index!==0;baseline.hidden=index!==1||mode.value!=='INCREMENTAL_ONLY';
+  more.hidden=index===2||!after&&!retry;
+  feedback.textContent='';
+  if(index===2){
+   const list=text('dl');
+   for(const control of [id,owner,source,sourceScope,tables,publication,target,targetScope,...extra.flatMap(row=>[row.select,row.scope]),mode]){
+    if(!control||control.disabled)continue;
+    const item=text('div');
+    item.append(text('dt',control.parentElement.firstElementChild.textContent),
+     text('dd',control.selectedOptions?.[0]?.textContent??control.value.trim().split(/\r?\n/).join(', ')));
+    list.append(item);
+   }
+   review.replaceChildren(list,text('p',t('delegatedTaskHelp'),'callout'));
+  }
+  const body=form.closest('.dialog-content');
+  if(body){body.scrollTop=0;steps.children[index].tabIndex=-1;steps.children[index].focus({preventScroll:true});}
+ }
+ previous.onclick=()=>show(stage-1);
+ next.onclick=()=>form.requestSubmit();
  const requirePublication=()=>options.get(source.value)?.publicationRequired===true;
  function syncPublication(){
   publication.disabled=!requirePublication();
@@ -4509,23 +5380,30 @@ function openDelegatedTask(){
  function showModeHelp(){baseline.hidden=mode.value!=='INCREMENTAL_ONLY';}
  function syncModes(){
   const selected=mode.value;
-  const targetProduct=options.get(target.value)?.product;
-  const available=options.get(source.value)?.streamingTargets?.[targetProduct]??[];
+  const supported=options.get(source.value)?.streamingTargets??{};
+  const modes=targets().map(control=>supported[options.get(control.value)?.product]??[]);
+  const available=modes[0].filter(value=>modes.every(list=>list.includes(value)));
   mode.replaceChildren(...['SNAPSHOT_ONLY',...available].map(value=>{
    const option=text('option',t('mode_'+value));option.value=value;return option;
   }));
   if([...mode.options].some(option=>option.value===selected))mode.value=selected;
   showModeHelp();
  }
+ for(const control of [source,target])control.addEventListener('change',()=>{
+  syncPickers();window.RivomeshConnections.decorateProduct(control);
+  if(control===source){sourceScope.value='';tables.value='';}
+  else targetScope.value='';
+  request=requestId();
+ });
  source.onchange=()=>{publication.value='';syncPublication();syncModes();};
  target.onchange=syncModes;mode.onchange=showModeHelp;
  syncPublication();syncModes();
- let after='',loading=false,request=requestId();
+ let after='',loading=false,retry=false,request=requestId();
  async function load(){
   if(loading)return;
-  loading=true;more.disabled=true;feedback.textContent=t('pending');
+  loading=true;more.disabled=true;next.disabled=true;feedback.textContent=t('pending');
   try{
-   const page=await api('/task-connection-options?'+new URLSearchParams({limit:'20',...(after?{after}:{})}));
+   const page=await resourceApi('/task-connection-options?'+new URLSearchParams({limit:'20',...(after?{after}:{})}));
    if(owner){
     const selectedOwner=owner.value;
     owner.replaceChildren(...(page.executors??[]).map(node=>{
@@ -4536,44 +5414,71 @@ function openDelegatedTask(){
    for(const row of page.connections){
     if(options.has(row.id))continue;
     options.set(row.id,row);
-    for(const [role,select] of [['SOURCE',source],['SINK',target]]){
-     if(!row.roles.includes(role))continue;
-     const option=text('option',row.name+' · '+row.id);option.value=row.id;select.append(option);
+    for(const select of [source,...targets()]){
+     if(!row.roles.includes(select===source?'SOURCE':'SINK'))continue;
+     const option=text('option',row.name+' · '+row.id);option.value=row.id;
+     Object.assign(option.dataset,{product:row.product,pickerName:row.name,pickerContext:row.product+' · '+row.id});
+     select.append(option);
     }
    }
-   after=page.next;more.hidden=!after;
-   syncPublication();syncModes();
+   for(const select of [source,...targets()])decorate(select);
+   updateAdd();
+   retry=false;after=page.next;more.hidden=!after;more.textContent=t('connectionWizardMore');
+   syncPickers();syncPublication();syncModes();
    save.disabled=!source.value||!target.value||Boolean(owner&&!owner.value);
    feedback.textContent=save.disabled?t('delegatedTaskNoBindings'):'';
-  }catch(error){feedback.textContent=error.message;more.hidden=false;more.textContent=t('connectionWizardRetry');}
-  finally{loading=false;more.disabled=false;}
+  }catch(error){retry=true;feedback.textContent=error.message;more.hidden=false;more.textContent=t('connectionWizardRetry');}
+  finally{loading=false;more.disabled=false;next.disabled=save.disabled;}
  }
  more.onclick=load;
  form.addEventListener('input',()=>{request=requestId();});
  form.onsubmit=async event=>{
   event.preventDefault();if(save.disabled)return;
+  for(let i=0;i<=Math.min(stage,1);i++){
+   const invalid=panels[i].querySelector(':invalid');
+   if(invalid){show(i);invalid.reportValidity();return;}
+  }
   const selectedTables=tables.value.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);
   if(!selectedTables.length||selectedTables.length>100||new Set(selectedTables).size!==selectedTables.length
      ||selectedTables.some(name=>!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name))){
-   feedback.textContent=t('delegatedTaskInvalidTables');tables.focus();return;
+   show(0);feedback.textContent=t('delegatedTaskInvalidTables');tables.focus();return;
   }
+  if(stage>0&&new Set(targets().map(control=>control.value)).size!==targets().length){
+   show(1);feedback.textContent=t('delegatedDuplicate');return;
+  }
+  if(stage===0||stage===1&&!tenant){show(stage+1);return;}
   const pin=select=>({id:select.value,revision:options.get(select.value).revision});
-  save.disabled=true;feedback.textContent='';
-  try{
-   const receipt=await api('/tasks/delegated',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':request},
-    body:JSON.stringify({id:id.value,source:pin(source),target:pin(target),sourceScope:sourceScope.value,
+  const body=JSON.stringify({id:id.value,source:pin(source),target:pin(target),sourceScope:sourceScope.value,
+     ...(extra.length?{additionalTargets:extra.map(row=>({target:pin(row.select),targetScope:row.scope.value}))}:{}),
      targetScope:targetScope.value,...(selectedTables.length===1?{table:selectedTables[0]}:{tables:selectedTables}),
      ...(mode.value==='SNAPSHOT_ONLY'?{}:{syncMode:mode.value}),...(owner?{ownerNodeId:owner.value}:{}),
-     ...(requirePublication()?{sourcePublication:publication.value}:{})})});
+     ...(requirePublication()?{sourcePublication:publication.value}:{})});
+  previous.disabled=save.disabled=next.disabled=more.disabled=true;
+  feedback.textContent=t('pending');
+  const submitted=request;
+  try{
+   if(tenant!==tenantPage)return;
+   const preview=stage===1;
+   const path=preview?'/tasks/import/preview':tenant?'/tasks':'/tasks/delegated';
+   const receipt=await resourceApi(path,{method:'POST',headers:{'Content-Type':'application/json',
+    'X-Request-ID':preview?requestId():submitted},body});
+   if(tenant!==tenantPage||!dialog.open)return;
+   if(preview){
+    if(request!==submitted||receipt.taskId!==id.value)throw new Error(t('SESSION_CHANGED'));
+    show(2);return;
+   }
    dialog.close();if(owner)notifyPlacement(receipt);
-   await refresh();showTaskList();
+   await refresh();
+   if(!tenant)showTaskList();
+   else if(tenant===tenantPage)await loadTenantTasks(tenant);
   }catch(error){feedback.textContent=error.message;}
-  finally{save.disabled=false;}
+  finally{previous.disabled=save.disabled=next.disabled=more.disabled=false;}
  };
- form.append(fields,baseline,feedback,more);footer.append(save);
- layoutDialog(dialog,title,close,[help,form],footer);
+ form.append(steps,help,fields,destination,baseline,review,feedback,more);
+ footer.append(previous,next,save);next.disabled=true;
+ layoutDialog(dialog,title,close,[form],footer);show(0);
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
- document.body.append(dialog);showManagedDialog(dialog);void load();
+ document.body.append(dialog);showManagedDialog(dialog);void load();void loadReadable();
 }
 $('next-step').onclick=async()=>{
  clearWizardErrors();
@@ -4583,7 +5488,7 @@ $('next-step').onclick=async()=>{
  if(!validateStep(step))return;
  step++;showStep();
 };$('previous-step').onclick=()=>{clearWizardErrors();step=Math.max(0,step-1);showStep();};$('new-task').onclick=()=>session?.delegatedTaskCreateAvailable?openDelegatedTask():openCreate();$('close-create').onclick=()=>{$('create-dialog').close();clearDraft();};
-$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;clearWizardErrors();for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();if($('wizard-source-scope-error').textContent)$('create-form').elements.sourceScope.focus();return;}const button=$('save-task');button.disabled=true;try{const {route,body}=taskCreation();const task=await api(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});selected=task.id||task.taskId;$('create-dialog').close();clearDraft();clearTaskPages();notifyPlacement(task);await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
+$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;clearWizardErrors();for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();if($('wizard-source-scope-error').textContent)$('create-form').elements.sourceScope.focus();return;}const button=$('save-task');button.disabled=true;try{const {route,body}=taskCreation();const task=await resourceApi(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});selected=task.id||task.taskId;$('create-dialog').close();clearDraft();clearTaskPages();notifyPlacement(task);if(tenantPage)await loadTenantTasks(tenantPage);else await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
 function establishSession(path,options){
  forgetSession();const generation=sessionGeneration;
  return queueAuth(async()=>{if(generation!==sessionGeneration)return;try{
@@ -4601,11 +5506,26 @@ function signInPassword(id,password){
 function loginOptions(body){
  return {method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)};
 }
+function canReadAudit(){
+ if(!session?.tenantChoices)return can('AUDIT_READ');
+ return !!session.tenantChoices.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.auditAvailable;
+}
+function tenantAdministrator(){
+ return !!session?.tenantChoices?.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.tenantAdministrator;
+}
 function canOpenSqlWorkspace(){
+ if(session?.tenantChoices)return !!session.tenantChoices.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.queryAvailable;
  return Boolean(session?.sqlWorkspaceAvailable&&can('ACCOUNT_ADMIN')||session?.connectionQueryAvailable&&can('WORKSPACE_READ'));
 }
-function canOpenWorkspace(){return canOpenSqlWorkspace()||Boolean(session?.workspaceWritesAvailable);}
-$('query-workspace-nav').onclick=()=>{if(canOpenWorkspace())view('query-workspace');};
+function workspaceWritesAvailable(){
+ if(!session?.tenantChoices)return Boolean(session?.workspaceWritesAvailable);
+ return !!session.tenantChoices.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.workspaceWritesAvailable;
+}
+function canOpenWorkspace(){return canOpenSqlWorkspace()||workspaceWritesAvailable();}
+$('query-workspace-nav').onclick=()=>{
+ if(canOpenWorkspace())view('query-workspace');
+ else if(session?.tenantChoices)notify(t('tenantWorkspaceGrant'));
+};
 $('login-method-toggle').onclick=()=>{passwordLogin=!passwordLogin;$('login-error').textContent='';renderAccessSetup();};
 $('login-password-form').onsubmit=event=>{
  event.preventDefault();
@@ -4633,7 +5553,7 @@ $('login-claim-form').onsubmit=async event=>{
 $('login-form').addEventListener('submit',e=>{
  e.preventDefault();const credential=$('token').value;$('token').value='';signIn(credential).catch(()=>{});
 });
-$('login-dialog').addEventListener('cancel',e=>e.preventDefault());$('logout').onclick=()=>{forgetSession();showLogin();sessionChannel?.postMessage({type:'signed-out'});queueAuth(revokeBrowserSession).catch(error=>notify(error.message));};$('language').onclick=()=>{lang=lang==='zh'?'en':'zh';localStorage.setItem('rivomesh-language',lang);translate();renderAccessSetup();};
+$('login-dialog').addEventListener('cancel',e=>e.preventDefault());$('logout').onclick=()=>{if(selectedTenant())history.replaceState(null,'',tenantPath(''));forgetSession();showLogin();sessionChannel?.postMessage({type:'signed-out'});queueAuth(revokeBrowserSession).catch(error=>notify(error.message));};$('language').onclick=()=>{lang=lang==='zh'?'en':'zh';localStorage.setItem('rivomesh-language',lang);translate();renderAccessSetup();};
 function viewTitle(name){return t(name==='access-welcome'?'accessWelcomeTitle':viewTitleKeys[name]||name);}
 function view(name){
  const changed=name!==activeView;
@@ -4646,14 +5566,15 @@ function view(name){
  activeView=name;
  if(name==='adapters')void loadAdapterCatalog();
  updateSubscription();
- for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings']){
+ for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings','tenant-settings']){
   const current=name===item, navigation=$(item+'-nav');
   $(item+'-view').classList.toggle('hidden',!current);
-  const active=current;
+  const active=current||name==='tenant'&&item==='tasks';
   navigation.classList.toggle('active',active);
   if(active)navigation.setAttribute('aria-current','page');
   else navigation.removeAttribute('aria-current');
  }
+ $('tenant-view').classList.toggle('hidden',name!=='tenant');
  $('access-welcome-view').classList.toggle('hidden',name!=='access-welcome');
  $('page-title').textContent=viewTitle(name);
  mountClusterTaskCatalog();
@@ -5921,7 +6842,26 @@ $('clear-task-filter').onclick=()=>{
 $('system-settings-nav').onclick=()=>{
  if(can('ACCOUNT_ADMIN')||can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))view('system-settings');
 };
-$('nodes-nav').onclick=()=>{if(!can('ACCOUNT_ADMIN')&&!can('NODE_READ'))return;view('nodes');loadNodes();};$('nodes-reload').onclick=()=>{loadNodes('');window.RivomeshVoters?.load();};$('nodes-next').onclick=()=>{if(nodePage?.next)loadNodes(nodePage.next);};$('tasks-nav').onclick=showTaskList;$('connections-nav').onclick=()=>{if(can('ACCOUNT_ADMIN')||session?.connectionStatusAvailable)view('connections');};$('adapters-nav').onclick=()=>view('adapters');
+$('nodes-nav').onclick=()=>{if(!can('ACCOUNT_ADMIN')&&!can('NODE_READ'))return;view('nodes');loadNodes();};$('nodes-reload').onclick=()=>{loadNodes('');window.RivomeshVoters?.load();};$('nodes-next').onclick=()=>{if(nodePage?.next)loadNodes(nodePage.next);};$('tasks-nav').onclick=()=>{
+ if(!session?.tenantChoices)return showTaskList();
+ view('tenant');if(tenantPage?.detailId)closeTenantDetail();else renderTenant();
+};
+$('connections-nav').onclick=()=>{
+ if(session?.tenantChoices&&!tenantPage?.id){renderInbox();return;}
+ if(can('ACCOUNT_ADMIN')||session?.connectionStatusAvailable)view('connections');
+};
+$('adapters-nav').onclick=async()=>{
+ view('adapters');
+ const prefix=managedTenantPath();
+ if(capabilities.length||!prefix&&(!session?.platformOnly||!can('CONNECTORS_READ')))return;
+ const generation=sessionGeneration;
+ try{
+  const rows=await api(prefix+'/capabilities');
+  if(generation!==sessionGeneration||prefix!==managedTenantPath())return;
+  capabilities=rows;
+  translateOperationsManuals();renderAdapters();
+ }catch(error){if(generation===sessionGeneration)notify(error.message);}
+};
 $('cluster-task-catalog').addEventListener('toggle',()=>{if($('cluster-task-catalog').open&&!clusterTaskPage)loadClusterTasks();});
 $('cluster-task-lookup').oninput=()=>{clusterTaskOpenTicket++;$('cluster-task-lookup-result').textContent='';};
 $('cluster-task-lookup').onsubmit=event=>{
@@ -5949,22 +6889,24 @@ const noticeKey=item=>item.id+'@'+item.state;
 function stopRealtime(){
  liveRequest?.abort();liveRequest=null;liveToken=null;lastFrame=nextRetry=liveRetry=0;
  taskDirty=false;offlineNodes=[];inboxUnavailable=false;certificates=[];taskFaults=[];inboxItems=[];seenNotices.clear();
- if($('inbox-dialog').open)$('inbox-dialog').close();$('inbox-toggle').hidden=true;
+ if($('inbox-dialog').open)$('inbox-dialog').close();
+ $('inbox-toggle').hidden=true;
 }
 async function markRead(items){
- const token=liveToken,keys=items.map(noticeKey).filter(key=>!seenNotices.has(key));
+ const page=tenantPage,token=liveToken,keys=items.map(noticeKey).filter(key=>!seenNotices.has(key));
  if(!keys.length)return;
  try{
-  const result=await api('/notifications/read',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({keys})});
-  if(token!==liveToken)return;
+  const result=await resourceApi('/notifications/read',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({keys})});
+  if(page!==tenantPage||token!==liveToken)return;
   for(const key of result.seen)seenNotices.add(key);
   renderInbox();
- }catch(error){if(token===liveToken)notify(error.message);}
+ }catch(error){if(page===tenantPage&&token===liveToken)notify(error.message);}
 }
 function renderInbox(){
  const toggle=$('inbox-toggle'),zh=lang==='zh';
  const warnings=taskFaults.length+certificates.length+offlineNodes.length+Number(inboxUnavailable);
- toggle.hidden=!session?.realtime||(!session.workspaceWritesAvailable&&!warnings);
+ toggle.hidden=!session?.realtime;
+ toggle.disabled=!!session?.tenantChoices&&!tenantPage?.id;
  if(toggle.hidden)return;
  const unread=inboxItems.filter(item=>!seenNotices.has(noticeKey(item))).length;
  const title=zh?'消息通知':'Notifications';
@@ -5979,6 +6921,7 @@ function renderInbox(){
  else if(!inboxItems.length&&!warnings)list.append(text('p',zh?'暂无通知':'No notifications','subtle'));
  if(inboxUnavailable)list.append(text('p',zh?'审批状态暂不可用，正在重试。':'Approval status unavailable. Retrying.','subtle'));
  for(const id of offlineNodes){
+  if(session.platformOnly){list.append(text('p',(zh?'节点离线':'Node offline')+' · '+id,'callout'));continue;}
   const row=text('button',(zh?'节点离线':'Node offline')+' · '+id,'quiet');
   row.onclick=()=>{$('inbox-dialog').close();$('nodes-nav').click();};
   list.append(row);
@@ -5994,15 +6937,22 @@ function renderInbox(){
   const alert=text('button',(zh?'任务异常':'Task failure')+' · '+id,'quiet');
   alert.onclick=async()=>{
    $('inbox-dialog').close();
-   const token=liveToken;
+   const page=tenantPage,token=liveToken;
    try{
+    if(session?.tenantChoices){
+     clearTaskFilters();taskFilters.q=$('task-filter').elements.q.value=id;
+     view('tenant');
+     if(page?.rows?.some(row=>row.id===id))await openTenantDetail(page,id);
+     else await openTenant(true);
+     return;
+    }
     clearTaskPages();clearTaskFilters();
     $('task-filter').elements.q.value=id;
     if(await loadTaskPage('',{archive:'ACTIVE',q:id})&&token===liveToken){
      if(latest.tasks.some(task=>task.id===id))openTaskDetail(id);
      else showTaskList();
     }
-   }catch(error){if(token===liveToken)notify(error.message);}
+   }catch(error){if(page===tenantPage&&token===liveToken)notify(error.message);}
   };
   list.append(alert);
  }
@@ -6023,7 +6973,7 @@ async function openNotice(item){
   for(const suffix of ['', '&archive=ARCHIVED']){
    let cursor='';
    do{
-    const page=await api('/workspace-write-connections?limit=50'+suffix+(cursor?'&after='+encodeURIComponent(cursor):''));
+    const page=await resourceApi('/workspace-write-connections?limit=50'+suffix+(cursor?'&after='+encodeURIComponent(cursor):''));
     if(generation!==sessionGeneration)return;
     const entry=page.connections.find(row=>row.id===item.connectionId);
     if(entry){window.RivomeshWorkspaceWrites.openIntent(entry,item.id);return;}
@@ -6037,10 +6987,17 @@ $('inbox-toggle').onclick=()=>{showManagedDialog($('inbox-dialog'));renderInbox(
 $('inbox-close').onclick=()=>$('inbox-dialog').close();
 $('inbox-read').onclick=()=>markRead(inboxItems);
 
+function realtimePath(){
+ return publicPath(session?.tenantChoices?'/api/tenants/'+tenantPage.id+'/realtime?revision='+encodeURIComponent(tenantPage.revision):'/api/realtime');
+}
+function realtimeSupported(){
+ return session?.realtime&&(window.TextDecoderStream||session.webSocket&&window.WebSocket);
+}
 function syncRealtime(){
- if(!session?.realtime||!session.csrfToken||!window.TextDecoderStream){
+ if(session?.tenantChoices&&!tenantPage?.id){renderInbox();return;}
+ if(!realtimeSupported()||!session.csrfToken){
   if(liveToken)stopRealtime();
-  return;
+  renderInbox();return;
  }
  if(liveToken!==session.csrfToken){
   stopRealtime();liveToken=session.csrfToken;
@@ -6050,12 +7007,12 @@ function syncRealtime(){
  if(!liveRequest&&Date.now()>=nextRetry&&!document.hidden)void connectRealtime();
 }
 function updateSubscription(){
- if(liveSocket?.readyState===1)liveSocket.send(activeView==='tasks'&&!document.hidden?'tasks':'alerts');
+ if(liveSocket?.readyState===1)liveSocket.send((activeView==='tasks'||activeView==='tenant')&&!document.hidden?'tasks':'alerts');
 }
 document.addEventListener('visibilitychange',updateSubscription);
 function openLiveSocket(request,receive){
  return new Promise(resolve=>{
-  const url=new URL(publicPath('/api/realtime'),location.origin);
+  const url=new URL(realtimePath(),location.origin);
   url.protocol=location.protocol==='https:'?'wss:':'ws:';
   let socket,ready=false;
   try{socket=liveSocket=new WebSocket(url);}catch{return resolve(false);}
@@ -6083,20 +7040,21 @@ async function connectRealtime(){
  function receive(event){
     if(event.reauth){reauth=true;request.abort();return;}
     clearTimeout(timeout);lastFrame=Date.now();liveRetry=0;
-    if(event.offline)offlineNodes=event.offline;
+    if(event.offline&&!session?.tenantChoices)offlineNodes=event.offline;
+    if(session?.platformOnly){if(event.nodes&&activeView==='nodes')void loadNodes();renderInbox();return;}
     if(event.nodes&&activeView==='nodes')void loadNodes();
     if(event.inboxUnavailable||event.inbox)inboxUnavailable=!!event.inboxUnavailable;
     if(event.certificates)certificates=event.certificates;
     if(event.faults)taskFaults=event.faults;
     if(event.inbox){inboxItems=event.inbox;seenNotices=new Set(event.seen);}
-    if(event.offline||event.inboxUnavailable||event.certificates||event.faults||event.inbox)renderInbox();
-    if(event.tasks||event.ready)taskDirty=true;
+    if(event.ready||event.offline||event.inboxUnavailable||event.certificates||event.faults||event.inbox)renderInbox();
+    if(event.tasks||event.ready&&!session?.tenantChoices)taskDirty=true;
     flushLiveTasks();
  }
  try{
   if(session.webSocket&&window.WebSocket&&await openLiveSocket(request,receive))return;
-  if(request.signal.aborted)return;
-  const response=await fetch(publicPath('/api/realtime'),{credentials:'same-origin',signal:request.signal,
+  if(request.signal.aborted||!window.TextDecoderStream)return;
+  const response=await fetch(realtimePath(),{credentials:'same-origin',signal:request.signal,
    headers:{'X-CSRF-Token':liveToken,Accept:'text/event-stream'}});
   if(!response.ok||!response.headers.get('content-type')?.startsWith('text/event-stream')){
    reauth=[401,403,409].includes(response.status);return;
@@ -6124,12 +7082,17 @@ async function connectRealtime(){
  }
 }
 function flushLiveTasks(){
+ if(session?.tenantChoices){
+  if(tenantPage?.rows?.some(task=>task.lastCheck?.status==='PENDING'))taskDirty=true;
+  if(!taskDirty||activeView!=='tenant'||document.hidden||!tenantPage?.id||tenantPage.loading||tenantPage.status==='pending')return;
+  taskDirty=false;void loadTenantTasks(tenantPage);return;
+ }
  if(!taskDirty||activeView!=='tasks'||document.hidden||busy!==null||taskLoading||accountMutations)return;
  taskDirty=false;void refresh(true);
 }
 setInterval(()=>{
  for(const clock of document.querySelectorAll('[data-replay-start]'))clock.textContent=replayElapsed(Number(clock.dataset.replayStart));
- if(!session?.realtime||!window.TextDecoderStream){pollConsole();return;}
+ if(!realtimeSupported()){pollConsole();return;}
  if(lastFrame&&Date.now()-lastFrame>30000)liveRequest?.abort();
  if(!lastFrame&&Date.now()>=nextRetry)pollConsole();
  if(!liveRequest)syncRealtime();
@@ -6195,7 +7158,8 @@ Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization'
 Object.assign(messages.zh,{targetHelp:'选择目标产品并逐库显式映射，可添加多个目标实例。版本和验收范围见能力目录；高级连接设置可导入 YAML。'});
 Object.assign(messages.en,{targetHelp:'Select products and explicitly map each database; add independent destinations. See the capability catalog for versions and acceptance scope. Import YAML for advanced connection settings.'});
 
-window.RivomeshConfiguration={api,publicPath,can,canControlTask,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,connectorProductDetails,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,accessChanged,saveAccountMutation,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(canOpenSqlWorkspace())view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
+window.RivomeshConfiguration={renderTenant,tenantTask:id=>tenantPage?.rows?.find(row=>row.id===id),
+ refreshTenantTasks:()=>loadTenantTasks(tenantPage),tenantDisplayName,api,resourceApi,canReadAudit,tenantAdministrator,canOpenSqlWorkspace,workspaceWritesAvailable,publicPath,can,canControlTask,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,connectorProductDetails,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,accessChanged,saveAccountMutation,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(canOpenSqlWorkspace())view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
 
 Object.assign(messages.zh,{taskScope:"限定任务数",TASK_NOT_FOUND:"任务不存在或当前账号无权访问。"});
 Object.assign(messages.en,{taskScope:"Granted tasks",TASK_NOT_FOUND:"Task unavailable or not granted to this account."});
@@ -6238,21 +7202,21 @@ Object.assign(messages.en,{failurePhase_TARGET_PREPARE:'Destination schema prepa
 function closeFailureEvidence(){failureTicket++;if(failureDialog){const events=failureDialog.querySelector('.failure-event-list');if(events){events._failureEvents=null;events.replaceChildren();}failureDialog.close();failureDialog.replaceChildren();failureDialog.remove();failureDialog=null;}}
 function failureLabel(tag,key){const element=text(tag,t(key));element.dataset.failureLabel=key;return element;}
 function renderFailureActions(card,task,sub,pending){
- if(!can('TASK_CONFIG'))return;
+ if(!tenantAdministrator()&&!can('TASK_CONFIG'))return;
  window.RivomeshRecovery?.renderSkipHint(card,task,sub);
  if(!session?.recoveryReview){card.append(text('p',t('failureReviewUnavailable'),'subtle'));return;}
- const review=text('button',t('createFailureEvidence'),'quiet');review.disabled=pending||['TARGET_PREPARE','TARGET_SNAPSHOT'].includes(sub.failurePhase);review.onclick=()=>command(task,'FAILURE_REVIEW',sub);card.append(review);
+ const review=text('button',t('createFailureEvidence'),'quiet');review.disabled=pending||['TARGET_PREPARE','TARGET_SNAPSHOT'].includes(sub.failurePhase);review.onclick=()=>tenantAdministrator()?runTenantAction(tenantPage,task,'FAILURE_REVIEW',review.textContent+' · '+sub.id,sub):command(task,'FAILURE_REVIEW',sub);card.append(review);
 }
 async function openFailureEvidence(task,id){
  closeFailureEvidence();const ticket=++failureTicket,dialog=document.createElement('dialog');failureDialog=dialog;dialog.className='failure-review-dialog';dialog.setAttribute('aria-label',t('viewFailureEvidence'));const heading=failureLabel('h2','viewFailureEvidence'),close=failureLabel('button','closeFailureEvidence'),content=text('div',t('loading'));close.onclick=closeFailureEvidence;dialog.addEventListener('cancel',event=>{event.preventDefault();closeFailureEvidence();});layoutDialog(dialog,heading,close,[content]);document.body.append(dialog);showManagedDialog(dialog);
  const current=()=>ticket===failureTicket&&dialog.isConnected;
  try{
-  const base='/tasks/'+encodeURIComponent(task.id)+'/failure-evidence/'+encodeURIComponent(id),summary=await api(base);if(!current())return;
+  const base='/tasks/'+encodeURIComponent(task.id)+'/failure-evidence/'+encodeURIComponent(id),summary=await resourceApi(base);if(!current())return;
   if(summary.id!==id||!/^[0-9a-f]{64}$/.test(summary.hash||''))throw new Error(t('FAILURE_EVIDENCE_CONTENT_CHANGED'));
   content.replaceChildren(failureLabel('p','failureEvidenceReadOnly'),text('pre',JSON.stringify(summary,null,2)));renderFailureCheckpoint(content,task,id,summary.hash,summary);const controls=text('div','','detail-actions'),raw=failureLabel('button','rawFailureEvents'),normalized=failureLabel('button','normalizedFailureEvents'),previous=failureLabel('button','previousFailureEvents'),next=failureLabel('button','nextFailureEvents'),rows=text('div','','failure-event-list'),range=text('p','','subtle');controls.append(raw,normalized,previous,next);content.append(controls,range,rows);previous.disabled=true;next.disabled=true;normalized.disabled=summary.normalizedEvents==null;let view='RAW',from=0,nextFrom=null,history=[],pageGeneration=0;
   const page=async(selected,start,back=false)=>{
    const generation=++pageGeneration;raw.disabled=true;normalized.disabled=true;previous.disabled=true;next.disabled=true;rows.textContent=t('loading');
-   try{const response=await api(base+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:selected,from:start,limit:20})});if(!current()||generation!==pageGeneration)return;if(response.id!==id||response.hash!==summary.hash)throw new Error(t('FAILURE_EVIDENCE_CONTENT_CHANGED'));
+   try{const response=await resourceApi(base+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:selected,from:start,limit:20})});if(!current()||generation!==pageGeneration)return;if(response.id!==id||response.hash!==summary.hash)throw new Error(t('FAILURE_EVIDENCE_CONTENT_CHANGED'));
     if(selected!==view){history=[];}else if(back){history.pop();}else if(start!==from){history.push(from);}view=selected;from=start;nextFrom=Number.isSafeInteger(response.next)&&response.next>from?response.next:null;renderFailureEvents(rows,response.events||[]);range.textContent=((response.events||[]).length?from+1:0)+' / '+Number(response.total||0);
    }catch(error){if(current()&&generation===pageGeneration)rows.textContent=error.message;}
    finally{if(current()&&generation===pageGeneration){raw.disabled=false;normalized.disabled=summary.normalizedEvents==null;previous.disabled=!history.length;next.disabled=nextFrom==null;}}
@@ -6279,11 +7243,11 @@ Object.assign(messages.zh,{failureCheckpointTitle:'目标断点核对',failureCh
 Object.assign(messages.en,{failureCheckpointTitle:'Destination checkpoint comparison',failureCheckpointHistorical:'This observation was made while retaining evidence. It is not current status or skip/compensation approval. Retain new evidence to compare again.',checkpoint_CHECKPOINT_NOT_ADVANCED:'The native destination checkpoint has not advanced. This does not prove business data is absent.',checkpoint_COMMITTED_UNACKNOWLEDGED:'The destination committed this transaction but the journal has not acknowledged it. Reconcile acknowledgment before any skip or compensation.',failureCheckpointNeedsFence:'The destination epoch lags. Fence it before a later mutation.',failureCheckpointUnavailable:'No checkpoint comparison is available. The target may be unsupported, the journal may have changed, or the execution member may use an older version.'});
 
 function renderCommitConfirmation(root,task,observation){
- if(!session?.recoveryCommit||!can('TASK_CONFIG')||observation.verdict!=='COMMITTED_UNACKNOWLEDGED')return;
+ if(!session?.recoveryCommit||!tenantAdministrator()&&!can('TASK_CONFIG')||observation.verdict!=='COMMITTED_UNACKNOWLEDGED')return;
  const sub=task.status?.subscriptions?.find(item=>item.id===observation.subscriptionId);
  if(task.desired!=='PAUSED'||task.status?.run_state!=='PAUSED'||task.status?.epoch!==observation.journalEpoch||sub?.state!=='PAUSED'||sub?.errorGeneration!==observation.errorGeneration||sub?.acknowledged!==observation.acknowledged||observation.targetFenceRequired){root.append(failureLabel('p','failureCommitPauseFirst'));return;}
  const reason=document.createElement('textarea');reason.maxLength=1000;reason.rows=3;reason.setAttribute('aria-label',t('failureCommitReason'));const label=text('label');label.append(failureLabel('span','failureCommitReason'),reason);const approval=document.createElement('input');approval.type='checkbox';const acknowledgment=text('label');acknowledgment.append(approval,failureLabel('span','failureCommitApproval'));const button=failureLabel('button','confirmCommittedTransaction');button.disabled=true;const update=()=>button.disabled=!approval.checked||reason.value.trim().length<8;reason.oninput=update;approval.onchange=update;
- button.onclick=async()=>{if(button.disabled)return;button.disabled=true;try{await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({action:'CONFIRM_COMMIT',expectedRevision:task.revision,errorCount:observation.errorGeneration,subscriptionId:observation.subscriptionId,commit:{evidenceId:observation.evidenceId,evidenceHash:observation.evidenceHash,reason:reason.value}})});closeFailureEvidence();notify(t('accepted'));await refresh();}catch(error){notify(error.message);update();}};
+ button.onclick=async()=>{if(button.disabled)return;button.disabled=true;try{await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({action:'CONFIRM_COMMIT',expectedRevision:task.revision,errorCount:observation.errorGeneration,subscriptionId:observation.subscriptionId,commit:{evidenceId:observation.evidenceId,evidenceHash:observation.evidenceHash,reason:reason.value}})});closeFailureEvidence();notify(t('accepted'));await (tenantAdministrator()?loadTenantTasks(tenantPage):refresh());}catch(error){notify(error.message);update();}};
  root.append(failureLabel('p','failureCommitLeavesPaused'),label,acknowledgment,button);
 }
 Object.assign(messages.zh,{failureCommitPauseFirst:'请先暂停整个任务、确认目标围栏，并重新保存事务证据。当前观察或暂停状态不满足确认条件。',failureCommitReason:'确认原因（至少8个字符）',failureCommitApproval:'我已核对事务和目标提交结果，确认仅恢复这一事务的日志确认。',confirmCommittedTransaction:'确认已提交事务',failureCommitLeavesPaused:'此操作只确认已提交事务的日志 ACK，保持任务和目标暂停。不会重写业务行，也不会跳过未提交事务。',confirm_commit:'确认已提交事务',FAILURE_ACK_CONFIRMED:'已恢复该事务的日志确认；任务和目标保持暂停。',FAILURE_ACK_DISABLED:'集群尚未启用人工提交确认。',FAILURE_ACK_REQUIRES_PIPELINE_PAUSED:'请先暂停整个任务并保存新证据。',FAILURE_ACK_TARGET_FENCE_REQUIRED:'请重试暂停流程以确认目标围栏，再保存新证据。',FAILURE_ACK_COMMIT_NOT_PROVEN:'目标提交内容无法证明与证据一致，已拒绝推进 ACK。'});

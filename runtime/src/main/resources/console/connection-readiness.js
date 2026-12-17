@@ -202,7 +202,7 @@ function render(){
  content.append(results);
 }
 function open(entry,role,journalNamespace,journalOnly=false){
- if(!bridge.can('ACCOUNT_ADMIN'))return;
+ if(!bridge.can('ACCOUNT_ADMIN')&&!bridge.tenantAdministrator())return;
  close();
  const dialog=text('dialog','','managed-dialog'),content=text('section'),title=text('h2'),description=text('p','','subtle');
  const cancel=text('button','×','quiet'),retry=text('button','','quiet'),actions=text('div');cancel.type='button';cancel.onclick=close;
@@ -222,7 +222,7 @@ async function inspect(selected){
  const {entry,role,journalNamespace}=selected;
  selected.error=null;selected.observation=null;render();
  try{
-  const result=await bridge.api('/connections/'+encodeURIComponent(entry.id)+'/preflight',{
+  const result=await bridge.resourceApi('/connections/'+encodeURIComponent(entry.id)+'/preflight',{
    method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
    body:JSON.stringify({expectedRevision:entry.revision,role,...(journalNamespace?{journalNamespace}:{})})
   });

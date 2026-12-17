@@ -13,6 +13,8 @@ final class OwnerQueries {
         public String id,task,owner,directory,incarnation,actor,actorRevision,phase="PENDING",code;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String handoffConfiguration;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public TenantExecution tenantExecution;
         public long epoch,expiresAt;
         public TaskRequest request;
         public Map<String,Object> response;
@@ -239,6 +241,7 @@ final class OwnerQueries {
                           long now,String activeVersion)throws Exception{
         Entry entry=new Entry();entry.id=UUID.randomUUID().toString();entry.task=request.taskId;
         entry.owner=target.node;entry.directory=target.directory;entry.epoch=target.epoch;entry.incarnation=target.incarnation;
+        entry.tenantExecution=tasks.execution(c,entry.task,entry.owner,request.revision);
         entry.actor=actor.id;entry.actorRevision=actor.authorizationRevision;entry.request=request;
         entry.expiresAt=now+(request.placementProbe()?Math.min(lifetime,PLACEMENT_QUERY_MILLIS):lifetime);
         entry.handoffConfiguration=activeVersion;
@@ -320,6 +323,8 @@ final class OwnerQueries {
             throw new TaskService.Conflict("HANDOFF_AGENT_CHANGED");
     }
     private static AccessControl.Principal actor(AccountDirectory.State accounts,Entry entry){
+        if(!TenantExecution.current(accounts,entry.tenantExecution,entry.task,entry.owner,entry.request.revision))
+            throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
         AccountDirectory.User user=accounts.users.get(entry.actor);if(user==null||!user.enabled||user.deleted||!Objects.equals(accounts.revision,entry.actorRevision))throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
         AccessControl.Principal actor=AccountDirectory.principal(accounts,user);
         if(!actor.task(entry.task)||!actor.node(entry.owner))throw new SecurityException("FORBIDDEN");authorize(entry.request,actor);return actor;

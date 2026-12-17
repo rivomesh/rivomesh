@@ -267,6 +267,20 @@ final class WorkspaceReaderRolesTest {
         }
     }
 
+    @Test void retiredSeedRolesCannotCreateAnUnscopedAccount() {
+        var config = PlatformTest.config(directory);
+        var seed = new PlatformConfig.User();
+        seed.id = "reader";
+        seed.token = "old-seed-credential-00000000000000";
+        config.users = List.of(seed);
+        for (var role : List.of(PlatformConfig.Role.WORKSPACE_READER, PlatformConfig.Role.TASK_MEMBER)) {
+            seed.role = role;
+            assertThrows(IllegalArgumentException.class,config::validateAccess);
+        }
+        seed.role = PlatformConfig.Role.MEMBER;
+        config.validateAccess();
+    }
+
     @Test void oldRoleFormatsConvertToTheSameUnifiedRoleDirectoryWithoutLosingAccess() throws Exception {
         var config = PlatformTest.config(directory);
         for (int format : List.of(AccountDirectory.LEGACY_FORMAT, AccountDirectory.CANONICAL_FORMAT)) {
@@ -298,7 +312,8 @@ final class WorkspaceReaderRolesTest {
                 state.importedRoles.put(workspaceRole.key(), workspaceRole);
                 state.importedRoles.put(taskRole.key(), taskRole);
             }
-            AccountDirectory.validate(state);
+            assertThrows(IllegalArgumentException.class, () -> AccountDirectory.validate(state));
+            AccountDirectory.validateForMigration(state);
             var oldView = Model.JSON.valueToTree(AccountDirectory.view(state));
             assertFalse(oldView.has("workspaceRoles"));
             assertFalse(oldView.has("taskRoles"));
@@ -306,25 +321,24 @@ final class WorkspaceReaderRolesTest {
             var previous = state.unifiedRoles();
             assertEquals(3, previous.size());
             assertEquals("Existing role", previous.get("same-id").name());
-            var before = AccountDirectory.principal(state, analyst);
+            var before = AccountDirectory.migrationPrincipal(state, analyst);
             assertEquals(AccountGrants.ResourceScope.selected(List.of("reports", "personal")), before.readableConnections);
             assertEquals(AccountGrants.ResourceScope.selected(List.of("status-only")), before.grants.scope(AccountGrants.Permission.CONNECTION_READ));
             assertEquals(AccountGrants.ResourceScope.selected(List.of("changes")), before.workspaceWriteScope());
             assertFalse(before.grants.allows(AccountGrants.Permission.WORKSPACE_WRITE_EXECUTE));
             assertTrue(before.node("reports-node"));
             assertFalse(before.node("other-node"));
-            assertTrue(AccountDirectory.principal(state, operator).operatesTask("orders"));
+            assertTrue(AccountDirectory.migrationPrincipal(state, operator).operatesTask("orders"));
 
-            var actor = AccountDirectory.principal(state, state.users.get("legacy-admin"));
-            var payload = Model.JSON.valueToTree(Map.of("expectedRevision", state.revision));
-            var migrated = AccountDirectory.mutate(state, AccountDirectory.MIGRATE_ROLES, null, payload,
-                    "migration_request", actor, null).state;
+            var actor = AccountDirectory.migrationPrincipal(state, state.users.get("legacy-admin"));
+            var migrated = Model.JSON.readValue(Model.JSON.writeValueAsBytes(state), AccountDirectory.State.class);
+            migrated.migrateRoles();
             var restarted = Model.JSON.readValue(Model.JSON.writeValueAsBytes(migrated), AccountDirectory.State.class);
             AccountDirectory.validate(restarted);
             assertFalse(restarted.needsRoleMigration());
             assertEquals(previous, restarted.roles);
             for (var entry : state.users.entrySet()) {
-                var original = AccountDirectory.principal(state, entry.getValue());
+                var original = AccountDirectory.migrationPrincipal(state, entry.getValue());
                 var converted = AccountDirectory.principal(restarted, restarted.users.get(entry.getKey()));
                 for (var permission : AccountGrants.Permission.values()) {
                     assertEquals(original.grants.scope(permission), converted.grants.scope(permission),
@@ -339,16 +353,13 @@ final class WorkspaceReaderRolesTest {
             assertEquals(before.readableConnections, AccountDirectory.principal(restarted, restarted.users.get("analyst")).readableConnections);
             assertTrue(AccountDirectory.principal(restarted, restarted.users.get("operator")).operatesTask("orders"));
             assertFalse(AccountDirectory.principal(restarted, restarted.users.get("operator")).operatesTask("private"));
-            assertTrue(restarted.requests.containsKey("migration_request"));
 
             var roleId = previous.entrySet().stream()
                     .filter(role -> role.getValue().members().contains("analyst")).findFirst().orElseThrow().getKey();
             var update = Model.JSON.valueToTree(Map.of("expectedRevision", state.revision,
                     "name", "Reports readers", "members", List.of("analyst"),
                     "grants", List.of(Map.of("permission", "WORKSPACE_READ", "scope", "SELECTED", "resourceIds", List.of("another")))));
-            assertEquals("ACCOUNT_MIGRATION_REQUIRED", assertThrows(TaskService.Conflict.class,
-                    () -> AccountDirectory.mutate(state, "ROLE_SAVE", roleId, update, "role_update", actor, null)).getMessage());
-            var edited = AccountDirectory.mutate(state, "ROLE_SAVE", roleId, update, "role_update", actor, null, true).state;
+            var edited = AccountDirectory.mutate(restarted, "ROLE_SAVE", roleId, update, "role_update", actor, null).state;
             assertFalse(edited.needsRoleMigration());
             assertTrue(AccountDirectory.principal(edited, edited.users.get("analyst")).readableConnections.contains("another"));
             assertEquals(AccountGrants.ResourceScope.selected(List.of("personal", "another")),

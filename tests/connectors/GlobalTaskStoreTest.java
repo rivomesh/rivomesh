@@ -8,6 +8,70 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GlobalTaskStoreTest extends GlobalTaskStoreFixture {
+    @Test void tenantDirectoryConcurrentEditorsCommitOnlyOneRevision() throws Exception {
+        var second = new SharedAccessStore(config,AccountDirectory.configured(config),access.identity,Map.of());
+        var initial = Model.JSON.createObjectNode().put("expectedRevision",access.accounts().revision)
+                .put("name","North").put("status","ACTIVE");
+        initial.putArray("loginMethods").add("TOKEN");
+        initial.putObject("members").putArray(admin.id).add("TENANT_ADMIN");
+        access.mutate(TenantDirectory.SAVE,"north",initial,"tenant_create_jdbc",admin,true);
+        var gate = new CyclicBarrier(2);
+        var writers = List.of(access,second);
+        var results = new ArrayList<Future<String>>();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            for (var writer : writers) results.add(pool.submit(() -> {
+                String name = writer == access ? "North_A" : "North_B";
+                var state = writer.accounts();
+                var actor = AccountDirectory.authenticate(state,"Bearer "+TOKEN);
+                var edit = initial.deepCopy().put("name",name).put("expectedRevision",state.revision);
+                gate.await(10,TimeUnit.SECONDS);
+                try {
+                    writer.mutate(TenantDirectory.SAVE,"north",edit,"tenant_write_"+name,actor,true);
+                    return name;
+                } catch (TaskService.Conflict stale) {
+                    assertEquals("AUTHORIZATION_CHANGED",stale.getMessage());
+                    return "stale";
+                }
+            }));
+            var outcomes = Set.of(results.get(0).get(15,TimeUnit.SECONDS),results.get(1).get(15,TimeUnit.SECONDS));
+            assertTrue(outcomes.contains("stale"));
+            var committed = access.accounts();
+            assertTrue(outcomes.contains(committed.tenants.get("north").name()));
+            assertEquals(2,committed.tenants.get("north").version());
+            assertEquals(committed.revision,second.accounts().revision);
+            assertEquals(committed.tenants,second.accounts().tenants);
+        }
+    }
+
+    @Test void tenantDirectorySurvivesJdbcReloadAndRejectsStaleWriters() throws Exception {
+        var state = access.accounts();
+        var body = Model.JSON.valueToTree(Map.of("expectedRevision",state.revision,"name","North",
+                "status","ACTIVE","loginMethods",List.of("TOKEN"),"members",Map.of(admin.id,List.of("TENANT_ADMIN"))));
+        access.mutate(TenantDirectory.SAVE,"north",body,"tenant_save_jdbc",admin,true);
+        var current = access.accounts();
+        assertEquals("North",current.tenants.get("north").name());
+        assertEquals(1,TenantDirectory.choices(current,admin.id,TenantDirectory.Login.TOKEN).size());
+        assertTrue(TenantDirectory.choices(current,admin.id,TenantDirectory.Login.PASSWORD).isEmpty());
+        assertThrows(TaskService.Conflict.class,()->access.mutate(TenantDirectory.SAVE,"south",body,
+                "tenant_stale_jdbc",admin,true));
+        assertEquals(Set.of("north"),access.accounts().tenants.keySet());
+        var edit = ((com.fasterxml.jackson.databind.node.ObjectNode)body).deepCopy()
+                .put("authenticatedBy","TOKEN").put("expectedRevision",current.revision).put("name","North team");
+        var stale = assertThrows(TaskService.Conflict.class,() ->
+                access.mutate(TenantDirectory.SETTINGS,"north",edit,"tenant_edit_jdbc",admin,true));
+        assertEquals("AUTHORIZATION_CHANGED",stale.getMessage());
+        var result = access.mutate(TenantDirectory.SETTINGS,"north",edit,"tenant_edit_jdbc",
+                AccountDirectory.principal(current,current.users.get(admin.id)),true);
+        assertFalse(result.containsKey("users"));
+        var updated = access.accounts();
+        assertEquals("North team",updated.tenants.get("north").name());
+        String revision = AccountDirectory.tenantRevision(updated,"north",admin.id,TenantDirectory.Login.TOKEN);
+        assertNotEquals(AccountDirectory.tenantRevision(current,"north",admin.id,TenantDirectory.Login.TOKEN),revision);
+        assertEquals(true,access.mutate(TenantDirectory.SETTINGS,"north",edit,"tenant_edit_jdbc",
+                AccountDirectory.principal(updated,updated.users.get(admin.id)),true).get("replayed"));
+        assertEquals(revision,AccountDirectory.tenantRevision(access.accounts(),"north",admin.id,TenantDirectory.Login.TOKEN));
+    }
+
     @Test void bothEntrypointsShareConfigurationRevisionAndNeverStorePlainCredentials()throws Exception{
         GlobalTaskStore.Record created=a.create("task","a",directory,"password: private-database-token","request_create_01",admin),remote=b.get("task",admin);assertEquals(created.revision,remote.revision);assertEquals(created.yaml,remote.yaml);
         GlobalTaskStore.Record changed=b.update("task",remote.revision,"password: next-private-token","request_update_01",admin);assertEquals(changed.revision,a.get("task",admin).revision);assertEquals(changed.yaml,a.get("task",admin).yaml);

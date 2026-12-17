@@ -1,0 +1,1109 @@
+{
+  "specId": "RM-SDD-018",
+  "version": "1.0",
+  "requirements": [
+    {
+      "id": "MT-01",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "资源接口存储权限清单",
+        "en": "Map console route families, commands, persistence and access checks."
+      },
+      "dependsOn": [],
+      "verification": "docs/sdd/018-multi-tenancy/inventory.md",
+      "acceptance": {
+        "zh-CN": "清单覆盖控制台路由族、命令、存储和授权边界。",
+        "en": "Map console route families, commands, persistence and access checks."
+      }
+    },
+    {
+      "id": "MT-02",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "环境及历史版本预检",
+        "en": "Report formats, authoritative stores, unfinished work and unknowns without disclosing credentials."
+      },
+      "dependsOn": [
+        "MT-01"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "只读识别历史格式、权威存储、未完成操作与待核实项，不输出凭据。",
+        "en": "Report formats, authoritative stores, unfinished work and unknowns without disclosing credentials."
+      }
+    },
+    {
+      "id": "MT-03",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "租户生命周期与资源归属",
+        "en": "Require one owner per business object and reject missing or conflicting ownership."
+      },
+      "dependsOn": [
+        "MT-01"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "每个业务对象只有一个归属，缺失或冲突时拒绝访问。",
+        "en": "Require one owner per business object and reject missing or conflicting ownership."
+      }
+    },
+    {
+      "id": "MT-04",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "身份与授权存储分离",
+        "en": "Separate identities from tenant memberships and grant revisions."
+      },
+      "dependsOn": [
+        "MT-01"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "身份记录独立于租户成员和授权版本。",
+        "en": "Separate identities from tenant memberships and grant revisions."
+      }
+    },
+    {
+      "id": "MT-05",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "默认租户迁移及备份恢复",
+        "en": "Repeated default imports preserve grants and backups can be restored."
+      },
+      "dependsOn": [
+        "MT-02",
+        "MT-04"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "重复迁入 default 不增权，备份可恢复。",
+        "en": "Repeated default imports preserve grants and backups can be restored."
+      }
+    },
+    {
+      "id": "MT-06",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "三种存储一致性",
+        "en": "Match decisions at the same revision across local, JDBC and Ratis stores."
+      },
+      "dependsOn": [
+        "MT-05"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "本地、JDBC 与 Ratis 的同一修订产生相同决定。",
+        "en": "Match decisions at the same revision across local, JDBC and Ratis stores."
+      }
+    },
+    {
+      "id": "MT-07",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "账号与成员关系",
+        "en": "Removing one membership preserves the other."
+      },
+      "dependsOn": [
+        "MT-16"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "同一账号可加入两个租户，退出一个不影响另一个。",
+        "en": "Removing one membership preserves the other."
+      }
+    },
+    {
+      "id": "MT-08",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "平台和租户角色拆分",
+        "en": "Platform administration grants no data access and the last tenant admin cannot be removed."
+      },
+      "dependsOn": [
+        "MT-07"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "平台管理不隐含租户数据权限，不能移除最后一位租户管理员。",
+        "en": "Platform administration grants no data access and the last tenant admin cannot be removed."
+      }
+    },
+    {
+      "id": "MT-09",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "角色模板与自定义角色",
+        "en": "Bound template and custom role delegation by the delegator's rights."
+      },
+      "dependsOn": [
+        "MT-07"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "角色模板和自定义角色均禁止越权转授。",
+        "en": "Bound template and custom role delegation by the delegator's rights."
+      }
+    },
+    {
+      "id": "MT-10",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "有效权限计算",
+        "en": "Constrain ALL, selected IDs and creator privileges to the active tenant."
+      },
+      "dependsOn": [
+        "MT-09"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "ALL 限本租户，SELECTED 逐项验证，创建者也须满足归属。",
+        "en": "Constrain ALL, selected IDs and creator privileges to the active tenant."
+      }
+    },
+    {
+      "id": "MT-11",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "组织登录及认证来源",
+        "en": "Keep OIDC settings global and identify users by issuer and subject."
+      },
+      "dependsOn": [
+        "MT-01"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "平台保管 OIDC 配置，按 issuer 和 subject 识别身份。",
+        "en": "Keep OIDC settings global and identify users by issuer and subject."
+      }
+    },
+    {
+      "id": "MT-12",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "登录准入",
+        "en": "Enrollment creates no membership and switching rechecks login method."
+      },
+      "dependsOn": [
+        "MT-07",
+        "MT-11"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "注册不入租户，登录和切换都核验认证来源。",
+        "en": "Enrollment creates no membership and switching rechecks login method."
+      }
+    },
+    {
+      "id": "MT-13",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Token 授权撤销",
+        "en": "Reject revoked tokens and obsolete grants."
+      },
+      "dependsOn": [
+        "MT-12"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "撤销凭据后拒绝旧 Token 和旧授权版本。",
+        "en": "Reject revoked tokens and obsolete grants."
+      }
+    },
+    {
+      "id": "MT-14",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "旧权限迁移",
+        "en": "Review effective permission deltas per account."
+      },
+      "dependsOn": [
+        "MT-13"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "迁移前后按账号逐项比较有效权限，差异需审阅。",
+        "en": "Review effective permission deltas per account."
+      }
+    },
+    {
+      "id": "MT-15",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "平台视图",
+        "en": "Hide tenant content from platform views."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "平台视图隐藏租户业务内容。",
+        "en": "Hide tenant content from platform views."
+      }
+    },
+    {
+      "id": "MT-16",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "租户列表创建编辑",
+        "en": "Keep tenant IDs immutable and reject stale edits."
+      },
+      "dependsOn": [
+        "MT-04"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "租户 ID 不可变，并发编辑拒绝旧版本。",
+        "en": "Keep tenant IDs immutable and reject stale edits."
+      }
+    },
+    {
+      "id": "MT-17",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "登录后选择",
+        "en": "Handle zero, one and many memberships on login."
+      },
+      "dependsOn": [
+        "MT-16"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "零成员等待准入，单成员直达，多成员选择有效租户。",
+        "en": "Handle zero, one and many memberships on login."
+      }
+    },
+    {
+      "id": "MT-18",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "侧栏切换",
+        "en": "Warn about drafts and clear dialogs, caches and pending requests on switch."
+      },
+      "dependsOn": [
+        "MT-17"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "切换前提示草稿并清理弹窗、缓存与请求。",
+        "en": "Warn about drafts and clear dialogs, caches and pending requests on switch."
+      }
+    },
+    {
+      "id": "MT-19",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "成员与授权",
+        "en": "Refresh grants on membership changes and prevent self-escalation."
+      },
+      "dependsOn": [
+        "MT-07",
+        "MT-09"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "变更成员关系后立即重算权限，禁止自提权。",
+        "en": "Refresh grants on membership changes and prevent self-escalation."
+      }
+    },
+    {
+      "id": "MT-20",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "租户设置和登录策略",
+        "en": "Allow tenant policies to restrict passwords, tokens and OIDC."
+      },
+      "dependsOn": [
+        "MT-12",
+        "MT-19"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "租户可限制密码、Token 和组织登录方式。",
+        "en": "Allow tenant policies to restrict passwords, tokens and OIDC."
+      }
+    },
+    {
+      "id": "MT-21",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "URL 与多标签隔离",
+        "en": "Isolate URL, requests and responses across tabs."
+      },
+      "dependsOn": [
+        "MT-20"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "两个标签页的路径、请求与响应独立。",
+        "en": "Isolate URL, requests and responses across tabs."
+      }
+    },
+    {
+      "id": "MT-22",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "双语主题",
+        "en": "Switch tenants in both languages and themes."
+      },
+      "dependsOn": [
+        "MT-21"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "中英文和明暗主题均能完成切换。",
+        "en": "Switch tenants in both languages and themes."
+      }
+    },
+    {
+      "id": "MT-23",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "连接凭据与创建者权限",
+        "en": "Scope credential rotation, tests, archival and creator grants."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "凭据轮换、连接测试、归档与创建者授权均核验归属。",
+        "en": "Scope credential rotation, tests, archival and creator grants."
+      }
+    },
+    {
+      "id": "MT-24",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "文件 CA 及版本引用",
+        "en": "Separate file use, download and management and deny foreign versions."
+      },
+      "dependsOn": [
+        "MT-23"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "文件使用、下载、管理分权，跨租户版本引用失败。",
+        "en": "Separate file use, download and management and deny foreign versions."
+      }
+    },
+    {
+      "id": "MT-25",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "元数据查询缓存",
+        "en": "Partition metadata by tenant and grant revision."
+      },
+      "dependsOn": [
+        "MT-24"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "元数据缓存按租户和授权版本隔离。",
+        "en": "Partition metadata by tenant and grant revision."
+      }
+    },
+    {
+      "id": "MT-26",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "SQL 历史与编辑器",
+        "en": "Scope query history, cancellation and drafts."
+      },
+      "dependsOn": [
+        "MT-25"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "查询历史、取消、编辑器草稿不跨租户。",
+        "en": "Scope query history, cancellation and drafts."
+      }
+    },
+    {
+      "id": "MT-27",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "变更审批执行",
+        "en": "Submitters may query and execute their approved requests. Prevent self-approval and require direct grants for direct execution."
+      },
+      "dependsOn": [
+        "MT-26"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "提交含查询及执行本人已批准申请，禁止自审，直接执行需显式授权。",
+        "en": "Submitters may query and execute their approved requests. Prevent self-approval and require direct grants for direct execution."
+      }
+    },
+    {
+      "id": "MT-28",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务定义导入配置",
+        "en": "Reject foreign references in imports, previews and revisions."
+      },
+      "dependsOn": [
+        "MT-27"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "导入、预览及配置修订拒绝外部归属的引用。",
+        "en": "Reject foreign references in imports, previews and revisions."
+      }
+    },
+    {
+      "id": "MT-29",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务启停归档恢复",
+        "en": "Run independently of sessions and verify ownership on actions."
+      },
+      "dependsOn": [
+        "MT-28"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "任务运行独立于会话，操作时复核归属。",
+        "en": "Run independently of sessions and verify ownership on actions."
+      }
+    },
+    {
+      "id": "MT-30",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "日志指标诊断下载",
+        "en": "Restrict telemetry, downloads and cleanup to authorized tasks."
+      },
+      "dependsOn": [
+        "MT-29"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "指标、诊断、下载和清理均限制到授权任务。",
+        "en": "Restrict telemetry, downloads and cleanup to authorized tasks."
+      }
+    },
+    {
+      "id": "MT-31",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "Ratis 业务状态",
+        "en": "Preserve ownership and versions through Ratis recovery."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "Ratis 快照恢复后归属和版本不变。",
+        "en": "Preserve ownership and versions through Ratis recovery."
+      }
+    },
+    {
+      "id": "MT-32",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "JDBC 共享控制状态",
+        "en": "Reject concurrent stale JDBC updates."
+      },
+      "dependsOn": [
+        "MT-31"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "JDBC 多节点并发更新按版本冲突处理。",
+        "en": "Reject concurrent stale JDBC updates."
+      }
+    },
+    {
+      "id": "MT-33",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "节点分配",
+        "en": "Verify execution on shared, assigned and exclusive nodes."
+      },
+      "dependsOn": [
+        "MT-32"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "共享、分配与独占节点均复核执行范围。",
+        "en": "Verify execution on shared, assigned and exclusive nodes."
+      }
+    },
+    {
+      "id": "MT-34",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "配额",
+        "en": "Bound members, connections, file counts and bytes, tasks and concurrency."
+      },
+      "dependsOn": [
+        "MT-33"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "成员、连接、文件数及容量、任务和并发配额均有上限。",
+        "en": "Bound members, connections, file counts and bytes, tasks and concurrency."
+      }
+    },
+    {
+      "id": "MT-35",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "并发准入与失败释放",
+        "en": "Reserve atomically and release once after failures or retries."
+      },
+      "dependsOn": [
+        "MT-34"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "并发准入原子计数，失败和重试不重复扣减。",
+        "en": "Reserve atomically and release once after failures or retries."
+      }
+    },
+    {
+      "id": "MT-36",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "远程命令绑定",
+        "en": "Reject stale remote tenant, authorization and operation revisions."
+      },
+      "dependsOn": [
+        "MT-35"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "远程命令携带租户、授权和操作版本，失效拒绝。",
+        "en": "Reject stale remote tenant, authorization and operation revisions."
+      }
+    },
+    {
+      "id": "MT-37",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "接管与节点迁移",
+        "en": "Check ownership, assignment and lease on takeover."
+      },
+      "dependsOn": [
+        "MT-36"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "接管复核归属、目标节点分配和租约。",
+        "en": "Check ownership, assignment and lease on takeover."
+      }
+    },
+    {
+      "id": "MT-38",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "CDC 位点回执及历史身份",
+        "en": "Preserve pipeline IDs, journals, slots, positions and receipts."
+      },
+      "dependsOn": [
+        "MT-37"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "保留 pipelineId、日志路径、槽、位点与回执。",
+        "en": "Preserve pipeline IDs, journals, slots, positions and receipts."
+      }
+    },
+    {
+      "id": "MT-39",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "WebSocket 订阅",
+        "en": "End subscriptions when access expires."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "WebSocket 订阅随授权失效而终止。",
+        "en": "End subscriptions when access expires."
+      }
+    },
+    {
+      "id": "MT-40",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "审批通知已读隔离",
+        "en": "Scope approval notices and read markers by recipient and tenant."
+      },
+      "dependsOn": [
+        "MT-39"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "审批通知及已读状态按租户和收件人隔离。",
+        "en": "Scope approval notices and read markers by recipient and tenant."
+      }
+    },
+    {
+      "id": "MT-41",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "任务节点 CA 告警",
+        "en": "Send task, node and CA alerts only to eligible recipients."
+      },
+      "dependsOn": [
+        "MT-40"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "告警仅发送给有权限的接收人。",
+        "en": "Send task, node and CA alerts only to eligible recipients."
+      }
+    },
+    {
+      "id": "MT-42",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "平台审计",
+        "en": "Audit platform actions and restrict business details."
+      },
+      "dependsOn": [
+        "MT-41"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "平台审计记录管理操作并限制业务明细。",
+        "en": "Audit platform actions and restrict business details."
+      }
+    },
+    {
+      "id": "MT-43",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "租户审计",
+        "en": "Filter tenant audit before pagination and export."
+      },
+      "dependsOn": [
+        "MT-42"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "租户审计先过滤再分页、导出。",
+        "en": "Filter tenant audit before pagination and export."
+      }
+    },
+    {
+      "id": "MT-44",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "历史审计完整性",
+        "en": "Resolve historical ownership without rewriting audit hashes."
+      },
+      "dependsOn": [
+        "MT-43"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "历史审计通过归属映射查询且原哈希不变。",
+        "en": "Resolve historical ownership without rewriting audit hashes."
+      }
+    },
+    {
+      "id": "MT-45",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "停用及安全停止",
+        "en": "Block admissions before draining and suspending."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "停用先拒绝新操作，再排空并安全停止。",
+        "en": "Block admissions before draining and suspending."
+      }
+    },
+    {
+      "id": "MT-46",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "恢复与资源检查",
+        "en": "Confirm resources and checkpoints before resuming."
+      },
+      "dependsOn": [
+        "MT-45"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "恢复前核对资源及断点并确认。",
+        "en": "Confirm resources and checkpoints before resuming."
+      }
+    },
+    {
+      "id": "MT-47",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "租户归档",
+        "en": "Preserve archived history and reject new writes."
+      },
+      "dependsOn": [
+        "MT-46"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "归档保留历史并禁止新写入。",
+        "en": "Preserve archived history and reject new writes."
+      }
+    },
+    {
+      "id": "MT-48",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "旧角色字段清理",
+        "en": "Remove old role fields only after migration and rollback tests."
+      },
+      "dependsOn": [
+        "MT-51",
+        "MT-58"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "仅在迁移和回滚验收后清理旧角色字段。",
+        "en": "Remove old role fields only after migration and rollback tests."
+      }
+    },
+    {
+      "id": "MT-49",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "旧 API 脚本配置收敛",
+        "en": "Allow transitional calls only with unambiguous ownership and current grants."
+      },
+      "dependsOn": [
+        "MT-51",
+        "MT-58"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "旧接口仅在归属唯一且授权有效时过渡。",
+        "en": "Allow transitional calls only with unambiguous ownership and current grants."
+      }
+    },
+    {
+      "id": "MT-50",
+      "priority": "P1",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "双语文档运维指引",
+        "en": "Document deployment, verification and recovery in both languages."
+      },
+      "dependsOn": [
+        "MT-03"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "中英文运维指引覆盖部署、核验和恢复。",
+        "en": "Document deployment, verification and recovery in both languages."
+      }
+    },
+    {
+      "id": "MT-51",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "默认租户迁移验收",
+        "en": "Reconcile default resource counts, references and grants."
+      },
+      "dependsOn": [
+        "MT-05",
+        "MT-14"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "核对 default 资源数、引用和权限。",
+        "en": "Reconcile default resource counts, references and grants."
+      }
+    },
+    {
+      "id": "MT-52",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "跨租户资源隔离验收",
+        "en": "Exercise cross-tenant lists, direct IDs, caches and exports."
+      },
+      "dependsOn": [
+        "MT-10",
+        "MT-23",
+        "MT-24",
+        "MT-25",
+        "MT-26",
+        "MT-27",
+        "MT-28",
+        "MT-29",
+        "MT-30"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "双租户交叉访问覆盖列表、直接 ID、缓存和导出。",
+        "en": "Exercise cross-tenant lists, direct IDs, caches and exports."
+      }
+    },
+    {
+      "id": "MT-53",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "多标签与组织登录验收",
+        "en": "Keep concurrent tabs and OIDC callbacks isolated."
+      },
+      "dependsOn": [
+        "MT-11",
+        "MT-12",
+        "MT-18",
+        "MT-21"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "并发标签页和 OIDC 回调不串租户。",
+        "en": "Keep concurrent tabs and OIDC callbacks isolated."
+      }
+    },
+    {
+      "id": "MT-54",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "单机 Docker 验收",
+        "en": "Test standalone upgrade and restart in isolated Docker."
+      },
+      "dependsOn": [
+        "MT-51",
+        "MT-52",
+        "MT-53"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "隔离 Docker 验证单机升级及重启。",
+        "en": "Test standalone upgrade and restart in isolated Docker."
+      }
+    },
+    {
+      "id": "MT-55",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "三节点 Ratis 验收",
+        "en": "Verify grants and leases after three-node failover."
+      },
+      "dependsOn": [
+        "MT-31",
+        "MT-37",
+        "MT-54"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "三节点切主后授权与租约正确。",
+        "en": "Verify grants and leases after three-node failover."
+      }
+    },
+    {
+      "id": "MT-56",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "JDBC 验收",
+        "en": "Reconnect shared JDBC without duplicate migration."
+      },
+      "dependsOn": [
+        "MT-32",
+        "MT-54"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "共享 JDBC 断线重试不重复迁移。",
+        "en": "Reconnect shared JDBC without duplicate migration."
+      }
+    },
+    {
+      "id": "MT-57",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "断点恢复与历史一致性验收",
+        "en": "Verify CDC recovery boundaries and historical audit chains."
+      },
+      "dependsOn": [
+        "MT-38",
+        "MT-44",
+        "MT-54"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "核验 CDC 恢复边界和历史审计链。",
+        "en": "Verify CDC recovery boundaries and historical audit chains."
+      }
+    },
+    {
+      "id": "MT-58",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "回滚演练",
+        "en": "Rehearse backup restoration and verify write boundaries."
+      },
+      "dependsOn": [
+        "MT-55",
+        "MT-56",
+        "MT-57"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "维护窗口中演练恢复备份并复核写入边界。",
+        "en": "Rehearse backup restoration and verify write boundaries."
+      }
+    },
+    {
+      "id": "MT-59",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "rivomesh-dev 迁移部署",
+        "en": "Migrate development only after approval and record cutover."
+      },
+      "dependsOn": [
+        "MT-58"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "获授权后迁移开发环境，保留切换记录。",
+        "en": "Migrate development only after approval and record cutover."
+      }
+    },
+    {
+      "id": "MT-60",
+      "priority": "P0",
+      "status": "DONE",
+      "title": {
+        "zh-CN": "回归复查与 SDD 收尾",
+        "en": "Review release evidence and close outstanding acceptance gaps."
+      },
+      "dependsOn": [
+        "MT-01",
+        "MT-02",
+        "MT-03",
+        "MT-04",
+        "MT-05",
+        "MT-06",
+        "MT-07",
+        "MT-08",
+        "MT-09",
+        "MT-10",
+        "MT-11",
+        "MT-12",
+        "MT-13",
+        "MT-14",
+        "MT-15",
+        "MT-16",
+        "MT-17",
+        "MT-18",
+        "MT-19",
+        "MT-20",
+        "MT-21",
+        "MT-22",
+        "MT-23",
+        "MT-24",
+        "MT-25",
+        "MT-26",
+        "MT-27",
+        "MT-28",
+        "MT-29",
+        "MT-30",
+        "MT-31",
+        "MT-32",
+        "MT-33",
+        "MT-34",
+        "MT-35",
+        "MT-36",
+        "MT-37",
+        "MT-38",
+        "MT-39",
+        "MT-40",
+        "MT-41",
+        "MT-42",
+        "MT-43",
+        "MT-44",
+        "MT-45",
+        "MT-46",
+        "MT-47",
+        "MT-48",
+        "MT-49",
+        "MT-50",
+        "MT-51",
+        "MT-52",
+        "MT-53",
+        "MT-54",
+        "MT-55",
+        "MT-56",
+        "MT-57",
+        "MT-58",
+        "MT-59"
+      ],
+      "verification": "docs/sdd/018-multi-tenancy/acceptance.md",
+      "acceptance": {
+        "zh-CN": "关闭全部验收差距并复查发布证据。",
+        "en": "Review release evidence and close outstanding acceptance gaps."
+      }
+    }
+  ]
+}

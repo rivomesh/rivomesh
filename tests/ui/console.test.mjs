@@ -235,6 +235,7 @@ test('opening a validation report by exact ID uses its scoped endpoint and prese
   assert(!search.isConnected);
   assert.equal(ui.d.activeElement,ui.d.querySelector('[data-validation-search]'));
   const logout=ui.d.getElementById('logout');
+  ui.d.getElementById('session-info').click();
   logout.focus();ui.w.RivomeshConfiguration.render();
   assert.equal(ui.d.activeElement,logout);
   ui.d.querySelector('[data-validation-search]').click();
@@ -1203,6 +1204,40 @@ for(const product of ['POSTGRES','MYSQL','LOCAL','GAUSS'])test(`stopped ${produc
  }finally{ui.dom.window.close();}
 });
 
+test('structure browser reports connection errors and timeouts, then retries without stale metadata',async()=>{
+ const task={id:'offline',revision:'r1',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',
+  statusAvailable:true,status:{},operations:[],destinations:[]};
+ const ui=setup([task]),fallback=ui.w.fetch;
+ let attempt=0,expire;
+ const timer=ui.w.setTimeout.bind(ui.w);
+ ui.w.setTimeout=(callback,delay,...args)=>{
+  if(delay===15000){expire=callback;return;}
+  return timer(callback,delay,...args);
+ };
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/offline/structure')return fallback(path,options);
+  const ok=data=>({ok:true,json:async()=>({revision:'r1',...data})});
+  if(!JSON.parse(options.body).selection.namespace)
+   return ok({configuration:{source:{namespaces:['sales'],product:'MYSQL',available:true},targets:[]}});
+  if(++attempt===1)return {ok:false,status:422,json:async()=>({code:'SQL_08001_0'})};
+  if(attempt===2)return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new Error('aborted'))));
+  return ok({tables:['orders','stock']});
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('[data-database-structure]').click();await flush();
+  const dialog=ui.d.querySelector('.structure-browser'),refresh=dialog.querySelector('.structure-footer button');
+  const alert=()=>dialog.querySelector('.structure-message[role=alert]');
+  assert.match(alert().textContent,/无法连接数据库.*SQL_08001_0/);
+  assert.ok(dialog.querySelector('.structure-layout').hidden);
+  refresh.click();await flush();expire();await flush();
+  assert.match(alert().textContent,/读取结构超时/);
+  refresh.click();await flush();
+  assert.equal(alert(),null);
+  assert.match(dialog.querySelector('.structure-objects').textContent,/orders/);
+ }finally{ui.w.close();}
+});
+
 test('structure browser distinguishes configured scope and live metadata and paginates on the owner',async()=>{
  const task={id:'catalog',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',
   statusAvailable:true,status:{},operations:[],destinations:[]};
@@ -1376,20 +1411,100 @@ test('GaussDB running CN reports independent slice and WAL samples without openi
  const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
  let samples=0;
  ui.w.fetch=async(path,options)=>{
-  if(path==='/api/tasks/cn-progress/diagnostics?decodeProgress=true')return {ok:true,status:200,json:async()=>samples===2?{connectionUnavailable:true}:({
-   observedAt:new Date().toISOString(),sent:'31107245107',confirmed:'31107245035',
-   slices:[{slice:0,queued:255,connections:++samples,received:'31107253672'}],
-   nodes:{dn_test:{active:false,walTime:''}}})};
+  if(path==='/api/tasks/cn-progress/diagnostics?decodeProgress=true')return {ok:true,status:200,json:async()=>samples===3?{connectionUnavailable:true}:({
+   observedAt:new Date(1700000000000+samples*1000).toISOString(),sent:samples===2?'0':'31107245107',confirmed:samples===2?'31107245107':'31107245035',receivers:1,
+   decoders:{dn_scan:{readerLsn:['885/ABC','886/1','885/ABC'][samples],remainingBytes:samples?'3145728':'5242880',inputFull:'7',outputFull:samples?'32':'20'}},
+   slices:[{slice:0,queued:255,connections:(++samples<3?1:2),received:'31107253672'},{slice:1,queued:0,connections:2,received:'31107245035'}],
+   nodes:{dn_test:{active:false,walTime:''},dn_scan:{active:true,walTime:new Date(samples*1000).toISOString()}}})};
   return fallback(path,options);
  };
  try{
   await login(ui);
   ui.d.querySelector('[data-worker-diagnostics]').click();await flush();
   const panel=ui.d.querySelector('.diagnostics-gauss-review');
+  assert.match(panel.textContent,/协调节点仍有分片消息待汇总/);
   assert.match(panel.textContent,/分布式解码进度.*31107245107.*255.*31107253672.*dn_test.*—/s);
+  assert.doesNotMatch(panel.textContent,/解码 WAL 时间已推进/);
   panel.querySelector('button').click();await flush();assert.equal(samples,2);
+  assert.match(panel.textContent,/解码 WAL 时间已推进.*dn_scan/);
+  assert.match(panel.textContent,/以下分片队列为空.*1/s);
+  assert.match(panel.textContent,/读取位置已推进.*dn_scan/s);
+  assert.match(panel.textContent,/源端读取仍在推进.*读取速度.*距离变化/s);
+  const row=()=>Array.from(panel.querySelectorAll('tr')).find(r=>r.textContent.includes('dn_scan885/')||r.textContent.includes('dn_scan886/'));
+  assert.deepEqual(Array.from(row().children,c=>c.textContent).slice(2),['3','245,759.84','-2','7 (+0)','32 (+12)']);
+  panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/本次连接尚无发送 CSN.*客户端已确认 CSN 31107245107.*接收线程.*1 \/ 2.*客户端确认位点已推进/s);
+  assert.match(panel.textContent,/分片连接次数发生变化.*可能发生了重读.*dn_scan/s);
+  assert.equal(row().children[3].textContent,'—');
   panel.querySelector('button').click();await flush();assert.match(panel.textContent,/源数据库的连接/);
   assert.doesNotMatch(panel.textContent,/31107253672/);
+ }finally{ui.w.close();}
+});
+
+test('GaussDB WAL summary samples only open details and distinguishes partial data, zero and errors',async()=>{
+ const task={id:'wal-test',formatVersion:1,sourceType:'GAUSSDB',workerState:'RUNNING',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'RUNNING',
+   sourcePosition:{payload:{profile:'DISTRIBUTED_CN_CSN_EXPERIMENTAL'}}}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ let calls=0;
+ ui.w.fetch=async(path,options)=>{
+  if(path!=='/api/tasks/wal-test/diagnostics?decodeProgress=true')return fallback(path,options);
+  const decoders=[{dn1:{remainingBytes:'1073741824'},dn2:{remainingBytes:'536870912'}},
+   {dn1:{remainingBytes:'0'}},{dn1:{remainingBytes:'0'},dn2:{remainingBytes:'0'}}][calls++];
+  return {ok:true,json:async()=>decoders?{observedAt:new Date().toISOString(),nodes:{dn1:{},dn2:{}},decoders}:{connectionUnavailable:true}};
+ };
+ try{
+  Object.defineProperty(ui.d,'hidden',{value:false,configurable:true});
+  await login(ui);
+  assert.equal(calls,0);
+  ui.d.querySelector('#task-list .task-card').click();await flush();
+  const panel=ui.d.querySelector('#task-detail .task-source-progress');
+  assert.match(panel.textContent,/未读 WAL.*1.5 GiB.*dn1.*1 GiB.*dn2.*512 MiB/s);
+  await ui.w.RivomeshConfiguration.refresh();
+  assert.equal(calls,1);
+  assert.ok(panel.isConnected);
+  const refresh=async()=>{panel.querySelector('button').click();await flush();};
+  await refresh();assert.match(panel.textContent,/已统计 0 B .*1\/2 DN.*dn2—/s);
+  await refresh();assert.equal(panel.querySelector('strong').textContent,'0 B');
+  await refresh();assert.equal(panel.querySelector('strong').textContent,'—');
+  assert.match(panel.textContent,/源数据库的连接/);
+ }finally{ui.w.close();}
+});
+
+test('GaussDB distinguishes stalled slices from read progress and unconfirmed sends',async()=>{
+ const task={id:'cn-wait',formatVersion:1,sourceType:'GAUSSDB',workerState:'RUNNING',desired:'RUNNING',
+  operations:[],destinations:[],statusAvailable:true,status:{run_state:'RUNNING',captureProfile:'DISTRIBUTED_CN_CSN_EXPERIMENTAL'}};
+ const ui=setup([task],'ADMIN'),fallback=ui.w.fetch;
+ let step=0;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/tasks/cn-wait/diagnostics?decodeProgress=true')return {ok:true,status:200,json:async()=>({
+   observedAt:new Date(1700000000000+step*120000).toISOString(),sent:step===3?'0':step>=2?'110':'100',confirmed:'100',nodes:step>=4?{dn:{active:true,confirmedCsn:String(100+step)}}:{},
+   decoders:{dn:{readerLsn:step?'1/400010':'1/10',remainingBytes:step?'6291456':'8388608',transactions:String(step===2?1:10+Math.floor(step)),sentTransactions:'0',outputFull:String(Math.floor(step)),networkWait:'0',spillBytes:'0'}},
+   slices:step>=4?[]:[{slice:0,queued:step===3?0:255,connections:1,received:'150'},{slice:1,queued:0,connections:1,received:'120'}]})};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('[data-worker-diagnostics]').click();await flush();
+  const panel=ui.d.querySelector('.diagnostics-gauss-review');
+  step=1;panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/输出队列曾满.*dn/s);
+  const flowRow=()=>Array.from(panel.querySelectorAll('tr')).find(r=>r.children.length===8 && r.children[0].textContent==='dn');
+  assert.deepEqual(Array.from(flowRow().children,c=>c.textContent),['dn','1','1','6','1','0','否','0']);
+  step=1.5;panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/未观察到读取、发送或确认位置推进/);
+  assert.equal(flowRow().children[3].textContent,'—');
+  step=2;panel.querySelector('button').click();await flush();
+  assert.equal(flowRow(),undefined);
+  assert.match(panel.textContent,/分片消息正在汇总.*客户端确认未推进/s);
+  assert.doesNotMatch(panel.textContent,/未观察到读取/);
+  step=3;panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/分片队列暂时为空.*未读取的 WAL/s);
+  step=4;panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/仍有主 DN 占用复制槽/);
+  assert.doesNotMatch(panel.textContent,/以下主 DN 的确认位置已推进/);
+  step=5;panel.querySelector('button').click();await flush();
+  assert.match(panel.textContent,/以下主 DN 的确认位置已推进.*dn/s);
  }finally{ui.w.close();}
 });
 
@@ -7523,11 +7638,11 @@ test('session actions stay in the header across views and the task list offers t
   await flush();
   const byId=id=>ui.d.getElementById(id);
   const button=byId('import-task');
-  const sessionActions=()=>[...ui.d.querySelectorAll('.workspace-header button:not([hidden])')].map(action=>action.id);
+  const sessionActions=()=>[...ui.d.querySelectorAll('.workspace-header button:not([hidden])')].filter(action=>!action.closest('[hidden]')).map(action=>action.id);
   for(const view of ['connections','adapters','nodes','tasks']){
    byId(view+'-nav').click();
    await flush();
-   assert.deepEqual(sessionActions(),['language','logout']);
+   assert.deepEqual(sessionActions(),['language','session-info']);
    assert.equal(byId('tasks-view').classList.contains('hidden'),view!=='tasks');
   }
   for(const id of ['import-task','new-task'])assert.ok(byId(id).closest('.task-panel .panel-heading'));
@@ -8371,6 +8486,632 @@ function featureRole(name,permission,resourceIds,members=[]){
  return {name,grants:[{permission,scope:'SELECTED',resourceIds}],members};
 }
 
+test('header reveals logout on hover and supports keyboard and touch dismissal',async()=>{
+ const ui=setup();
+ try{
+  await login(ui);
+  const menu=ui.d.getElementById('user-menu'),trigger=ui.d.getElementById('session-info'),actions=ui.d.getElementById('user-actions');
+  assert.ok(menu.contains(trigger)&&actions.contains(ui.d.getElementById('logout')));
+  assert.ok(actions.hidden);
+  menu.dispatchEvent(new ui.w.PointerEvent('pointerenter',{pointerType:'mouse'}));
+  assert.equal(actions.hidden,false);
+  menu.dispatchEvent(new ui.w.PointerEvent('pointerleave',{pointerType:'mouse'}));
+  assert.ok(actions.hidden);
+  trigger.click();
+  assert.equal(trigger.getAttribute('aria-expanded'),'true');
+  trigger.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.ok(actions.hidden);
+  assert.equal(ui.d.activeElement,trigger);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory handles zero, one and many memberships without fetching platform tasks',async()=>{
+ const choices=[{id:'north',name:'North',revision:'n1'},{id:'south',name:'South',revision:'s1'}];
+ for(const count of [0,1,2]){
+  const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+  ui.w.fetch=async(path,options={})=>{
+   if(path==='/api/session'){
+    const reply=await fallback(path,options);
+    return {...reply,json:async()=>({...await reply.json(),tenantChoices:choices.slice(0,count),permissions:[]})};
+   }
+   if(path.startsWith('/api/'))requests.push(path);
+   if(path==='/api/tenants/north/tasks'){
+    assert.equal(options.headers['X-Authorization-Revision'],'n1');
+    return {ok:true,json:async()=>({tenantId:'north',revision:'n1',tasks:[{id:'north-order',desired:'RUNNING'}]})};
+   }
+   return fallback(path,options);
+  };
+  try{
+   await login(ui);
+   const el=id=>ui.d.getElementById(id);
+   assert.equal(el('tenant-view').classList.contains('hidden'),false);
+   assert.equal(el('tasks-view').classList.contains('hidden'),true);
+   assert.equal(el('tenant-switcher').classList.contains('hidden'),count<2);
+   if(count===1){
+    assert.equal(ui.w.location.pathname,'/t/north/tasks');
+    assert.equal(el('tenant-select').selectedOptions[0].text,'North');
+    assert.equal(el('tenant-select').disabled,true);
+    assert.match(el('tenant-tasks').textContent,/north-order/);
+   }else assert.match(el('tenant-feedback').textContent,count?/选择租户/:/暂无可访问/);
+   assert.deepEqual(requests.filter(path=>path!=='/api/setup'),count===1?['/api/tenants/north/tasks']:[]);
+   el('language').click();
+   assert.equal(el('tenant-refresh').textContent,'Refresh');
+  }finally{ui.w.close();}
+ }
+});
+
+test('tenant directory discards late responses and refuses mismatched task contexts',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const el=id=>ui.d.getElementById(id);
+ const choose=id=>{el('tenant-select').value=id;el('tenant-select').dispatchEvent(new ui.w.Event('change'));};
+ let release,signal,mismatch=false;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const reply=await fallback(path,options);
+   return {...reply,json:async()=>({...await reply.json(),permissions:[],
+    tenantChoices:['north','south'].map(id=>({id,name:id,revision:id+'-1'}))})};
+  }
+  if(path==='/api/tenants/north/tasks'){
+   signal=options.signal;
+   await new Promise(resolve=>release=resolve);
+   return {ok:true,json:async()=>({tenantId:'north',revision:'north-1',tasks:[{id:'old-task'}]})};
+  }
+  if(path==='/api/tenants/south/tasks')
+   return {ok:true,json:async()=>({tenantId:mismatch?'north':'south',revision:'south-1',tasks:[{id:'south-task',desired:'RUNNING'}]})};
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  choose('north');await flush();
+  choose('south');await flush();
+  assert.equal(signal.aborted,true);
+  release();await flush();
+  assert.equal(ui.w.location.pathname,'/t/south/tasks');
+  assert.match(el('tenant-tasks').textContent,/south-task/);
+  assert.doesNotMatch(el('tenant-tasks').textContent,/old-task/);
+  mismatch=true;el('tenant-refresh').click();await flush();
+  assert.equal(el('tenant-tasks').textContent,'');
+ }finally{ui.w.close();}
+});
+
+test('tenant directory keeps tab URLs distinct, guards drafts and clears a revoked selection',async()=>{
+ const theme=await readFile(new URL('theme.js',root),'utf8');
+ const tabs=['north','south'].map(id=>{
+  const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+  ui.w.matchMedia=()=>({matches:false,addEventListener(){}});
+  ui.w.eval(theme);
+  ui.w.history.replaceState(null,'','/t/'+id+'/tasks');
+  ui.choices=['north','south'].map(id=>({id,name:id,revision:'r-'+id}));
+  ui.w.fetch=async(path,options={})=>{
+   if(path==='/api/session'){
+    const reply=await fallback(path,options);
+    return {...reply,json:async()=>({...await reply.json(),permissions:[],tenantChoices:ui.choices,managedTenants:ui.choices})};
+   }
+   const match=/^\/api\/tenants\/(north|south)\/(tasks|settings)$/.exec(path);
+   if(!match)return fallback(path,options);
+   const tenantId=match[1];
+   if(match[2]==='settings')return {ok:true,json:async()=>({revision:'directory',tenantRoles:[],assignablePermissions:[],
+    tenant:{name:tenantId,status:'ACTIVE',loginMethods:['TOKEN'],members:{owner:['TENANT_ADMIN']}}})};
+   assert.equal(options.headers['X-Authorization-Revision'],'r-'+tenantId);
+   return {ok:true,json:async()=>({tenantId,revision:'r-'+tenantId,tasks:[{id:tenantId+'-task',desired:'RUNNING'}]})};
+  };
+  return ui;
+ });
+ try{
+  await Promise.all(tabs.map(login));
+  const [north,south]=tabs,el=id=>north.d.getElementById(id);
+  assert.match(el('tenant-tasks').textContent,/north-task/);
+  assert.match(south.d.getElementById('tenant-tasks').textContent,/south-task/);
+  el('tenant-settings-nav').click();await flush();
+  el('policy-name').value='Draft';
+  const change=async accept=>{
+   north.w.confirm=()=>accept;
+   el('tenant-select').value='south';el('tenant-select').dispatchEvent(new north.w.Event('change'));await flush();
+  };
+  await change(false);
+  assert.equal(el('policy-name').value,'Draft');
+  assert.equal(north.w.location.pathname,'/t/north/tasks');
+  assert.equal(el('tenant-select').value,'north');
+  await change(true);
+  assert.equal(el('tenant-settings-view').classList.contains('hidden'),true);
+  assert.equal(el('policy-name'),null);
+  assert.match(el('tenant-tasks').textContent,/south-task/);
+  for(const [language,label] of [['zh','租户'],['en','Tenant']]){
+   if(language==='en')el('language').click();
+   assert.equal(el('tenant-switcher').querySelector('span').textContent,label);
+   for(const [mode,target] of [['light','north'],['dark','south']]){
+    if(north.d.documentElement.dataset.theme!==mode)el('theme-toggle').click();
+    assert.equal(north.d.documentElement.dataset.theme,mode);
+    el('tenant-select').value=target;
+    el('tenant-select').dispatchEvent(new north.w.Event('change'));await flush();
+    assert.equal(north.w.location.pathname,'/t/'+target+'/tasks');
+    assert.equal(el('tenant-heading').textContent,target);
+    assert.match(el('tenant-tasks').textContent,new RegExp(target+'-task'));
+   }
+  }
+  north.choices=north.choices.slice(0,1);
+  Object.defineProperty(north.d,"hidden",{value:false,configurable:true});
+  north.d.dispatchEvent(new north.w.Event('visibilitychange'));await flush();
+  assert.equal(el('tenant-tasks').textContent,'');
+  assert.equal(el('tenant-settings-nav').classList.contains('hidden'),true);
+  assert.match(south.d.getElementById('tenant-tasks').textContent,/south-task/);
+ }finally{for(const tab of tabs)tab.w.close();}
+});
+
+test('tenant administrators execute native SQL through owned connections without platform permissions',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const sent=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),permissions:[],tenantChoices:[
+    {id:'north',name:'North',revision:'north-rev',queryAvailable:true,tenantAdministrator:true}]});
+  }
+  if(!path.startsWith('/api/tenants/'))return fallback(path,options);
+  assert.equal(options.headers['X-Authorization-Revision'],'north-rev');
+  if(path.endsWith('/tasks'))return reply({tenantId:'north',revision:'north-rev',tasks:[]});
+  if(path.includes('/v1/connections?'))return reply({connections:[
+   {id:'orders',name:'Orders',product:'MYSQL',nativeSql:true,revision:'r1',roles:{SOURCE:{}}}]});
+  if(path.includes('/sql-databases?'))return reply({databases:['sales'],currentDatabase:'sales'});
+  if(path.includes('/sql-catalog?'))return reply({kind:'SCHEMA',items:[]});
+  if(path.includes('/sql/history?'))return reply({entries:[]});
+  if(path.endsWith('/sql')){
+   sent.push([path,JSON.parse(options.body).sql]);
+   return reply({elapsedMillis:1,results:[{columns:['id'],rows:[[1]]}]});
+  }
+  throw new Error(path);
+ };
+ try{
+  ui.w.eval(sqlWorkspaceScript);await login(ui);
+  el('tenant-select').value='north';el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
+  el('query-workspace-nav').click();await flush();
+  assert.match(el('sql-connection').textContent,/Orders/);
+  el('sql-input').value='SELECT * FROM orders';
+  el('sql-input').dispatchEvent(new ui.w.Event('input'));el('sql-execute').click();await flush();
+  assert.deepEqual(sent,[['/api/tenants/north/v1/connections/orders/sql','SELECT * FROM orders']]);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory clears SQL drafts, catalog, results and history when switching tenants',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const choices=['north','south'].map(id=>({id,name:id,revision:id+'-rev',queryAvailable:true,workspaceWritesAvailable:id==="north"}));
+ const requests=[];
+ let holdNorth=false,releaseNorth,holdCatalog=false,releaseCatalog;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),permissions:[],tenantChoices:choices});
+  }
+  if(!path.startsWith('/api/tenants/'))return fallback(path,options);
+  const tenantId=path.split('/')[3],revision=tenantId+'-rev';
+  assert.equal(options.headers['X-Authorization-Revision'],revision);
+  requests.push(path);
+  if(path.endsWith('/tasks'))return reply({tenantId,revision,tasks:[]});
+  if(path.includes('/workspace-write-connections?'))return reply({connections:path.includes('archive=')?[]:
+   [{id:'reports',name:'Reports',revision,product:'OPENGAUSS',actions:['WORKSPACE_WRITE_SUBMIT'],workspaceWrites:true}]});
+  if(path.includes('/write-intents?'))return reply({intents:[]});
+  if(path.includes('/query-connections?'))return reply({unavailable:tenantId==='north'?[{name:'north extra',product:'MYSQL',reason:'PROFILE'}]:[],connections:[{id:'reports',name:tenantId+' database',revision,product:'OPENGAUSS'}]});
+  if(path.includes('/query-profile?'))return reply({profile:{state:'ACTIVE',tableCount:0,usesConnectionCredential:true,
+   executor:'local',connectionRevision:revision,profileRevision:revision}});
+  if(path.includes('/query-catalog?')&&holdCatalog&&tenantId==='south')
+   await new Promise(resolve=>{releaseCatalog=resolve;});
+  if(path.includes('/query-catalog?'))return reply({database:'postgres',relations:[{schema:tenantId+'_schema',name:tenantId+'_table',columns:[]}]});
+  if(path.includes('/query/history?'))return reply({entries:[]});
+  if(path.endsWith('/query')&&tenantId==='north'&&holdNorth)
+   await new Promise(resolve=>{releaseNorth=resolve;});
+  if(path.endsWith('/query'))return reply({columns:[{name:'id'}],rows:[[tenantId+' result']]});
+  throw new Error(path);
+ };
+ try{
+  ui.w.eval(await readFile(new URL('workspace-writes.js',root),'utf8'));
+  ui.w.eval(sqlWorkspaceScript);
+  await login(ui);
+  const select=async id=>{
+   el('tenant-select').value=id;el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
+   assert.equal(el('query-workspace-nav').classList.contains('hidden'),false);
+   el('query-workspace-nav').click();await flush();
+  };
+  await select('north');
+  assert.equal(el('sql-workspace-changes').hidden,false);
+  el('sql-workspace-changes').click();await flush();
+  assert.ok(requests.some(path=>path.startsWith('/api/tenants/north/v1/connections/reports/write-intents?')));
+  ui.w.RivomeshWorkspaceWrites.close();
+  assert.match(el('sql-unavailable').textContent,/north extra.*只读/);
+  assert.doesNotMatch(el('sql-connection').textContent,/north extra/);
+  assert.match(el('sql-object-tree').textContent,/north_schema/);
+  el('sql-input').value='SELECT id FROM north_schema.north_table';
+  el('sql-input').dispatchEvent(new ui.w.Event('input'));
+  el('sql-parameters').value='[]';
+  el('sql-execute').click();await flush();
+  assert.match(el('sql-results').textContent,/north result/);
+  el('sql-history').open=true;await flush();
+  assert.ok(requests.some(path=>path.startsWith('/api/tenants/north/connections/reports/query/history?')));
+  holdNorth=true;
+  el('sql-execute').click();await flush();
+  assert.equal(typeof releaseNorth,'function');
+  ui.w.confirm=()=>true;
+  await select('south');
+  assert.equal(el('sql-workspace-changes').hidden,true);
+  assert.ok(!requests.some(path=>path.startsWith('/api/tenants/south/workspace-write-connections')));
+  assert.equal(el('sql-input').value,'');
+  assert.doesNotMatch(el('sql-results').textContent,/north/);
+  assert.doesNotMatch(el('sql-object-tree').textContent,/north/);
+  assert.equal(el('sql-unavailable').hidden,true);
+  assert.doesNotMatch(el('sql-unavailable').textContent,/north/);
+  assert.match(el('sql-object-tree').textContent,/south_schema/);
+  assert.match(el('sql-connection').textContent,/south database/);
+  assert.ok(requests.some(path=>path.startsWith('/api/tenants/south/connections/reports/query/history?')));
+  el('sql-input').value='SELECT id FROM south_schema.south_table';
+  el('sql-input').dispatchEvent(new ui.w.Event('input'));
+  el('sql-parameters').value='[]';
+  el('sql-execute').click();await flush();
+  assert.match(el('sql-results').textContent,/south result/);
+  releaseNorth();await flush();
+  assert.match(el('sql-results').textContent,/south result/);
+  holdCatalog=true;
+  el('sql-reload').click();await flush();
+  assert.equal(typeof releaseCatalog,'function');
+  await select('north');
+  releaseCatalog();await flush();
+  assert.match(el('sql-unavailable').textContent,/north extra.*只读/);
+  assert.doesNotMatch(el('sql-connection').textContent,/north extra/);
+  assert.match(el('sql-object-tree').textContent,/north_schema/);
+  assert.doesNotMatch(el('sql-object-tree').textContent,/south_schema/);
+  assert.doesNotMatch(el('sql-results').textContent,/north/);
+  assert.equal(el('sql-execute').disabled,false);
+  releaseCatalog=null;
+  await select('south');
+  assert.equal(typeof releaseCatalog,'function');
+  choices.pop();
+  Object.defineProperty(ui.d,'hidden',{value:false,configurable:true});
+  ui.d.dispatchEvent(new ui.w.Event('visibilitychange'));await flush();
+  releaseCatalog();await flush();
+  assert.ok(el('query-workspace-nav').classList.contains('hidden'));
+  assert.doesNotMatch(el('sql-object-tree').textContent,/south_schema/);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory creates with a pinned CA only through the active tenant',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const tenantId='north',revision='north-grant';
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ let saved;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),permissions:[],connectionStatusAvailable:true,managedCaParameters:{POSTGRESQL:'sslrootcert'},
+    tenantChoices:[{id:tenantId,name:'North',revision,fileRoles:['FILE_USER'],connectionCreateAvailable:true}]});
+  }
+  if(!path.startsWith('/api/tenants/north/'))return fallback(path,options);
+  assert.equal(options.headers['X-Authorization-Revision'],revision);
+  if(path.endsWith('/tasks'))return reply({tenantId,revision,tasks:[]});
+  if(path.endsWith('/connection-products'))return reply([{id:'POSTGRESQL',roles:[{role:'SINK'}]}]);
+  if(path.endsWith('/managed-files'))return reply({files:[{id:'cert',kind:'CA',name:'north.crt',version:2}]});
+  if(path.endsWith('/managed-files/cert/versions'))return reply([{version:2}]);
+  if(path.endsWith('/connections')&&options.method==='POST'){
+   assert.ok(options.headers['X-Request-ID']);
+   saved=JSON.parse(options.body);return reply({id:saved.id});
+  }
+  return reply({tenantId,revision,connections:[]});
+ };
+ try{
+  await login(ui);
+  el('connections-nav').click();await flush();
+  assert.equal(el('connection-create').classList.contains('hidden'),false);
+  el('connection-create').click();await flush();
+  const form=el('connection-delegated-form');
+  form.elements.businessSchema.value='sales';
+  form.elements.endpoint.value='jdbc:postgresql://db.example:5432/orders';
+  assert.ok(form.contains(el('connection-ca-select')));
+  el('connection-ca-select').click();await flush();
+  assert.equal(el('connection-ca-new').hidden,true);
+  el('connection-ca-insert').click();
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.deepEqual(saved.roles,{SINK:{businessSchema:'sales'}});
+  assert.equal(saved.endpoint,'jdbc:postgresql://db.example:5432/orders?sslrootcert=rivomesh://files/cert@2');
+  const dialog=form.closest('dialog');
+  assert.equal(dialog.open,false);
+  dialog.dispatchEvent(new ui.w.Event('close'));
+  assert.ok(el('connection-form').contains(el('connection-ca-tools')));
+ }finally{ui.w.close();}
+});
+
+test('tenant directory scopes connection cards and clears credentials before changing tenants',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const el=id=>ui.d.getElementById(id);
+ const choices=['north','south'].map(id=>({id,name:id,revision:id+'-grant'}));
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),permissions:[],connectionStatusAvailable:true,tenantChoices:choices});
+  }
+  if(path.startsWith('/api/tenants/')){
+   const tenantId=path.split('/')[3],revision=tenantId+'-grant';
+   assert.equal(options.headers['X-Authorization-Revision'],revision);
+   if(path.endsWith('/tasks'))return reply({tenantId,revision,tasks:[]});
+   requests.push(path);
+   if(options.method==='PUT')return reply({id:'reporting'});
+   return reply({tenantId,revision,connections:[{id:'reporting',name:tenantId+' database',product:'POSTGRESQL',
+    roles:['SINK'],status:'UNTESTED',credentialRevision:'db-r1'}]});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const change=async id=>{
+   el('tenant-select').value=id;el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
+  };
+  const edit=async()=>{
+   el('connections-nav').click();await flush();
+   ui.d.querySelector('[data-connection-action=rotate-credential]').click();
+   return el('connection-rotation-form').querySelector('input');
+  };
+  await change('north');
+  const secret=await edit();secret.value='draft-only';
+  ui.w.confirm=()=>true;await change('south');
+  assert.equal(secret.value,'');
+  assert.equal(el('connection-rotation-form'),null);
+  assert.doesNotMatch(el('connection-list').textContent,/north database/);
+  const next=await edit();next.value='fixture-only';
+  next.form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+  assert.deepEqual(requests.map(path=>path.split('?')[0]),['/api/tenants/north/connections','/api/tenants/south/connections',
+   '/api/tenants/south/connections/reporting/credentials','/api/tenants/south/connections']);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory keeps file downloads, use and version management separate',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const uploads=[];
+ const choices=['USER','DOWNLOADER','MANAGER'].map(role=>({id:role.toLowerCase(),name:role,
+  revision:role,fileRoles:['FILE_'+role]}));
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   if(!response.ok)return response;
+   return reply({...await response.json(),permissions:[],tenantChoices:choices});
+  }
+  if(!path.startsWith('/api/tenants/'))return fallback(path,options);
+  const tenantId=path.split('/')[3],revision=tenantId.toUpperCase();
+  assert.equal(options.headers['X-Authorization-Revision'],revision);
+  if(path.endsWith('/tasks'))return reply({tenantId,revision,tasks:[]});
+  if(path.endsWith('/managed-files')&&options.method==='POST'){
+   uploads.push({path,request:options.headers['X-Request-ID'],name:JSON.parse(options.body).name});
+   if(uploads.length===1)throw new Error('lost reply');
+   return reply({id:'new-file'});
+  }
+  if(path.endsWith('/managed-files'))return reply({files:[{id:'file',kind:'CA',name:tenantId+'.crt',version:1}]});
+  assert.equal(path,'/api/tenants/'+tenantId+'/managed-files/file/versions');
+  return reply([{version:1,size:100}]);
+ };
+ try{
+  await login(ui);
+  for(const {id} of choices){
+   el('tenant-select').value=id;
+   el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
+   el('managed-files-nav').click();await flush();
+   assert.equal(el('managed-file-upload').classList.contains('hidden'),id!=='manager');
+   const list=el('managed-files-list'),details=list.querySelector('details');
+   assert.match(list.textContent,new RegExp(id+'[.]crt'));
+   details.open=true;await details.ontoggle();
+   assert.equal(!!details.querySelector('button'),id==='downloader');
+   assert.equal(!!list.querySelector('input[type=file]'),id==='manager');
+   assert.equal(list.querySelectorAll('details').length,1);
+  }
+  const form=el('managed-file-upload');
+  Object.defineProperty(form.elements.file,'files',{value:[{name:'new.csv',size:4,
+   arrayBuffer:async()=>new Uint8Array([97,44,98,10]).buffer}]});
+  form.elements.kind.value='CSV';
+  for(let i=0;i<2;i++){
+   form.dispatchEvent(new ui.w.Event('submit',{cancelable:true}));await flush();
+  }
+  assert.equal(uploads.length,2);
+  assert.equal(uploads[0].path,'/api/tenants/manager/managed-files');
+  assert.match(uploads[0].request,/^ui_[a-f0-9]{32}$/);
+  assert.equal(uploads[0].name,'new.csv');
+  assert.deepEqual(uploads[1],uploads[0]);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory keeps platform tabs stable while the account request is pending',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ let complete;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?{ok:true,json:async()=>({...await response.json(),managedNavigation:true,platformOnly:true,platformTenants:[{id:'default',name:'Default'}],
+    permissions:['ACCOUNT_ADMIN','ACCOUNT_MEMBERSHIP_MANAGE']})}:response;
+  }
+  if(path==='/api/accounts')return new Promise(resolve=>{complete=()=>resolve({ok:true,json:async()=>({
+   mode:'MANAGED',revision:'r1',roles:{},tenants:{},users:[]})});});
+  return fallback(path,options);
+ };
+ try{
+  assert.ok(ui.d.body.classList.contains('session-pending'));
+  await login(ui);
+  assert.ok(!ui.d.body.classList.contains('session-pending'));
+  assert.ok(el('tasks-nav').classList.contains('hidden'));
+  assert.ok(!el('accounts-nav').classList.contains('hidden'));
+  assert.ok(el('tenant-switcher').nextElementSibling.matches('.sidebar-foot'));
+  assert.ok(el('tenant-switcher').closest('.sidebar'));
+  assert.ok(el('inbox-toggle').closest('.workspace-header .header-actions'));
+  assert.equal(el('tenant-select').options[1].text,'默认租户');
+  assert.deepEqual(Array.from(el('tenant-select').options,o=>o.value),['','default']);
+  assert.equal(el('tenant-select').disabled,false);
+  assert.equal(el('tenant-select').value,'');
+  for(const section of ['users','tenants','roles'])assert.equal(el('account-section-'+section).hidden,false);
+  assert.match(el('accounts-mode').textContent,/正在加载/);
+  assert.ok(el('account-directory').classList.contains('hidden'));
+  el('account-section-roles').click();
+  complete();await flush();
+  assert.equal(el('account-section-roles').getAttribute('aria-pressed'),'true');
+  assert.ok(!el('feature-roles').classList.contains('hidden'));
+  assert.equal(el('accounts-view').getAttribute('aria-busy'),'false');
+ }finally{ui.w.close();}
+});
+
+test('tenant directory opens platform administration without requesting business catalogs',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ ui.w.eval(await readFile(new URL('connection-metrics.js',root),'utf8'));
+ ui.w.eval(await readFile(new URL('workspace-metrics.js',root),'utf8'));
+ const requested=[];
+ ui.w.TextDecoderStream=TextDecoderStream;
+ Object.defineProperty(ui.d,'hidden',{value:false});
+ let stream;
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ ui.w.fetch=async(path,options)=>{
+  requested.push(path);
+  if(path==='/api/realtime')return new Response(new ReadableStream({start(controller){stream=controller;}}),
+   {headers:{'Content-Type':'text/event-stream'}});
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),managedNavigation:true,platformOnly:true,realtime:true,webSocket:false,
+    permissions:['ACCOUNT_ADMIN','ACCOUNT_MEMBERSHIP_MANAGE','SESSION_POLICY_MANAGE','SESSION_REVOKE_ALL','AUDIT_READ','NODE_READ','CONNECTORS_READ','GUIDE_READ']}):response;
+  }
+  if(path.startsWith('/api/nodes?'))return reply({mode:'STANDALONE',localNodeId:'here',
+   nodes:[{id:'here',role:'CONTROLLER_WORKER',state:'HEALTHY',taskCount:7,runningWorkers:3}]});
+  if(path==='/api/accounts')return reply({mode:'MANAGED',authority:'SHARED',revision:'r1',roles:{},tenantsWithTasks:['north','south'],drainingTenants:['north'],tenants:{
+     north:{name:'North',status:'SUSPENDED',members:{}},south:{name:'South',status:'SUSPENDED',members:{}}},
+    tenantRoles:['TENANT_ADMIN'],tenantPermissions:[],users:[]});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({ready:true,offline:['worker-a'],faults:['hidden-task']})+'\n\n'));
+  await flush();
+  el('inbox-toggle').click();
+  assert.match(el('inbox-items').textContent,/worker-a/);
+  assert.doesNotMatch(el('inbox-items').textContent,/hidden-task/);
+  assert.equal(el('inbox-items').querySelector('button'),null);
+  assert.equal(el('accounts-view').classList.contains('hidden'),false);
+  assert.equal(el('tenant-directory').classList.contains('hidden'),false);
+  const rows=el('tenant-directory').querySelectorAll('.account-navigation');
+  assert.match(rows[0].textContent,/正在停止任务|stopping tasks/i);
+  assert.match(rows[1].textContent,/已停用|Suspended|Stopped/i);
+  rows[0].querySelector('button').click();
+  assert.equal(el('tenant-directory').querySelector('form select').disabled,true);
+  assert.match(el('tenant-directory').textContent,/等待执行节点|Waiting for workers/);
+  assert.equal(el('audit-nav').classList.contains('hidden'),false);
+  for(const id of ['tasks','connections','managed-files','query-workspace'])
+   assert.equal(el(id+'-nav').classList.contains('hidden'),true,id);
+  assert.deepEqual(requested.filter(path=>/^\/api\/(?:v1\/)?(?:tasks|connections|audit|managed-files|nodes|query-connections)/.test(path)),[]);
+  for(const id of ['nodes','adapters','operations'])assert.ok(!el(id+'-nav').classList.contains('hidden'),id);
+  el('nodes-nav').click();await flush();
+  const card=el('nodes-list');
+  assert.match(card.textContent,/下载节点概况/);
+  assert.match(card.textContent,/7/);
+  assert.ok(card.querySelector('[data-settings-node=here]'));
+  assert.ok(card.querySelector('[data-workspace-metrics=node]'));
+  assert.ok(card.querySelector('[data-node-focus="here/diagnostics"]'));
+  let snapshot,filename;
+  ui.w.URL.createObjectURL=blob=>{snapshot=blob;return 'blob:node';};
+  ui.w.URL.revokeObjectURL=()=>{};
+  ui.w.HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+  card.querySelector('button').click();
+  assert.equal(filename,'node-here.json');
+  const report=JSON.parse(await new Promise(resolve=>{
+   const reader=new ui.w.FileReader();reader.onload=()=>resolve(reader.result);reader.readAsText(snapshot);
+  }));
+  assert.equal(report.node.runningWorkers,3);
+  assert.ok(!('tasks' in report.node));
+  el('adapters-nav').click();await flush();
+  assert.ok(requested.includes('/api/capabilities'));
+ }finally{stream?.close();ui.w.close();}
+});
+
+test('tenant directory sends only explicit roles and login methods with the displayed revision',async()=>{
+ const ui=setup(),fallback=ui.w.fetch;
+ const accounts={mode:'MANAGED',authority:'LOCAL',formatVersion:3,tenantFilePermissions:['FILE_USER'],revision:'r1',roles:{},tenants:{},tenantRoles:['TENANT_ADMIN','TENANT_VIEWER'],tenantPermissions:['WORKSPACE_READ','TASK_READ','WORKSPACE_WRITE_SUBMIT','WORKSPACE_WRITE_APPROVE',
+   'CONNECTION_CONFIGURE','CONNECTION_CONTROL','CONNECTION_TEST','CONNECTION_ARCHIVE','CONNECTION_CREDENTIAL_ROTATE'],
+  tenantResources:{finance:{CONNECTION:['db1','db2'],TASK:['task1']},other:{CONNECTION:['outside']}},
+  users:[{id:'alice',displayName:'Alice Wang',role:'MEMBER',enabled:true,taskIds:null}]};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ let posted;
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply(accounts);
+  if(path==='/api/platform/tenants/finance'&&options.method==='PUT'){
+   posted=JSON.parse(options.body);accounts.tenants.finance=posted;
+   return reply({...accounts,revision:'r2'});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const root=ui.d.getElementById('tenant-directory');
+  ui.d.getElementById('account-section-tenants').click();
+  assert.match(root.textContent,/创建租户不会自动迁移业务资源/);
+  root.querySelector('button').click();
+  root.querySelector('#tenant-id').value='finance';
+  root.querySelector('#tenant-name').value='Finance';
+  root.querySelector('input[value=TOKEN]').checked=true;
+  const pickRole=id=>root.querySelector('.account-toolbar [data-picker-value="'+id+'"]').click();
+  assert.ok(root.querySelector('.account-toolbar [data-picker-value=FILE_USER]'));
+  ui.w.confirm=message=>{assert.match(message,/SQL/);return true;};
+  pickRole('TENANT_ADMIN');
+  root.querySelector('.account-toolbar > button').click();
+  root.querySelector('button[type=submit]').click();await flush();
+  assert.deepEqual(posted,{confirmed:true,expectedRevision:'r1',name:'Finance',status:'ACTIVE',loginMethods:['TOKEN'],members:{alice:['TENANT_ADMIN']}});
+  assert.match(root.textContent,/Finance/);
+  root.querySelector('.account-navigation button').click();
+  const key=root.querySelector('#tenant-role-id');
+  key.value='reports';
+  root.querySelector('button[type=submit]').click();
+  assert.equal(ui.d.activeElement,key);
+  assert.match(root.querySelector('[role=alert]').textContent,/先添加/);
+  key.nextElementSibling.click();
+  root.querySelector('button[type=submit]').click();
+  assert.match(root.querySelector('[role=alert]').textContent,/至少选择/);
+  root.querySelector('input[value=WORKSPACE_READ]').click();
+  pickRole('reports');
+  root.querySelector('.account-toolbar > button').click();
+  root.querySelector('button[type=submit]').click();await flush();
+  assert.deepEqual(posted.customRoles,{reports:['WORKSPACE_READ']});
+  assert.deepEqual(posted.members.alice,['TENANT_ADMIN','reports']);
+  root.querySelector('.account-navigation button').click();
+  assert.equal(root.querySelector('.tenant-member strong').firstChild.textContent,'Alice Wang');
+  assert.equal(root.querySelector('.tenant-member small').textContent,'alice');
+  const row=root.querySelector('.tenant-resources'),select=row.querySelector('select'),grant=row.querySelector(':scope > button');
+  assert.equal(row.querySelectorAll('option[value^=CONNECTION_]').length,1);
+  const choices=()=>Array.from(row.querySelectorAll('[data-picker-value]'),item=>item.value);
+  assert.deepEqual(choices(),['db1','db2']);
+  row.querySelector('[value=db1]').click();
+  select.value='TASK_READ';select.dispatchEvent(new ui.w.Event('change'));
+  assert.deepEqual(choices(),['task1']);assert.ok(grant.disabled);
+  select.value='WORKSPACE_READ';select.dispatchEvent(new ui.w.Event('change'));
+  for(const id of choices())row.querySelector('[value='+id+']').click();
+  grant.click();
+  root.querySelector('button[type=submit]').click();await flush();
+  assert.deepEqual(posted.selectedGrants,{alice:[{permission:'WORKSPACE_READ',scope:'SELECTED',resourceIds:['db1','db2']}]});
+  assert.ok(posted.members.alice.includes('TENANT_MEMBER'));
+  root.querySelector('.account-navigation button').click();
+  const roleId=root.querySelector('#tenant-role-id');
+  roleId.value='changes';roleId.nextElementSibling.click();
+  const box=root.querySelector('[data-role=changes]');
+  box.querySelector('input[value=FILE_USER]').click();
+  for(const [permission,db] of [['WORKSPACE_WRITE_SUBMIT','db1'],['WORKSPACE_WRITE_APPROVE','db2']]){
+   const detail=box.querySelector('[data-permission='+permission+']');
+   detail.open=true;detail.dispatchEvent(new ui.w.Event('toggle'));
+   assert.equal(detail.querySelector('[value=outside]'),null);
+   detail.querySelector('[value='+db+']').click();
+   assert.ok(box.querySelector('input[value='+permission+']').disabled);
+  }
+  pickRole('changes');root.querySelector('.account-toolbar > button').click();
+  root.querySelector('button[type=submit]').click();await flush();
+  assert.equal(posted.confirmed,true);
+  assert.deepEqual(posted.customRoles.changes,[]);
+  assert.deepEqual(posted.roleScopes.changes,{files:['FILE_USER'],grants:[
+   {permission:'WORKSPACE_WRITE_SUBMIT',scope:'SELECTED',resourceIds:['db1']},
+   {permission:'WORKSPACE_WRITE_APPROVE',scope:'SELECTED',resourceIds:['db2']}]});
+ }finally{ui.w.close();}
+});
+
 test('workspace grants use a searchable single connection choice in the role editor',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
  let posted;
@@ -8405,6 +9146,124 @@ test('workspace grants use a searchable single connection choice in the role edi
   assert.deepEqual(posted,{expectedRevision:'account-revision',name:'Reports readers',members:['analyst'],
    grants:[{permission:'WORKSPACE_READ',scope:'SELECTED',resourceIds:['reports']}]});
  }finally{ui.dom.window.close();}
+});
+
+test('tenant custom role save retains the open role across authorization revision changes',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ let revision=1,roles={};
+ ui.w.history.replaceState(null,'','/t/north/tasks');
+ ui.w.fetch=async(path,options={})=>{
+  const row={id:'north',name:'North',revision:'r'+revision};
+  if(path==='/api/session'){
+   const reply=await fallback(path,options);
+   return {...reply,json:async()=>({...await reply.json(),id:'owner',permissions:[],tenantChoices:[row],managedTenants:[row]})};
+  }
+  if(path==='/api/tenants/north/tasks')return {ok:true,json:async()=>({tenantId:'north',revision:row.revision,tasks:[]})};
+  if(path==='/api/tenants/north/settings'){
+   if(options.method==='PUT'){
+    const body=JSON.parse(options.body);
+    assert.equal(body.expectedRevision,row.revision);
+    roles=body.customRoles;revision++;
+    return {ok:true,json:async()=>({revision:'r'+revision})};
+   }
+   return {ok:true,json:async()=>({revision:row.revision,formatVersion:3,tenantRoles:[],tenantPermissions:['WORKSPACE_READ'],
+    assignablePermissions:['WORKSPACE_READ'],tenant:{name:'North',status:'ACTIVE',members:{owner:['TENANT_ADMIN']},
+    loginMethods:['TOKEN'],customRoles:roles}})};
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);el('tenant-settings-nav').click();await flush();
+  const settings=el('tenant-settings-view');
+  settings.querySelectorAll('.tenant-tabs button')[2].click();
+  settings.querySelector('.tenant-create input').value='readers';
+  settings.querySelector('.tenant-create button').click();
+  settings.querySelector('[data-role=readers] input[value=WORKSPACE_READ]').click();
+  for(const expected of [2,3]){
+   settings.querySelector('button[type=submit]').click();await flush();
+   assert.equal(revision,expected);
+   assert.equal(settings.classList.contains('hidden'),false);
+   assert.equal(settings.querySelector('[data-section=tenantCustom]').hidden,false);
+   assert.equal(settings.querySelector('[data-role=readers]').open,true);
+   assert.equal(settings.querySelector('[data-role=readers] input[value=WORKSPACE_READ]').checked,true);
+  }
+  el('tasks-nav').click();
+  assert.equal(settings.classList.contains('hidden'),true);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory allows delegated settings without platform account access',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ let posted;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const reply=await fallback(path,options),session=await reply.json();
+   return {...reply,json:async()=>({...session,id:"owner",managedNavigation:true,permissions:[],managedTenants:[{id:'north',name:'North'}]})};
+  }
+  requests.push(path);
+  if(path==='/api/tenants/north/settings'){
+   if(options.method==='PUT'){
+    assert.equal(options.headers['X-CSRF-Token'],'test-csrf');
+    posted=JSON.parse(options.body);
+    return {ok:true,status:200,json:async()=>({revision:'r2',replayed:false})};
+   }
+   return {ok:true,status:200,json:async()=>({revision:'r1',formatVersion:3,tenantFilePermissions:['FILE_USER','FILE_MANAGER','FILE_DOWNLOADER'],assignableFiles:['FILE_USER','FILE_MANAGER','FILE_DOWNLOADER'],
+    allTenantRoles:['TENANT_ADMIN','CHANGE_APPROVER','TENANT_VIEWER'],tenantRoles:['CHANGE_APPROVER','TENANT_VIEWER'],resourceChoices:{WORKSPACE_READ:['a','b']},
+    tenantPermissions:['WORKSPACE_READ','WORKSPACE_WRITE_DIRECT'],assignablePermissions:['WORKSPACE_READ','WORKSPACE_WRITE_APPROVE'],
+    memberNames:{owner:'North Owner'},tenant:{name:'North',status:'ACTIVE',members:{owner:['TENANT_ADMIN','CHANGE_APPROVER'],writer:['writers']},
+     customRoles:{writers:['WORKSPACE_WRITE_DIRECT']},loginMethods:['TOKEN']}})};
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const nav=ui.d.getElementById('tenant-settings-nav');
+  assert.equal(nav.classList.contains('hidden'),false);nav.click();await flush();
+  const settings=ui.d.getElementById('tenant-settings-view');
+  assert.equal(settings.classList.contains('hidden'),false);
+  assert.equal(settings.querySelector('#policy-id').disabled,true);
+  assert.ok(settings.querySelector('.tenant-restricted input:disabled'));
+  assert.match(settings.querySelector('.tenant-member strong').textContent,/North Owner/);
+  assert.equal(settings.querySelector('[data-picker-value=TENANT_ADMIN]'),null);
+  assert.equal(settings.querySelector('[data-picker-value=writers]'),null);
+  assert.equal(settings.querySelector('details button'),null);
+  assert.equal(settings.querySelector('details input[value=WORKSPACE_READ]').disabled,true);
+  assert.equal(settings.querySelector('.account-navigation button'),null);
+  const tabs=settings.querySelectorAll('.tenant-tabs button');
+  assert.equal(tabs[1].getAttribute('aria-pressed'),'true');
+  tabs[0].click();
+  assert.equal(settings.querySelector('.tenant-basic').closest('section').hidden,false);
+  settings.querySelector('input[value=PASSWORD]').click();
+  tabs[1].click();
+  const picks=settings.querySelectorAll('.account-toolbar select');
+  assert.deepEqual(Array.from(picks[0].options,o=>o.value),['writer']);
+  const choose=id=>settings.querySelector('[data-picker-value="'+id+'"]').click();
+  choose('CHANGE_APPROVER');choose('TENANT_VIEWER');
+  for(const file of ['FILE_USER','FILE_MANAGER','FILE_DOWNLOADER'])choose(file);
+  tabs[2].click();
+  settings.querySelector('button[type=submit]').click();await flush();
+  assert.match(ui.d.getElementById('tenant-settings-error').textContent,/还未添加/);
+  assert.equal(posted,undefined);
+  settings.querySelector('.account-toolbar > button').click();
+  assert.equal(settings.querySelector('.account-toolbar > button').disabled,true);
+  assert.equal(settings.querySelector('.tenant-resources option[value=WORKSPACE_WRITE_DIRECT]'),null);
+  assert.equal(settings.querySelector('.tenant-resources').hidden,true);
+  settings.querySelector('.tenant-modes button:last-child').click();
+  assert.equal(settings.querySelector('.tenant-resources').hidden,false);
+  choose('a');choose('b');
+  settings.querySelector('.tenant-resources > button').click();
+  settings.querySelector('.tenant-grant code button').click();
+  ui.w.confirm=()=>false;
+  settings.querySelector('button[type=submit]').click();await flush();
+  assert.ok(!posted);
+  ui.w.confirm=()=>true;
+  settings.querySelector('button[type=submit]').click();await flush();
+  assert.deepEqual(posted,{expectedRevision:'r1',name:'North',status:'ACTIVE',loginMethods:['PASSWORD','TOKEN'],
+   confirmed:true,members:{owner:['TENANT_ADMIN','CHANGE_APPROVER'],writer:['writers','CHANGE_APPROVER','FILE_DOWNLOADER','FILE_MANAGER','FILE_USER','TENANT_VIEWER','TENANT_MEMBER']},selectedGrants:{writer:[{permission:'WORKSPACE_READ',scope:'SELECTED',resourceIds:['b']}]},customRoles:{writers:['WORKSPACE_WRITE_DIRECT']}});
+  assert.equal(settings.classList.contains('hidden'),false);
+  assert.equal(requests.filter(path=>path==='/api/tenants/north/settings').length,3);
+  assert.equal(requests.includes('/api/accounts'),false);
+ }finally{ui.w.close();}
 });
 
 test('workspace readers only see their authorized connection picker',async()=>{
@@ -9478,7 +10337,7 @@ for(const cluster of [false,true])test('delegated task and connection creation u
   assert(!byId('new-task').disabled);
   byId('new-task').click();await flush();
   const taskForm=byId('delegated-task-form');
-  const [id,sourceScope,targetScope,publication]=taskForm.querySelectorAll('input');
+  const [id,sourceScope,publication,targetScope]=taskForm.querySelectorAll('input:not([type=search])');
   const {tables,syncMode}=taskForm.elements;
   assert.equal(publication.disabled,!cluster);
   assert.equal(syncMode.options.length,cluster?3:1);
@@ -9494,12 +10353,19 @@ for(const cluster of [false,true])test('delegated task and connection creation u
    syncMode.value='SNAPSHOT_AND_INCREMENTAL';
   }
   [id.value,sourceScope.value,tables.value,targetScope.value]=['orders_daily','orders',cluster?'invoice\nshipment':'invoice','reporting'];
+  {
+   const wizard=taskForm,next=wizard.closest('dialog').querySelector('.dialog-footer .primary');
+   assert.equal(wizard.querySelectorAll('.connection-product-toggle').length,2);
+   next.click();next.click();
+   assert.match(wizard.querySelector('.wizard-plan-summary').textContent,/orders/i);
+   assert.equal(wizard.querySelector('[aria-current=step]'),wizard.querySelector('.steps').lastChild);
+  }
   taskForm.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   byId('connections-nav').click();await flush();
   assert(!byId('connection-create').disabled);
   byId('connection-create').click();await flush();
   const connectionForm=byId('connection-delegated-form');
-  const [name,connectionId,endpoint]=connectionForm.querySelectorAll('input');
+  const [name,connectionId,,endpoint]=connectionForm.querySelectorAll('input:not([type=search])');
   [name.value,connectionId.value,endpoint.value]=['Reporting','reporting','jdbc:postgresql://db.example/reporting'];
   connectionForm.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.deepEqual(posts.map(({path,body})=>({path,body})),[
@@ -9745,6 +10611,64 @@ test('each single feature grant opens just the matching console menu',async()=>{
  }
 });
 
+test('tenant directory replaces live subscriptions and rejects late notices from the previous tenant',async()=>{
+ const ui=setup([],'MEMBER'),original=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const streams=new Map(),read=[];
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const choices=['north','south'].map(id=>({id,name:id,revision:id+'-rev',workspaceWritesAvailable:id==='south'}));
+ try{
+  ui.w.TextDecoderStream=TextDecoderStream;
+  Object.defineProperty(ui.d,'hidden',{value:false});
+  ui.w.confirm=()=>true;
+  ui.w.RivomeshWorkspaceWrites={stateLabel:state=>state,reset(){},close(){},render(){}};
+  ui.w.fetch=async(path,options={})=>{
+   if(path==='/api/session'){
+    const result=await original(path,options);
+    return result.ok?reply({...await result.json(),permissions:[],realtime:true,webSocket:false,tenantChoices:choices}):result;
+   }
+   if(!path.startsWith('/api/tenants/'))return original(path,options);
+   const tenantId=path.split('/')[3],revision=tenantId+'-rev';
+   if(path.endsWith('/realtime?revision='+revision)){
+    return new Response(new ReadableStream({start(controller){streams.set(tenantId,{controller,signal:options.signal});}}),
+     {headers:{'Content-Type':'text/event-stream'}});
+   }
+   assert.equal(options.headers['X-Authorization-Revision'],revision);
+   if(path.endsWith('/tasks'))return reply({tenantId,revision,tasks:[]});
+   if(path.endsWith('/notifications/read')){
+    read.push(tenantId);
+    return reply({seen:JSON.parse(options.body).keys});
+   }
+   throw Error(path);
+  };
+  await login(ui);
+  const select=async id=>{el('tenant-select').value=id;el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();};
+  const frame=async id=>{
+   const inbox=[{connectionId:id,id:'change',proposer:id,state:'PROPOSED',proposedAt:'2026-01-01T00:00:00Z'}];
+   streams.get(id).controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify({inbox,seen:[]})+'\n\n'));await flush();
+  };
+  assert.equal(streams.size,0);
+  el('tenant-trigger').click();
+  assert.equal(el('tenant-menu').hidden,false);
+  el('tenant-menu').firstChild.click();await flush();
+  assert.equal(el('tenant-menu').hidden,true);
+  assert.equal(el('tenant-current').textContent,'north');
+  assert.equal(el('inbox-toggle').hidden,false);
+  await frame('north');
+  el('inbox-toggle').click();el('inbox-read').click();await flush();
+  assert.deepEqual(read,['north']);
+  await select('south');
+  assert.equal(streams.get('north').signal.aborted,true);
+  assert.equal(el('inbox-toggle').hidden,false);
+  assert.equal(el('inbox-toggle').textContent,'消息通知');
+  assert.equal(el('inbox-dialog').open,false);
+  await frame('south');await frame('north');
+  assert.equal(el('inbox-toggle').textContent,'消息通知 · 1');
+  el('inbox-toggle').click();
+  assert.match(el('inbox-items').textContent,/south/);
+  assert.doesNotMatch(el('inbox-items').textContent,/north/);
+ }finally{for(const stream of streams.values())stream.controller.close();ui.w.close();}
+});
+
 test('live approval inbox deduplicates frames, resolves the authorized connection and clears handled items',async()=>{
  const ui=setup(),original=ui.w.fetch;
  let stream,opened;
@@ -9814,4 +10738,770 @@ test('blocked automatic recovery shows the verification failure and releases res
   assert.equal(detail.querySelector('[data-task-action="RESUME"]').disabled,false);
   assert.equal(detail.querySelector('[data-replay-start]'),null);
  }finally{ui.dom.window.close();}
+});
+
+test('tenant recovery and validation use the selected tenant, subscription and generation',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const task={id:'orders',sourceType:'MYSQL',formatVersion:1,desired:'PAUSED',workerState:'STOPPED',
+  connectionBindings:{source:{id:'source'},targets:{pg:{id:'sink'}}},revision:'r1',canDiagnose:true,statusAvailable:true,operations:[],
+  destinations:[{id:'pg',product:'POSTGRESQL',consistency:'TRANSACTIONAL'}],
+  status:{run_state:'PAUSED',subscriptions:[{id:'pg',state:'PAUSED',errorGeneration:17,failurePhase:'TARGET_APPLY'}]}};
+ ui.w.confirm=()=>true;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],recoveryReview:true,recoverySkip:true,
+    tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]});
+  }
+  if(!path.includes('/tasks'))return fallback(path,options);
+  requests.push({path,options});
+  assert.equal(options.headers['X-Authorization-Revision'],'n1');
+  if(path===prefix||path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[task]});
+  if(path===prefix+'/orders/validations?limit=20')return reply({reports:[]});
+  if(path===prefix+'/orders/actions')return reply({});
+  throw new Error('Unexpected route '+path);
+ };
+ try{
+  await login(ui);ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+  const root=ui.d.querySelector('#tenant-detail');
+  assert.ok(root.querySelector('.recovery-ledger'));
+  root.querySelector('[data-validation-catalog=open]').click();await flush();
+  assert.ok(requests.some(row=>row.path===prefix+'/orders/validations?limit=20'));
+  root.querySelector('[data-resume-target=pg]').click();await flush();
+  const call=requests.find(row=>row.path===prefix+'/orders/actions');
+  assert.deepEqual(JSON.parse(call.options.body),{action:'RESUME_TARGET',expectedRevision:'r1',subscriptionId:'pg',errorCount:17});
+  assert.ok(requests.every(row=>row.path.startsWith(prefix)));
+ }finally{ui.w.close();}
+});
+
+test('tenant admin opens configuration, history and DDL approval inside the owning tenant',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const task={id:'orders',sourceType:'GAUSSDB',formatVersion:1,desired:'RUNNING',workerState:'ERROR',
+  connectionBindings:{source:{id:'source'},targets:{pg:{id:'sink'}}},revision:'r1',canDiagnose:true,statusAvailable:true,operations:[],destinations:[],
+  status:{run_state:'ERROR',error_stage:'SOURCE_DDL',error_code:'GAUSSDB_DDL_REQUIRES_PLAN'}};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],
+    tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]});
+  }
+  if(path==='/api/tenants/north/wizard-connections?limit=50')return reply({connections:[
+   {id:'events',name:'Events',product:'KAFKA',roles:{SINK:{}},revision:'v2'}]});
+  if(!path.includes('/tasks'))return fallback(path,options);
+  requests.push({path,options});
+  assert.equal(options.headers['X-Authorization-Revision'],'n1');
+  if(path===prefix||path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[task]});
+  if(path===prefix+'/orders/configuration/validate')return reply({changedPaths:['/chunkSize'],migrationRequired:false});
+  if(path===prefix+'/orders/configuration'||path===prefix+'/orders/configuration/connections')return reply({revision:'r1',versions:[{version:'v42',actorId:'owner'}],
+   config:{formatVersion:1,pipelineId:'orders',connectionBindings:task.connectionBindings,source:{type:'GAUSSDB'},targets:[{id:'pg',product:'POSTGRESQL'}],chunkSize:500}});
+  if(path===prefix+'/orders/capture-recovery')return reply({actions:[],affectedSubscriptions:['pg'],
+   sourceAdmission:'GAUSSDB_SOURCE_PROBE_DEFERRED',errorGeneration:4,gaussDdlReviewAvailable:true});
+  if(path===prefix+'/orders/gauss-ddl/review'&&requests.filter(r=>r.path===path).length===1)
+   return reply({reviewPending:true});
+  if(path===prefix+'/orders/gauss-ddl/review')return reply({sha256:'b'.repeat(64),plan:{failureGeneration:4,
+   checkpointBefore:'30',checkpointAfter:'31',startupReceiptDigest:'c'.repeat(64),intervalDigest:'e'.repeat(64),destinations:{},
+   columnBatch:[{change:{schema:'sales',table:'orders',column:'period_key',nullableType:'nvarchar2',width:20,
+    additionalColumns:[{column:'credits',nullableType:'numeric(18,6)'},{column:'alert_time',nullableType:'timestamp'}]},
+    destination:{relation:'sales.orders',actionBeforeHash:'a'.repeat(64)}},
+    {change:{schema:'sales',table:'quota',column:'year',dropColumn:true,dropRename:{from:'annual_limit',to:'total_limit'}},
+     destination:{relation:'sales.quota',dropBeforeHash:'d'.repeat(64)}}]}});
+  if(path===prefix+'/orders/gauss-ddl/apply')return reply({});
+  throw new Error('Unexpected route '+path);
+ };
+ try{
+  await login(ui);
+  ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+  const root=ui.d.querySelector('#tenant-detail');
+  assert.ok(root.querySelector('[data-database-structure]'));
+  for(const id of ['task-add-destination','task-review-routes','task-connection-revisions']){
+   root.querySelector('#'+id).click();await flush();
+   assert.equal(requests.at(-1).path,prefix+'/orders/configuration'+(id==='task-connection-revisions'?'/connections':''));
+   if(id==='task-add-destination'){
+    const input=ui.d.getElementById('configuration-document'),draft=JSON.parse(input.value);
+    draft.targets.push({id:'more',product:'KAFKA'});
+    input.value=JSON.stringify(draft);
+    const picker=ui.d.querySelector('[data-addition-pin] select');
+    picker.value='events';picker.dispatchEvent(new ui.w.Event('change'));
+    assert.deepEqual(JSON.parse(input.value).connectionBindings.targets,{pg:{id:'sink'},more:{id:'events',revision:'v2',role:'SINK'}});
+   }
+   ui.d.getElementById('configuration-close').click();await flush();
+  }
+  root.querySelector('[data-tenant-configuration]').click();await flush();
+  const config=ui.d.querySelector('#configuration-dialog[open]');
+  assert.match(config.textContent,/v42/);
+  assert.equal(config.querySelector('#configuration-backup-export').hidden,true);
+  assert.equal(config.querySelector('#configuration-backup').hidden,false);
+  assert.equal(config.querySelector('#configuration-import-file').closest('details').hidden,false);
+  const draft=config.querySelector('#configuration-document');
+  draft.value=JSON.stringify({...JSON.parse(draft.value),chunkSize:600});
+  draft.dispatchEvent(new ui.w.Event('input'));
+  config.querySelector('#configuration-check').click();await flush();
+  assert.ok(requests.find(r=>r.path.endsWith('/configuration/validate')));
+  assert.equal(config.querySelector('#configuration-save').disabled,true);
+  config.querySelector('#configuration-close').click();await flush();
+  const before={desired:task.desired,workerState:task.workerState,status:task.status};
+  Object.assign(task,{desired:'STOPPED',workerState:'STOPPED',status:{}});
+  const reopen=async()=>{
+   ui.d.querySelector('#tenant-list-back').click();
+   ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+  };
+  await reopen();
+  root.querySelector('[data-tenant-configuration]').click();await flush();
+  draft.value=JSON.stringify({...JSON.parse(draft.value),chunkSize:601});
+  draft.dispatchEvent(new ui.w.Event('input'));
+  config.querySelector('#configuration-check').click();await flush();
+  const save=config.querySelector('#configuration-save');
+  assert.equal(save.disabled,false);
+  save.click();await flush();
+  const saved=requests.find(r=>r.path.endsWith('/configuration')&&r.options.method==='PUT');
+  assert.equal(JSON.parse(saved.options.body).config.chunkSize,601);
+  assert.equal(JSON.parse(saved.options.body).expectedRevision,'r1');
+  Object.assign(task,before,{schemaReplay:{state:'BLOCKED'}});await reopen();
+  const byText=(element,label)=>[...element.querySelectorAll('button')].find(button=>button.textContent===label);
+  const fault=root.querySelector('.pipeline-failure');
+  const review=byText(fault,'检查采集恢复');
+  assert.equal(review.nextElementSibling,fault.querySelector('[data-worker-diagnostics]'));
+  assert.equal(byText(root.querySelector('.tenant-task-controls'),'检查采集恢复'),undefined);
+  review.click();await flush();
+  const dialog=ui.d.querySelector('dialog.failure-review-dialog[open]');
+  assert.equal(requests.at(-1).options.headers.Prefer,'return=minimal');
+  assert.ok(byText(dialog,'核对源位置和结构差异'));
+  let poll;
+  const timer=ui.w.setTimeout.bind(ui.w);
+  ui.w.setTimeout=(callback,ms,...args)=>ms===1500?(poll=callback,1):timer(callback,ms,...args);
+  byText(dialog,'审阅 GaussDB DDL').click();await flush();
+  assert.match(dialog.textContent,/正在从原断点核对/);
+  assert.equal(byText(dialog,'审阅 GaussDB DDL').disabled,true);
+  poll();await flush();
+  ui.w.setTimeout=timer;
+  assert.equal(requests.at(-1).options.headers.Prefer,'respond-async');
+  assert.ok(dialog.textContent.includes('period_key NVARCHAR2(20), credits NUMERIC(18,6), alert_time TIMESTAMP'));
+  assert.match(dialog.textContent,/全量快照前已批准/);
+  assert.match(dialog.textContent,/事务 ID 不同/);
+  assert.match(dialog.textContent,/永久删除/);
+  assert.match(dialog.textContent,/删除列 year .*annual_limit → total_limit/);
+  const apply=byText(dialog,'应用已审阅 DDL');
+  assert.ok(apply.disabled);
+  dialog.querySelector('input[type=checkbox]').click();apply.click();await flush();
+  task.schemaReplay={state:'ACTIVE',stage:'VERIFY_ROWS',attempt:2,startedAt:Date.now()-61000};
+  task.actions=['RESUME'];
+  ui.d.querySelector('#tenant-list-back').click();
+  ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+  assert.match(root.textContent,/核对订阅范围内的行变更 · 第 2 次/);
+  assert.ok(byText(root,'检查采集恢复').disabled);
+  assert.equal(root.querySelector('[data-tenant-action="RESUME"]'),null);
+  const approved=requests.find(request=>request.path===prefix+'/orders/gauss-ddl/apply');
+  assert.deepEqual(JSON.parse(approved.options.body),{expectedRevision:'r1',failureGeneration:4,approvedSha256:'b'.repeat(64)});
+ }finally{ui.w.close();}
+});
+
+test('tenant admin can inspect failed CN ordering and per-DN progress without a platform request',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const task={id:'orders',sourceType:'GAUSSDB',formatVersion:1,desired:'RUNNING',workerState:'ERROR',
+  canDiagnose:true,statusAvailable:true,operations:[],destinations:[],
+  status:{run_state:'ERROR',captureProfile:'DISTRIBUTED_CN_CSN_EXPERIMENTAL',
+   error_stage:'SOURCE_DECODE',error_code:'GAUSSDB_CDC_CSN_ORDER_INVALID'}};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],
+    tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]});
+  }
+  if(!path.includes('/tasks'))return fallback(path,options);
+  assert.equal(options.headers['X-Authorization-Revision'],'n1');
+  if(path===prefix||path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[task]});
+  if(path===prefix+'/orders/diagnostics?decodeProgress=true')return reply({observedAt:new Date().toISOString(),
+   slices:[],nodes:{dn_test:{active:false,walTime:'',confirmedCsn:'321',restartLsn:'B/FF'}}});
+  if(path.startsWith(prefix+'/orders/diagnostics?limit='))return reply({events:[],failureContexts:[{
+   at:new Date().toISOString(),phase:'SOURCE_DECODE',code:task.status.error_code,
+   gaussCnOrder:{kind:'REGRESSED_CSN',lastCsn:'324',currentCsn:'0',nextCsn:'323',wirePosition:'323'}},
+   {at:new Date().toISOString(),phase:'SOURCE_DECODE',code:task.status.error_code,
+    gaussCnOrder:{kind:'NESTED_BEGIN',lastCsn:'322',currentCsn:'323',nextCsn:'324',wirePosition:'0',openRows:'3',openDdlFrames:'0',replayFailure:'MISMATCH'}},
+   {at:new Date().toISOString(),phase:'DDL',code:'GAUSSDB_DDL_PROOF_TIMEOUT',
+    gaussProofTimeout:{stream:'DDL',cut:'321',packets:'24',commits:'0',empty:'0',lastCsn:'0',elapsedSeconds:'420',readerAdvances:'4'}}]});
+  throw new Error('Unexpected route '+path);
+ };
+ try{
+  Object.defineProperty(ui.d,'hidden',{value:false,configurable:true});
+  await login(ui);
+  ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+  assert.match(ui.d.querySelector('#tenant-detail .task-source-progress').textContent,/未读 WAL—.*dn_test—/s);
+  ui.d.querySelector('#tenant-detail .pipeline-failure [data-worker-diagnostics]').click();await flush();
+  assert.match(ui.d.querySelector('.diagnostics-gauss-review').textContent,/dn_test.*321.*B\/FF/s);
+  assert.match(ui.d.querySelector('.diagnostics-failure-contexts').textContent,/REGRESSED_CSN.*324.*323/s);
+  assert.match(ui.d.querySelector('.diagnostics-failure-contexts').textContent,/重读的事务内容或提交顺序/);
+  assert.match(ui.d.querySelector('.diagnostics-failure-contexts').textContent,/NESTED_BEGIN.*openRows=3.*openDDL=0/s);
+  assert.match(ui.d.querySelector('.diagnostics-failure-contexts').textContent,/已等待 420 s.*采样次数 4.*cut=321.*commits=0/s);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory scopes task controls, diagnostics and charts to the authorized tenant',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ ui.w.eval(await readFile(new URL('connection-metrics.js',root),'utf8'));
+ ui.w.eval(await readFile(new URL('workspace-metrics.js',root),'utf8'));
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const tasks=[{id:'reader',desired:'RUNNING',actions:[]},
+  {id:'orders',desired:'PAUSED',revision:'r9',actions:['RESUME'],errorCount:4,canDiagnose:true,canCleanupDiagnostics:true}];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return {...response,json:async()=>({...await response.json(),permissions:[],tenantChoices:[{id:'north',name:'North',revision:'n1'}]})};
+  }
+  if(!path.includes('/tasks'))return fallback(path,options);
+  requests.push({path,options});
+  if(path===prefix)return reply({tenantId:'north',revision:'n1',tasks});
+  if(path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[{...tasks[1],formatVersion:1,statusAvailable:true,
+   destinations:[{id:'target-1',product:'POSTGRESQL'}],
+   sourceType:'GAUSSDB',workerState:'ERROR',status:{run_state:'ERROR',error_stage:'SOURCE_DECODE',error_code:'GAUSSDB_CDC_CSN_ORDER_INVALID',
+    maxBytes:'2048',pendingBytes:'256',snapshotBytes:'128',identityBytes:'64',captured_sequence:'99',
+    tables:[{table:'sales.orders',copiedRows:42,done:true}],subscriptions:[{id:'target-1',acknowledged:97}]},
+   operations:[{action:'CHECK',status:'SUCCEEDED'}]}]});
+  if(path===prefix+'/orders/diagnostic-bundle')return reply({events:[]});
+  if(path===prefix+'/orders/diagnostics')return reply({removedSegments:3});
+  if(path===prefix+'/orders/actions')return {...reply({}),status:202};
+  if(path.startsWith(prefix+'/orders/metrics?'))return reply({kind:'GAUGE',sampleState:'MISSING',buckets:[]});
+  if(path.startsWith(prefix+'/orders/diagnostics?'))return reply({events:[]});
+  throw new Error('Unexpected route '+path);
+ };
+ try{
+  await login(ui);
+  const rows=ui.d.querySelectorAll('#tenant-tasks li');
+  assert.equal(rows[0].querySelectorAll('[data-tenant-action]').length,0);
+  const card=rows[1].querySelector('button.task-card');
+  card.click();
+  await flush();
+  assert.equal(requests.at(-1).path,prefix+'/orders');
+  assert.ok(ui.d.getElementById('tenant-tasks').closest('.task-panel').classList.contains('hidden'));
+  const detail=ui.d.getElementById('tenant-detail');
+  assert.match(detail.textContent,/r9/);
+  assert.equal(detail.querySelector('.callout progress').value,448);
+  assert.equal(detail.querySelector('.callout progress').max,2048);
+  assert.ok(detail.querySelector('[data-flow-target="target-1"]'));
+  assert.match(detail.textContent,/sales.orders/);
+  assert.match(detail.querySelector('.pipeline-failure').textContent,/GAUSSDB_CDC_CSN_ORDER_INVALID/);
+  assert.ok(detail.querySelector('.pipeline-failure [data-worker-diagnostics]'));
+  assert.ok(detail.querySelector('.history'));
+  assert.ok(detail.querySelector('[data-workspace-metrics]'));
+  assert.ok(detail.querySelector('[data-tenant-action="RESUME"]'));
+  ui.d.getElementById('tenant-list-back').click();
+  assert.ok(ui.d.getElementById('tenant-detail-page').classList.contains('hidden'));
+  assert.equal(rows[1].querySelectorAll('[data-tenant-action]').length,1);
+  rows[1].querySelector('[data-workspace-metrics]').click();await flush();
+  assert.ok(requests.at(-1).path.startsWith(prefix+'/orders/metrics?'));
+  ui.d.querySelector('[aria-labelledby=workspace-metrics-title] button').click();
+  rows[1].querySelector('[data-worker-diagnostics]').click();await flush();
+  assert.ok(requests.at(-1).path.startsWith(prefix+'/orders/diagnostics?'));
+  let download;
+  ui.w.URL.createObjectURL=()=> 'blob:diagnostics';
+  ui.w.URL.revokeObjectURL=()=>{};
+  ui.w.HTMLAnchorElement.prototype.click=function(){download=this.download;};
+  ui.d.querySelector('.worker-diagnostics .dialog-footer button').click();await flush();
+  assert.equal(requests.at(-1).path,prefix+'/orders/diagnostic-bundle');
+  assert.equal(download,'rivomesh-orders-diagnostics.json');
+  const prune=ui.d.querySelector('.worker-diagnostics details.diagnostic-details button');
+  ui.w.confirm=()=>false;prune.click();
+  assert.equal(requests.length,5);
+  ui.w.confirm=()=>true;prune.click();await flush();
+  assert.equal(requests[5].path,prefix+'/orders/diagnostics');
+  assert.equal(requests[5].options.method,'POST');
+  assert.deepEqual(JSON.parse(requests[5].options.body),{days:14});
+  ui.d.querySelector('.worker-diagnostics button').click();
+  const button=rows[1].querySelector('[data-tenant-action=RESUME]');
+  ui.w.confirm=()=>false;button.click();
+  assert.equal(requests.length,7);
+  ui.w.confirm=()=>true;button.click();button.click();await flush();
+  assert.deepEqual(requests.slice(7).map(r=>r.path),[prefix+'/orders/actions',prefix]);
+  const {options}=requests[7];
+  assert.equal(options.method,'POST');
+  assert.ok(options.headers['X-Request-ID']);
+  assert.deepEqual(JSON.parse(options.body),{action:'RESUME',expectedRevision:'r9',errorCount:4});
+  assert.ok(requests.every(r=>r.options.headers['X-Authorization-Revision']==='n1'));
+ }finally{ui.w.close();}
+});
+
+test('tenant refresh keeps cards mounted and the GaussDB wizard probes the owned connection',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,reply=data=>({ok:true,json:async()=>data});
+ const prefix='/api/tenants/north/',el=id=>ui.d.getElementById(id);
+ let release,refreshing=false,probe;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],managedTenants:[{id:'north',name:'North'}],tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]});
+  }
+  if(!path.startsWith(prefix))return fallback(path,options);
+  if(path===prefix+'capabilities')return reply([...additionalSources,{id:'GAUSSDB',role:'SOURCE',status:'EXPERIMENTAL'}]);
+  if(path===prefix+'tasks'){
+   if(refreshing)await new Promise(resolve=>release=resolve);
+   return reply({tenantId:'north',revision:'n1',canImport:true,tasks:[{id:'orders',desired:'RUNNING',status:{subscriptions:[{id:'pg',acknowledged:2}]}}]});
+  }
+  if(path===prefix+'connection-products')return reply([{id:'GAUSSDB',connectionExplorer:'LOCAL_GAUSSDB',roles:[{role:'SOURCE'}]}]);
+  if(path.startsWith(prefix+'wizard-connections?'))return reply({connections:[
+   {id:'cn',name:'Coordinator',endpoint:'jdbc:postgresql://db:8000/app',product:'GAUSSDB',roles:{SOURCE:{}},revision:'v1'}]});
+  if(path===prefix+'connections/cn/gauss-source-options'){
+   probe=options;
+   return reply({revision:'v1',database:'app',topology:'DISTRIBUTED',snapshot:true,incremental:true,positionKind:'CSN',slots:[]});
+  }
+  throw new Error(path);
+ };
+ try{
+  await login(ui);
+  const details=el('tenant-tasks').querySelector('details');
+  assert.ok(details.open);
+  details.open=false;
+  refreshing=true;el('tenant-refresh').click();await flush();
+  assert.ok(details.isConnected);
+  release();await flush();
+  assert.ok(details.isConnected&&!details.open);
+  el('tenant-new').click();await flush();
+  const choose=(select,value)=>{select.value=value;select.dispatchEvent(new ui.w.Event('change'));};
+  choose(el('create-form').elements.sourceType,'GAUSSDB');
+  choose(el('wizard-source-connections').querySelector('select'),'cn');await flush();
+  assert.equal(probe?.headers['X-Authorization-Revision'],'n1');
+  assert.equal(JSON.parse(probe.body).expectedRevision,'v1');
+  assert.match(el('gauss-source-status').textContent,/协调节点.*CSN/);
+ }finally{ui.w.close();}
+});
+
+test('tenant create uses only scoped connection options and posts the selected revisions',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,reply=data=>({ok:true,json:async()=>data});
+ const prefix='/api/tenants/north/',requests=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return {...response,json:async()=>({...await response.json(),permissions:[],tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]})};
+  }
+  if(!path.startsWith(prefix))return fallback(path,options);
+  requests.push({path,options});
+  if(path.startsWith(prefix+'connections/db1/browse?')){
+   assert.equal(new URL(path,'http://localhost').searchParams.get('role'),'SOURCE');
+   return reply({revision:'v1',kind:'CATALOG',items:[{name:'sales'}]});
+  }
+  if(path===prefix+'connection-products')return reply([{id:'MYSQL',connectionExplorer:'LOCAL_JDBC',roles:[{role:'SOURCE'}]},
+    {id:'POSTGRESQL',connectionExplorer:'LOCAL_JDBC',roles:[{role:'SINK'}]}]);
+  if(path.startsWith(prefix+'wizard-connections?'))return reply({connections:[
+   {id:'db1',name:'Source',endpoint:'jdbc:mysql://db:3306/sales',product:'MYSQL',roles:{SOURCE:{}},revision:'v1'},
+   {id:'db2',name:'Target',endpoint:'jdbc:postgresql://db:5432/app',product:'POSTGRESQL',roles:{SINK:{}},revision:'v2'}]});
+  return reply({tenantId:'north',revision:'n1',canImport:true,tasks:[]});
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('tenant-new').click();await flush();
+  const form=ui.d.getElementById('create-form'),f=form.elements;
+  assert.ok(ui.d.getElementById('create-dialog').open);
+  const choose=(select,value)=>{select.value=value;select.dispatchEvent(new ui.w.Event('change'));};
+  choose(form.querySelector('#wizard-source-connections select'),'db1');
+  assert.equal(f.sourceHost.value,'db');
+  form.querySelector('[data-wizard-object-picker]').click();await flush();
+  assert.ok(requests.some(r=>r.path.startsWith(prefix+'connections/db1/browse?')));
+  ui.w.RivomeshConnectionExplorer.close();
+  f.jobId.value='orders';f.clusterId.value='sales-source';f.sourceDatabase.value='sales';
+  ui.d.getElementById('next-step').click();
+  choose(f.targetType,'POSTGRESQL');
+  choose(form.querySelector('#wizard-target-connection select'),'db2');
+  assert.ok(f.syncMode.options.length>=2);
+  assert.ok(form.querySelector('#extra-targets'));
+  f.targetSchema.value='copy';ui.d.getElementById('next-step').click();
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const post=requests.find(row=>row.options.method==='POST');
+  assert.equal(post?.path,prefix+'tasks');
+  const sent=JSON.parse(post.options.body);
+  assert.equal(sent.bindings.targets['target-1'].revision,'v2');
+  assert.equal(sent.bindings.source.revision,'v1');
+  assert.deepEqual(sent.config.targets[0].mappings,{sales:'copy'});
+  assert.ok(requests.every(r=>r.options.headers['X-Authorization-Revision']==='n1'));
+ }finally{ui.w.close();}
+});
+
+test('tenant directory previews a pinned import before creation and refreshes authorization for archive and restore',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,requests=[];
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const task={id:'orders',source:{id:'db1',revision:'11111111-1111-4111-8111-111111111111'},
+  target:{id:'db2',revision:'22222222-2222-4222-8222-222222222222'},sourceScope:'public',targetScope:'replica',table:'orders'};
+ let revision='n1',desired='STOPPED';
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return {...response,json:async()=>({...await response.json(),permissions:[],tenantChoices:[{id:'north',name:'North',revision}]})};
+  }
+  if(!path.includes('/tasks'))return fallback(path,options);
+  if(path===prefix&&!options.method)return reply({tenantId:'north',revision,canImport:true,tasks:revision==='n1'?[]:
+   [{id:task.id,revision:'r1',desired,canTune:desired==='STOPPED',
+    tuning:{chunkSize:1000,pollIntervalMillis:200,journalMaxBytes:1048576},actions:[desired==='STOPPED'?'ARCHIVE_TASK':'RESTORE_ARCHIVED_TASK']}]});
+  requests.push({path,body:JSON.parse(options.body),headers:options.headers});
+  if(path===prefix)revision='n2';
+  if(path===prefix+'/orders/actions')desired=desired==='STOPPED'?'ARCHIVED':'STOPPED';
+  return reply({taskId:task.id,desired});
+ };
+ try{
+  await login(ui);
+  const open=ui.d.getElementById('tenant-import');
+  assert.equal(open.classList.contains('hidden'),false);
+  open.click();
+  const file=ui.d.querySelector('dialog[open] input[type=file]'),dialog=file.closest('dialog');
+  const save=dialog.querySelector('.dialog-footer button');
+  async function choose(value,size=320){
+   Object.defineProperty(file,'files',{configurable:true,value:[{size,text:async()=>value}]});
+   await file.onchange();
+  }
+  await choose('{}',65537);
+  await choose(JSON.stringify({...task,source:{...task.source,password:'forbidden'}}));
+  assert.equal(save.disabled,true);
+  assert.equal(requests.length,0);
+  await choose(JSON.stringify(task));
+  assert.equal(save.disabled,false);
+  assert.deepEqual(JSON.parse(dialog.querySelector('pre').textContent),task);
+  assert.equal(requests.length,1);
+  await choose('invalid JSON');
+  assert.equal(save.disabled,true);
+  await choose(JSON.stringify(task));
+  save.click();await flush();
+  assert.deepEqual(requests.map(r=>r.path),[prefix+'/import/preview',prefix+'/import/preview',prefix]);
+  assert.deepEqual(requests[2].body,task);
+  assert.ok(requests.every(r=>r.headers['X-Authorization-Revision']==='n1'));
+  ui.d.querySelector('[data-task-tuning]').click();
+  const form=ui.d.getElementById('task-tuning-form');
+  form.querySelector('input').value='512';
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();
+  assert.equal(requests.at(-1).path,prefix+'/orders/tuning');
+  assert.deepEqual(requests.at(-1).body,{expectedRevision:'r1',tuning:{chunkSize:512}});
+  ui.w.confirm=()=>true;
+  for(const action of ['ARCHIVE_TASK','RESTORE_ARCHIVED_TASK']){
+   if(action==='RESTORE_ARCHIVED_TASK'){
+    const filter=ui.d.getElementById('task-filter');
+    assert.equal(ui.d.querySelector('#tenant-tasks li'),null);
+    filter.elements.archive.value='ARCHIVED';
+    filter.requestSubmit();
+    assert.equal(ui.d.querySelector('#tenant-tasks .task-card').dataset.taskTone,'idle');
+   }
+   ui.d.querySelector('[data-tenant-action='+action+']').click();await flush();
+   assert.deepEqual(requests.at(-1).body,{action,expectedRevision:'r1'});
+   assert.equal(requests.at(-1).headers['X-Authorization-Revision'],'n2');
+  }
+ }finally{ui.w.close();}
+});
+
+test('platform audit filters only apply to platform events',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const requests=[];
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),managedNavigation:true,platformOnly:true,permissions:['AUDIT_READ']}):response;
+  }
+  if(path.startsWith('/api/audit?')){requests.push(path);return reply({events:[]});}
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);el('audit-nav').click();await flush();
+  const form=el('audit-filters');
+  assert.ok(form.elements.task.disabled&&form.elements.connection.disabled);
+  assert.ok(el('audit-sql-only').classList.contains('hidden'));
+  form.elements.actor.value='admin';form.elements.connection.value='other';
+  form.dispatchEvent(new ui.w.Event('submit',{cancelable:true}));await flush();
+  assert.match(requests.at(-1),/actor=admin/);
+  assert.doesNotMatch(requests.at(-1),/connection=/);
+ }finally{ui.w.close();}
+});
+
+test('tenant directory limits audit summaries to the selected tenant and clears them on switch',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const choices=[{id:'north',name:'North',revision:'north-1',auditAvailable:true,tenantAdministrator:true},{id:'south',name:'South',revision:'south-1'}];
+ const requests=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return {...response,json:async()=>({...await response.json(),permissions:[],tenantChoices:choices})};
+  }
+  for(const choice of choices)if(path==='/api/tenants/'+choice.id+'/tasks')return reply({tenantId:choice.id,revision:choice.revision,tasks:[]});
+  if(path.includes('/audit')){
+   requests.push({path,options});
+   if(path.includes('/sql-details/'))return reply({statement:'SELECT 42',results:[]});
+   if(path.includes('type=SQL_EXECUTION'))return reply({events:[{id:'11111111-1111-4111-8111-111111111111',
+    at:'2026-01-01T00:00:00Z',actorId:'north-user',action:'EXECUTE_NATIVE_SQL',sql:{statement:'SELECT ?',outcome:'SUCCESS',elapsedMillis:8}}]});
+   if(path.includes('/export?'))return reply({events:[]});
+   return reply({events:[{id:'audit-north',at:'2026-01-01T00:00:00Z',actorId:'north-user',action:'READ',status:'OK'}]});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const select=el('tenant-select');
+  select.value='north';select.dispatchEvent(new ui.w.Event('change'));await flush();
+  el('audit-nav').click();await flush();
+  assert.equal(requests.length,1);
+  assert.ok(requests[0].path.startsWith('/api/tenants/north/audit?'));
+  assert.equal(requests[0].options.headers['X-Authorization-Revision'],'north-1');
+  assert.ok(el('audit-chain-export').classList.contains('hidden'));
+  assert.match(el('audit-events').textContent,/north-user/);
+  el('audit-export').click();await flush();
+  assert.equal(requests[1].path,requests[0].path.replace('/audit?','/audit/export?'));
+  assert.ok(el('audit-error').textContent);
+  assert.equal(el('audit-filters').elements.connection.disabled,false);
+  el('audit-sql-only').click();await flush();
+  assert.match(el('audit-events').textContent,/SELECT \?/);
+  el('audit-events').querySelector('.audit-original-sql').click();await flush();
+  assert.match(requests.at(-1).path,/^\/api\/tenants\/north\/audit\/sql-details\//);
+  assert.equal(requests.at(-1).options.headers['X-Authorization-Revision'],'north-1');
+  assert.match(ui.d.querySelector('dialog[open]').textContent,/SELECT 42/);
+  ui.d.querySelector('dialog[open]').close();await flush();
+  select.value='south';select.dispatchEvent(new ui.w.Event('change'));await flush();
+  assert.ok(el('audit-nav').classList.contains('hidden'));
+  assert.equal(el('audit-events').textContent,'');
+ }finally{ui.w.close();}
+});
+
+test('tenant directory explains unavailable cluster operations without probing local task routes',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const requests=[];
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return {...response,json:async()=>({...await response.json(),permissions:[],connectionStatusAvailable:false,
+    tenantChoices:[{id:'north',name:'North',revision:'r1',localOperations:false}]})};
+  }
+  if(path.startsWith('/api/tenants/'))requests.push(path);
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  el('tenant-select').value='north';el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
+  assert.match(el('tenant-feedback').textContent,/集群尚未开放/);
+  for(const id of ['connections-nav','managed-files-nav','query-workspace-nav'])assert.ok(el(id).classList.contains('hidden'));
+  assert.ok(el('tenant-refresh').hidden);
+  assert.deepEqual(requests,[]);
+ }finally{ui.w.close();}
+});
+
+test('tenant administrator uses full broker editor and saves only through current tenant',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,prefix='/api/tenants/north/',get=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ let saved;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],connectionStatusAvailable:true,
+    tenantChoices:[{id:'north',name:'North',revision:'n1',connectionCreateAvailable:true,tenantAdministrator:true}]});
+  }
+  if(!path.startsWith(prefix))return fallback(path,options);
+  assert.equal(options.headers['X-Authorization-Revision'],'n1');
+  if(path===prefix+'connection-products')return reply(['KAFKA','REDIS_STREAMS','MONGODB'].map(id=>({id,roles:[{role:'SINK'}]})));
+  if(path.startsWith(prefix+'connections?'))return reply({tenantId:'north',revision:'n1',connections:saved?[{...saved,canEdit:true,
+   revision:'v1',archiveRevision:'a1',status:'UNTESTED'}]:[]});
+  if(path===prefix+'connections/events'&&options.method==='PUT'){
+   saved=JSON.parse(options.body);return reply({id:'events',revision:'v2'});
+  }
+  if(path===prefix+'connections'&&options.method==='POST'){
+   saved=JSON.parse(options.body);return reply({id:saved.id});
+  }
+  return reply({tenantId:'north',revision:'n1',tasks:[]});
+ };
+ try{
+  await login(ui);get('connections-nav').click();await flush();
+  get('connection-create').click();
+  const form=get('connection-form'),fields=form.elements;
+  assert.ok(form.closest('dialog').open);
+  assert.deepEqual([...fields.product.options].map(o=>o.value),['KAFKA','REDIS_STREAMS','MONGODB']);
+  fields.connectionId.value='events';fields.name.value='Events';fields.endpoint.value='kafka://broker:9092';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(saved?.product,'KAFKA');
+  assert.ok(saved.roles.SINK);
+  ui.d.querySelector('[data-connection-action=edit]').click();
+  assert.equal(fields.endpoint.value,'kafka://broker:9092');
+  fields.name.value='Edited';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(saved.expectedRevision,'v1');
+  assert.equal(saved.name,'Edited');
+ }finally{ui.w.close();}
+});
+
+test('platform roles are multi-select in account forms and built-in permissions stay read-only',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,posted=[];
+ const accounts={mode:'MANAGED',formatVersion:3,authority:'LOCAL',revision:'r1',tenantPermissions:[],
+  tenants:{default:{name:'Default',status:'ACTIVE',members:{analyst:['TENANT_VIEWER','reports']},customRoles:{reports:['TASK_READ']}}},
+  users:[{id:'analyst',enabled:true,role:'MEMBER',systemRoles:['MEMBER'],taskIds:null}],
+  defaultRoles:[{id:'MEMBER',permissions:[]},{id:'AUDITOR',permissions:['AUDIT_READ']},{id:'ADMIN',permissions:['ACCOUNT_ADMIN']}],
+  roles:{guides:{name:'Docs',members:[],grants:[{permission:'GUIDE_READ',scope:'ALL',resourceIds:[]}]}}};
+ const reply=()=>({ok:true,status:200,json:async()=>accounts});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/accounts')return reply();
+  if(path.startsWith('/api/accounts/')&&options.method==='PUT'){
+   posted.push({path,body:JSON.parse(options.body)});return reply();
+  }
+  return fallback(path,options);
+ };
+ try{
+  await openAccounts(ui);
+  const el=id=>ui.d.getElementById(id);
+  const pick=(root,id)=>root.querySelector('input[value="'+id+'"]').click();
+  const apply=async()=>{el('feature-role-save').click();await flush();};
+  assert.equal(el('account-section-roles').textContent,'平台角色');
+  assert.match(el('accounts-list').querySelector('.account-tenants').textContent,/默认租户.*租户查看者.*reports/);
+  for(const button of [el('accounts-new'),el('accounts-list').querySelector('button')]){
+   button.click();await flush();
+   const form=el('account-platform-roles');
+   pick(form,'AUDITOR');pick(form,'guides');
+   const preview=JSON.parse(el('account-preview').textContent);
+   assert.deepEqual(preview.systemRoles,['MEMBER','AUDITOR']);
+   assert.equal(Object.hasOwn(preview,'role'),false);
+   assert.ok(el('account-grants').classList.contains('hidden'));
+   assert.deepEqual(preview.roleIds,['guides']);
+   el('account-cancel').click();
+  }
+  const assign=[...el('accounts-list').querySelectorAll('button')].find(b=>b.textContent==='分配平台角色');
+  assign.click();
+  pick(el('feature-grant-dialog'),'AUDITOR');pick(el('feature-grant-dialog'),'guides');
+  await apply();
+  assert.deepEqual(posted[0].body,{expectedRevision:'r1',roleIds:['guides'],systemRoles:['MEMBER','AUDITOR']});
+  el('account-section-roles').click();
+  const card=el('feature-role-list').querySelector('[data-system-role=AUDITOR]');
+  assert.equal(card.querySelectorAll('button').length,1);
+  card.querySelector('button').click();
+  assert.equal(el('feature-grant-scopes').childElementCount,0);
+  pick(el('feature-role-members'),'analyst');await apply();
+  assert.deepEqual(posted[1],{path:'/api/accounts/system-roles/AUDITOR',body:{expectedRevision:'r1',members:['analyst']}});
+  el('account-section-roles').click();
+  el('language').click();await flush();
+  assert.equal(el('account-section-roles').textContent,'Platform roles');
+  assert.match(el('feature-role-list').textContent,/Platform auditor/);
+  const custom=el('feature-role-list').querySelector('.account-card:not([data-system-role])');
+  const manage=[...custom.querySelectorAll('button')].find(b=>b.textContent==='Manage members');
+  manage.click();pick(el('feature-role-members'),'analyst');await apply();
+  assert.equal(posted[2].path,'/api/accounts/roles/guides');
+  assert.deepEqual(posted[2].body.members,['analyst']);
+  assert.deepEqual(posted[2].body.grants,accounts.roles.guides.grants);
+ }finally{ui.w.close();}
+});
+
+test('tenant member selects only tables from authorized, revision-matched query catalogs',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,reply=data=>({ok:true,json:async()=>data});
+ const prefix='/api/tenants/north/',paths=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],tenantChoices:[{id:'north',name:'North',revision:'n1',queryAvailable:true}]});
+  }
+  if(!path.startsWith(prefix))return fallback(path,options);
+  paths.push(path);
+  if(path.startsWith(prefix+'task-connection-options?'))return reply({connections:[
+   {id:'db1',name:'Orders',product:'POSTGRESQL',revision:'r1',sourceLevel:'SCHEMA',roles:['SOURCE']},
+   {id:'db2',name:'Warehouse',product:'POSTGRESQL',revision:'r2',roles:['SINK']}]});
+  if(path.startsWith(prefix+'query-connections?'))return reply({connections:[{id:'db1',revision:'r1'},{id:'db2',revision:'old'}]});
+  if(path.startsWith(prefix+'connections/db1/query-catalog?revision=r1'))return reply({database:'orders',relations:[{schema:'sales',name:'invoice'}]});
+  return reply({tenantId:'north',revision:'n1',canImport:true,tasks:[]});
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('tenant-new').click();await flush();
+  const buttons=ui.d.querySelectorAll('[data-wizard-object-picker]');
+  assert.equal(buttons.length,3);
+  assert.equal(buttons[2].hidden,true);
+  assert.equal(buttons[1].hidden,false);
+  buttons[1].click();await flush();
+  for(const expected of ['orders','sales']){
+   const item=ui.d.querySelector('.catalog-object-name');
+   assert.equal(item?.textContent,expected);
+   item.click();await flush();
+  }
+  assert.ok(ui.d.querySelector('[data-explorer-selection]'));
+  assert.ok(!paths.some(path=>path.includes('/v1/')||path.includes('/browse?')));
+ }finally{ui.w.close();}
+});
+
+test('tenant member pins multiple destinations and uses the intersection of supported modes',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch,reply=data=>({ok:true,json:async()=>data});
+ const prefix='/api/tenants/north/';
+ let saved,preview;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return reply({...await response.json(),permissions:[],tenantChoices:[{id:'north',name:'North',revision:'n1'}]});
+  }
+  if(!path.startsWith(prefix))return fallback(path,options);
+  if(path.startsWith(prefix+'task-connection-options?'))return reply({connections:[
+   {id:'db1',name:'Orders',product:'MYSQL',revision:'r1',roles:['SOURCE'],streamingTargets:{
+    POSTGRESQL:['SNAPSHOT_AND_INCREMENTAL','INCREMENTAL_ONLY'],MYSQL:['SNAPSHOT_AND_INCREMENTAL']}},
+   {id:'db2',name:'Warehouse',product:'POSTGRESQL',revision:'r2',roles:['SINK']},
+   {id:'db3',name:'Replica',product:'MYSQL',revision:'r3',roles:['SINK']}]});
+  if(path===prefix+'tasks/import/preview'){
+   preview=JSON.parse(options.body);
+   return reply({taskId:preview.id});
+  }
+  if(path===prefix+'tasks'&&options.method==='POST'){
+   saved=JSON.parse(options.body);
+   assert.equal(options.headers['X-Authorization-Revision'],'n1');
+   return reply({taskId:saved.id});
+  }
+  return reply({tenantId:'north',revision:'n1',canImport:true,tasks:[]});
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('tenant-new').click();await flush();
+  const form=ui.d.getElementById('delegated-task-form'),next=form.closest('dialog').querySelector('.dialog-footer .primary');
+  const {sourceScope,targetScope,tables,syncMode}=form.elements;
+  sourceScope.value='sales';tables.value='invoice';targetScope.value='reporting';
+  next.click();
+  assert.equal(syncMode.options.length,3);
+  const add=form.querySelector('[data-delegated-add-target]');
+  add.click();
+  assert.equal(syncMode.options.length,2);
+  assert.equal(add.disabled,true);
+  const panel=add.previousElementSibling;
+  const select=panel.querySelector('select');
+  assert.equal(select.value,'db3');
+  select.value='db2';select.dispatchEvent(new ui.w.Event('change'));
+  const scope=panel.querySelector('input[pattern]');
+  scope.value='replica';next.click();
+  assert.match(form.textContent,/不同的连接/);
+  select.value='db3';select.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(scope.value,'');
+  scope.value='replica';syncMode.value='SNAPSHOT_AND_INCREMENTAL';next.click();await flush();
+  assert.ok(preview&&!saved);
+  assert.match(form.querySelector('.wizard-plan-summary').textContent,/replica/);
+  form.requestSubmit();await flush();
+  assert.deepEqual(saved,preview);
+  assert.deepEqual(saved.additionalTargets,[{target:{id:'db3',revision:'r3'},targetScope:'replica'}]);
+  assert.equal(saved.syncMode,'SNAPSHOT_AND_INCREMENTAL');
+ }finally{ui.w.close();}
+});
+
+test('tenant check preserves disabled controls and displays outcomes in list and detail',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const prefix='/api/tenants/north/tasks',reply=data=>({ok:true,json:async()=>data});
+ const task={id:'orders',formatVersion:1,commonCutSupported:false,sourceType:'GAUSSDB',desired:'RUNNING',
+  workerState:'RUNNING',connectionBindings:{source:{id:'source'}},revision:'r1',actions:['CHECK','PAUSE'],status:{run_state:'RUNNING',hasSourceExclusions:true,gaussKeylessIdentityRiskTables:['app.no_key']}};
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session')return reply({...await (await fallback(path,options)).json(),permissions:[],
+   tenantChoices:[{id:'north',name:'North',revision:'n1',tenantAdministrator:true}]});
+  if(path===prefix+'/orders/actions'){
+   assert.equal(JSON.parse(options.body).action,'CHECK');
+   task.actions=[];task.lastCheck={status:'PENDING'};return reply({});
+  }
+  if(path===prefix||path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[task]});
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  for(const root of ['#tenant-tasks','#tenant-detail']){
+   if(root==='#tenant-detail'){
+    ui.d.querySelector('#tenant-tasks .task-card').click();await flush();
+    assert.match(ui.d.querySelector('#tenant-detail').textContent,/app\.no_key/);
+    assert.equal(ui.d.querySelector('[data-validation-action=start]'),null);
+    assert.ok(ui.d.querySelector('[data-validation-catalog=open]'));
+   }
+   const find=q=>ui.d.querySelector(root+' '+q);
+   find('[data-tenant-action=CHECK]').click();await flush();
+   assert.ok(find('[data-tenant-action=PAUSE]').disabled);
+   assert.equal(find('[data-tenant-action=CHECK]').getAttribute('aria-busy'),'true');
+   task.actions=['CHECK','PAUSE'];
+   task.lastCheck=root==='#tenant-tasks'?{status:'SUCCEEDED'}:{status:'FAILED',code:'SQL_55P03_0'};
+   ui.d.querySelector('#tenant-refresh').click();await flush();
+   assert.equal(find('[data-tenant-action=PAUSE]').disabled,false);
+   assert.match(find('.tenant-check-result').textContent,root==='#tenant-tasks'?/通过|passed/:/55P03/);
+  }
+ }finally{ui.w.close();}
 });

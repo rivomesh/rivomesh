@@ -101,4 +101,6 @@ public final class PostgresqlSourceProvider implements DatabaseSourceProvider.Co
                 throw new IllegalStateException("POSTGRESQL_SOURCE_TARGET_PROFILE_UNAVAILABLE");
         }
     }
+
+    @Override public boolean supportsCommonCutValidation() { return true; }
 }

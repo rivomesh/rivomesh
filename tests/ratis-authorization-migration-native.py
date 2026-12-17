@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the authorization migration fence against a live dynamic-voter Ratis group."""
+"""Verify canonical role storage and cold restore in a dynamic-voter Ratis group."""
 import argparse
 import base64
 import hashlib
@@ -25,7 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--java-home", type=Path, required=True)
-    parser.add_argument("--previous-artifact", type=Path)
+    parser.add_argument("--previous-artifact", type=Path, help="Use a previous build that writes unified format 2 roles")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ratis-auth-migration-") as workspace:
         if args.previous_artifact is None:
@@ -50,7 +50,7 @@ def run_fixture(args, home):
     process = None
     session_headers = {}
 
-    def start(roster):
+    def start():
         nonlocal process
         config.write_text(json.dumps({
             "bind": "127.0.0.1", "port": port, "accessMode": "MANAGED",
@@ -58,7 +58,7 @@ def run_fixture(args, home):
             "sessions": {"secureCookie": False, "publicOrigin": origin},
             "cluster": {
                 "id": "dynamic-auth-migration-fixture", "nodeId": node,
-                "heartbeatMillis": 350, "leaseMillis": 6000, "authorizationMigrationNodes": roster,
+                "heartbeatMillis": 350, "leaseMillis": 6000, "authorizationMigrationNodes": [node],
                 "ratis": {
                     "peerAddresses": {node: f"localhost:{peer}"}, "dynamicVoters": True,
                     "managedAccess": True, "commandKey": command,
@@ -69,6 +69,7 @@ def run_fixture(args, home):
                 },
             },
         }))
+        config.chmod(0o600)
         with (home / "controller.log").open("a") as log:
             process = subprocess.Popen([args.java_home / "bin/java", "-Xmx196m", "-XX:ActiveProcessorCount=2",
                                         "-jar", args.artifact.resolve(), "serve", config], stdout=log, stderr=log)
@@ -115,19 +116,19 @@ def run_fixture(args, home):
         session_headers["X-CSRF-Token"] = session["csrfToken"]
 
     try:
-        start([node, "missing"])
+        start()
         checked("/api/setup", {"code": code, "id": "fixture-admin", "password": password}, status=201, anonymous=True)
         sign_in()
-        route = "/api/accounts/authorization-migration"
-        plan, _ = checked(route)
-        assert plan["formatVersion"] == 2 and not plan["eligible"]
-        rejected, _ = checked(route, {"expectedRevision": plan["expectedRevision"]}, status=409)
-        assert rejected["code"] == "ACCOUNT_ROLES_ALREADY_MIGRATED"
+        directory, _ = checked("/api/accounts")
+        assert directory["formatVersion"] == 2
+        checked("/api/accounts/authorization-migration", status=404)
+        checked("/api/accounts/authorization-migration", {}, status=404)
+        revision = directory["revision"]
         stop()
-        start([node])
+        start()
         sign_in()
         directory, _ = checked("/api/accounts")
-        assert directory["revision"] == plan["expectedRevision"] and directory["formatVersion"] == 2
+        assert directory["revision"] == revision and directory["formatVersion"] == 2
         assert not checked("/api/cluster/audit?action=ACCOUNT_MIGRATE_ROLES")[0]["events"]
         print("PASS fresh dynamic Ratis starts in format 2 and keeps it across restart")
     finally:
@@ -147,7 +148,6 @@ def run_rolling_fixture(args, home):
             for node in nodes}
     opener = build_opener(ProxyHandler({}))
     processes, sessions = {}, {}
-    migration = "/api/accounts/authorization-migration"
     voters = "/api/nodes/voters"
     audit = "/api/cluster/audit/export?limit=1000"
     current = args.artifact.resolve(strict=True)
@@ -250,7 +250,7 @@ def run_rolling_fixture(args, home):
     def matches_roster(node):
         return {v["id"] for v in request(node, voters)[1].get("voters", [])} == set(nodes)
 
-    live, preconversion, postconversion = (home / state for state in ("live", "pre", "post"))
+    live, pre_upgrade, post_upgrade = (home / state for state in ("live", "pre", "post"))
     try:
         start(first, previous, live)
         wait_for("Initial older voter becomes ready", lambda: ready(first))
@@ -258,13 +258,11 @@ def run_rolling_fixture(args, home):
                 status=201, identity={})
         sign_in(first)
         directory, _ = checked(first, "/api/accounts")
-        assert directory.get("formatVersion", 1) == 1
+        assert directory["formatVersion"] == 2, "Migrate old directories offline before rolling upgrades"
         stop_all()
         start(first, current, live)
         wait_for("Upgraded voter restores the older directory", lambda: ready(first))
         sign_in(first)
-        blocked, _ = checked(first, migration)
-        assert blocked["formatVersion"] == 1 and blocked["blocker"] == "ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED", blocked
         start(second, previous, live)
         view, _ = checked(first, voters)
         join = {"action": "JOIN", "nodeId": second, "pairingCode": pairing, "certificateSha256": pins[second],
@@ -280,25 +278,17 @@ def run_rolling_fixture(args, home):
         wait_for("Old voter is admitted and the mixed group converges", lambda:
             ready(second) and matches_roster(first) and request(first, f"{voters}/{request_id}")[1].get("status") == "JOINED")
         sign_in(second)
-        wait_for("Migration observes both artifact digests", lambda:
-            request(first, migration)[1].get("blocker") == "ACCOUNT_MIGRATION_MIXED_ARTIFACTS")
-        blocked, _ = checked(first, migration)
-        checked(first, migration, {"expectedRevision": blocked["expectedRevision"]}, status=409)
         pre_dir, _ = checked(first, "/api/accounts")
         old_view, _ = checked(second, "/api/accounts")
-        assert pre_dir["formatVersion"] == 1 and old_view["revision"] == pre_dir["revision"]
+        assert pre_dir["formatVersion"] == 2 and old_view["revision"] == pre_dir["revision"]
         pre_audit, _ = checked(first, audit)
         stop_all()
-        shutil.copytree(live, preconversion)
-        print("PASS a real older voter joins the live mixed group while the authorization conversion stays fenced", flush=True)
+        shutil.copytree(live, pre_upgrade)
+        print("PASS a real older voter joins the live mixed group with the same unified directory", flush=True)
 
         full_start(current, live)
-        wait_for("The upgraded group passes the artifact fence", lambda: request(first, migration)[1].get("eligible"))
-        conversion, _ = checked(first, migration)
-        committed, _ = checked(first, migration, {"expectedRevision": conversion["expectedRevision"]})
+        committed, _ = checked(first, "/api/accounts")
         assert committed["formatVersion"] == 2
-        sign_in(first)
-        sign_in(second)
         role = {"expectedRevision": committed["revision"], "name": "Restored fixture role",
                 "grants": [{"permission": "CONNECTORS_READ", "scope": "ALL", "resourceIds": []}], "members": []}
         role_route = "/api/accounts/roles/restore-check"
@@ -306,9 +296,9 @@ def run_rolling_fixture(args, home):
         after, _ = checked(first, role_route, role, method="PUT", headers=role_receipt)
         post_audit, _ = checked(second, audit)
         stop_all()
-        shutil.copytree(live, postconversion)
+        shutil.copytree(live, post_upgrade)
 
-        full_start(current, postconversion)
+        full_start(current, post_upgrade)
         restored, _ = checked(second, "/api/accounts")
         assert restored["revision"] == after["revision"] and restored["formatVersion"] == 2
         assert restored["roles"]["restore-check"]["grants"] == role["grants"]
@@ -318,15 +308,15 @@ def run_rolling_fixture(args, home):
         replayed, _ = checked(second, role_route, role, method="PUT", headers=role_receipt)
         assert replayed["replayed"] and replayed["revision"] == after["revision"]
         stop_all()
-        print("PASS cold restore retains converted grants, the mutation receipt and the exported audit boundary hash", flush=True)
+        print("PASS cold restore retains unified grants, the mutation receipt and the exported audit boundary hash", flush=True)
 
-        full_start(previous, preconversion)
+        full_start(previous, pre_upgrade)
         restored_old, _ = checked(second, "/api/accounts")
         assert restored_old["revision"] == pre_dir["revision"]
         assert "restore-check" not in restored_old.get("roles", {})
         old_audit, _ = checked(first, f"{audit}&through={pre_audit['through']}")
         assert old_audit["throughHash"] == pre_audit["throughHash"]
-        print("PASS the previous artifact starts with the pre-conversion backup and verifies its old audit boundary", flush=True)
+        print("PASS the previous artifact starts with the pre-upgrade backup and verifies its old audit boundary", flush=True)
     finally:
         stop_all()
 

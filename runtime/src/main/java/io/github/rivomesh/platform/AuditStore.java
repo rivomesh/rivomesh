@@ -14,6 +14,7 @@ import java.security.SecureRandom;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Local durable security events. Retained rows form a verified chain rooted in an explicit retention anchor. */
 final class AuditStore implements AutoCloseable {
@@ -91,6 +92,25 @@ final class AuditStore implements AutoCloseable {
     private ControlCipher detailCipher;
     private final JdbcAuditTimeline timeline = new JdbcAuditTimeline("rm_audit_event", "rm_audit_time", null);
     private final int retention;
+    // Connection-local candidates only. Rebuild from verified rows and recheck authorization on every read.
+    private record Candidates(String table, Predicate<Event> includes, JdbcAuditTimeline timeline) {
+        Candidates(String table, Predicate<Event> includes) {
+            this(table, includes, new JdbcAuditTimeline("rm_audit_event", table, null));
+        }
+    }
+    private static final Candidates PLATFORM = new Candidates("rm_platform_time",
+            e -> AuditProjection.platformCandidate(e.kind, e.action));
+    private static final Candidates SQL = new Candidates("rm_sql_time",
+            e -> e.sql != null && AuditSearch.sqlExecution(e.sql.statement(), e.sql.elapsedMillis()));
+    private static final Candidates CHANGES = new Candidates("rm_change_time",
+            e -> AuditSearch.workspaceChange(e.kind, e.action, e.httpStatus));
+    private static final List<Candidates> CANDIDATES = List.of(PLATFORM, SQL, CHANGES);
+
+    private void indexCandidates(List<Event> events) throws SQLException {
+        for (var index : CANDIDATES)
+            index.timeline.add(connection, events.stream().filter(index.includes).toList());
+    }
+
     private String identity;
     String identity(){return identity;}
     private boolean closed;
@@ -110,6 +130,12 @@ final class AuditStore implements AutoCloseable {
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_state (id INT PRIMARY KEY, anchor_seq BIGINT NOT NULL, anchor_hash VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL, last_hash VARCHAR(64) NOT NULL, store_id VARCHAR(36) NOT NULL)");
                 sql.execute("CREATE TABLE IF NOT EXISTS rm_audit_event (event_seq BIGINT PRIMARY KEY, event_key VARCHAR(64) NOT NULL UNIQUE, payload VARCHAR(8192) NOT NULL, previous_hash VARCHAR(64) NOT NULL, event_hash VARCHAR(64) NOT NULL)");
                 sql.execute(timeline.schema());
+                for (var index : CANDIDATES) {
+                    sql.execute("CREATE LOCAL TEMPORARY TABLE " + index.table
+                            + " (event_seq BIGINT PRIMARY KEY, at_second BIGINT NOT NULL, at_nano INT NOT NULL)");
+                    sql.execute("CREATE INDEX " + index.table + "_order ON " + index.table
+                            + " (at_second DESC,at_nano DESC,event_seq DESC)");
+                }
                 sql.execute("CREATE INDEX IF NOT EXISTS rm_audit_time_order ON rm_audit_time (at_second DESC,at_nano DESC,event_seq DESC)");
                 sql.execute("""
                         CREATE TABLE IF NOT EXISTS rm_workspace_history (
@@ -167,17 +193,20 @@ final class AuditStore implements AutoCloseable {
                 do {
                     int count = 0;
                     var missing = new ArrayList<Event>();
+                    var page = new ArrayList<Event>();
                     query.setLong(1, lowerBound);
                     try (ResultSet rows = query.executeQuery()) {
                         while (rows.next()) {
                             if (checked == last) throw new IOException("AUDIT_CHAIN_INVALID");
                             Event verified = event(rows, ++checked, previous);
+                            page.add(verified);
                             if (checked > covered) missing.add(verified);
                             previous = rows.getString("event_hash");
                             count++;
                         }
                     }
                     timeline.add(connection, missing);
+                    indexCandidates(page);
                     if (count < VERIFY_PAGE_SIZE || checked == Long.MAX_VALUE) break;
                     lowerBound = checked + 1;
                 } while (true);
@@ -232,6 +261,7 @@ final class AuditStore implements AutoCloseable {
                 }
             }
             timeline.add(connection, List.of(value));
+            indexCandidates(List.of(value));
             if (workspaceExecution(value)) {
                 try (PreparedStatement index=connection.prepareStatement("INSERT INTO rm_workspace_history VALUES (?,?)")) {
                     index.setString(1,value.operationHash);
@@ -241,12 +271,21 @@ final class AuditStore implements AutoCloseable {
             }
             if(value.accessVersion>0){
                 Map<String,Object> anchor=accessAnchor();long version=((Number)anchor.get("version")).longValue();
+                if (TenantMigration.ACTION.equals(value.action)
+                        && !hash(String.valueOf(anchor.get("revision"))).equals(value.operationHash))
+                    throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
                 if(value.accessVersion!=version+1||version>0&&!Objects.equals(value.accessIdentity,anchor.get("identity"))||value.accessIdentity==null||!value.accessIdentity.matches("[a-f0-9-]{36}")||value.accessRevision==null||!value.accessRevision.matches("[a-f0-9-]{36}"))throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
                 try(PreparedStatement update=connection.prepareStatement("UPDATE rm_access_anchor SET directory_id=?,directory_version=?,directory_revision=? WHERE id=1")){update.setString(1,value.accessIdentity);update.setLong(2,value.accessVersion);update.setString(3,value.accessRevision);if(update.executeUpdate()!=1)throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");}
             }
             long cut=value.sequence-retention;
             if(cut>anchor){
                 try(PreparedStatement find=connection.prepareStatement("SELECT event_hash FROM rm_audit_event WHERE event_seq=?")){find.setLong(1,cut);try(ResultSet row=find.executeQuery()){if(!row.next())throw new IOException("AUDIT_CHAIN_INVALID");anchorHash=row.getString(1);anchor=cut;}}
+                for (var index : CANDIDATES) {
+                    try (var prune = connection.prepareStatement("DELETE FROM " + index.table + " WHERE event_seq<=?")) {
+                        prune.setLong(1, cut);
+                        prune.executeUpdate();
+                    }
+                }
                 try(PreparedStatement delete=connection.prepareStatement("DELETE FROM rm_audit_event WHERE event_seq<=?")){delete.setLong(1,cut);delete.executeUpdate();}
             }
             try(PreparedStatement update=connection.prepareStatement("UPDATE rm_audit_state SET anchor_seq=?,anchor_hash=?,last_seq=?,last_hash=? WHERE id=1")){
@@ -290,7 +329,12 @@ final class AuditStore implements AutoCloseable {
         return workspaceSqlDetail(id, null);
     }
 
-    synchronized Optional<WorkspaceSqlDetail> workspaceSqlDetail(String id, WorkspaceSqlDetail.Origin origin) throws Unavailable {
+    Optional<WorkspaceSqlDetail> workspaceSqlDetail(String id, WorkspaceSqlDetail.Origin origin) throws Unavailable {
+        return workspaceSqlDetail(id,origin,null);
+    }
+
+    synchronized Optional<WorkspaceSqlDetail> workspaceSqlDetail(String id, WorkspaceSqlDetail.Origin origin,
+                                                                 AuditProjection scope) throws Unavailable {
         try {
             if (closed) throw new IOException("AUDIT_CLOSED");
             if (origin != null && !identity.equals(origin.storeId())) return Optional.empty();
@@ -307,6 +351,8 @@ final class AuditStore implements AutoCloseable {
                     if (origin != null && (origin.sequence() != sequence || !origin.hash().equals(hash))) return Optional.empty();
                     var event = event(row, sequence, row.getString("previous_hash"));
                     if (!workspaceDetailEvent(event)) throw new IOException("AUDIT_SQL_DETAIL_INVALID");
+                    if (scope != null && !scope.includes(Model.JSON.convertValue(event,
+                            new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}))) return Optional.empty();
                     String plaintext = detailCipher().open(id + "\n" + hash, row.getString("envelope"));
                     return Optional.of(Model.JSON.readValue(plaintext, WorkspaceSqlDetail.class));
                 }
@@ -377,13 +423,22 @@ final class AuditStore implements AutoCloseable {
         }catch(TaskService.Conflict|IllegalArgumentException failure){throw failure;}catch(Exception failure){throw new Unavailable(failure);}
     }
     synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws Unavailable {
+        return auditTimeline(before,limit,filters,null);
+    }
+    synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters,
+                                                 AuditProjection scope) throws Unavailable {
         try {
             if (closed) throw new IOException("AUDIT_CLOSED");
             head();
-            var history = new AuditSearch.History(identity, anchor, last, retention);
+            var history = new AuditSearch.History(identity,anchor,last,retention);
+            var index = scope != null && scope.tenant() == null ? PLATFORM.timeline : switch (filters.getOrDefault("type", "")) {
+                case "SQL_EXECUTION" -> SQL.timeline;
+                case "WORKSPACE_CHANGE" -> CHANGES.timeline;
+                default -> timeline;
+            };
             return AuditSearch.dateOrder(history, (through, cutoff, count) ->
-                    timeline.read(connection, through, cutoff, count, "SQL_EXECUTION".equals(filters.get("type")), this::event),
-                    before, limit, filters);
+                    index.read(connection, through, cutoff, count, false, this::event),
+                    before, limit, filters, scope);
         } catch (TaskService.Conflict | IllegalArgumentException rejection) {
             throw rejection;
         } catch (Exception failure) {

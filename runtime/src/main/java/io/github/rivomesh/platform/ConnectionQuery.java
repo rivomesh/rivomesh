@@ -116,6 +116,11 @@ final class ConnectionQuery implements AutoCloseable {
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
                    String historyScope, String actorDisplayName) {
+        return execute(scope,queryId,sql,parameters,limit,authorizeResult,historyScope,actorDisplayName,null);
+    }
+
+    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
+                   String historyScope, String actorDisplayName, TenantInFlight.Permit permit) {
         Key key = key(scope, queryId);
         long began=System.nanoTime();
         var summary=WorkspaceSqlAudit.start(sql,scope.revision(),scope.executor(),"READ_ONLY");
@@ -129,7 +134,7 @@ final class ConnectionQuery implements AutoCloseable {
             if (profile == null) throw new Failure(Code.PROFILE_UNAVAILABLE);
             BoundedSelect query = profile.parse(sql, parameters, limit);
             parsed = true;
-            result = run(key, profile, query, authorizeResult);
+            result = run(key, profile, query, authorizeResult, permit);
             authorizeResult.run();
         } catch (RuntimeException failure) {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
@@ -163,7 +168,7 @@ final class ConnectionQuery implements AutoCloseable {
         return cancelled;
     }
 
-    private Result run(Key key, Profile profile, BoundedSelect query, Runnable authorize) {
+    private Result run(Key key, Profile profile, BoundedSelect query, Runnable authorize, TenantInFlight.Permit permit) {
         var attempt = new Attempt();
         if (active.putIfAbsent(key, attempt) != null) throw new Failure(Code.ALREADY_RUNNING);
         boolean submitted = false;
@@ -172,7 +177,11 @@ final class ConnectionQuery implements AutoCloseable {
             try {
                 reads.execute(() -> {
                     try {
-                        attempt.result.complete(read(key, profile, query, attempt, authorize));
+                        Result result;
+                        try (var worker = permit == null ? null : permit.transfer()) {
+                            result = read(key, profile, query, attempt, authorize);
+                        }
+                        attempt.result.complete(result);
                     } catch (SQLException failure) {
                         attempt.result.completeExceptionally(sqlFailure(profile, failure));
                     } catch (RuntimeException failure) {

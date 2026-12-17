@@ -67,12 +67,12 @@ function cancel(){
  const dialog=$('account-dialog');
  if(dialog.open)dialog.close();
  $('account-preview-panel').open=false;
- for(const id of ['account-preview','account-error','account-task-options','account-node-options']){clearPickers($(id));$(id).replaceChildren();}
+ for(const id of ['account-preview','account-error','account-task-options','account-node-options','account-platform-roles']){clearPickers($(id));$(id).replaceChildren();}
 }
 function close(){
- cancel();closeFeatureDraft();generation++;state=null;
+ closeTenantSettings();cancel();closeFeatureDraft();generation++;state=null;
  for(const id of ['account-find','feature-role-find','account-id'])$(id).value='';
- for(const id of ['accounts-list','feature-role-list','accounts-error','accounts-mode'])$(id).replaceChildren();
+ for(const id of ['accounts-list','feature-role-list','tenant-directory','accounts-error','accounts-mode'])$(id).replaceChildren();
  $('account-directory-filter').value='ALL';$('accounts-activation-ack').checked=false;
 }
 function button(label,handler){const b=node('button',t(label));b.type='button';b.disabled=state.busy;b.onclick=handler;return b;}
@@ -104,7 +104,7 @@ bridge.register({
  accountNoMatches:'没有匹配的账号。',accountRoleMembership:'分配角色',accountEffectiveGrants:'自定义功能授权与来源',accountCombinedGrants:'合并后的范围',
  accountRoleSource:'角色',
  ACCOUNT_EXTERNAL_REVOCATION_LIMIT:'组织身份撤销记录已达到容量上限。可以先停用账号。',
- featureRolesTitle:'角色列表',featureRoleName:'角色名称',featureDirectGrants:'直接授权',
+ featureRolesTitle:'平台角色',featureRoleName:'角色名称',featureDirectGrants:'直接授权',
  featureGrantTasksRead:'同步任务 · 只读',featureGrantTasksControl:'同步任务 · 运行控制',
  featureGrantTasksCreate:'同步任务 · 新建',featureGrantConnectionsUse:'连接 · 用于新任务',
  featureGrantConnectionsCreate:'连接 · 新建',featureGrantConnectionsControl:'连接 · 修改显示名称',
@@ -112,7 +112,7 @@ bridge.register({
  featureGrantWorkspaceSubmit:'数据工作区 · 提交变更（含同连接查询、执行自己已批准的变更）',featureGrantWorkspaceApprove:'数据工作区 · 审批变更',
  featureGrantWorkspaceDirect:'数据工作区 · 直接执行 SQL 变更（含同连接查询）',
  featureGrantAuditRead:'安全审计 · 查看和导出摘要',featureGrantAuditDetail:'安全审计 · 查看原始 SQL 和结果（需要摘要权限）',
- featureGrantConnectorsRead:'连接器能力 · 只读',featureGrantNodesRead:'节点目录 · 只读',featureGrantNodesManage:'节点目录 · 管理运行参数',featureGrantSessionPolicy:'系统设置 · 管理登录会话策略',featureGrantSessionRevocation:'系统设置 · 撤销全部浏览器会话',featureGrantCredentialRotation:'连接 · 轮换连接凭据',ACCOUNT_MIGRATION_REQUIRED:'请先升级集群授权目录，再修改角色。',featureGrantConnectionTests:'连接 · 测试登录',featureGrantConnectionConfiguration:'连接 · 编辑角色设置',featureGrantConnectionsRead:'连接 · 查看状态',featureGrantConnectionsArchive:'连接 · 归档与恢复',featureGrantGuideRead:'运维指引 · 只读',featureScopeAll:'全部（包含后续新增）',
+ featureGrantConnectorsRead:'连接器能力 · 只读',featureGrantNodesRead:'节点目录 · 只读',featureGrantNodesManage:'节点目录 · 管理运行参数',featureGrantSessionPolicy:'系统设置 · 管理登录会话策略',featureGrantSessionRevocation:'系统设置 · 撤销全部浏览器会话',featureGrantCredentialRotation:'连接 · 轮换连接凭据',featureGrantConnectionTests:'连接 · 测试登录',featureGrantConnectionConfiguration:'连接 · 编辑角色设置',featureGrantConnectionsRead:'连接 · 查看状态',featureGrantConnectionsArchive:'连接 · 归档与恢复',featureGrantGuideRead:'运维指引 · 只读',featureScopeAll:'全部（包含后续新增）',
  featureScopeSelected:'选择多个',featureScopeSingle:'选择一个',featureRoleFind:'搜索角色',featureNoRoles:'没有匹配的角色。',
  featureRoleDelete:'删除此角色及其授权？',
  ACCOUNT_GRANTS_INVALID:'请检查角色名称、成员、权限和资源范围。',
@@ -126,7 +126,7 @@ bridge.register({
  accountRoleMembership:'Assign roles',accountEffectiveGrants:'Feature grants and their sources',accountCombinedGrants:'Combined scopes',
  accountRoleSource:'Role',
  ACCOUNT_EXTERNAL_REVOCATION_LIMIT:'The organization identity revocation limit has been reached. You can disable the account.',
- featureRolesTitle:'Roles',featureRoleName:'Role name',featureDirectGrants:'Direct grants',
+ featureRolesTitle:'Platform roles',featureRoleName:'Role name',featureDirectGrants:'Direct grants',
  featureGrantTasksRead:'Sync tasks · Read',featureGrantTasksControl:'Sync tasks · Run control',
  featureGrantTasksCreate:'Sync tasks · Create',featureGrantConnectionsUse:'Connections · Bind to new tasks',
  featureGrantConnectionsCreate:'Connections · Create',featureGrantConnectionsControl:'Connections · Rename',
@@ -134,7 +134,7 @@ bridge.register({
  featureGrantWorkspaceSubmit:'Data workspace · Submit changes (includes querying this connection and executing your approved changes)',featureGrantWorkspaceApprove:'Data workspace · Review changes',
  featureGrantWorkspaceDirect:'Data workspace · Execute SQL changes directly (includes querying this connection)',
  featureGrantAuditRead:'Security audit · Read and export summaries',featureGrantAuditDetail:'Security audit · Read original SQL and results (requires summary access)',
- featureGrantConnectorsRead:'Connector capabilities · Read',featureGrantNodesRead:'Nodes · Read only',featureGrantNodesManage:'Nodes · Manage runtime settings',featureGrantSessionPolicy:'System settings · Manage browser session policy',featureGrantSessionRevocation:'System settings · Revoke all browser sessions',featureGrantCredentialRotation:'Connections · Rotate connection credentials',ACCOUNT_MIGRATION_REQUIRED:'Upgrade the cluster authorization directory before editing roles.',featureGrantConnectionTests:'Connections · Test sign-in',featureGrantConnectionConfiguration:'Connections · Edit role settings',featureGrantConnectionsRead:'Connections · Read status',featureGrantConnectionsArchive:'Connections · Archive and restore',featureGrantGuideRead:'Operations guide · Read',featureScopeAll:'All (including future resources)',
+ featureGrantConnectorsRead:'Connector capabilities · Read',featureGrantNodesRead:'Nodes · Read only',featureGrantNodesManage:'Nodes · Manage runtime settings',featureGrantSessionPolicy:'System settings · Manage browser session policy',featureGrantSessionRevocation:'System settings · Revoke all browser sessions',featureGrantCredentialRotation:'Connections · Rotate connection credentials',featureGrantConnectionTests:'Connections · Test sign-in',featureGrantConnectionConfiguration:'Connections · Edit role settings',featureGrantConnectionsRead:'Connections · Read status',featureGrantConnectionsArchive:'Connections · Archive and restore',featureGrantGuideRead:'Operations guide · Read',featureScopeAll:'All (including future resources)',
  featureScopeSelected:'Select multiple',featureScopeSingle:'Select one',featureRoleFind:'Search roles',featureNoRoles:'No matching roles.',
  featureRoleDelete:'Delete this role and revoke its grants?',
  ACCOUNT_GRANTS_INVALID:'Check the role name, members, permissions and resource scopes.',
@@ -206,7 +206,7 @@ function picker(kind,initial,options={}) {
  }
  function draw(){
   if(root.hidden)return;
-  const label=t(pickerLabels[kind]);
+  const label=t(options.searchLabel??pickerLabels[kind]);
   search.placeholder=label;
   search.setAttribute('aria-label',label);
   list.setAttribute('aria-label',label);
@@ -295,50 +295,10 @@ function clearPickers(root) {
 }
 
 bridge.register({
- accountDirectoryUpgrade:'升级授权目录',accountDirectoryUpgradeHelp:'集群授权目录需要升级后才能修改角色。',
- accountDirectoryUpgradeConfirm:'将授权合并到角色列表并保留成员和授权范围。升级会撤销现有浏览器会话。继续升级？',
- ACCOUNT_MIGRATION_NODE_LIST_REQUIRED:'部署配置缺少完整的集群节点清单。',
- ACCOUNT_MIGRATION_ARTIFACT_REQUIRED:'当前部署未报告构建校验值。',
- ACCOUNT_MIGRATION_MIXED_ARTIFACTS:'集群节点的构建版本不一致。请完成滚动升级后重试。',
  ACCOUNT_PERMISSION_ROLLOUT_BLOCKED:'权限变更正在等待集群控制节点完成升级。请检查节点目录中的构建版本后重试。',
- ACCOUNT_MIGRATION_NODE_UNAVAILABLE:'节点尚未全部就绪。',
- ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED:'投票成员与确认的清单不一致，请核对当前成员后重试。'
 },{
- accountDirectoryUpgrade:'Upgrade authorization directory',accountDirectoryUpgradeHelp:'Upgrade the cluster authorization directory before changing roles.',
- accountDirectoryUpgradeConfirm:'The upgrade combines grants in the role directory and keeps their members and scopes. Existing browser sessions will be revoked. Continue?',
- ACCOUNT_MIGRATION_NODE_LIST_REQUIRED:'The deployment configuration needs the complete cluster node list.',
- ACCOUNT_MIGRATION_ARTIFACT_REQUIRED:'This deployment did not report a build checksum.',
- ACCOUNT_MIGRATION_MIXED_ARTIFACTS:'Nodes are running different builds. Finish the rolling upgrade and retry.',
  ACCOUNT_PERMISSION_ROLLOUT_BLOCKED:'Permission changes are waiting for the controller upgrade to finish. Check the builds in the node directory and retry.',
- ACCOUNT_MIGRATION_NODE_UNAVAILABLE:'Some nodes are unavailable.',
- ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED:'Check the confirmed voting members before retrying.'
 });
-const directoryUpgradeRequired=()=>Boolean(state?.page?.authority==='SHARED'&&state.page.roleDirectoryUpgradeRequired);
-
-async function upgradeDirectory(){
- if(!state||state.busy)return;
- const ticket=state.ticket;
- state.busy=true;render();$('accounts-error').textContent='';
- try{
-  const path='/accounts/authorization-migration', plan=await bridge.api(path);
-  if(!current(ticket))return;
-  if(!plan.eligible){
-   $('accounts-error').textContent=plan.blocker?t(plan.blocker):t('ACCOUNTS_REVISION_CHANGED');
-   return;
-  }
-  if(!window.confirm(t('accountDirectoryUpgradeConfirm')))return;
-  const body=JSON.stringify({expectedRevision:plan.expectedRevision});
-  if(state.upgrade?.body!==body)state.upgrade={body,id:bridge.requestId()};
-  const page=await bridge.api(path,{method:'POST',body,
-   headers:{'Content-Type':'application/json','X-Request-ID':state.upgrade.id}});
-  if(!current(ticket))return;
-  state.page=page;state.upgrade=null;
-  await bridge.refresh();
- }catch(error){if(current(ticket))$('accounts-error').textContent=error.message;}
- finally{if(current(ticket)){state.busy=false;render();}}
-}
-$('account-directory-upgrade-action').onclick=upgradeDirectory;
-
 let featureDraft=null;
 function closeFeatureDraft(){
  featureDraft=null;
@@ -350,9 +310,9 @@ function closeFeatureDraft(){
 }
 function syncFeatureEditor(){
  $('feature-grant-fields').disabled=state.busy;
- $('feature-role-save').disabled=state.busy||directoryUpgradeRequired();
+ $('feature-role-save').disabled=state.busy;
  if(!featureDraft)return;
- const title=featureDraft.membership?'accountRoleMembership':featureDraft.account?'featureDirectGrants':
+ const title=featureDraft.membersOnly?'platformMembers':featureDraft.membership?(platformRoles()?'platformAssign':'accountRoleMembership'):featureDraft.account?'featureDirectGrants':
   featureDraft.role?'roleEdit':'roleNew';
  const subject=featureDraft.account??featureDraft.role?.name;
  $('feature-grant-heading').textContent=t(title)+(subject?' · '+subject:'');
@@ -380,6 +340,7 @@ function editFeatureGrant(role,account){
  const current=account?.grants??role?.grants??[];
  const rows=[];
  for(const [permission,[label,kind]] of Object.entries(featurePermissions)){
+  if(state.page.formatVersion===3&&state.page.tenantPermissions.includes(permission))continue;
   const grant=current.find(item=>item.permission===permission);
   const row=node('div',''), checkbox=node('input',''), title=node('label','');
   row.className='feature-grant-row';
@@ -411,10 +372,58 @@ function editFeatureGrant(role,account){
  $('feature-grant-scopes').replaceChildren(...rows);
  showFeatureEditor();
 }
+const platformRoles=()=>state.page?.formatVersion===3&&bridge.can('ACCOUNT_ADMIN');
+const systemIds=user=>user?.systemRoles?.length?user.systemRoles:[user?.role??'MEMBER'];
+const globalNodes=roles=>roles.some(role=>role==='ADMIN'||role==='AUDITOR');
+function platformPicker(user,change){
+ const root=node('section'),search=node('input'),groups=node('div');
+ root.className='platform-role-picker';
+ search.type='search';search.placeholder=t('accountSelectRoles');search.setAttribute('aria-label',search.placeholder);
+ search.onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
+ const builtins=state.page.defaultRoles??[],custom=directoryRoles();
+ root.append(node('strong',t('featureRolesTitle')),search,groups,node('small',t('platformBase')));
+ for(const [kind,items,title] of [['systemRoles',builtins,'platformBuiltin'],['roleIds',custom,'platformCustom']]){
+  if(!items.length)continue;
+  const group=node('fieldset');group.append(node('legend',t(title)));groups.append(group);
+  for(const item of items){
+   const label=node('label'),box=node('input');
+   box.type='checkbox';box.value=item.id;box.dataset.platformKind=kind;
+   box.checked=kind==='systemRoles'?systemIds(user).includes(item.id):item.members.includes(user?.id);
+   box.onchange=change??null;
+   const name=kind==='systemRoles'?t('platform'+item.id):item.name;
+   label.append(box,node('span',name),node('small',item.id));
+   const permissions=kind==='systemRoles'?item.permissions.map(permission=>({permission,scope:'ALL'})):item.grants;
+   const row=node('div');row.append(label);group.append(row);
+   if(permissions.length){
+    const details=node('details');
+    details.append(node('summary',t('platformViewPermissions')));
+    for(const grant of permissions)details.append(node('p',describeGrant(grant)));
+    row.append(details);
+   }
+  }
+ }
+ search.oninput=()=>{
+  const term=search.value.trim().toLocaleLowerCase();
+  for(const label of groups.querySelectorAll('label'))label.parentElement.hidden=!label.textContent.toLocaleLowerCase().includes(term);
+ };
+ const ids=kind=>[...groups.querySelectorAll('[data-platform-kind='+kind+']:checked')].map(input=>input.value);
+ return {root,value:()=>({systemRoles:ids('systemRoles'),roleIds:ids('roleIds')})};
+}
+function editRoleMembers(role,system){
+ if(state.busy)return;
+ cancel();closeFeatureDraft();
+ const members=picker('users',role.members,{catalog:userChoices()});
+ featureDraft={role,system,membersOnly:true,members,revision:state.page.revision,pending:null};
+ $('feature-role-identity').classList.add('hidden');
+ $('feature-role-members-section').classList.remove('hidden');
+ $('feature-role-members').replaceChildren(members.root);
+ $('feature-grant-scopes').replaceChildren();
+ showFeatureEditor();
+}
 function editMemberships(account){
  if(state.busy)return;
  cancel();closeFeatureDraft();
- const roles=picker('roles',Object.entries(state.page.roles).filter(([,role])=>role.members.includes(account.id)).map(([id])=>id),
+ const roles=platformRoles()?platformPicker(account):picker('roles',Object.entries(state.page.roles).filter(([,role])=>role.members.includes(account.id)).map(([id])=>id),
   {catalog:roleChoices()});
  featureDraft={account:account.id,membership:roles,revision:state.page.revision,pending:null};
  $('feature-role-identity').classList.add('hidden');
@@ -452,40 +461,633 @@ function roleCard(name,id,grants,type){
  for(const grant of activeGrants(grants))card.append(node('p',describeGrant(grant)));
  return card;
 }
+bridge.register({
+ tenantRoleFiles:'文件权限',tenantRoleScope:'指定资源权限',tenantWhole:'租户全部资源',tenantScopeHelp:'上方勾选的权限覆盖整个租户。仅授予部分资源时，请在下方按操作选择任务或连接。',tenantScopeLimit:'灰色选项不可转授。审批变更可授权给整个租户，也可仅限指定连接。',
+ tenantApplyPending:'已勾选的角色或资源还未添加。请先点击“添加角色”或“指定资源授权”。',tenantAffiliations:'所属租户',tenantPickRoles:'选择租户角色',tenantGrantHint:'指定授权只作用于勾选的资源。其他角色已授予的权限仍然有效。',
+ platformADMIN:'平台管理员',platformMEMBER:'平台成员',platformAUDITOR:'平台审计员',platformAssign:'分配平台角色',
+ platformViewPermissions:'查看权限',platformMembers:'管理成员',platformBuiltin:'系统内置 · 权限只读',platformCustom:'平台自定义角色',
+ platformBase:'未选择系统角色时，账号保留平台成员身份。平台角色不授予租户业务权限。',
+ ACCOUNT_SELF_GRANT:'不能给自己增加权限，请由其他平台管理员操作。',
+ tenantNoMember:'暂无其他成员，请联系平台管理员邀请成员。',tenantNoRole:'暂无可分配的角色，请联系平台管理员。',tenantAllAssigned:'已拥有全部可分配角色',tenantSaveRoles:'添加或移除角色后，点击“提交变更”生效。每位成员须保留至少一个角色。',
+ tenantSaved:'租户设置已保存。',tenantSettings:'租户设置',tenantGrantsPending:'请先添加当前选择，或清空勾选后切换账号。',tenantGrantScope:'按资源授权',tenantGrantRoles:'角色授权',tenantNoAssigned:'尚未分配角色',tenantManageMember:'管理权限',tenantAssigned:'已分配权限',tenantMemberSelect:'选择账号',tenantLimits:'配额',tenantBasics:'基本信息',tenantManageConnection:'连接 · 管理（测试、配置、改名、凭据和归档）',tenantRestricted:'不可分配的角色',tenantRestrictionHelp:'管理员身份由平台管理。其他受限角色包含不可转授的权限。',tenantPolicyHelp:'仅可调整现有成员、角色和登录准入。新增成员或变更管理员请联系平台管理员。',
+ platformAdminSummary:'管理平台、账号与租户。进入租户后使用该租户授予的权限。',tenantSensitive:'本次保存将增加 SQL 直接执行或审批权限。请核对账号和资源范围后确认。',tenantLoading:'正在加载账号、租户和角色…',tenantRoleLabel:'租户角色',tenantRolePending:'请先添加该角色，或清空角色标识后保存。',tenantRoleEmpty:'请为该角色至少选择一项权限。',
+ tenantCustom:'自定义角色',tenantRoleKey:'角色标识（小写字母、数字、短横线或下划线）',tenantDefine:'添加自定义角色',
+ tenantQuotas:'租户配额（留空表示不单独限制）',
+ quotaMEMBERS:'成员数',TENANT_QUOTA_MEMBERS:'成员数超出租户配额。',
+ quotaCONNECTIONS:'连接数',TENANT_QUOTA_CONNECTIONS:'连接数超出租户配额。',
+ quotaFILES:'文件数',TENANT_QUOTA_FILES:'文件数超出租户配额。',
+ quotaFILE_BYTES:'所有版本文件总字节数',TENANT_QUOTA_FILE_BYTES:'所有版本文件总字节数超出租户配额。',
+ quotaTASKS:'任务数',TENANT_QUOTA_TASKS:'任务数超出租户配额。',
+ quotaCONCURRENT_QUERIES:'并发查询数（含目录查询）',TENANT_QUOTA_CONCURRENT_QUERIES:'租户并发查询数已达上限，请稍后重试。',
+ quotaCONCURRENT_PROBES:'并发连接测试数',TENANT_QUOTA_CONCURRENT_PROBES:'租户并发连接测试数已达上限，请稍后重试。',
+ quotaCONCURRENT_TASKS:'并发任务数',TENANT_QUOTA_CONCURRENT_TASKS:'并发任务数超出租户配额。',
+ tenantRoleInUse:'请先移除成员的角色，再删除角色定义。',tenantRoleInvalid:'请输入未使用的角色标识，以小写字母或数字开头，最多 64 位。',
+ tenantDirectory:'租户',tenantAdd:'新建租户',tenantEdit:'编辑租户',tenantId:'租户标识',tenantName:'租户名称',
+ tenantHelp:'在此管理成员和登录准入。创建租户不会自动迁移业务资源。',
+ tenantLogin:'允许的登录方式',tenantPASSWORD:'密码',tenantTOKEN:'访问令牌',tenantOIDC:'组织登录',
+ tenantRemoteStop:'停用会阻止新操作并请求执行节点停止任务。恢复租户后，任务仍保持停止。',
+ tenantRemotePending:'等待执行节点确认任务已停止并核对断点。请刷新查看状态。',
+ tenantStatus:'状态',tenantACTIVE:'启用',tenantSUSPENDING:'已阻止新操作，正在停止任务并等待数据库操作结束',tenantStopped:'已停用',tenantSUSPENDED:'停用并停止任务',tenantARCHIVED:'已归档',
+ tenantMembers:'成员与角色',tenantPickResources:'选择资源',tenantPermission:'资源权限',tenantResourceSearch:'搜索资源 ID',tenantTasks:'同步任务',tenantConnections:'连接',tenantWorkspace:'数据工作区',tenantAudit:'安全审计',tenantSelected:'指定资源授权',tenantAssign:'添加角色',tenantRemove:'移除',tenantCancel:'取消',tenantArchive:'归档（不可恢复）',
+ tenantFILE_USER:'文件使用',tenantFILE_DOWNLOADER:'文件下载',tenantFILE_MANAGER:'上传文件、管理版本和归档',
+ tenantTENANT_MEMBER:'租户成员（仅保留指定资源权限）',tenantTENANT_ADMIN:'租户管理员',tenantTENANT_VIEWER:'租户查看者',tenantTASK_OPERATOR:'任务运维',
+ tenantDATA_READER:'数据查询',tenantDATA_WRITER:'提交变更',tenantCHANGE_APPROVER:'审批变更',
+ tenantDATA_EXECUTOR:'直接执行',tenantDATA_DEVELOPER:'数据开发',tenantTASK_CREATOR:'任务创建者',tenantCONNECTION_CREATOR:'连接创建者',tenantCONNECTION_ADMIN:'连接管理员',tenantTENANT_AUDITOR:'租户审计员',
+ TENANT_SELF_GRANT:'不能给自己新增角色。请由另一位平台管理员分配。',TENANT_INVALID:'检查租户标识、名称、成员和登录方式。标识 default 已预留。',TENANT_MEMBER_UNKNOWN:'请先移除租户成员关系，再删除账号。',
+ tenantReactivate:'确认恢复租户访问？系统会核对任务配置和断点，已停止的任务需要手动启动。',
+ TENANT_INACTIVE:'租户已停用或归档，无法执行任务操作。',TENANT_REACTIVATION_CONFIRMATION_REQUIRED:'恢复租户访问前需要确认。',
+ TENANT_DRAIN_LIMIT:'Ratis 单次最多核验 200 个任务，租户状态未改变。',
+ TENANT_DRAIN_PENDING:'任务或数据库操作尚未结束，请稍后刷新。',TENANT_CHECKPOINT_UNVERIFIED:'尚未核实停止后的断点，请检查任务日志后重试。',
+ TENANT_TASK_UNAVAILABLE:'请核对租户任务配置和资源归属。',TENANT_REMOTE_DRAIN_REQUIRED:'集群任务需要先核实远端停止状态，暂无法切换租户状态。',
+ TENANT_LAST_ADMIN:'请至少保留一位已启用且能以允许方式登录的租户管理员。',TENANT_ARCHIVED:'已归档的租户无法修改。'
+},{
+ tenantNoMember:'No other members. Ask a platform administrator to invite members.',tenantNoRole:'No roles available. Contact a platform administrator.',tenantAllAssigned:'All available roles assigned',tenantSaveRoles:'Submit changes to apply role updates. Each member must keep at least one role.',
+ tenantSaved:'Tenant settings saved.',tenantSettings:'Tenant settings',tenantGrantsPending:'Add or clear your selection before switching accounts.',tenantGrantScope:'Resources',tenantGrantRoles:'Roles',tenantNoAssigned:'No roles assigned',tenantManageMember:'Manage access',tenantAssigned:'Assigned access',tenantMemberSelect:'Account',tenantLimits:'Quotas',tenantBasics:'General',tenantManageConnection:'Connections · Manage (test, configure, rename, credentials and archive)',tenantRestricted:'Restricted roles',tenantRestrictionHelp:'The platform manages administrators. Other restricted roles include permissions you cannot delegate.',tenantPolicyHelp:'Manage current members, roles and sign-in methods. Contact a platform administrator for invitations or administrator changes.',
+ platformAdminSummary:'Manage the platform, accounts and tenants. Tenant access follows membership grants.',tenantSensitive:'This update grants SQL execution or approval. Confirm the accounts and resource scopes before saving.',tenantLoading:'Loading accounts, tenants and roles…',tenantRoleLabel:'Tenant role',tenantRolePending:'Add this role or clear the role ID before saving.',tenantRoleEmpty:'Select at least one permission for this role.',
+ tenantCustom:'Custom roles',tenantRoleKey:'Role ID (lowercase letters, digits, hyphens or underscores)',tenantDefine:'Add custom role',
+ tenantQuotas:'Tenant quotas (leave blank for no tenant limit)',
+ quotaMEMBERS:'Members',TENANT_QUOTA_MEMBERS:'Members exceed the tenant quota.',
+ quotaCONNECTIONS:'Connections',TENANT_QUOTA_CONNECTIONS:'Connections exceed the tenant quota.',
+ quotaFILES:'Files',TENANT_QUOTA_FILES:'Files exceed the tenant quota.',
+ quotaFILE_BYTES:'Bytes across all file versions',TENANT_QUOTA_FILE_BYTES:'Bytes across all file versions exceed the tenant quota.',
+ quotaTASKS:'Tasks',TENANT_QUOTA_TASKS:'Tasks exceed the tenant quota.',
+ quotaCONCURRENT_QUERIES:'Concurrent queries (including catalog reads)',TENANT_QUOTA_CONCURRENT_QUERIES:'Tenant query limit reached. Try again later.',
+ quotaCONCURRENT_PROBES:'Concurrent connection tests',TENANT_QUOTA_CONCURRENT_PROBES:'Tenant connection test limit reached. Try again later.',
+ quotaCONCURRENT_TASKS:'Concurrent tasks',TENANT_QUOTA_CONCURRENT_TASKS:'Concurrent tasks exceed the tenant quota.',
+ tenantRoleInUse:'Unassign this role from all members before deleting it.',tenantRoleInvalid:'Enter a unique role ID starting with a lowercase letter or digit, up to 64 characters.',
+ tenantRoleFiles:'File permissions',tenantRoleScope:'Selected resources',tenantWhole:'All tenant resources',tenantScopeHelp:'Permissions checked above apply tenant-wide. For limited access, select tasks or connections by action below.',tenantScopeLimit:'Disabled permissions cannot be delegated. Grant approval tenant-wide or for specific connections.',
+ tenantApplyPending:'Add the selected roles or grant the selected resources before saving.',tenantAffiliations:'Tenant memberships',tenantPickRoles:'Select tenant roles',tenantGrantHint:'Selected grants apply only to the checked resources. Permissions from other roles still apply.',
+ platformADMIN:'Platform administrator',platformMEMBER:'Platform member',platformAUDITOR:'Platform auditor',platformAssign:'Assign platform roles',
+ platformViewPermissions:'View permissions',platformMembers:'Manage members',platformBuiltin:'Built-in · Read-only permissions',platformCustom:'Custom platform role',
+ platformBase:'Accounts without a system role remain platform members. Platform roles do not grant tenant access.',
+ ACCOUNT_SELF_GRANT:'Ask another platform administrator to grant you additional permissions.',
+ tenantDirectory:'Tenants',tenantAdd:'New tenant',tenantEdit:'Edit tenant',tenantId:'Tenant ID',tenantName:'Tenant name',
+ tenantHelp:'Manage memberships and sign-in policies here. Creating a tenant does not migrate business resources.',
+ tenantLogin:'Allowed sign-in methods',tenantPASSWORD:'Password',tenantTOKEN:'Access token',tenantOIDC:'Organization login',
+ tenantRemoteStop:'Suspension blocks new operations and requests a stop on each worker. Reactivation leaves tasks stopped.',
+ tenantRemotePending:'Waiting for workers to confirm shutdown and verify checkpoints. Refresh to check progress.',
+ tenantStatus:'Status',tenantACTIVE:'Active',tenantSUSPENDING:'New operations blocked, stopping tasks and waiting for database operations',tenantStopped:'Suspended',tenantSUSPENDED:'Suspend and stop tasks',tenantARCHIVED:'Archived',
+ tenantMembers:'Members and roles',tenantPickResources:'Select resources',tenantPermission:'Resource permission',tenantResourceSearch:'Search resource IDs',tenantTasks:'Sync tasks',tenantConnections:'Connections',tenantWorkspace:'Data workspace',tenantAudit:'Security audit',tenantSelected:'Grant selected resources',tenantAssign:'Add role',tenantRemove:'Remove',tenantCancel:'Cancel',tenantArchive:'Archive permanently',
+ tenantFILE_USER:'Use files',tenantFILE_DOWNLOADER:'Download files',tenantFILE_MANAGER:'Upload files, manage versions and archive',
+ tenantTENANT_MEMBER:'Member (selected resources only)',tenantTENANT_ADMIN:'Tenant administrator',tenantTENANT_VIEWER:'Tenant viewer',tenantTASK_OPERATOR:'Task operator',
+ tenantDATA_READER:'Data reader',tenantDATA_WRITER:'Change submitter',tenantCHANGE_APPROVER:'Change approver',
+ tenantDATA_EXECUTOR:'Direct executor',tenantDATA_DEVELOPER:'Data developer',tenantTASK_CREATOR:'Task creator',tenantCONNECTION_CREATOR:'Connection creator',tenantCONNECTION_ADMIN:'Connection administrator',tenantTENANT_AUDITOR:'Tenant auditor',
+ TENANT_SELF_GRANT:'Ask another platform administrator to grant you new roles.',TENANT_INVALID:'Check the tenant ID, name, members and login methods. The ID default is reserved.',TENANT_MEMBER_UNKNOWN:'Remove tenant memberships before deleting the account.',
+ tenantReactivate:'Restore tenant access after checking task configurations and checkpoints? Stopped tasks must be started manually.',
+ TENANT_INACTIVE:'This tenant is suspended or archived. Task commands are unavailable.',TENANT_REACTIVATION_CONFIRMATION_REQUIRED:'Confirm before restoring tenant access.',
+ TENANT_DRAIN_LIMIT:'Ratis can verify up to 200 tasks at once. Tenant status is unchanged.',
+ TENANT_DRAIN_PENDING:'Tasks or database operations are still active. Refresh shortly.',TENANT_CHECKPOINT_UNVERIFIED:'Stopped task checkpoints are not yet verified. Check the task logs and retry.',
+ TENANT_TASK_UNAVAILABLE:'Check tenant task configuration and resource ownership.',TENANT_REMOTE_DRAIN_REQUIRED:'Remote task shutdown cannot be verified. Tenant status cannot change yet.',
+ TENANT_LAST_ADMIN:'Keep an enabled tenant administrator with an allowed sign-in method.',TENANT_ARCHIVED:'Archived tenants cannot be changed.'
+});
+function editTenant(id,root,owner,delegated=false){
+  const page=owner.page,errors=$(delegated?'tenant-settings-error':'accounts-error');
+  const button=(label,action)=>{const el=node('button',t(label));el.type='button';el.onclick=action;return el;};
+  const tenant=id?page.tenants[id]:null,form=node('form'),members=node('div'),draft={};
+  const assigned=new Map(Object.entries(tenant?.members??{}).map(([key,values])=>[key,new Set(values)]));
+  form.className='tenant-editor';
+  if(delegated){
+   form.addEventListener('input',event=>{if(event.target.matches('input'))form.dataset.dirty='true';});
+  }
+  members.className='tenant-members';
+  const tabs=node('div'),panels=new Map();
+  tabs.className='tenant-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label',t('tenantSettings'));
+  const title=node('h3',id?bridge.tenantDisplayName(id,tenant.name):t('tenantAdd'));
+  form.append(title,tabs);
+  function activate(panel){
+   for(const [section,tab] of panels){
+    section.hidden=section!==panel;
+    tab.setAttribute('aria-pressed',String(!section.hidden));
+   }
+  }
+  function section(label){
+   const panel=node('section'),tab=button(label,()=>activate(panel));
+   panel.className='tenant-panel';panel.dataset.section=label;panel.setAttribute('aria-label',t(label));
+   panels.set(panel,tab);tabs.append(tab);form.append(panel);
+   return panel;
+  }
+  const general=section('tenantBasics'),access=section('tenantMembers');
+  const basic=node('div');basic.className='tenant-basic';general.append(basic);
+  form.addEventListener('invalid',event=>{
+   const panel=event.target.closest('.tenant-panel');if(panel)activate(panel);
+  },true);
+  const field=(label,input,parent=basic)=>{
+   const row=node('label');row.append(node('span',t(label)),input);parent.append(row);return input;
+  };
+  const key=field('tenantId',node('input')),name=field('tenantName',node('input'));
+  key.id=delegated?'policy-id':'tenant-id';key.value=id??'';key.disabled=!!id;key.required=true;key.pattern='[a-z0-9][a-z0-9_-]{0,63}';
+  name.id=delegated?'policy-name':'tenant-name';name.defaultValue=bridge.tenantDisplayName(id,tenant?.name??'');name.required=true;name.maxLength=80;
+  const status=field('tenantStatus',node('select'));
+  for(const value of !tenant?['ACTIVE']:tenant.status==='SUSPENDED'?['SUSPENDED','ACTIVE','ARCHIVED']:['ACTIVE','SUSPENDED'])
+   status.append(new Option(t(value==='ARCHIVED'?'tenantArchive':'tenant'+value),value));
+  const remote=page.authority==='SHARED'&&page.tenantsWithTasks?.includes(id);
+  const draining=page.drainingTenants?.includes(id);
+  status.disabled=delegated||!!draining;
+  if(draining)general.append(node('p',t(remote?'tenantRemotePending':'TENANT_DRAIN_PENDING')));
+  else if(remote)general.append(node('p',t('tenantRemoteStop')));
+  const methods=node('fieldset');methods.className='tenant-methods';methods.append(node('legend',t('tenantLogin')));general.append(methods);
+  for(const method of ['PASSWORD','TOKEN','OIDC']){
+   const label=node('label'),check=node('input');check.type='checkbox';check.value=method;
+   check.checked=(tenant?.loginMethods??[]).includes(method);label.append(check,node('span',t('tenant'+method)));methods.append(label);
+  }
+  const assignment=node('div'),modes=node('div');
+  assignment.className='tenant-assignment';modes.className='tenant-modes';
+  access.append(assignment,node('h3',t('tenantAssigned')),members);
+  const who=node('select'),role=node('details'),toolbar=node('div');role.className='tenant-picker';toolbar.className='account-toolbar';
+  who.setAttribute('aria-label',t('accountId'));role.setAttribute('aria-label',t('tenantRoleLabel'));
+  const users=delegated?Object.keys(tenant.members).map(id=>({id,name:page.memberNames?.[id]})):userChoices();
+  const names=new Map(users.map(user=>[user.id,user.name]));
+  const recipients=new Set(users.filter(user=>!delegated||user.id!==bridge.session()?.id).map(user=>user.id));
+  for(const user of users)if(recipients.has(user.id))who.append(new Option(user.name&&user.name!==user.id?user.name+' · '+user.id:user.id,user.id));
+  const custom=new Map(Object.entries(tenant?.customRoles??{}).map(([id,permissions])=>[id,new Set(permissions)]));
+  const scopes=new Map();
+  function scopeFor(role){
+   if(!scopes.has(role)){
+    const saved=tenant?.roleScopes?.[role];
+    scopes.set(role,{files:new Set(saved?.files),grants:new Map((saved?.grants??[]).map(g=>[g.permission,g.resourceIds]))});
+   }
+   return scopes.get(role);
+  }
+  const resourceIds=(p,kind)=>delegated?page.resourceChoices?.[p]??[]:page.tenantResources?.[id]?.[kind==='tasks'?'TASK':'CONNECTION']??[];
+  // Keep asymmetric legacy grants separate so an edit never widens them implicitly.
+  const management=['CONNECTION_CONFIGURE','CONNECTION_CONTROL','CONNECTION_ARCHIVE','CONNECTION_TEST','CONNECTION_CREDENTIAL_ROTATE'];
+  function permissionGroups(permissions,scope){
+   const fingerprint=p=>JSON.stringify([permissions?.has(p),scope?.grants.get(p)??[],
+    delegated&&page.assignablePermissions?.includes(p),delegated&&page.resourceChoices?.[p]]);
+   const bundle=management.every(p=>page.tenantPermissions.includes(p)&&fingerprint(p)===fingerprint(management[0]));
+   return page.tenantPermissions.flatMap(p=>bundle&&management.includes(p)?p===management[0]?[management]:[]:[[p]]);
+  }
+  const permissionTitle=group=>group===management?t('tenantManageConnection'):featurePermissions[group[0]]?t(featurePermissions[group[0]][0]):group[0];
+  const canDelegateScope=role=>{
+   const scope=scopeFor(role);
+   return [...scope.files].every(file=>page.assignableFiles?.includes(file))&&
+    [...scope.grants].every(([p,ids])=>ids.every(id=>page.resourceChoices?.[p]?.includes(id)));
+  };
+  const roleName=value=>custom.has(value)?value:t('tenant'+value);
+  const editable=value=>!delegated||!['TENANT_ADMIN','TENANT_MEMBER'].includes(value)&&
+   (custom.has(value)?canDelegateScope(value)&&[...custom.get(value)].every(p=>page.assignablePermissions.includes(p)):page.tenantRoles.includes(value)||page.assignableFiles?.includes(value));
+  let roleSelection,roleAccount,pendingResource;
+  const addRole=button('tenantAssign',()=>{
+   if(!who.value||!roleSelection.ids().length)return;
+   if(!assigned.has(who.value))assigned.set(who.value,new Set());
+   for(const value of roleSelection.ids())assigned.get(who.value).add(value);
+   if(delegated)form.dataset.dirty='true';
+   draw();
+  });
+  const roleHint=node('p');roleHint.className='subtle';roleHint.setAttribute('role','status');
+  function selectAccount(){
+   if(roleAccount!==who.value&&(roleSelection?.ids().length||pendingResource?.())){
+    who.value=roleAccount;
+    errors.textContent=t('tenantGrantsPending');return;
+   }
+   errors.textContent='';draw();
+  }
+  who.addEventListener('change',selectAccount);
+  function options(){
+   const available=[...new Set([...page.tenantRoles,...custom.keys(),...page.tenantFilePermissions??[]])].filter(editable);
+   const choices=available.filter(value=>!assigned.get(who.value)?.has(value));
+   if(delegated){
+    toolbar.classList.toggle('hidden',!who.value);
+    roleHint.textContent=t(!who.value?'tenantNoMember':!available.length?'tenantNoRole':'tenantSaveRoles');
+   }
+   const summary=node('summary');
+   function update(){
+    const count=roleSelection.ids().length;
+    summary.textContent=count?t('accountSelectedCount')+' · '+count:t(choices.length?'tenantPickRoles':'tenantAllAssigned');
+    addRole.disabled=!count||!who.value;
+   }
+   const kept=roleAccount===who.value?roleSelection.ids().filter(id=>choices.includes(id)):[];
+   roleAccount=who.value;
+   roleSelection=picker('roles',kept,{catalog:choices.map(id=>({id,name:roleName(id)})),change:update});
+   roleSelection.root.querySelector('input[type=search]').onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
+   role.replaceChildren(summary,roleSelection.root);update();
+   if(delegated&&page.allTenantRoles){
+    const restricted=[...new Set([...page.allTenantRoles,...page.tenantFilePermissions??[],...custom.keys()])].filter(id=>!editable(id));
+    if(restricted.length){
+     const section=node('details');section.className='tenant-restricted';
+     section.append(node('summary',t('tenantRestricted')+' · '+restricted.length),node('small',t('tenantRestrictionHelp')));
+     for(const id of restricted){
+      const label=node('label'),check=node('input');check.type='checkbox';check.disabled=true;
+      check.checked=!!assigned.get(who.value)?.has(id);label.append(check,node('span',roleName(id)));section.append(label);
+     }
+     role.append(section);
+    }
+   }
+  }
+  const selected=new Map(Object.entries(tenant?.selectedGrants??{}));
+  let changed=false;
+  function draw(){
+   options();
+   members.replaceChildren();
+   if(!assigned.size)members.append(node('p',t('tenantNoAssigned')));
+   for(const [user,roles] of assigned){
+    const group=node('div'),entries=node('div');
+    group.className='tenant-member';
+    group.classList.toggle('current',who.value===user);
+    const display=names.get(user),identity=node('strong',display||user);
+    if(display&&display!==user)identity.append(node('small',user));
+    if(user!==who.value&&recipients.has(user)){
+     const manage=button('tenantManageMember',()=>{
+      who.value=user;who.dispatchEvent(new Event('change'));who.focus();
+     });
+     manage.setAttribute('aria-label',t('tenantManageMember')+' · '+(display||user));identity.append(manage);
+    }
+    group.append(identity,entries);
+    function entry(label,remove,ids=[],removeResource){
+     const row=node('div'),content=node('div');
+     row.className='tenant-grant';
+     content.append(node('span',label));
+     for(const id of ids){
+      const chip=node('code',id);
+      if(removeResource?.allowed(id)){
+       const drop=node('button','×');drop.type='button';
+       drop.setAttribute('aria-label',[t('tenantRemove'),user,label,id].join(' · '));
+       drop.onclick=()=>removeResource.apply(id);chip.append(drop);
+      }
+      content.append(chip);
+     }
+     row.append(content);
+     if(remove){
+      const drop=button('tenantRemove',remove);
+      drop.setAttribute('aria-label',t('tenantRemove')+' · '+user+' · '+label);
+      row.append(drop);
+     }
+     entries.append(row);
+    }
+    for(const value of roles)entry(roleName(value),editable(value)&&(!delegated||roles.size>1&&user!==bridge.session()?.id)&&(()=>{
+     if(value==='TENANT_MEMBER'&&selected.delete(user))changed=true;
+     if(delegated)form.dataset.dirty='true';
+     roles.delete(value);if(!roles.size)assigned.delete(user);draw();
+    }));
+    const rows=selected.get(user)??[];
+    const bundled=management.map(p=>rows.find(row=>row.permission===p));
+    const uniform=bundled.every(row=>row&&JSON.stringify(row.resourceIds)===JSON.stringify(bundled[0].resourceIds));
+    for(const grant of rows){
+     const merged=uniform&&bundled.includes(grant);
+     if(merged&&grant!==bundled[0])continue;
+     const grants=merged?bundled:[grant];
+     const allowed=id=>user!==bridge.session()?.id&&(!delegated||grants.every(g=>page.resourceChoices?.[g.permission]?.includes(id)));
+     const remove=id=>{
+      const updated=rows.filter(row=>!grants.includes(row));
+      for(const g of grants){
+       const remaining=id?g.resourceIds.filter(value=>value!==id):[];
+       if(remaining.length)updated.push({...g,resourceIds:remaining});
+      }
+      if(updated.length)selected.set(user,updated);else selected.delete(user);
+      if(delegated)form.dataset.dirty='true';
+      changed=true;draw();
+     };
+     entry(permissionTitle(merged?management:[grant.permission]),grant.resourceIds.every(allowed)&&(()=>remove()),
+      grant.resourceIds,grant.resourceIds.length>1?{allowed,apply:remove}:null);
+    }
+    members.append(group);
+   }
+  }
+  draw();
+  const recipient=node('div');recipient.className='tenant-recipient';
+  field('tenantMemberSelect',who,recipient);recipient.append(modes);
+  toolbar.append(recipient,role,addRole);
+  const save=node('button',t('accountSave'));save.type='submit';save.className='primary';
+  assignment.append(toolbar);
+  if(delegated)assignment.append(roleHint);
+  role.open=true;
+  const rolesMode=button('tenantGrantRoles',()=>showMode(false));
+  const resourceMode=button('tenantGrantScope',()=>showMode(true));
+  let resourceRow,grantHint;
+  function showMode(resources){
+   role.hidden=addRole.hidden=resources;
+   rolesMode.setAttribute('aria-pressed',String(!resources));
+   resourceMode.setAttribute('aria-pressed',String(resources));
+   if(resourceRow)resourceRow.hidden=grantHint.hidden=!resources;
+   if(delegated)roleHint.hidden=resources;
+  }
+  if(tenant&&(!delegated||who.value&&Object.keys(page.resourceChoices??{}).length)){
+   const permission=node('select'),row=node('div'),choices=node('details'),summary=node('summary');
+   row.className='tenant-resources';permission.id='tenant-selected-permission';
+   choices.className='tenant-picker';
+   field('tenantPermission',permission,row);
+   const bundles=new Map();
+   for(const group of permissionGroups()){
+    const p=group[0];
+    if((!delegated||page.resourceChoices?.[p]?.length)&&['connections','tasks'].includes(featurePermissions[p]?.[1])){
+     permission.append(new Option(permissionTitle(group),p));bundles.set(p,group);
+    }
+   }
+   let selection;
+   const grant=button('tenantSelected',()=>{
+    const user=who.value,p=permission.value,resources=selection.ids();
+    if(user===bridge.session()?.id){errors.textContent=t('TENANT_SELF_GRANT');return;}
+    if(!user||!p||!resources.length){errors.textContent=t('TENANT_INVALID');return;}
+    if(!assigned.has(user))assigned.set(user,new Set());
+    assigned.get(user).add('TENANT_MEMBER');
+    for(const grantPermission of bundles.get(p)){
+     const rows=selected.get(user)??[],prior=rows.find(g=>g.permission===grantPermission);
+     selected.set(user,[...rows.filter(g=>g!==prior),{permission:grantPermission,scope:'SELECTED',
+     resourceIds:[...new Set([...(prior?.resourceIds??[]),...resources])]}]);
+    }
+    if(delegated)form.dataset.dirty='true';
+    errors.textContent='';changed=true;draw();resetPicker();
+   });
+   function resetPicker(){
+    const kind=featurePermissions[permission.value][1];
+    const ids=resourceIds(permission.value,kind);
+    function update(){
+     const count=selection.ids().length;
+     summary.textContent=count?t('accountSelectedCount')+' · '+count:t('tenantPickResources');
+     grant.disabled=!count||!who.value;
+    }
+    selection=picker(kind,[],{catalog:ids.map(id=>({id})),change:update,searchLabel:'tenantResourceSearch'});
+    selection.root.querySelector('input[type=search]').onkeydown=event=>{
+     if(event.key==='Enter')event.preventDefault();
+    };
+    choices.open=true;choices.replaceChildren(summary,selection.root);update();
+   }
+   if(permission.options.length){
+    pendingResource=()=>selection.ids().length?grant:null;
+    permission.onchange=resetPicker;
+    who.onchange=()=>{if(!selection.ids().length)resetPicker();};
+    resetPicker();row.append(choices,grant);resourceRow=row;grantHint=node('small',t('tenantGrantHint'));
+    modes.append(rolesMode,resourceMode);assignment.append(row,grantHint);
+   }
+  }
+  showMode(false);
+  let customPanel;
+  const definitions=node('div'),roleKey=node('input'),roleError=node('p');
+  definitions.className='tenant-definitions';
+  roleError.className='error';roleError.setAttribute('role','alert');
+  function roleProblem(code,control){
+   activate(customPanel);roleError.textContent=t(code);
+   control.focus();
+  }
+  roleKey.oninput=()=>{roleError.textContent='';};
+  roleKey.id=delegated?'policy-role-id':'tenant-role-id';roleKey.maxLength=64;roleKey.placeholder=t('tenantRoleKey');
+  roleKey.setAttribute('aria-label',t('tenantRoleKey'));
+  function renderDefinitions(){
+   definitions.replaceChildren();
+   for(const [id,permissions] of custom){
+    const box=node('details');box.open=!permissions.size&&!tenant?.customRoles?.[id];box.dataset.role=id;
+    box.append(node('summary',id));
+    const groups=new Map(),scope=scopeFor(id),canEdit=editable(id);
+    const limited=node('fieldset');
+    limited.className='tenant-role-resources';
+    limited.append(node('legend',t('tenantRoleScope')));
+    if(page.formatVersion===3){
+     if(delegated)box.append(node('p',t('tenantScopeLimit'),'subtle'));
+     if(page.tenantFilePermissions?.length){
+      const files=node('fieldset');files.append(node('legend',t('tenantRoleFiles')));
+      for(const file of page.tenantFilePermissions){
+       const label=node('label'),check=node('input');check.type='checkbox';check.value=file;
+       check.checked=scope.files.has(file);
+       check.disabled=!canEdit||delegated&&!page.assignableFiles?.includes(file);
+       check.onchange=()=>{if(check.checked)scope.files.add(file);else scope.files.delete(file);roleError.textContent='';options();};
+       label.append(check,node('span',t('tenant'+file)));files.append(label);
+      }
+      box.append(files);
+     }
+     box.append(node('strong',t('tenantWhole')));
+    }
+    for(const group of permissionGroups(permissions,scope)){
+     const permission=group[0];
+     const category=permission.split('_')[0];
+     if(!groups.has(category)){
+      const section=node('fieldset');
+      const key={TASK:'tenantTasks',CONNECTION:'tenantConnections',WORKSPACE:'tenantWorkspace',AUDIT:'tenantAudit'}[category];
+      section.append(node('legend',key?t(key):category));
+      groups.set(category,section);box.append(section);
+     }
+     const label=node('label'),check=node('input');check.type='checkbox';check.value=permission;
+     check.checked=permissions.has(permission);
+     const restricted=!canEdit||delegated&&!page.assignablePermissions.includes(permission);
+     check.disabled=restricted||scope.grants.has(permission);
+     check.onchange=()=>{for(const p of group)if(check.checked)permissions.add(p);else permissions.delete(p);roleError.textContent='';options();};
+     label.append(check,node('span',permissionTitle(group)));
+     groups.get(category).append(label);
+     const kind=featurePermissions[permission]?.[1];
+     if(!tenant||page.formatVersion!==3||!['tasks','connections'].includes(kind))continue;
+     const ids=resourceIds(permission,kind),initial=scope.grants.get(permission)??[];
+     if(!ids.length&&!initial.length)continue;
+     const detail=node('details'),summary=node('summary');
+     detail.dataset.permission=permission;detail.className='tenant-picker';
+     const caption=()=>{summary.textContent=permissionTitle(group)+' · '+(scope.grants.get(permission)?.length??0);};
+     caption();detail.append(summary);limited.append(detail);
+     detail.hidden=check.checked;
+     check.addEventListener('change',()=>{detail.hidden=check.checked;});
+     detail.ontoggle=()=>{
+      if(!detail.open||detail.children.length>1)return;
+      if(!canEdit){detail.append(node('p',initial.filter(id=>ids.includes(id)).join(', ')));return;}
+      const selection=picker(kind,initial,{waitForCatalog:true,catalog:ids.map(id=>({id})),searchLabel:'tenantResourceSearch',change:()=>{
+       const values=selection.ids();
+       for(const p of group)if(values.length)scope.grants.set(p,values);else scope.grants.delete(p);
+       check.disabled=restricted||!!values.length;
+       if(delegated)form.dataset.dirty='true';
+       roleError.textContent='';caption();options();
+      }});
+      selection.root.querySelector('input[type=search]').onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
+      detail.append(selection.root);
+     };
+    }
+    if(limited.children.length>1)box.append(node('p',t('tenantScopeHelp'),'subtle'),limited);
+    if(editable(id))box.append(button('tenantRemove',()=>{
+     if([...assigned.values()].some(roles=>roles.has(id))){return roleProblem('tenantRoleInUse',box.querySelector('summary'));}
+     scopes.delete(id);custom.delete(id);roleError.textContent='';options();renderDefinitions();
+    }));
+    definitions.append(box);
+   }
+  }
+  const canDefine=!delegated||page.assignablePermissions.length||page.assignableFiles?.length||Object.keys(page.resourceChoices??{}).length;
+  if(page.tenantPermissions&&(canDefine||custom.size)){
+   const create=node('div');create.className='tenant-create';
+   customPanel=section('tenantCustom');customPanel.append(create,roleError,definitions);
+   create.hidden=!canDefine;
+   create.append(roleKey,button('tenantDefine',()=>{
+    const id=roleKey.value.trim();
+    if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)||custom.has(id))return roleProblem('tenantRoleInvalid',roleKey);
+    custom.set(id,new Set());roleKey.value='';roleError.textContent='';options();renderDefinitions();
+   }));
+   renderDefinitions();
+  }
+  const limits=new Map();
+  if(!delegated){
+   const panel=section('tenantLimits');panel.classList.add('tenant-quotas');panel.append(node('h3',t('tenantQuotas')));
+   for(const kind of ['MEMBERS','CONNECTIONS','FILES','FILE_BYTES','TASKS','CONCURRENT_TASKS','CONCURRENT_QUERIES','CONCURRENT_PROBES']){
+    const label=node('label'),input=node('input');input.type='number';input.min='0';input.max='9007199254740991';input.step='1';
+    input.value=String(tenant?.quotas?.[kind]??'');input.id='tenant-quota-'+kind;
+    limits.set(kind,input);label.append(node('span',t('quota'+kind)),input);panel.append(label);
+   }
+  }
+  const restored=[...panels.keys()].find(panel=>panel.dataset.section===owner.restore?.section);
+  activate(restored??(id?access:general));
+  for(const box of definitions.children)if(owner.restore?.roles.includes(box.dataset.role))box.open=true;
+  delete owner.restore;
+  const actions=node('div');actions.className='tenant-actions';form.append(actions);
+  actions.append(button('tenantCancel',()=>{if(delegated)cancelTenantSettings();else{owner.tenantForm=null;render();}}),save);
+  owner.tenantForm={page,form,save};
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(owner.busy||page!==owner.page||(delegated?owner!==policy:owner!==state))return;
+   if(!id&&Object.hasOwn(page.tenants,key.value)){activate(general);errors.textContent=t('TENANT_INVALID');return;}
+   const body={expectedRevision:page.revision,name:tenant&&name.value===name.defaultValue?tenant.name:name.value.trim(),status:status.value,
+    loginMethods:Array.from(methods.querySelectorAll('input:checked'),el=>el.value),
+    members:Object.fromEntries(Array.from(assigned,([user,roles])=>[user,[...roles]]))};
+   errors.textContent='';
+   const pending=roleSelection.ids().length?addRole:pendingResource?.();
+   if(pending){
+    activate(access);showMode(pending!==addRole);errors.textContent=t('tenantApplyPending');pending.focus();return;
+   }
+   if(roleKey.value.trim())return roleProblem('tenantRolePending',roleKey);
+   for(const box of definitions.children)if(!custom.get(box.dataset.role).size&&!scopeFor(box.dataset.role).files.size&&!scopeFor(box.dataset.role).grants.size){
+    box.open=true;
+    return roleProblem('tenantRoleEmpty',box.querySelector('summary'));
+   }
+   const roleScopes=Object.fromEntries([...scopes].filter(([,scope])=>scope.files.size||scope.grants.size)
+    .map(([key,scope])=>[key,{files:[...scope.files],grants:[...scope.grants].map(([permission,resourceIds])=>({permission,scope:'SELECTED',resourceIds}))}]));
+   if(tenant?.roleScopes||Object.keys(roleScopes).length)body.roleScopes=roleScopes;
+   if(changed)body.selectedGrants=Object.fromEntries(selected);
+   if(custom.size||tenant?.customRoles)body.customRoles=Object.fromEntries([...custom].map(([id,values])=>[id,[...values]]));
+   if(!delegated && (tenant?.quotas||[...limits.values()].some(field=>field.value!=='')))
+    body.quotas=Object.fromEntries([...limits].filter(([,field])=>field.value!=='').map(([kind,field])=>[kind,Number(field.value)]));
+   if(draft.id!==key.value){draft.pending=null;draft.id=key.value;}
+   if(!delegated&&tenant?.status==='SUSPENDED'&&body.status==='ACTIVE'){
+    if(!window.confirm(t('tenantReactivate')))return;
+    body.confirmed=true;
+   }
+   if(page.formatVersion===3){
+    const sensitive=(policy,user,p)=>policy?.members?.[user]?.some(role=>
+     role==='CHANGE_APPROVER'&&p==='WORKSPACE_WRITE_APPROVE'||policy.customRoles?.[role]?.includes(p));
+    const newAdmin=Object.keys(body.members).some(user=>body.members[user].includes('TENANT_ADMIN')
+     &&!tenant?.members?.[user]?.includes('TENANT_ADMIN'));
+    const added=newAdmin||Object.keys(body.members).some(user=>['WORKSPACE_WRITE_DIRECT','WORKSPACE_WRITE_APPROVE'].some(p=>{
+     if(sensitive(tenant,user,p))return false;
+     const scoped=(policy,direct)=>[...(direct??[]),...(policy?.members?.[user]??[]).flatMap(role=>policy.roleScopes?.[role]?.grants??[])]
+      .filter(g=>g.permission===p).flatMap(g=>g.resourceIds);
+     const ids=new Set(scoped(tenant,tenant?.selectedGrants?.[user]));
+     return sensitive(body,user,p)||scoped(body,selected.get(user)).some(id=>!ids.has(id));
+    }));
+    if(added){
+     if(!window.confirm(t('tenantSensitive')))return;
+     body.confirmed=true;
+    }
+   }
+   if(!delegated)return saveFeatureGrant('/platform/tenants/'+key.value,'PUT',body,draft);
+   const json=JSON.stringify(body);
+   if(draft.pending?.json!==json)draft.pending={json,request:bridge.requestId()};
+   owner.busy=save.disabled=true;
+   try{
+    await bridge.saveAccountMutation('/tenants/'+id+'/settings',{method:'PUT',body:json,
+     headers:{'Content-Type':'application/json','X-Request-ID':draft.pending.request}});
+    if(policy!==owner)return;
+    owner.restore={section:[...panels.keys()].find(panel=>!panel.hidden)?.dataset.section,
+     roles:Array.from(definitions.children).filter(box=>box.open).map(box=>box.dataset.role)};
+    root.replaceChildren(node('p',t('pending')));
+    bridge.notify(t('tenantSaved'));
+    await bridge.accessChanged();
+    if(policy===owner)await owner.select(id);
+   }catch(error){if(policy===owner)errors.textContent=error.message;}
+   finally{owner.busy=save.disabled=false;}
+  };
+  root.replaceChildren(form);
+ }
+
+let policy=null;
+function closeTenantSettings(){
+ policy=null;
+ $('tenant-settings-body').replaceChildren();$('tenant-settings-error').textContent='';
+}
+function cancelTenantSettings(){
+ closeTenantSettings();
+ if(!$('tenant-settings-view').classList.contains('hidden'))$('tasks-nav').click();
+}
+function managedTenants(){
+ const current=bridge.session(),rows=current?.managedTenants??[];
+ return current?.tenantChoices?rows.filter(row=>row.id===$('tenant-select').value):rows;
+}
+$('tenant-settings-nav').onclick=()=>{
+ const root=$('tenant-settings-body'),tenants=managedTenants();
+ if(!tenants.length)return;
+ bridge.openPage('tenant-settings');
+ if(policy)return;
+ const owner=policy={busy:false};
+ async function select(id){
+  owner.id=id;
+  root.replaceChildren(node('p',t('pending')));
+  try{
+   const page=await bridge.api('/tenants/'+id+'/settings');
+   if(policy!==owner)return;
+   owner.page={...page,tenants:{[id]:page.tenant}};
+   editTenant(id,root,owner,true);
+  }catch(error){if(policy===owner)root.replaceChildren(node('p',error.message));}
+ }
+ owner.select=select;
+ if(tenants.length===1)return select(tenants[0].id);
+ for(const tenant of tenants){
+  const pick=node('button',bridge.tenantDisplayName(tenant.id,tenant.name)+' · '+tenant.id);pick.type='button';pick.onclick=()=>select(tenant.id);root.append(pick);
+ }
+};
+function renderTenants(available){
+ const tab=$('account-section-tenants'),root=$('tenant-directory'),active=available&&state.section==='tenants';
+ tab.hidden=!available;tab.setAttribute('aria-pressed',String(active));
+ if(active&&state.tenantForm?.page===state.page&&root.contains(state.tenantForm.form)){
+  state.tenantForm.save.disabled=state.busy;
+  return true;
+ }
+ state.tenantForm=null;
+ root.classList.toggle('hidden',!active);root.replaceChildren();
+ if(!active)return false;
+ const page=state.page;
+ const edit=id=>editTenant(id,root,state);
+ root.append(node('p',t('tenantHelp')),button('tenantAdd',()=>edit()));
+ for(const [id,tenant] of Object.entries(page.tenants)){
+  const row=node('div');row.className='account-navigation';
+  const status=page.drainingTenants?.includes(id)?'SUSPENDING':tenant.status==='SUSPENDED'?'Stopped':tenant.status;
+  row.append(node('strong',bridge.tenantDisplayName(id,tenant.name)),node('code',id),node('span',t('tenant'+status)),
+   node('span',t('tenantMembers')+' · '+Object.keys(tenant.members).length));
+  if(tenant.status!=='ARCHIVED')row.append(button('tenantEdit',()=>edit(id)));
+  root.append(row);
+ }
+ return true;
+}
 function renderFeatureRoles(managed,busy){
  const available=state.page?.roles!==undefined;
  const active=available&&state.section==='roles';
  $('feature-roles').classList.toggle('hidden',!active);
- $('account-directory').classList.toggle('hidden',active);
+ const tenants=renderTenants(managed&&bridge.can('ACCOUNT_ADMIN')&&!!state.page?.tenants);
+ $('account-directory').classList.toggle('hidden',active||tenants);
  $('account-section-roles').hidden=!available;
- $('account-section-users').setAttribute('aria-pressed',String(!active));
+ $('account-section-users').setAttribute('aria-pressed',String(!active&&!tenants));
  $('account-section-roles').setAttribute('aria-pressed',String(active));
  $('feature-role-new').hidden=!bridge.can('ACCOUNT_ADMIN');
- $('feature-role-new').disabled=busy||!managed||directoryUpgradeRequired();
+ $('feature-role-new').disabled=busy||!managed;
  syncFeatureEditor();
  const list=$('feature-role-list');list.replaceChildren();
  const search=$('feature-role-find').value.trim().toLocaleLowerCase();
  const matches=(id,name)=>[id,name].some(value=>value.toLocaleLowerCase().includes(search));
  for(const {id,permissions} of state.page?.defaultRoles??[]){
-  const name=t('defaultRole'+id);
+  const name=t((platformRoles()?'platform':'defaultRole')+id);
   if(!matches(id,name))continue;
-  const card=roleCard(name,id,permissions.map(permission=>({permission,scope:'ALL'})),'defaultRoleType');
+  const card=roleCard(name,id,permissions.map(permission=>({permission,scope:'ALL'})),platformRoles()?'platformBuiltin':'defaultRoleType');
   card.dataset.systemRole=id;
+  if(platformRoles()){
+   const members=state.page.users.filter(u=>!u.deleted&&systemIds(u).includes(id)).map(u=>u.id);
+   card.append(node('p',t('roleMembers')+' · '+members.length));
+   if(managed)card.append(button('platformMembers',()=>editRoleMembers({id,name,members},true)));
+  }
   if(!permissions.length)card.append(node('p',t('defaultRoleNoGrants')));
-  if(id==='ADMIN')card.append(node('p',t('defaultRoleAdminExtra')));
+  if(id==='ADMIN')card.append(node('p',t(state.page.formatVersion===3?'platformAdminSummary':'defaultRoleAdminExtra')));
   if(id==='VIEWER'||id==='OPERATOR')card.append(node('p',t('defaultRoleTaskScope')));
   list.append(card);
  }
  for(const role of directoryRoles()){
   if(!matches(role.id,role.name))continue;
-  const card=roleCard(role.name,role.id,role.grants,'accountCustomRoleType');
-  if(role.members.length)card.append(node('p',t('roleMembers')+' · '+role.members.join(', ')));
+  const card=roleCard(role.name,role.id,role.grants,platformRoles()?'platformCustom':'accountCustomRoleType');
+  if(platformRoles())card.append(node('p',t('roleMembers')+' · '+role.members.length));
+  else if(role.members.length)card.append(node('p',t('roleMembers')+' · '+role.members.join(', ')));
   if(managed&&bridge.can('ACCOUNT_ADMIN')){
    const actions=node('div','');actions.className='account-card-actions';
+   if(platformRoles())actions.append(button('platformMembers',()=>editRoleMembers(role,false)));
    actions.append(button('roleEdit',()=>editFeatureGrant(role)),button('roleDelete',()=>{
-    if(!directoryUpgradeRequired()&&window.confirm(t('featureRoleDelete')))saveFeatureGrant('/accounts/roles/'+encodeURIComponent(role.id),'DELETE',{expectedRevision:state.page.revision},{});
+    if(window.confirm(t('featureRoleDelete')))saveFeatureGrant('/accounts/roles/'+encodeURIComponent(role.id),'DELETE',{expectedRevision:state.page.revision},{});
    }));
-   actions.lastElementChild.disabled=busy||directoryUpgradeRequired();
+   actions.lastElementChild.disabled=busy;
    card.append(actions);
   }
   list.append(card);
@@ -509,15 +1111,22 @@ for(const id of ['feature-role-cancel','feature-dialog-close'])
  $(id).onclick=()=>{if(!state?.busy)closeFeatureDraft();};
 $('feature-grant-dialog').oncancel=event=>{event.preventDefault();if(!state?.busy)closeFeatureDraft();};
 $('feature-role-find').oninput=render;
-for(const [id,section] of [['account-section-users','users'],['account-section-roles','roles']])
+for(const [id,section] of [['account-section-users','users'],['account-section-roles','roles'],['account-section-tenants','tenants']])
  $(id).onclick=()=>{state.section=section;render();};
 $('feature-grant-form').onsubmit=event=>{
  event.preventDefault();
  if(!featureDraft)return;
+ if(featureDraft.membersOnly){
+  const {role,system,revision,members}=featureDraft;
+  const path=system?'/accounts/system-roles/':'/accounts/roles/';
+  const definition=system?{}:{name:role.name,grants:role.grants};
+  saveFeatureGrant(path+encodeURIComponent(role.id),'PUT',{expectedRevision:revision,...definition,members:members.ids()},featureDraft);
+  return;
+ }
  if(featureDraft.membership){
-  const roleIds=featureDraft.membership.ids();
+  const selection=featureDraft.membership.value?.()??{roleIds:featureDraft.membership.ids()};
   saveFeatureGrant('/accounts/'+encodeURIComponent(featureDraft.account)+'/memberships','PUT',
-   {expectedRevision:featureDraft.revision,roleIds},featureDraft);
+   {expectedRevision:featureDraft.revision,...selection},featureDraft);
   return;
  }
  const body={expectedRevision:featureDraft.revision,grants:[]};
@@ -545,15 +1154,30 @@ $('feature-grant-form').onsubmit=event=>{
 };
 
 function render(){
+ const tenants=managedTenants();
+ $('tenant-settings-nav').classList.toggle('hidden',!tenants.length);
+ if(policy&&(!tenants.length||policy.id&&!tenants.some(item=>item.id===policy.id)))closeTenantSettings();
  $('accounts-nav').textContent=t('accountsTitle');$('accounts-nav').disabled=!canOpen();if(!canOpen()&&state){bridge.openPage('tasks');return;}
  document.querySelectorAll('[data-accounts-i18n]').forEach(e=>e.textContent=t(e.dataset.accountsI18n));if(!state)return;
  const managed=state.page?.mode==='MANAGED',busy=state.busy;
  const full=bridge.can('ACCOUNT_ADMIN');
  $('accounts-new').hidden=!full;
- $('account-directory-upgrade').classList.toggle('hidden',!full||!directoryUpgradeRequired());
- $('account-directory-upgrade-action').disabled=busy;
+ $('accounts-view').setAttribute('aria-busy',String(busy));
+ if(!state.page){
+  const platform=full&&bridge.session()?.platformOnly;
+  for(const section of ['users','tenants','roles']){
+   const tab=$('account-section-'+section);
+   tab.hidden=section!=='users'&&!platform;
+   tab.setAttribute('aria-pressed',String(state.section===section));
+  }
+  for(const id of ['account-directory','tenant-directory','feature-roles','accounts-activation'])$(id).classList.add('hidden');
+  $('accounts-mode').textContent=busy?t(platform?'tenantLoading':'pending'):'';
+  $('accounts-reload').disabled=busy;
+  $('accounts-new').disabled=true;
+  return;
+ }
  $('accounts-mode').textContent=t(!full?'accountMembershipMode':state.page?.authority==='SHARED'?'accountsSharedMode':managed?'accountsManagedMode':'accountsConfigMode');$('accounts-reload').disabled=busy;$('accounts-new').disabled=busy||!managed;$('accounts-activation').classList.toggle('hidden',managed||!state.page);$('accounts-activate').disabled=busy||!$('accounts-activation-ack').checked;$('accounts-activation-ack').disabled=busy;$('account-fields').disabled=busy;
- $('account-save').disabled=busy||state.draft?.action==='UPDATE'&&directoryUpgradeRequired();
+ $('account-save').disabled=busy;
  renderFeatureRoles(managed,busy);
  renderAccountList();
  if(state.draft){$('account-edit-title').textContent=t(state.draft.title);preview();}
@@ -575,15 +1199,36 @@ function renderAccountList(){
   if(filter!=='ALL'&&!user.organizationEnrolled)continue;
   const memberRoles=roles.filter(role=>role.members.includes(user.id));
   const configured=[...memberRoles.flatMap(role=>role.grants),...(user.grants??[])];
-  if(filter==='PENDING'&&(!user.enabled||user.deleted||user.role!=='MEMBER'||configured.length))continue;
+  const system=systemIds(user);
+  const affiliations=platformRoles()?Object.entries(page.tenants??{}).filter(([,tenant])=>tenant.members?.[user.id]):[];
+  if(filter==='PENDING'&&(!user.enabled||user.deleted||system.some(role=>role!=='MEMBER')||configured.length
+    ||affiliations.some(([,tenant])=>tenant.status==='ACTIVE'&&(tenant.members[user.id].some(role=>role!=='TENANT_MEMBER')
+     ||tenant.selectedGrants?.[user.id]?.length))))continue;
   const card=node('section','');
   card.className='account-card subscription-card';
   const header=node('div','');header.className='account-card-heading';
   const badge=node('small',t(user.deleted?'accountDeleted':user.enabled?'accountEnabled':'accountDisabled'));badge.className='account-badge';
   header.append(node('strong',user.displayName??user.id),badge);
-  card.append(header,node('p',t('defaultRole'+user.role)));
+  card.append(header);
+  if(platformRoles()){
+   const badges=node('div');badges.className='platform-role-badges';
+   for(const name of [...systemIds(user).map(id=>t('platform'+id)),...memberRoles.map(role=>role.name)]){
+    const badge=node('small',name);badge.className='account-badge';badges.append(badge);
+   }
+   card.append(badges);
+   if(affiliations.length){
+    const block=node('div');block.className='account-tenants';block.append(node('small',t('tenantAffiliations')));
+    for(const [id,tenant] of affiliations){
+     const roles=tenant.members[user.id].map(role=>Object.hasOwn(tenant.customRoles??{},role)?role:t('tenant'+role));
+     const line=node('p');line.append(node('strong',bridge.tenantDisplayName(id,tenant.name)),document.createTextNode(' · '+roles.join(', ')));
+     if(tenant.status!=='ACTIVE')line.append(node('small',' · '+t('tenant'+tenant.status)));
+     block.append(line);
+    }
+    card.append(block);
+   }
+  }else card.append(node('p',t('defaultRole'+user.role)));
   if(user.displayName&&user.displayName!==user.id)card.append(node('p',user.id));
-  if(memberRoles.length)card.append(node('p',t('featureRolesTitle')+' · '+memberRoles.map(role=>role.name).join(', ')));
+  if(!platformRoles()&&memberRoles.length)card.append(node('p',t('featureRolesTitle')+' · '+memberRoles.map(role=>role.name).join(', ')));
   if(configured.length){
    const details=node('details',''),scopes=node('ul',''),sources=node('ul','');
    details.dataset.accountGrants=user.id;
@@ -595,8 +1240,8 @@ function renderAccountList(){
    for(const grant of activeGrants(user.grants??[]))sources.append(node('li',t('featureDirectGrants')+' · '+describeGrant(grant)));
    card.append(details);
   }
-  if(!['AUDITOR','MEMBER'].includes(user.role))card.append(node('p',user.taskIds===null?t('accountAll'):user.taskIds.join(', ')));
-  if(shared&&user.role!=='AUDITOR')card.append(node('p',Array.isArray(user.nodeIds)?user.nodeIds.length?t('accountNodes')+': '+user.nodeIds.join(', '):t('accountNoNodes'):t('accountAllNodes')));
+  if(!platformRoles()&&!['AUDITOR','MEMBER'].includes(user.role))card.append(node('p',user.taskIds===null?t('accountAll'):user.taskIds.join(', ')));
+  if(shared&&(!system.includes('AUDITOR')||system.includes('ADMIN')))card.append(node('p',Array.isArray(user.nodeIds)?user.nodeIds.length?t('accountNodes')+': '+user.nodeIds.join(', '):t('accountNoNodes'):t('accountAllNodes')));
   const binding=user.externalIdentity;
   const recoveryRecorded=managed&&user.organizationLoginRecovery&&bridge.can('ACCOUNT_ADMIN');
   const canRestore=recoveryRecorded&&page.organizationLoginRecoveryAvailable;
@@ -624,7 +1269,7 @@ function renderAccountList(){
    if(bridge.can('ACCOUNT_ADMIN'))actions.append(button('accountEdit',()=>edit('UPDATE',user)),button('accountRotate',()=>edit('TOKEN',user)),button('accountDelete',()=>edit('DELETE',user)));
    if(page.roles!==undefined){
     if(bridge.can('ACCOUNT_ADMIN'))actions.append(button('featureDirectGrants',()=>editFeatureGrant(null,user)));
-    if(Object.keys(page.roles).length)actions.append(button('accountRoleMembership',()=>editMemberships(user)));
+    if(platformRoles()||Object.keys(page.roles).length)actions.append(button(platformRoles()?'platformAssign':'accountRoleMembership',()=>editMemberships(user)));
    }
    if(state.page.passwordManagement)actions.append(button('accountSetPassword',()=>edit('PASSWORD',user)));
    if(state.page.externalIdentityIssuer)actions.append(button(binding?'accountExternalReplace':'accountExternalBind',()=>edit('EXTERNAL_BIND',user)));
@@ -645,17 +1290,18 @@ function renderAccountList(){
 $('account-find').oninput=renderAccountList;
 $('account-directory-filter').onchange=renderAccountList;
 function grants(){
- const role=$('account-role').value,editing=['CREATE','UPDATE'].includes(state?.draft?.action);
- const nodeScope=$('account-node-scope'),globalNode=['ADMIN','AUDITOR'].includes(role);
- $('account-node-grants').classList.toggle('hidden',!editing||role==='AUDITOR'||state?.page?.authority!=='SHARED');
+ const editing=['CREATE','UPDATE'].includes(state?.draft?.action);
+ const roles=state?.draft?.platform?.value().systemRoles??[$('account-role').value];
+ const nodeScope=$('account-node-scope'),globalNode=globalNodes(roles);
+ $('account-node-grants').classList.toggle('hidden',!editing||roles.includes('AUDITOR')&&!roles.includes('ADMIN')||state?.page?.authority!=='SHARED');
  if(globalNode)nodeScope.value='ALL';
  nodeScope.disabled=globalNode;
  $('account-node-options').hidden=nodeScope.value==='ALL';
  if(editing&&state.page.authority==='SHARED'&&nodeScope.value==='SELECTED')loadPickerCatalog('nodes');
- const scope=$('account-scope'),limitedTasks=role==='VIEWER'||role==='OPERATOR';
+ const scope=$('account-scope'),limitedTasks=roles.includes('VIEWER')||roles.includes('OPERATOR');
  if(!limitedTasks)scope.value='ALL';
  scope.disabled=!limitedTasks;
- $('account-grants').classList.toggle('hidden',!editing||['AUDITOR','MEMBER'].includes(role));
+ $('account-grants').classList.toggle('hidden',!editing||!!state.draft.platform||roles.includes('AUDITOR')||roles.includes('MEMBER'));
  const selected=scope.value==='SELECTED';
  $('account-task-options').classList.toggle('hidden',!selected);
  if(editing&&limitedTasks&&selected)loadPickerCatalog('tasks');
@@ -663,14 +1309,14 @@ function grants(){
 function body(){
  const d=state.draft,result={expectedRevision:d.revision};if(d.action==='CREATE')result.id=$('account-id').value.trim();
  if(d.action==='CREATE'||d.action==='UPDATE'){
-  result.role=$('account-role').value;result.enabled=$('account-enabled').checked;
-  result.taskIds=['ADMIN','AUDITOR','MEMBER'].includes(result.role)||$('account-scope').value==='ALL'?null:d.tasks.ids();
- }
- if(d.action==='CREATE'||d.action==='UPDATE'){
+  if(d.platform)Object.assign(result,d.platform.value());
+  else result.role=$('account-role').value;
+  result.enabled=$('account-enabled').checked;
+  result.taskIds=d.platform||$('account-scope').value==='ALL'?null:d.tasks.ids();
   const name=$('account-display-name').value.trim();
   if(name!==d.originalDisplayName)result.displayName=name||null;
  }
- if((d.action==='CREATE'||d.action==='UPDATE')&&state.page.authority==='SHARED')result.nodeIds=['ADMIN','AUDITOR'].includes(result.role)||$('account-node-scope').value==='ALL'?null:d.nodes.ids();
+ if((d.action==='CREATE'||d.action==='UPDATE')&&state.page.authority==='SHARED')result.nodeIds=globalNodes(result.systemRoles??[result.role])||$('account-node-scope').value==='ALL'?null:d.nodes.ids();
  if(d.action==='CREATE'||d.action==='TOKEN')result.token=$('account-token').value;
  if(d.action==='PASSWORD')result.password=$('account-password').value;
  if(d.action==='EXTERNAL_BIND'){
@@ -705,25 +1351,47 @@ function edit(action,user){
  $('account-organization-recovery-record').textContent=recoverOrganization?(user.displayName||user.id):'';
  $('account-id').parentElement.classList.toggle('hidden',recoverOrganization);
  if(action==='EXTERNAL_BIND')$('account-external-issuer').value=state.page.externalIdentityIssuer;
- $('account-id').value=user?.id||'';$('account-id').disabled=action!=='CREATE';$('account-role').value=user?.role||(state.page.roles===undefined?'VIEWER':'MEMBER');$('account-enabled').checked=user?user.enabled:true;$('account-scope').value=user?.taskIds===null?'ALL':'SELECTED';
+ $('account-id').value=user?.id||'';$('account-id').disabled=action!=='CREATE';
+ if(!platformRoles())$('account-role').value=user?.role||(state.page.roles===undefined?'VIEWER':'MEMBER');
+ $('account-enabled').checked=user?user.enabled:true;$('account-scope').value=user?.taskIds===null?'ALL':'SELECTED';
  $('account-node-scope').value=user?Array.isArray(user.nodeIds)?'SELECTED':'ALL':'SELECTED';
  const existingNodes=user?.nodeIds??(!user&&bridge.session()?.nodeId?[bridge.session().nodeId]:[]);
  const draft=state.draft;
  if(['CREATE','UPDATE'].includes(action)){
+  if(platformRoles()){
+   draft.platform=platformPicker(user,()=>{grants();preview();});
+   $('account-platform-roles').append(draft.platform.root);
+  }
   draft.tasks=picker('tasks',user?.taskIds??[],{change:preview});
   draft.nodes=picker('nodes',existingNodes,{change:preview});
   $('account-task-options').append(draft.tasks.root);
   $('account-node-options').append(draft.nodes.root);
  }
- $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-password-section').classList.toggle('hidden',action!=='PASSWORD');$('account-delete-help').classList.toggle('hidden',action!=='DELETE');grants();
+ $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!!draft.platform||!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-password-section').classList.toggle('hidden',action!=='PASSWORD');$('account-delete-help').classList.toggle('hidden',action!=='DELETE');grants();
   $('account-save').dataset.accountsI18n=recoverOrganization?'accountOrganizationRecoveryConfirm':'accountSave';
  $('account-save').textContent=t($('account-save').dataset.accountsI18n);
- $('account-save').disabled=action==='UPDATE'&&directoryUpgradeRequired();
+ $('account-save').disabled=false;
  $('account-edit-title').textContent=t(draft.title);preview();
  bridge.showManagedDialog($('account-dialog'));
  $('account-edit-title').focus({preventScroll:true});
 }
-async function load(){if(!state||state.busy)return;const ticket=state.ticket;state.busy=true;cancel();closeFeatureDraft();state.catalogs={};render();try{const page=await bridge.api('/accounts');if(!current(ticket))return;state.page=page;$('accounts-error').textContent='';}catch(e){if(current(ticket))$('accounts-error').textContent=e.message;}finally{if(current(ticket)){state.busy=false;render();}}}
+async function load(){
+ if(!state||state.busy)return;
+ const ticket=state.ticket;
+ state.busy=true;cancel();closeFeatureDraft();state.catalogs={};
+ $('accounts-error').textContent='';render();
+ try{
+  const page=await bridge.api('/accounts');
+  if(!current(ticket))return;
+  state.page=page;
+  if((state.section==='tenants'&&(!page.tenants||page.mode!=='MANAGED'))||
+     (state.section==='roles'&&page.roles===undefined))state.section='users';
+ }catch(e){
+  if(current(ticket))$('accounts-error').textContent=e.message;
+ }finally{
+  if(current(ticket)){state.busy=false;render();}
+ }
+}
 async function submit(event){
  event.preventDefault();if(!state?.draft||state.busy)return;const ticket=state.ticket,draft=state.draft,payload=body(),secret=payload.token,self=draft.id===bridge.session()?.id;
  if('password'in payload&&Array.from(payload.password.normalize('NFC')).length<15){$('account-error').textContent=t('ACCOUNT_PASSWORD_INVALID');return;}
@@ -746,11 +1414,11 @@ async function open(){
  if(!canOpen())return;
  bridge.openPage('accounts');
  if(state)return;
- state={ticket:++generation,page:null,draft:null,busy:false,expandedGrants:new Set(),section:'users',catalogs:{}};
+ state={ticket:++generation,page:null,draft:null,busy:false,expandedGrants:new Set(),section:bridge.session()?.platformOnly?'tenants':'users',catalogs:{}};
  await load();
 }
 $('accounts-nav').onclick=open;$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;for(const id of ['account-cancel','account-dialog-close'])$(id).onclick=()=>{if(!state?.busy)cancel();};
 $('account-dialog').oncancel=event=>{event.preventDefault();if(!state?.busy)cancel();};
 $('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};$('account-node-scope').onchange=()=>{grants();preview();};for(const id of ['account-id','account-display-name','account-enabled','account-token','account-password','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
-window.RivomeshAccounts={open,close,render,translate:render};render();
+window.RivomeshAccounts={open,close,savingTenant:id=>policy?.id===id&&!!policy?.restore,closeTenantSettings,render,translate:render};render();
 })();

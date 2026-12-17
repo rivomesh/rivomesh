@@ -27,6 +27,7 @@ final class GaussDbCnDecoding {
     private static final Set<String> OPTIONALLY_QUOTED = Set.of("bytea", "date");
     private static final Set<String> ARRAYS = Set.of("text[]", "_text");
 
+    private final java.nio.charset.CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder();
     private final int maximumChanges;
     private final List<GaussDbSqlDecoding.Change> changes = new ArrayList<>();
     private final List<String> ddlFrames = new ArrayList<>();
@@ -85,9 +86,41 @@ final class GaussDbCnDecoding {
 
     static final class BoundaryFailure extends IllegalStateException implements SourceDiagnostic.Evidence {
         private final java.util.Map<String, String> fields;
+        final long interruptedCsn, followingCsn;
+        private final boolean noFrames;
+        enum ReplayFailure { SLOT_BUSY, REOPEN, READ, TIMEOUT, FRAME, MISMATCH }
+        private ReplayFailure replayFailure;
+
+        BoundaryFailure failedReplay(ReplayFailure reason) {
+            replayFailure = reason;
+            return this;
+        }
+
+        boolean replayableAfter(long durable) {
+            return noFrames && Long.compareUnsigned(interruptedCsn, durable) > 0
+                    && Long.compareUnsigned(followingCsn, interruptedCsn) > 0;
+        }
+
+        BoundaryFailure(long next, long current, long last, long wire, int rows, int ddls) {
+            super("GAUSSDB_CDC_CSN_ORDER_INVALID");
+            interruptedCsn = current;
+            followingCsn = next;
+            noFrames = current != 0 && rows == 0 && ddls == 0;
+            String kind = current != 0 ? "NESTED_BEGIN" : next == last ? "REPEATED_CSN" : "REGRESSED_CSN";
+            var evidence = new java.util.HashMap<>(java.util.Map.of("kind",kind,"nextCsn",Long.toUnsignedString(next),
+                    "currentCsn",Long.toUnsignedString(current),"lastCsn",Long.toUnsignedString(last),
+                    "wirePosition",Long.toUnsignedString(wire)));
+            if (current != 0) {
+                evidence.put("openRows", Integer.toString(rows));
+                evidence.put("openDdlFrames", Integer.toString(ddls));
+            }
+            fields = java.util.Map.copyOf(evidence);
+        }
 
         BoundaryFailure(String boundary, int size, long wirePosition, long currentCsn) {
             super("GAUSSDB_CDC_TRANSACTION_INVALID");
+            interruptedCsn = followingCsn = 0;
+            noFrames = false;
             String kind;
             if (boundary.startsWith("BEGIN")) kind = "INVALID_BEGIN";
             else if (boundary.startsWith("COMMIT"))
@@ -100,11 +133,17 @@ final class GaussDbCnDecoding {
                     "currentCsn", Long.toUnsignedString(currentCsn));
         }
 
-        @Override public String contextKey() { return "gaussCnFrame"; }
-        @Override public Object contextValue() { return fields; }
+        @Override public String contextKey() { return fields.containsKey("nextCsn") ? "gaussCnOrder" : "gaussCnFrame"; }
+        @Override public Object contextValue() {
+            if (replayFailure == null) return fields;
+            var evidence = new java.util.HashMap<>(fields);
+            evidence.put("replayFailure",replayFailure.name());
+            return java.util.Map.copyOf(evidence);
+        }
         @Override public String failureCode() { return getMessage(); }
     }
 
+    long openCsn() { return currentCsn; }
     boolean inTransaction() { return currentCsn != 0; }
 
     Commit accept(ByteBuffer bytes, long wirePosition) throws IOException {
@@ -114,31 +153,31 @@ final class GaussDbCnDecoding {
         if (size == 25 && bytes.get(bytes.position()) == 'h') return null;
         String data;
         try {
-            data = StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
+            data = utf8.decode(bytes).toString();
         } catch (CharacterCodingException error) {
             throw new IOException("GAUSSDB_CDC_SOURCE_TEXT_NOT_UTF8", error);
         }
         // Only normalize framing whitespace. Never trim or split the row payload.
         String boundary = data.strip();
         // Text control frames carry no commit and must never move the durable CSN.
-        if (HEARTBEAT.matcher(boundary).matches()) return null;
-        var begin = BEGIN.matcher(boundary);
-        if (begin.matches()) {
+        if (boundary.startsWith("HeartBeat") && HEARTBEAT.matcher(boundary).matches()) return null;
+        var begin = boundary.startsWith("BEGIN") ? BEGIN.matcher(boundary) : null;
+        if (begin != null && begin.matches()) {
             long next = csn(begin.group(1));
             if (currentCsn != 0 || Long.compareUnsigned(next, lastCsn) <= 0)
-                throw invalid("GAUSSDB_CDC_CSN_ORDER_INVALID");
+                throw new BoundaryFailure(next,currentCsn,lastCsn,wirePosition,changes.size(),ddlFrames.size());
             currentCsn = next;
             return null;
         }
-        var commit = COMMIT.matcher(boundary);
+        var commit = boundary.startsWith("COMMIT") ? COMMIT.matcher(boundary) : null;
         if (currentCsn == 0 || boundary.startsWith("HeartBeat") || boundary.startsWith("BEGIN") ||
-                (boundary.startsWith("COMMIT") && !commit.matches())) {
+                (commit != null && !commit.matches())) {
             throw new BoundaryFailure(boundary, size, wirePosition, currentCsn);
         }
-        if (commit.matches()) {
+        if (commit != null) {
             if (wirePosition != currentCsn) throw invalid("GAUSSDB_CDC_COMMIT_CSN_MISMATCH");
             String xid = commit.group(1);
-            String position = Long.toUnsignedString(currentCsn);
+            String position = ddlFrames.isEmpty() ? null : Long.toUnsignedString(currentCsn);
             var ddl = ddlFrames.isEmpty() ? null : new GaussDbSqlDecoding.DdlCommit(xid,currentCsn,
                     ddlFrames.stream().map(frame -> new GaussDbSqlDecoding.Frame(position,xid,frame)).toList(),
                     !changes.isEmpty());

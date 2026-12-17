@@ -95,6 +95,7 @@ final class RatisTaskHandoff {
         return tasks.withStoppedRatisTask(id, actor, definition -> {
             var lease = leases.get();
             var owner = store.ownership(id, lease).owner();
+            store.execution(id,lease.nodeId,null,null);
             requireNewTransfer(owner, request, lease);
             Plan plan = inspect(owner, request, definition, lease);
             return planView(plan);
@@ -229,6 +230,7 @@ final class RatisTaskHandoff {
     private void verifyAuthority(Ownership expected, AccessControl.Principal actor, ControlStore.Lease lease)
             throws Exception {
         tasks.requireRatisHandoffActor(expected.owner().taskId(), actor);
+        store.execution(expected.owner().taskId(),lease.nodeId,null,null);
         var current = leases.get();
         if (current.epoch != lease.epoch || !current.incarnation.equals(lease.incarnation)
                 || !Objects.equals(expected, store.ownership(expected.owner().taskId(), lease))) {

@@ -302,7 +302,7 @@ class RatisRoutedCommandsTest {
             var connection = Map.of("id", id, "name", "Routed PostgreSQL probe", "product", "POSTGRESQL",
                     "endpoint", "jdbc:postgresql://127.0.0.1:" + unavailablePort + "/probe",
                     "username", "default-user", "credential", "fixture-shared-secret",
-                    "roles", Map.of("SOURCE", Map.of("username", "source-user", "credential", "fixture-role-secret")));
+                    "roles", Map.of("SOURCE", Map.of("database", "probe")));
             var saved = post(ingress, collection, Model.JSON.writeValueAsString(connection), "connection_probe_save", 201);
             String revision = saved.path("revision").asText();
             String target = collection + "/" + id;
@@ -324,7 +324,6 @@ class RatisRoutedCommandsTest {
             assertEquals(revision, observation.path("revision").asText());
             assertEquals("SOURCE", observation.path("role").asText());
             assertEquals("FAILED", observation.path("status").asText());
-            assertFalse(tested.toString().contains("fixture-role-secret"));
             assertFalse(tested.toString().contains("fixture-shared-secret"));
             assertEquals(tested, get(executor, target));
             PlatformTest.await(() -> !get(executor, target + "/metrics?days=1").path("buckets").isEmpty());

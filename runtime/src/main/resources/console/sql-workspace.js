@@ -2,7 +2,8 @@
   'use strict';
   const bridge = window.RivomeshConfiguration;
   if (!bridge) return;
-  const {api, can, t} = bridge;
+  const {can, t} = bridge;
+  const api = bridge.resourceApi;
   const $ = id => document.getElementById(id);
   const dataOperations = {
     MOUNTED_FILE: '{ "operation": "files" }'
@@ -27,6 +28,9 @@
   if (!controls.connection) return;
 
   bridge.register({
+    sqlReasonNATIVE:'该连接器不支持原生 SQL', sqlUnavailable:'暂不可查询的连接', sqlReasonPRODUCT:'连接器不支持受限查询', sqlReasonTRUST:'证书或信任配置不可用',
+    sqlReasonSTALE:'连接或查询配置已变更，请刷新并核对版本', sqlReasonPROFILE:'需要独立的只读查询配置',
+    sqlReasonSETTINGS:'请核对连接用途、地址、账号和业务 Schema',
     queryWorkspaceNoGrants: '此节点没有可查询的连接。',
     queryWorkspaceParameters: '筛选参数（JSON 数组）',
     queryWorkspaceRedacted: '已遮蔽',
@@ -68,6 +72,9 @@
     SQL_WORKSPACE_CONNECTION_FAILED: '数据库连接失败，请核对连接、账号和网络。',
     SQL_WORKSPACE_DATABASE_UNSUPPORTED: '此连接无法切换到所选数据库。'
   }, {
+    sqlReasonNATIVE:'This connector does not support native SQL', sqlUnavailable:'Connections unavailable for queries', sqlReasonPRODUCT:'Restricted queries are unsupported', sqlReasonTRUST:'Certificate or trust configuration unavailable',
+    sqlReasonSTALE:'Connection or query profile changed. Refresh and check the revision.', sqlReasonPROFILE:'A separate read-only query profile is required',
+    sqlReasonSETTINGS:'Check connection role, address, login and business schema',
     queryWorkspaceNoGrants: 'There are no query connections granted on this node.',
     queryWorkspaceParameters: 'Filter parameters (JSON array)',
     queryWorkspaceRedacted: 'Redacted',
@@ -159,10 +166,11 @@
     referencedColumn:'sqlReferencedColumn', direction:'sqlDirection'
   };
 
-  const nativeWorkspace = () => can('ACCOUNT_ADMIN') && bridge.session()?.sqlWorkspaceAvailable;
+  const nativeWorkspace = () => bridge.tenantAdministrator() || can('ACCOUNT_ADMIN') && bridge.session()?.sqlWorkspaceAvailable;
   const restricted = () => !nativeWorkspace();
-  const canReadWorkspace = () => bridge.session()?.connectionQueryAvailable && can('WORKSPACE_READ');
-  const writesAvailable = () => bridge.session()?.workspaceWritesAvailable === true;
+  const canReadWorkspace = () => bridge.session()?.tenantChoices ? bridge.canOpenSqlWorkspace()
+    : bridge.session()?.connectionQueryAvailable && can('WORKSPACE_READ');
+  const writesAvailable = () => bridge.workspaceWritesAvailable();
   const maySubmit = entry => !can('ACCOUNT_ADMIN') && Boolean(entry?.write?.actions?.includes('WORKSPACE_WRITE_SUBMIT'));
   const mayExecuteDirect = entry => Boolean(entry?.write && (can('ACCOUNT_ADMIN')
     || entry.write.actions?.includes('WORKSPACE_WRITE_DIRECT')));
@@ -510,13 +518,25 @@
   async function connectionPages(path, ticket) {
     const first = await api(path);
     const connections = [...first.connections];
+    const unavailable = [...(first.unavailable ?? [])];
     let cursor = first.next;
     while (cursor && visible && ticket === generation) {
       const page = await api(path + '&after=' + encodeURIComponent(cursor));
       connections.push(...page.connections);
+      unavailable.push(...(page.unavailable ?? []));
       cursor = page.next;
     }
-    return {...first, connections};
+    return {...first, connections, unavailable};
+  }
+
+  function showUnavailable(rows = []) {
+    const section = $('sql-unavailable');
+    section.hidden = !rows.length;
+    section.querySelector('ul').replaceChildren(...rows.map(row => {
+      const item = node('li', row.name + ' · ' + row.product + ' — ');
+      item.append(label('span', 'sqlReason' + row.reason));
+      return item;
+    }));
   }
 
   async function refreshDirectory() {
@@ -524,6 +544,7 @@
     ++catalogGeneration;
     directoryLoading = true;
     catalogLoading = false;
+    showUnavailable();
     $('sql-manage-connections').hidden = true;
     renderControls();
     setLabel(controls.status, 'pending');
@@ -534,7 +555,7 @@
         : administrator && writesAvailable() ? '/connections?limit=50'
         : canReadWorkspace() ? '/query-connections?limit=20' : '';
       const [supported, queryPage, writePage] = await Promise.allSettled([
-        native ? api('/connection-products') : [],
+        native && administrator ? api('/connection-products') : [],
         catalogPath ? connectionPages(catalogPath, ticket) : {connections: []},
         !administrator && writesAvailable() ? connectionPages('/workspace-write-connections?limit=50', ticket) : {connections: []}
       ]);
@@ -543,8 +564,15 @@
       products = new Map(supported.value.map(product => [product.id, product]));
       filePreviewRouting = queryPage.value?.filePreviewRouting === true;
       const entries = new Map();
+      const unavailable = queryPage.value?.unavailable ?? [];
       for (const entry of queryPage.value?.connections ?? []) {
-        if (!administrator) products.set(entry.product, {nativeSql: true, nativeData: entry.filePreview, fileConnector: entry.filePreview});
+        if (native && !administrator) {
+          if (!entry.nativeSql) {
+            unavailable.push({...entry, reason:'NATIVE'});
+            continue;
+          }
+          products.set(entry.product, entry);
+        } else if (!administrator) products.set(entry.product, {nativeSql: true, nativeData: entry.filePreview, fileConnector: entry.filePreview});
         const product = products.get(entry.product);
         const query = Boolean(product && (product.nativeSql || product.connectionCatalogFormats?.length));
         const write = administrator && !entry.archivedAt && writesAvailable() && (entry.workspaceWrites
@@ -552,6 +580,7 @@
         if (query || write) entries.set(entry.id, {...entry, query, write});
       }
       for (const entry of writePage.value?.connections ?? []) {
+        if (entry.workspaceWrites === false || entry.problem) continue;
         const existing = entries.get(entry.id);
         if (!existing || existing.revision !== entry.revision) {
           const queryError = queryPage.status === 'rejected' ? queryPage.reason : null;
@@ -559,6 +588,7 @@
             queryError, queryRevisionChanged: Boolean(existing)});
         } else existing.write = entry;
       }
+      showUnavailable(unavailable);
       directory = entries;
       controls.connection.replaceChildren(option('', t('sqlSelect')));
       for (const entry of directory.values()) {
@@ -1181,7 +1211,7 @@
         const connection = selected.write;
         try {
           const receipt = await window.RivomeshWorkspaceWrites.reviewSql(connection, source, controls.database.value,
-            restricted() ? null : workspaceRole());
+            can('ACCOUNT_ADMIN') ? workspaceRole() : null);
           if (receipt && visible && ticket === generation) showChangeReceipt(receipt, connection);
         } catch (error) {
           if (visible && ticket === generation) controls.error.textContent = error.message;
@@ -1222,6 +1252,7 @@
       payload.executionId=bridge.requestId();
       execution={id:payload.executionId,route:route('sql')+'/cancel',cancelling:false};
     }
+    const activeExecution=execution;
     running = true;
     clearResult();
     $('sql-results-panel').hidden = false;
@@ -1259,6 +1290,7 @@
       $('sql-results-panel').hidden = true;
       controls.error.textContent = [error.message, error.detail].filter(Boolean).join(' ');
     } finally {
+      if(execution!==activeExecution)return;
       delete $('sql-elapsed').dataset.sqlI18n;
       running = false;
       execution=null;
@@ -1297,6 +1329,11 @@
 
   function clear() {
     setVisible(false);
+    execution = null;
+    running = false;
+    clearRelation();
+    clearResult();
+    renderExecutionHistory();
     directory.clear();
     products.clear();
     selected = null;
@@ -1316,6 +1353,7 @@
     controls.connection.replaceChildren();
     controls.database.replaceChildren();
     controls.filter.value = '';
+    showUnavailable();
     $('sql-manage-connections').hidden = true;
   }
 

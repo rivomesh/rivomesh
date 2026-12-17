@@ -95,7 +95,15 @@ final class RatisControlStore implements AutoCloseable {
 
     record Mutation(UUID requestId, List<Change> changes,
                     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                    ResourcePlan resources) {
+                    ResourcePlan resources,
+                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                    Map<String,Long> tenantChecks) {
+        static final int MAX_CHECKS = 1200;
+
+        Mutation(UUID requestId, List<Change> changes, ResourcePlan resources) {
+            this(requestId,changes,resources,Map.of());
+        }
+
         static Mutation heartbeat(Change update) {
             UUID nonce = UUID.randomUUID();
             // UUID v8 reserves an application-defined request scope without changing the Raft wire format.
@@ -117,11 +125,22 @@ final class RatisControlStore implements AutoCloseable {
         }
 
         Mutation {
-            if (requestId == null || changes == null || changes.isEmpty() || changes.size() > 9) {
+            if (requestId == null || changes == null || changes.isEmpty() || changes.size() > 11
+                    || changes.size() > 9 && changes.stream().filter(c -> !TenantTaskSlots.slotKey(c.key())).count() > 9) {
                 throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
             }
             changes = List.copyOf(changes);
+            tenantChecks = tenantChecks == null ? Map.of() : java.util.Collections.unmodifiableMap(new TreeMap<>(tenantChecks));
+            if (!tenantChecks.isEmpty() && (tenantChecks.size() > MAX_CHECKS || changes.size() > 9 || resources != null ||
+                    changes.stream().noneMatch(c -> c.key().equals("security/account-directory")
+                            || c.key().startsWith("tenant/drain/"))))
+                throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
             Set<String> keys = new HashSet<>();
+            tenantChecks.forEach((key,expected) -> {
+                validateKey(key);
+                if (expected == null || expected < 0) throw new IllegalArgumentException("CONTROL_MUTATION_INVALID");
+                keys.add(key);
+            });
             int bytes = 0;
             boolean hasFileContent = false;
             for (var change : changes) {

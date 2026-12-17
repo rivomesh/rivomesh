@@ -35,6 +35,44 @@ class RatisManagedAccessTest {
     @TempDir Path home;
 
     @Test
+    void tenantMembershipUsesTheSamePasswordSessionAcrossThreeNodes() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = socket(); var b = socket(); var c = socket()) {
+            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
+        }
+        try (var one = new Entry(config("a",peers)); var two = new Entry(config("b",peers));
+             var three = new Entry(config("c",peers))) {
+            one.server.start(); two.server.start(); three.server.start();
+            ready(one,two,three);
+            assertEquals(201,send(one,"/api/setup",enrollment("admin",SETUP),null,null).statusCode());
+            var session = login(one,"admin",SECRET);
+            var revision = json(send(two,"/api/platform/tenants",null,session,null)).path("revision").asText();
+            var body = Map.of("expectedRevision",revision,"name","North","status","ACTIVE",
+                    "loginMethods",java.util.List.of("PASSWORD"),"members",Map.of("admin",java.util.List.of("TENANT_ADMIN")));
+            var saved = taskRoleMutation(two,session,"PUT","/api/platform/tenants/north","tenant_north_save",body);
+            assertEquals(200,saved.statusCode(),saved.body());
+            var view = json(send(three,"/api/session/tenants",null,session,null));
+            assertEquals("north",view.at("/tenants/0/id").asText(),view.toString());
+            assertEquals(409,taskRoleMutation(one,session,"PUT","/api/platform/tenants/south",
+                    "tenant_south_stale",body).statusCode());
+            assertEquals("north",json(send(one,"/api/session",null,session,null)).at("/managedTenants/0/id").asText());
+            String settings = "/api/tenants/north/settings";
+            String selection = "/api/session/tenants/north";
+            String before = json(send(one,selection,null,session,null)).required("revision").asText();
+            assertEquals(before,json(send(two,selection,null,session,null)).required("revision").asText());
+            var edit = new java.util.LinkedHashMap<String,Object>(body);
+            edit.put("expectedRevision",view.path("revision").asText());
+            edit.put("name","North team");
+            var update = taskRoleMutation(three,session,"PUT",settings,"tenant_edit_ratis",edit);
+            assertEquals(200,update.statusCode(),update.body());
+            assertEquals(2,json(update).size());
+            assertEquals("North team",json(send(two,settings,null,session,null)).at("/tenant/name").asText());
+            assertNotEquals(before,json(send(one,selection,null,session,null)).required("revision").asText());
+            assertTrue(json(taskRoleMutation(one,session,"PUT",settings,"tenant_edit_ratis",edit)).path("replayed").asBoolean());
+        }
+    }
+
+    @Test
     void claimsOnceAndReusesTheSharedDirectoryAfterRestart() throws Exception {
         Map<String, Integer> peers;
         try (var a = socket(); var b = socket(); var c = socket()) {

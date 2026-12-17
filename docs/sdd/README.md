@@ -24,6 +24,8 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-015 · 文件管理与连接 CA | [中文规格](015-managed-connection-files/spec.md) / [English](015-managed-connection-files/spec.en.md) | [任务](015-managed-connection-files/tasks.md) / [Acceptance](015-managed-connection-files/acceptance.en.md) |
 | RM-SDD-016 · 下游自主消费 | [中文规格](016-downstream-message-consumption/spec.md) / [English](016-downstream-message-consumption/spec.en.md) | [任务](016-downstream-message-consumption/tasks.md) / [Acceptance](016-downstream-message-consumption/acceptance.en.md) |
 | RM-SDD-017 · 实时通道与通知 | [中文规格](017-realtime/spec.md) / [English](017-realtime/spec.en.md) | [任务](017-realtime/tasks.md) / [Acceptance](017-realtime/acceptance.en.md) |
+| RM-SDD-018 · 多租户 | [中文规格](018-multi-tenancy/spec.md) / [English](018-multi-tenancy/spec.en.md) | [任务](018-multi-tenancy/tasks.md) / [Acceptance](018-multi-tenancy/acceptance.en.md) |
+| RM-SDD-019 · 权限收敛 | [规格](019-role-consolidation/spec.md) | [任务](019-role-consolidation/tasks.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

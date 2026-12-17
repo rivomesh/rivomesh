@@ -109,6 +109,15 @@ public final class CaptureRecoveryReview {
 
     private static Map<String,Object> inspect(PipelineConfig config,boolean verifyContents,Path archiveDirectory,
                                               Retention request)throws Exception{
+        return inspect(config,verifyContents,archiveDirectory,request,false);
+    }
+
+    public static Map<String,Object> summary(PipelineConfig config) throws Exception {
+        return inspect(config,false,null,null,true);
+    }
+
+    private static Map<String,Object> inspect(PipelineConfig config, boolean verifyContents, Path archiveDirectory,
+                                               Retention request, boolean summary) throws Exception {
         try(JdbcJournal journal=new JdbcJournal(config.existingJournalSettings())){
             journal.verifyIdentity(config.fingerprint(),config.subscribers());
             Map<String,Object> before=journal.status();
@@ -149,13 +158,15 @@ public final class CaptureRecoveryReview {
             var installedSource = DatabaseSources.find(config.effectiveSourceType());
             boolean checkInitial = installedSource != null && installedSource.initialConnectionReviewCode() != null
                     && "SOURCE_CONNECT".equals(phase);
-            String admission = SourceCaptureRecovery.inspect(config, journal, before, checkpoint, phase, nativeEvidence,
+            boolean deferred = summary && "DDL".equals(phase) && "GAUSSDB".equals(config.effectiveSourceType())
+                    && checkpoint!=null && checkpoint.getPayload().containsKey("csn");
+            String admission = deferred ? "GAUSSDB_SOURCE_PROBE_DEFERRED" : SourceCaptureRecovery.inspect(config, journal, before, checkpoint, phase, nativeEvidence,
                     initial -> checkpoint == null && !initial && !checkInitial ? "SOURCE_POSITION_UNAVAILABLE"
                             : probe(config, (String) before.get("generation"), checkpoint, journal, phase,
                                     nativeEvidence, verifyContents, retained, request == null ? null : request.boundaryHash));
 
             var catalogReview = recoveryCatalog(config.effectiveSourceType());
-            if (catalogReview != null) catalogUnavailable(nativeEvidence, catalogReview, admission);
+            if (!deferred && catalogReview != null) catalogUnavailable(nativeEvidence, catalogReview, admission);
 
             if(verifyContents&&!nativeEvidence.containsKey("nextTransactionContents"))
                 throw new IllegalStateException(request==null?unavailable+": "+admission:
@@ -175,7 +186,7 @@ public final class CaptureRecoveryReview {
                 report.put("sourceEndpoints", SourceConnectionDiagnostics.endpoints(config));
             report.put("affectedSubscriptions",config.subscribers());
             report.put("scope","UNPROVEN_SOURCE_RANGE");
-            report.put("actions",actions(admission,phase,config.effectiveSourceType(),(String)before.get("errorCode")));
+            report.put("actions",deferred ? List.of() : actions(admission,phase,config.effectiveSourceType(),(String)before.get("errorCode")));
             report.putAll(nativeEvidence);
             if (nativeEvidence.get("blockedArchiveOperation") instanceof Map<?, ?> operation
                     && "MATCHED".equals(operation.get("state"))) {

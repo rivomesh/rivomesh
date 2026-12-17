@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 
+import static io.github.rivomesh.platform.AccountGrants.Permission.*;
 import io.github.rivomesh.api.SavedConnectionCommand;
 import io.github.rivomesh.api.DatabaseSourceProvider.SavedSourceBinding.Members;
 import io.github.rivomesh.api.JdbcConnectionReview;
@@ -453,6 +454,96 @@ final class ConnectionRegistry implements AutoCloseable {
                 end < matches.size() ? matches.get(end - 1).id : null);
     }
 
+    static boolean tenantSqlProduct(String product) {
+        return NativeSqlWorkspace.supports(product) && !NativeDataWorkspace.supports(product)
+                && !MountedFileWorkspace.supports(product);
+    }
+
+    Page tenantSqlPage(TenantDirectory.ConnectionAccess access, String after, int limit) throws IOException {
+        var rows = queryCandidates(after, limit, row -> access.canList(row) && access.canUseTrust(row));
+        return mappedPage(rows, limit, row -> {
+            var view = new LinkedHashMap<String,Object>();
+            view.put("id",row.id());
+            view.put("name",row.name());
+            view.put("revision",row.revision());
+            view.put("product",row.product());
+            view.put("nativeSql",tenantSqlProduct(row.product()));
+            view.put("nativeSqlCancel",NativeSqlWorkspace.supportsCancellation(row.product()));
+            var dialect = JdbcWorkspaces.editorDialect(row.product());
+            if (dialect != null) view.put("sqlEditorDialect",dialect.name());
+            var roles = new LinkedHashMap<String,Object>();
+            for (var role : Role.values()) if (row.roleEnabled(role)) roles.put(role.name(),Map.of());
+            view.put("roles",roles);
+            return view;
+        });
+    }
+
+    synchronized void requireTenantSql(TenantDirectory.ConnectionAccess access,String id) throws IOException {
+        if (!access.owns(id)) throw new SecurityException("FORBIDDEN");
+        authorizeStore.run();
+        var row = require(read(id));
+        if (row.archivedAt() != null || !access.canList(row) || !access.canUseTrust(row)
+                || !tenantSqlProduct(row.product())) throw new SecurityException("FORBIDDEN");
+    }
+
+    synchronized boolean archived(String id) throws IOException {
+        authorizeStore.run();
+        var row = read(id).definition;
+        return row != null && row.archivedAt != null;
+    }
+
+    private static boolean canManage(TenantDirectory.ConnectionAccess access, Definition row) {
+        return access.administrator() && access.canCreate() && access.owns(row.id) && access.canUseTrust(row)
+                && tenantNetworkProduct(row.product) && access.allows(row,CONNECTION_CONFIGURE)
+                && access.allows(row,CONNECTION_CONTROL) && access.allows(row,CONNECTION_CREDENTIAL_ROTATE)
+                && access.allows(row,CONNECTION_ARCHIVE) && access.allows(row,CONNECTION_TEST)
+                && access.allows(row,CONNECTION_READ);
+    }
+
+    synchronized Map<String,Object> updateTenant(TenantDirectory.ConnectionAccess access,String id,JsonNode request)
+            throws IOException {
+        if (!access.administrator() || !access.owns(id) || request.toString().contains("${"))
+            throw new SecurityException("FORBIDDEN");
+        authorizeStore.run();
+        if (!canManage(access,require(read(id)))) throw new SecurityException("FORBIDDEN");
+        return save(id,request,null,null,null,access);
+    }
+
+    Page tenantStatusPage(TenantDirectory.ConnectionAccess access, String after, int limit, Filters filters)
+            throws IOException {
+        var entries = matchingDefinitions(after,limit,row -> access.canList(row) && filters.matches(row,row.lastTest,canManage(access,row)));
+        return mappedPage(entries,limit,row -> {
+            if (canManage(access,row)) {
+                var full = row.view();
+                full.remove("creatorAccessActive");
+                full.put("canEdit",true);
+                full.put("metadataRevision",metadataRevision(row));
+                full.put("canReadMetrics",true);
+                full.put("archiveRevision",metadataRevision(row));
+                addProbeFields(row,full);
+                return full;
+            }
+            var view = managedStatus(row,delegatedObservation(row.lastTest),access.allows(row,CONNECTION_READ)
+                    || access.allows(row,CONNECTION_TEST),access.allows(row,CONNECTION_CONTROL));
+            if (access.allows(row,CONNECTION_READ)) view.put("canReadMetrics",true);
+            if (access.allows(row,CONNECTION_TEST)) addProbeFields(row,view);
+            if (access.allows(row,CONNECTION_CONFIGURE)) addConfigurationFields(row,view);
+            if (access.allows(row,CONNECTION_ARCHIVE)) view.put("archiveRevision",metadataRevision(row));
+            if (access.allows(row,CONNECTION_CREDENTIAL_ROTATE)) credentialRevision(row,view);
+            return view;
+        });
+    }
+
+    synchronized void requireTenantAccess(TenantDirectory.ConnectionAccess access,String id,
+                                          AccountGrants.Permission permission) throws IOException {
+        if (!access.owns(id)) throw new SecurityException("FORBIDDEN");
+        authorizeStore.run();
+        var row = require(read(id));
+        if (!access.allows(row,permission) || !access.ownsTrust(row)) throw new SecurityException("FORBIDDEN");
+        if (permission == CONNECTION_TEST)
+            for (var ref : row.trustSelections().toList()) ManagedJdbcTrust.validateFile(managedFiles,ref,true);
+    }
+
     Page scopedStatusPage(String accountKey, String after, int limit, Set<String> allowedNodes, Filters filters,
                           AccountGrants.ResourceScope scope, AccountGrants.ResourceScope control,
                           AccountGrants.ResourceScope archive, AccountGrants.ResourceScope credentials,
@@ -481,15 +572,23 @@ final class ConnectionRegistry implements AutoCloseable {
         });
     }
 
-    Page delegatedBindings(String after, int limit, AccountGrants.ResourceScope scope) throws IOException {
-        var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && entry.archivedAt == null
+    Page delegatedBindings(String after, int limit, java.util.function.Predicate<Definition> allowed) throws IOException {
+        var entries = matchingDefinitions(after, limit, entry -> allowed.test(entry) && entry.archivedAt == null
                 && delegatedProduct(entry.product) && !delegatedBindingRoles(entry).isEmpty());
         return mappedPage(entries, limit, row -> {
             var roles = delegatedBindingRoles(row);
             return Map.of("id", row.id, "name", row.name, "product", row.product, "revision", row.revision, "roles", roles,
+                    "sourceLevel",roles.contains(Role.SOURCE) ? DelegatedTaskCreation.sourceLevel(row.product).name() : "",
                     "publicationRequired", DelegatedTaskCreation.requiresPublication(row.product), "streamingTargets",
                     roles.contains(Role.SOURCE) ? DelegatedTaskCreation.streamingTargets(row.product) : Map.of());
         });
+    }
+
+    void requireWriteTrust(String id, TenantDirectory.ConnectionAccess access) throws IOException {
+        authorizeStore.run();
+        var entry = require(read(id));
+        if (!access.owns(id) || !access.canUseTrust(entry))
+            throw new SecurityException("FORBIDDEN");
     }
 
     Page workspaceWriteConnections(String after, int limit, AccessControl.Principal actor,
@@ -712,11 +811,14 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     synchronized Map<String, Object> save(String id, JsonNode request) throws IOException {
-        return save(id, request, null, null);
+        return save(id, request, null, null, null, null);
     }
 
+    @FunctionalInterface
+    interface BindConnection { void bind(String id) throws IOException; }
+
     private Map<String, Object> save(String id, JsonNode request, CreatorAccess creator,
-                                     RatisControlStore.Change authority) throws IOException {
+                                     RatisControlStore.Change authority, BindConnection owner, TenantDirectory.ConnectionAccess access) throws IOException {
         boolean create = id == null;
         Set<String> allowed = new HashSet<>(List.of("name", "endpoint", "username", "credential", "roles"));
         allowed.addAll(create ? List.of("id", "product") : List.of("expectedRevision"));
@@ -765,6 +867,7 @@ final class ConnectionRegistry implements AutoCloseable {
         var changed = new Definition(id, UUID.randomUUID().toString(), name, product, endpoint, username,
                 credential, prior == null ? now : prior.createdAt, now, null, roles, null,
                 prior == null ? creator : prior.creatorAccess);
+        if (access != null && !access.canUseTrust(changed)) throw new SecurityException("FORBIDDEN");
         if (reuseCredential && roles.keySet().stream().anyMatch(role -> !Objects.equals(prior.brokerTrust(role),changed.brokerTrust(role))))
             throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         if (AnalyticalTargets.external(product)) {
@@ -816,8 +919,44 @@ final class ConnectionRegistry implements AutoCloseable {
                     && !Objects.equals(members, prior.roleSettings(Role.SOURCE).sourceMembers()))
                 throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         }
+        if (create && ratis == null) {
+            Path pending = directory.resolve(id + ".pending");
+            var staged = changed;
+            if (!Files.notExists(pending, LinkOption.NOFOLLOW_LINKS)) {
+                if (owner == null) throw new TaskService.Conflict("CONNECTION_EXISTS");
+                staged = readLocal(id,pending);
+                if (!creator.equals(staged.creatorAccess)) throw new TaskService.Conflict("REQUEST_ID_REUSED");
+            } else if (owner != null) {
+                PrivateFiles.write(pending,seal(changed).getBytes(StandardCharsets.US_ASCII));
+            }
+            if (owner != null) {
+                owner.bind(id);
+                PrivateFiles.moveWithinDirectory(pending,path(id));
+                return staged.view();
+            }
+        }
         store(changed, current.revision, create ? "CONNECTION_EXISTS" : "CONNECTION_REVISION_CHANGED", authority);
         return changed.view();
+    }
+
+    static boolean tenantNetworkProduct(String product) {
+        return SnapshotFiles.find(product) == null && !SnapshotFiles.legacy(product);
+    }
+
+    private static boolean wizardBinding(TenantDirectory.ConnectionAccess access, Definition row) {
+        return row.archivedAt == null && access.canBind(row) && tenantNetworkProduct(row.product);
+    }
+
+    void requireWizardBinding(TenantDirectory.ConnectionAccess access, String id) throws IOException {
+        if (!access.administrator() || !access.owns(id)) throw new SecurityException("FORBIDDEN");
+        authorizeStore.run();
+        if (!wizardBinding(access,require(read(id)))) throw new SecurityException("FORBIDDEN");
+    }
+
+    Page wizardBindings(TenantDirectory.ConnectionAccess access,String after,int limit) throws IOException {
+        if (!access.administrator()) throw new SecurityException("FORBIDDEN");
+        var entries = matchingDefinitions(after,limit,row -> wizardBinding(access,row));
+        return mappedPage(entries,limit,Definition::view);
     }
 
     static boolean delegatedProduct(String product) {
@@ -831,36 +970,61 @@ final class ConnectionRegistry implements AutoCloseable {
 
     synchronized Map<String, Object> createDelegated(JsonNode request, String requestId, String accountKey,
                                                      RatisControlStore.Change authority) throws IOException {
+        return createDelegated(request,requestId,accountKey,authority,null,null);
+    }
+
+    synchronized Map<String,Object> createDelegated(JsonNode request, String requestId, String accountKey,
+            RatisControlStore.Change authority, TenantDirectory.ConnectionAccess access, BindConnection owner) throws IOException {
         requireDelegatedAuthority(authority);
-        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}"))
+        if ((access == null) != (owner == null) || access != null && (!access.canCreate() || ratis != null))
+            throw new SecurityException("FORBIDDEN");
+        if (!AccountDirectory.requestId(requestId))
             throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
         String id = text(request, "id", 64, false);
         requireId(id);
         authorizeStore.run();
         String purpose = "DELEGATED_CONNECTION_CREATE\n" + accountKey + "\n" + requestId + "\n" + request;
+        if (access != null) purpose = "TENANT:" + access.tenant() + "\n" + purpose;
         Definition prior = read(id).definition;
         if (prior != null) {
+            if (access != null && (!access.owns(id) || !access.ownsTrust(prior)))
+                throw new SecurityException("FORBIDDEN");
             var receipt = prior.creatorAccess;
             if (receipt == null || !receipt.belongsTo(accountKey) || !receipt.requestId().equals(requestId))
                 throw new TaskService.Conflict("CONNECTION_EXISTS");
             if (!cipher().matches(purpose, receipt.signature())) throw new TaskService.Conflict("REQUEST_ID_REUSED");
             return createdConnectionView(prior);
         }
+        if (access != null && access.owners().assigned(TenantOwnership.Kind.CONNECTION,id) && !access.owns(id))
+            throw new SecurityException("FORBIDDEN");
         String product = TargetProduct.canonicalName(text(request, "product", 32, false));
         String endpoint = text(request, "endpoint", 4096, false);
-        if (!delegatedProduct(product)
-                || !endpoint.matches("jdbc:[a-z][a-z0-9]*://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]{1,5})?/[A-Za-z0-9_.-]+"))
+        if (access != null) {
+            var trust = ManagedJdbcTrust.parse(product,endpoint);
+            if (trust.reference() != null) {
+                if (!access.useFiles() || !access.owners().owns(access.tenant(),TenantOwnership.Kind.FILE,trust.id()))
+                    throw new SecurityException("FORBIDDEN");
+                endpoint = trust.endpoint().replaceFirst("(?i)\\?sslmode=(verify-full|verify_identity)$","");
+            }
+        }
+        boolean full = access != null && access.administrator() && tenantNetworkProduct(product);
+        if (request.toString().contains("${")) throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
+        if (!full && (!delegatedProduct(product)
+                || !endpoint.matches("jdbc:[a-z][a-z0-9]*://(?:[A-Za-z0-9.-]+|\\[[A-Fa-f0-9:]+\\])(?::[0-9]{1,5})?/[A-Za-z0-9_.-]+")))
             throw new IllegalArgumentException("CONNECTION_DELEGATED_ENDPOINT_INVALID");
         if (request.path("username").asText().contains("${") || request.path("credential").asText().contains("${"))
             throw new IllegalArgumentException("CONNECTION_CREDENTIAL_INVALID");
         var roles = request.path("roles");
         if (!roles.isObject()) throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
-        for (var role : roles) {
-            if (!role.isObject() || role.size() != (role.has("database") ? 1 : 0)
-                    || role.has("database") && !text(role, "database", 128, false).matches("[A-Za-z0-9_.-]+"))
+        if (!full) for (var field : roles.properties()) {
+            var role = field.getValue();
+            boolean schema = access != null && "SINK".equals(field.getKey()) && role.has("businessSchema");
+            if (!role.isObject() || role.size() != (role.has("database") ? 1 : 0)+(schema ? 1 : 0)
+                    || role.has("database") && !text(role, "database", 128, false).matches("[A-Za-z0-9_.-]+")
+                    || schema && !text(role, "businessSchema", 63, false).matches("[A-Za-z_][A-Za-z0-9_]*"))
                 throw new IllegalArgumentException("CONNECTION_ROLES_INVALID");
         }
-        save(null, request, new CreatorAccess(accountKey, requestId, cipher().signature(purpose), false), authority);
+        save(null, request, new CreatorAccess(accountKey, requestId, cipher().signature(purpose), false), authority, owner, access);
         return createdConnectionView(require(read(id)));
     }
 
@@ -1066,7 +1230,7 @@ final class ConnectionRegistry implements AutoCloseable {
     private void store(Definition changed, long expected, String conflict, RatisControlStore.Change authority)
             throws IOException {
         String id = changed.id;
-        String sealed = cipher().seal(PREFIX + id, SavedConnectionV1.encode(changed));
+        String sealed = seal(changed);
         if (ratis == null) {
             PrivateFiles.write(path(id), sealed.getBytes(StandardCharsets.US_ASCII));
         } else {
@@ -1108,6 +1272,11 @@ final class ConnectionRegistry implements AutoCloseable {
 
     ProbeObservation observeSavedConnection(String id, String expected, Role role, String executor,
                                             ProbeGuard guard, boolean delegated, String creatorAccountKey) throws IOException {
+        return observeSavedConnection(id,expected,role,executor,guard,delegated,creatorAccountKey,null);
+    }
+
+    ProbeObservation observeSavedConnection(String id, String expected, Role role, String executor,
+            ProbeGuard guard, boolean delegated, String creatorAccountKey, TenantInFlight.Permit permit) throws IOException {
         requireId(id);
         guard.check();
         authorizeStore.run();
@@ -1132,7 +1301,7 @@ final class ConnectionRegistry implements AutoCloseable {
         if (role != null) login.roleSettings(role);
 
         long started = System.nanoTime();
-        ProbeResult result = observe(() -> {
+        Callable<ProbeResult> probe = () -> {
             if (JdbcConnections.hasManagedCaReference(login.endpoint)) return managedJdbcObservation(login);
             String problem = role == null && !CatalogSnapshots.hasCatalogProfile(login.product)
                     ? null : InstalledProductRoles.problem(login.product, role == null ? "SOURCE" : role.name());
@@ -1178,6 +1347,11 @@ final class ConnectionRegistry implements AutoCloseable {
                 }
             }
             return jdbcObservation(login);
+        };
+        ProbeResult result = observe(() -> {
+            try (var worker = permit == null ? null : permit.transfer()) {
+                return probe.call();
+            }
         }, () -> new ProbeResult("CONNECTION_TIMEOUT"));
         String code = result.code();
         return new ProbeObservation(code.equals("CONNECTION_REACHABLE") ? "REACHABLE" : "FAILED",
@@ -1347,10 +1521,11 @@ final class ConnectionRegistry implements AutoCloseable {
     private static boolean managedCaDriverAvailable(String product) {
         if (!jdbcProbe(product)) return false;
         try {
+            // A selected-products build may retain a JDBC profile without its writer provider.
             String driver = jdbcDriver(product, jdbcProduct(product));
             return driver != null && java.sql.Driver.class.isAssignableFrom(
                     Class.forName(driver, false, ConnectionRegistry.class.getClassLoader()));
-        } catch (ClassNotFoundException | LinkageError | IllegalArgumentException unavailable) {
+        } catch (ClassNotFoundException | LinkageError | IllegalArgumentException | IllegalStateException unavailable) {
             return false;
         }
     }
@@ -2298,8 +2473,44 @@ final class ConnectionRegistry implements AutoCloseable {
         return directory.resolve(id + ".connection");
     }
 
+    // Offline inventory must never trigger cipher()'s first-use key creation.
+    static void inspectBackup(Path directory, java.util.function.Consumer<Definition> inspect) throws IOException {
+        try (var pending = Files.newDirectoryStream(directory, "*.pending")) {
+            if (pending.iterator().hasNext()) throw new IOException("CONNECTION_CREATION_PENDING");
+        }
+        inspectRecords(directory,false,inspect);
+    }
+
+    static void inspectRecords(Path directory, boolean pending, java.util.function.Consumer<Definition> inspect) throws IOException {
+        String suffix = pending ? ".pending" : ".connection";
+        var key = directory.resolve("registry.key");
+        ConnectionRegistry reader = null;
+        try (var files = Files.newDirectoryStream(directory, "*"+suffix)) {
+            for (var file : files) {
+                String name = file.getFileName().toString();
+                String id = name.substring(0,name.length() - suffix.length());
+                if (!ID.matcher(id).matches() || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                        || !Files.isRegularFile(key, LinkOption.NOFOLLOW_LINKS)) throw new IOException("CONNECTION_STORAGE_INVALID");
+                if (reader == null) {
+                    String encoded = new String(PrivateFiles.read(key,128),StandardCharsets.US_ASCII);
+                    reader = new ConnectionRegistry(directory,null,new ControlCipher(encoded,"local","connection-registry"),() -> {});
+                }
+                inspect.accept(reader.readLocal(id,file));
+            }
+        } finally {
+            if (reader != null) reader.close();
+        }
+    }
+
+    private String seal(Definition definition) throws IOException {
+        return cipher().seal(PREFIX + definition.id, SavedConnectionV1.encode(definition));
+    }
+
     private Definition readLocal(String id) throws IOException {
-        Path path = path(id);
+        return readLocal(id,path(id));
+    }
+
+    private Definition readLocal(String id, Path path) throws IOException {
         if (Files.isSymbolicLink(path)) throw new IOException("CONNECTION_STORAGE_INVALID");
         return decode(id, new String(PrivateFiles.read(path, MAX_RECORD_BYTES), StandardCharsets.US_ASCII));
     }

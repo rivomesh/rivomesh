@@ -19,7 +19,7 @@ test('runtime metrics expose role choices, lifecycle counts and stale or missing
   t,register:(_zh,en)=>Object.assign(messages,en),
   showManagedDialog:dialog=>dialog.showModal(),
   layoutDialog:(dialog,title,exit,children)=>dialog.append(title,exit,...children),
-  api:async path=>{
+  resourceApi:async path=>{
    requests.push(path);
    const metric = new URL(path,'http://localhost').searchParams.get('metric');
    if(metric==='worker_lifecycle')return {

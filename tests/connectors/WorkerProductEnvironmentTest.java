@@ -6,6 +6,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkerProductEnvironmentTest {
+    @Test void decoderCountIsScopedToTheSourceWorker() throws Exception {
+        String key="RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM";
+        var parent=Map.of(key,"3");
+        String yaml="formatVersion: 1\nsource:\n  type: GAUSSDB\n";
+        assertEquals("3",TaskWorker.Jvm.environment(parent,yaml,Set.of()).get(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,yaml,Set.of(key)).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,yaml.replace("GAUSSDB","MYSQL"),Set.of()).containsKey(key));
+        assertThrows(IllegalArgumentException.class,()->TaskWorker.Jvm.environment(Map.of(key,"21"),yaml,Set.of()));
+    }
+
     @Test void gbaseExportDirectoryIsAvailableOnlyToTheMatchingWorkerProfile() throws Exception {
         String key=io.github.rivomesh.cdc.AnalyticalTargetV1.product("GBASE_8A").baselineEnvironment();
         var parent=Map.of(key,"/seeds");

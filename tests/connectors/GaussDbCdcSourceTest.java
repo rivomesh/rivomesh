@@ -12,10 +12,58 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GaussDbCdcSourceTest {
+    @Test void topologyRetriesOnlyOneTimedOutConnectionHandshake() throws Exception {
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var timeout = new java.sql.SQLException("timeout","08001",new java.net.SocketTimeoutException());
+        GaussDbCdcSource.openTopologyProbe(() -> {
+            if (attempts.incrementAndGet()==1) throw timeout;
+            return null;
+        });
+        assertEquals(2,attempts.get());
+        attempts.set(0);
+        assertEquals(timeout,assertThrows(java.sql.SQLException.class,()->GaussDbCdcSource.openTopologyProbe(()->{
+            attempts.incrementAndGet();
+            throw timeout;
+        })));
+        assertEquals(2,attempts.get());
+        for (var failure : List.of(new java.sql.SQLException("auth","28000",new java.net.SocketTimeoutException()),
+                new java.sql.SQLException("wrong endpoint","08001"),new java.sql.SQLException("slot busy","55P03"))) {
+            attempts.set(0);
+            assertEquals(failure,assertThrows(java.sql.SQLException.class,()->GaussDbCdcSource.openTopologyProbe(()->{
+                attempts.incrementAndGet();
+                throw failure;
+            })));
+            assertEquals(1,attempts.get());
+        }
+    }
+
+    @Test void topologyRefusalBacksOffAndCannotLoopOrIgnoreShutdown() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var refused = new java.sql.SQLException("refused","08001",new java.net.ConnectException());
+        GaussDbCdcSource.openTopologyProbe(() -> {
+            if (calls.incrementAndGet() < 3) throw refused;
+            return null;
+        });
+        assertEquals(3,calls.get());
+        calls.set(0);
+        GaussDbCdcSource.TopologyConnection down = () -> { calls.incrementAndGet(); throw refused; };
+        assertSame(refused,assertThrows(java.sql.SQLException.class,()->GaussDbCdcSource.openTopologyProbe(down)));
+        assertEquals(3,calls.get());
+        try {
+            Thread.currentThread().interrupt();
+            assertSame(refused,assertThrows(java.sql.SQLException.class,()->GaussDbCdcSource.openTopologyProbe(down)));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(4,calls.get());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
     @Test void optInProfileBindsSlotAndStartToTheTaskFingerprint() {
         var config = config();
         config.validate();

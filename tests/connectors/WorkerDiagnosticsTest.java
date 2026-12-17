@@ -36,6 +36,31 @@ class WorkerDiagnosticsTest {
         assertFalse(context.toString().contains("private"));
     }
 
+    @Test void exportsCoordinatorOrderingWithoutFramePayload() throws Exception {
+        Path log = directory.resolve("order.log");
+        WorkerDiagnostics.observeFailure(log, """
+                {"at":"2026-12-07T02:12:14Z","phase":"SOURCE_DECODE","code":"GAUSSDB_CDC_CSN_ORDER_INVALID",
+                 "gaussCnOrder":{"kind":"REPEATED_CSN","lastCsn":"20","nextCsn":"20","wirePosition":"20",
+                 "currentCsn":"0","payload":"secret"}}
+                """);
+        var context = WorkerDiagnostics.failureContexts(log, java.util.Set.of()).getFirst();
+        assertEquals("REPEATED_CSN",context.at("/gaussCnOrder/kind").asText());
+        assertFalse(context.toString().contains("secret"));
+    }
+
+    @Test void exportsOnlyValidatedOpenTransactionCounts() throws Exception {
+        Path log = directory.resolve("nested.log");
+        WorkerDiagnostics.observeFailure(log, """
+                {"at":"2026-12-07T02:12:14Z","phase":"SOURCE_DECODE","code":"GAUSSDB_CDC_CSN_ORDER_INVALID",
+                 "gaussCnOrder":{"kind":"NESTED_BEGIN","lastCsn":"20","nextCsn":"22","wirePosition":"0",
+                 "currentCsn":"21","openRows":"2","openDdlFrames":"secret","replayFailure":"SLOT_BUSY"}}
+                """);
+        var order = WorkerDiagnostics.failureContexts(log, java.util.Set.of()).getFirst().path("gaussCnOrder");
+        assertEquals("2", order.path("openRows").asText());
+        assertFalse(order.has("openDdlFrames"));
+        assertEquals("SLOT_BUSY",order.path("replayFailure").asText());
+    }
+
     @Test void exportsOnlySafeCoordinatorFrameMetadata() throws Exception {
         Path log = directory.resolve("gauss-frame.log");
         WorkerDiagnostics.observeFailure(log, """

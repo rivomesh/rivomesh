@@ -50,6 +50,41 @@ class AuditStoreTest {
         }
     }
 
+    @Test void typedPagesIncludeFailedWritesAndOverlappingExecutionsAcrossRestart() throws Exception {
+        var changes = Map.of("type", "WORKSPACE_CHANGE");
+        var executions = Map.of("type", "SQL_EXECUTION");
+        var denied = event();
+        denied.kind = "HTTP_END";
+        denied.action = "PROPOSE_WORKSPACE_WRITE";
+        denied.httpStatus = 403;
+        var finished = event();
+        finished.kind = "WORKSPACE_WRITE_FINISHED";
+        finished.sql = WorkspaceSqlAudit.start("UPDATE t SET i=1", "r", "user", "member")
+                .finished("OK", 0, null, 1L, false, null);
+        try (var store = new AuditStore(directory, 3)) {
+            store.append(denied);
+            store.append(event());
+            store.append(finished);
+            var page = store.auditTimeline(null, 1, changes);
+            assertEquals(finished.id, firstId(page));
+            assertEquals(denied.id, firstId(store.auditTimeline((String) page.get("next"), 1, changes)));
+            assertEquals(finished.id, firstId(store.auditTimeline(null, 1, executions)));
+        }
+        try (var store = new AuditStore(directory, 3)) {
+            assertEquals(2, ((List<?>) store.auditTimeline(null, 10, changes).get("events")).size());
+            assertEquals(finished.id, firstId(store.auditTimeline(null, 1, executions)));
+            store.append(event());
+            assertNull(store.auditTimeline(null, 1, changes).get("next"));
+            store.append(event());
+            store.append(event());
+            assertEquals(List.of(), store.auditTimeline(null, 1, executions).get("events"));
+        }
+    }
+
+    private static Object firstId(Map<String,Object> page) {
+        return ((Map<?,?>) ((List<?>) page.get("events")).getFirst()).get("id");
+    }
+
     @Test void changedContentBlocksReopen()throws Exception{
         try(AuditStore store=new AuditStore(directory,1000)){store.append(event());}
         try(Connection connection=open();Statement sql=connection.createStatement()){sql.executeUpdate("UPDATE rm_audit_event SET payload=REPLACE(payload,'TEST','OTHER')");}

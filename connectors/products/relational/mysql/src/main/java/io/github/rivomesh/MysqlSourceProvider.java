@@ -196,4 +196,6 @@ public final class MysqlSourceProvider implements DatabaseSourceProvider.LegacyF
             throws Exception {
         return new MysqlUniqueFreeze(settings, required, maximumMillis);
     }
+
+    @Override public boolean supportsCommonCutValidation() { return true; }
 }

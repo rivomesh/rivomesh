@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.NoSuchElementException;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -30,7 +29,7 @@ import static io.github.rivomesh.platform.RatisControlStore.Status;
 /** Fixed loopback membership for the initial replicated node directory. */
 final class RatisNodeDirectory implements ControlStore {
     private static final Logger LOG = Logger.getLogger(RatisNodeDirectory.class.getName());
-    private static final String PREFIX = "registry/nodes/";
+    static final String PREFIX = "registry/nodes/";
     private static final String COUNT = "registry/node-count";
     private static final String POLICY = "registry/policy";
     private static final String TASK_OWNERS = "tasks/owners/";
@@ -42,7 +41,9 @@ final class RatisNodeDirectory implements ControlStore {
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                   Map<String, String> peerCertificateSha256,
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                  Boolean dynamicVoters) {}
+                  Boolean dynamicVoters,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  String tenantNodePolicy) {}
     record Registration(Node node, List<Task> tasks, long epoch, long observedAt, long expiresAt, boolean stopped) {
         boolean live(long now) {
             return !stopped && expiresAt > now;
@@ -82,8 +83,24 @@ final class RatisNodeDirectory implements ControlStore {
     private final String authorityId;
     private final RatisVoterMembership membership;
     private boolean policyConfirmed;
+    private volatile RatisManagedAccess managedAccess;
+
+    void bindManagedAccess(RatisManagedAccess authority) {
+        managedAccess = authority;
+    }
+
+    TenantExecution execution(String task, String node, String operation, List<Change> guards) throws IOException {
+        if (!config.ratis.managedAccess) return null;
+        var authority = managedAccess;
+        if (authority == null) throw new ControlStore.Unavailable();
+        return authority.execution(task,node,operation,config,guards);
+    }
 
     RatisNodeDirectory(ClusterConfig config, Path data) throws IOException {
+        this(config,data,SNAPSHOT_THRESHOLD);
+    }
+
+    RatisNodeDirectory(ClusterConfig config, Path data, long snapshotThreshold) throws IOException {
         this.config = config;
         config.validate();
         var tls = config.ratis.tls;
@@ -96,7 +113,7 @@ final class RatisNodeDirectory implements ControlStore {
         if (certificates != null && config.ratis.joinAddress != null) certificates.remove(config.nodeId);
         boolean dynamic = config.ratis.dynamicVoters;
         policy = new Policy(loopback, config.leaseMillis, config.maximumNodes, dynamic ? null : network, trustFingerprint,
-                dynamic ? null : certificates, dynamic ? Boolean.TRUE : null);
+                dynamic ? null : certificates, dynamic ? Boolean.TRUE : null, config.tenantNodes.isEmpty() ? null : config.tenantNodePolicy());
         var addresses = new TreeMap<String, String>();
         if (network != null) addresses.putAll(network);
         else loopback.forEach((node, port) -> addresses.put(node, "127.0.0.1:" + port));
@@ -111,7 +128,7 @@ final class RatisNodeDirectory implements ControlStore {
         authorityId = groupId.getUuid().toString();
         config.ratis.runtimeCredentials = RatisDeploymentCredentials.active(config.ratis);
         store = new RatisControlStore(data.resolve("ratis-control"), RaftGroup.valueOf(groupId, members),
-                local, SNAPSHOT_THRESHOLD, tls, joining, config.ratis.dynamicVoters ? config : null);
+                local, snapshotThreshold, tls, joining, config.ratis.dynamicVoters ? config : null);
         membership = config.ratis.dynamicVoters ? new RatisVoterMembership(store, config.id) : null;
     }
 
@@ -136,10 +153,6 @@ final class RatisNodeDirectory implements ControlStore {
             if (owners.size() != 50) return;
             after = owners.getLast().key();
         }
-    }
-
-    Change accountMigrationMembershipGuard(Set<String> expected) throws IOException {
-        return membership == null ? null : membership.accountMigrationGuard(expected);
     }
 
     void reconcileMembership() throws IOException {
@@ -276,7 +289,10 @@ final class RatisNodeDirectory implements ControlStore {
                     if (!java.util.Objects.equals(placement, existing.placement())) {
                         throw new TaskService.Conflict("TASK_CONFIGURATION_NOT_APPLIED");
                     }
-                    if (resources == null) return;
+                    if (resources == null) {
+                        execution(taskId,lease.nodeId,null,null);
+                        return;
+                    }
                 } else if (placement != null) {
                     throw new TaskService.Conflict("TASK_CONFIGURATION_NOT_APPLIED");
                 }
@@ -296,6 +312,7 @@ final class RatisNodeDirectory implements ControlStore {
                     guards.add(new Change(planKey, plan.revision(), planDigest));
                 }
                 guards.addAll(operationGuards);
+                execution(taskId,lease.nodeId,null,guards);
                 if (commit(guards, resources)) return;
                 for (var guardCheck : operationGuards) {
                     if (store.value(guardCheck.key()).revision() != guardCheck.expectedRevision())
@@ -381,6 +398,7 @@ final class RatisNodeDirectory implements ControlStore {
                         Model.JSON.writeValueAsString(replacement)),
                 new Change(previousKey, previousValue.revision(), previousValue.value()),
                 new Change(PREFIX + lease.nodeId, current.revision(), current.value())));
+        execution(owner.taskId(),lease.nodeId,null,changes);
         if (membership != null) changes.add(membership.placementGuard(lease.nodeId));
         return changes;
     }
@@ -408,6 +426,7 @@ final class RatisNodeDirectory implements ControlStore {
                 var member = liveRegistration(lease);
                 var guard = new Change(PREFIX + lease.nodeId, member.revision(), member.value());
                 var guards = new ArrayList<>(List.of(guard));
+                execution(update.taskId(),lease.nodeId,null,guards);
                 if (membership != null && update.transfer() != null) {
                     guards.add(membership.placementGuard(update.transfer().plan().recipientNode()));
                 }
@@ -576,7 +595,7 @@ final class RatisNodeDirectory implements ControlStore {
                 Model.JSON.writeValueAsString(ownership.owner()));
     }
 
-    private static String ownerKey(String taskId) {
+    static String ownerKey(String taskId) {
         return TASK_OWNERS + AuditStore.hash(taskId);
     }
 

@@ -19,8 +19,8 @@ function setup(context, properties = {}, entries = null) {
   window.confirm = () => true;
   window.HTMLDialogElement.prototype.close = function close() { this.open = false; };
   window.RivomeshConfiguration = {
-    can: () => can, session: () => ({id: actor,
-      workspaceWritesAvailable: can || actions.length > 0}),
+    can: () => can, session: () => ({id: actor}),
+    workspaceWritesAvailable: () => can || actions.length > 0,
     t: key => translations[key] ?? key, explain: key => translations[key] ?? key,
     layoutDialog: (dialog, heading, close, content, actions) => {
       dialog.append(heading, close, ...content);
@@ -28,7 +28,7 @@ function setup(context, properties = {}, entries = null) {
     },
     showManagedDialog: dialog => { dialog.open = true; },
     requestId: () => 'fixture-request-' + ++requestSequence,
-    api: async (path, options) => {
+    resourceApi: async (path, options) => {
       const request = {path, method: options?.method ?? 'GET', raw: options?.body, id: options?.headers?.['X-Request-ID']};
       requests.push(request);
       if (request.method === 'GET') {

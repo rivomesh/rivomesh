@@ -13,6 +13,82 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GaussDbCnDecodingTest {
+    @Test void interruptedCnStreamRequiresMatchingCommitBeforeResumingAtFollowingBegin() throws Exception {
+        long durable = 31107793116L;
+        var progress = new GaussDbCnProgress();
+        var original = new GaussDbCnDecoding(10);
+        String first = "BEGIN CSN: 31107793128 first_lsn: 0/12";
+        String next = "BEGIN CSN: 31107793135 first_lsn: 0/13";
+        original.accept(frame(first),0);
+        var error = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,()->original.accept(frame(next),0));
+        assertTrue(progress.retry(error,durable,null,0));
+        var replay = new GaussDbCnDecoding(10);
+        for (String packet : List.of(first,"COMMIT XID: 101",next)) {
+            var commit = replay.accept(frame(packet),packet.startsWith("COMMIT") ? 31107793128L : 0);
+            assertTrue(progress.verifying(replay.openCsn(),commit,durable,1));
+            if (!packet.equals(next)) assertSame(error,progress.pendingProof());
+        }
+        assertNull(progress.pendingProof());
+        var complete = replay.accept(frame("COMMIT XID: 102"),31107793135L);
+        assertFalse(progress.verifying(replay.openCsn(),complete,durable,2));
+        assertNull(progress.select(complete,false,durable,null,2));
+        assertEquals(31107793135L,progress.select(null,false,durable,null,2+GaussDbCnProgress.FLUSH_NANOS).csn());
+        assertFalse(progress.retry(error,durable,null,3));
+    }
+
+    @Test void releaseWaitOnlyRetriesRecognizedSlotContention() throws Exception {
+        var stages = new java.util.ArrayList<String>();
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        GaussDbCdcSource.awaitCoordinatorRelease(() -> {
+            if (attempts.getAndIncrement() == 0)
+                throw new java.sql.SQLTransientException("GAUSSDB_CDC_SLOT_IN_USE","55P03");
+        },(stage,n)->stages.add(stage),"WAIT_DDL_SLOT");
+        assertEquals(2,attempts.get());
+        assertEquals(List.of("WAIT_DDL_SLOT"),stages);
+        for (var error : List.of(new java.sql.SQLTransientException("OTHER_LOCK","55P03"),
+                new java.sql.SQLTransientException("GAUSSDB_CDC_SLOT_IN_USE","08006"),
+                new java.sql.SQLException("GAUSSDB_CDC_CN_SLOT_INVALID"))) {
+            assertSame(error,assertThrows(java.sql.SQLException.class,()->
+                GaussDbCdcSource.awaitCoordinatorRelease(()->{throw error;},(stage,n)->fail(stage),"WAIT_TASK_LOCK")));
+        }
+    }
+
+    @Test void captureFiltersOnlyClosedEmptyTransactionsAndPreservesIncompleteRows() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        decoder.accept(frame("BEGIN CSN: 31107672957 first_lsn: 0/12"),0);
+        var empty = decoder.accept(frame("COMMIT XID: 100"),31107672957L);
+        assertTrue(GaussDbCdcSource.skipEmptyCommit(empty,31107672956L,null));
+        assertTrue(GaussDbCdcSource.skipEmptyCommit(empty,31107672957L,null));
+        decoder.accept(frame("BEGIN CSN: 31107673016 first_lsn: 0/13"),0);
+        decoder.accept(frame(insert("orders","'row'")),0);
+        decoder.accept(ByteBuffer.allocate(25).put(0,(byte)'h'),31107673082L);
+        var failure = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> decoder.accept(frame("BEGIN CSN: 31107673082 first_lsn: 0/14"),0));
+        assertEquals(Map.of("kind","NESTED_BEGIN","lastCsn","31107672957","currentCsn","31107673016",
+                "nextCsn","31107673082","wirePosition","0","openRows","1","openDdlFrames","0"),failure.contextValue());
+        assertEquals(31107673016L,decoder.openCsn());
+        var data = decoder.accept(frame("COMMIT XID: 101"),31107673016L);
+        assertFalse(GaussDbCdcSource.skipEmptyCommit(data,31107672957L,null));
+        assertEquals(1,data.changes().size());
+    }
+
+    @Test void retainsOrderEvidenceWithoutAcceptingOverlappingOrRegressedFrames() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        decoder.accept(frame("BEGIN CSN: 20 first_lsn: 0/12"),20);
+        var nested = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> decoder.accept(frame("BEGIN CSN: 21 first_lsn: 0/13"),21));
+        assertTrue(nested.contextValue().toString().contains("NESTED_BEGIN"));
+        assertEquals(20,decoder.accept(frame("COMMIT XID: 31"),20).csn());
+        for (long next : List.of(20L,19L)) {
+            var failure = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                    () -> decoder.accept(frame("BEGIN CSN: "+next+" first_lsn: 0/15"),next));
+            assertEquals(Map.of("kind",next==20?"REPEATED_CSN":"REGRESSED_CSN","lastCsn","20","currentCsn","0",
+                    "nextCsn",""+next,"wirePosition",""+next),failure.contextValue());
+            assertEquals("gaussCnOrder",failure.contextKey());
+            assertFalse(decoder.inTransaction());
+        }
+    }
+
     @Test void textHeartbeatIsNotATransactionOrAnAcknowledgement() throws Exception {
         var decoder = new GaussDbCnDecoding(10);
         String heartbeat = "HeartBeat: latest_decode_lsn: 123/0, latest_flush_lsn: 123/ABCDEF12, "
@@ -59,18 +135,24 @@ class GaussDbCnDecodingTest {
         var idle = new GaussDbCnSlots.PrimarySlot("a","30",false,"1/10",false);
         var busy = new GaussDbCnSlots.PrimarySlot("b","30",true,"1/11",false);
         var partial = new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle,busy),null,null);
-        assertFalse(health.stalled(partial));
-        assertFalse(health.stalled(partial));
+        assertFalse(health.stalled(partial,Map.of()));
+        assertFalse(health.stalled(partial,Map.of()));
+        for (long time=10;time<15;time++)
+            assertFalse(health.stalled(partial,Map.of("b",time)));
         var advancing = new GaussDbCnSlots.PrimarySlot("b","30",true,"1/12",false);
-        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle,advancing),null,null)));
-        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle),"UNAVAILABLE",null)));
-        assertFalse(health.stalled(partial));
-        assertFalse(health.stalled(partial));
-        assertTrue(health.stalled(partial));
+        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle,advancing),null,null),Map.of()));
+        assertFalse(health.stalled(new GaussDbCnSlots.PrimarySlotReview(2,List.of(idle),"UNAVAILABLE",null),Map.of()));
+        assertFalse(health.stalled(partial,Map.of()));
+        assertFalse(health.stalled(partial,Map.of()));
+        assertTrue(health.stalled(partial,Map.of()));
         health.reset();
-        assertFalse(health.stalled(partial));
+        assertFalse(health.stalled(partial,Map.of()));
+        for (long reader : new long[]{100, 10, 20, 30, 40, 40})
+            assertFalse(health.stalled(partial,Map.of("b",1L),Map.of("b",reader)));
+        assertTrue(health.stalled(partial,Map.of("b",1L),Map.of("b",40L)));
+        assertFalse(health.stalled(partial,Map.of("b",1L),Map.of()));
         var active = new GaussDbCnSlots.PrimarySlotReview(1,List.of(busy),null,null);
-        for (int i=0;i<4;i++) assertFalse(health.stalled(active));
+        for (int i=0;i<4;i++) assertFalse(health.stalled(active,Map.of()));
     }
 
     @Test void selectsTheHighestUnsignedConfirmedCsnOnlyFromCompleteIdlePrimarySlots() {
@@ -258,7 +340,36 @@ class GaussDbCnDecodingTest {
         var resume = GaussDbDdlBatch.approvedPosition(original,ddl.ddl());
         assertEquals("30",resume.getPayload().get("csn"));
         assertEquals(ddl.ddl().digest(),resume.getPayload().get("approvedDdl"));
-        GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,resume.getPayload().get("approvedDdl"));
+        String digest = resume.getPayload().get("approvedDdl");
+        assertTrue(GaussDbCdcSource.verifiedApproval(ddl,30,digest,false));
+    }
+
+    @Test void automaticIntervalProofOnlyCoversEntirelyUnsubscribedComments() throws Exception {
+        var decoder = new GaussDbCnDecoding(10);
+        var scope = Map.of("app",List.of("orders"));
+        long csn = 30;
+        for (String statement : List.of("COMMENT ON COLUMN app.notes.label IS 'label'",
+                "COMMENT ON COLUMN app.orders.label IS 'label'", "ALTER TABLE app.notes DROP COLUMN label",
+                "COMMENT ON TABLE notes IS 'note'")) {
+            decoder.accept(frame("BEGIN CSN: "+csn+" first_lsn: 0/12"),csn);
+            decoder.accept(frame("{\"TDDL\":\"COMMENT ON TABLE app.notes IS 'note'\"}"),csn);
+            decoder.accept(frame("{\"TDDL\":\""+statement+"\"}"),csn);
+            var first = decoder.accept(frame("COMMIT XID: 75"),csn);
+            var rows = new GaussDbCnDecoding.Commit("76",csn,List.of(),null);
+            assertEquals(csn==30,GaussDbCdcSource.canCrossCheck(first,rows,false,scope));
+            assertFalse(GaussDbCdcSource.canCrossCheck(first,rows,false,Map.of()));
+            assertFalse(GaussDbCdcSource.canCrossCheck(first,new GaussDbCnDecoding.Commit("76",csn+1,List.of(),null),false,scope));
+            var row = new GaussDbSqlDecoding.Change("app.orders","INSERT",List.of(),List.of());
+            var data = new GaussDbCnDecoding.Commit("76",csn,List.of(row),null);
+            assertFalse(GaussDbCdcSource.canCrossCheck(first,data,false,scope));
+            var ddlPass = new GaussDbCdcSource.ProofPass(first,csn+1);
+            var rowPass = new GaussDbCdcSource.ProofPass(data,csn+1);
+            assertThrows(IllegalStateException.class,()->GaussDbCdcSource.intervalProof(first,rows,ddlPass,rowPass));
+            csn++;
+        }
+        assertTrue(GaussDbDdlBatch.allowedInterval(false,true,List.of()));
+        assertFalse(GaussDbDdlBatch.allowedInterval(false,false,List.of()));
+        assertFalse(GaussDbDdlBatch.allowedInterval(true,true,List.of()));
     }
 
     @Test void proofSkipsOnlyEarlierEmptyCommitsAndReportsXidMismatch() throws Exception {
@@ -268,10 +379,18 @@ class GaussDbCnDecodingTest {
         var first = decoder.accept(frame("COMMIT XID: 75"),30);
         var mismatch = new GaussDbCnDecoding.Commit("76",30,List.of(),null);
         var exact = new GaussDbCnDecoding.Commit("75",30,List.of(),null);
-        assertTrue(GaussDbCdcSource.skipReplayEmpty(exact,29));
-        assertFalse(GaussDbCdcSource.skipReplayEmpty(exact,30));
-        assertFalse(GaussDbCdcSource.skipReplayEmpty(first,29));
-        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.verifyCoordinatorReplay(exact,30,first.ddl().digest()));
+        assertTrue(GaussDbCdcSource.skipEmptyCommit(exact,29,first.ddl().digest()));
+        assertFalse(GaussDbCdcSource.skipEmptyCommit(exact,30,first.ddl().digest()));
+        assertFalse(GaussDbCdcSource.skipEmptyCommit(first,29,first.ddl().digest()));
+        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.verifiedApproval(exact,30,first.ddl().digest(),true));
+        var ddlPass = new GaussDbCdcSource.ProofPass(first,32);
+        var rowPass = new GaussDbCdcSource.ProofPass(mismatch,32);
+        assertEquals(64,GaussDbCdcSource.intervalProof(first,mismatch,ddlPass,rowPass).length());
+        for (var invalid : List.of(new GaussDbCdcSource.ProofPass(mismatch,31),
+                new GaussDbCdcSource.ProofPass(first,32),new GaussDbCdcSource.ProofPass(exact,32)))
+            assertThrows(IllegalStateException.class,()->GaussDbCdcSource.intervalProof(first,mismatch,ddlPass,invalid));
+        assertThrows(IllegalStateException.class,()->GaussDbCdcSource.intervalProof(first,mismatch,
+                new GaussDbCdcSource.ProofPass(first,30),new GaussDbCdcSource.ProofPass(mismatch,30)));
         assertFalse(GaussDbCdcSource.proofBoundary(exact,null));
         assertFalse(GaussDbCdcSource.proofBoundary(exact,31L));
         assertTrue(GaussDbCdcSource.proofBoundary(first,null));
@@ -281,9 +400,29 @@ class GaussDbCnDecodingTest {
         decoder.accept(frame("BEGIN CSN: 31 first_lsn: 0/12"),31);
         decoder.accept(frame(insert("orders","'test'")),31);
         var changed = decoder.accept(frame("COMMIT XID: 76"),31);
-        assertFalse(GaussDbCdcSource.skipReplayEmpty(changed,30));
+        assertFalse(GaussDbCdcSource.skipEmptyCommit(changed,30,first.ddl().digest()));
         assertTrue(GaussDbCdcSource.proofBoundary(changed,null));
         assertThrows(IllegalStateException.class,()->GaussDbCdcSource.proofBoundary(changed,32L));
+    }
+
+    @Test void reopensApprovedCsnFromCommonConfirmedPositionWithoutSkippingUnexpectedChanges() {
+        var common = java.util.Set.of(20L);
+        assertEquals(20L,GaussDbCdcSource.replayStart(10,30,"digest",common));
+        assertEquals(30L,GaussDbCdcSource.replayStart(10,30,null,common));
+        assertEquals(30L,GaussDbCdcSource.replayStart(21,30,"digest",common));
+        assertEquals(30L,GaussDbCdcSource.replayStart(10,30,"digest",java.util.Set.of(20L,25L)));
+        assertEquals(30L,GaussDbCdcSource.replayStart(10,30,"digest",java.util.Set.of()));
+        assertEquals(Long.MAX_VALUE,GaussDbCdcSource.replayStart(10,Long.MIN_VALUE,"digest",java.util.Set.of(Long.MAX_VALUE)));
+        var empty = new GaussDbCnDecoding.Commit("1",25,List.of(),null);
+        assertTrue(GaussDbCdcSource.beforeApprovedBoundary(empty,20,30));
+        assertFalse(GaussDbCdcSource.beforeApprovedBoundary(empty,20,25));
+        var row = new GaussDbSqlDecoding.Change("app.orders","INSERT",List.of(),List.of());
+        var data = new GaussDbCnDecoding.Commit("2",25,List.of(row),null);
+        assertTrue(GaussDbCdcSource.beforeApprovedBoundary(data,25,30));
+        var ddl = new GaussDbCnDecoding.Commit("3",25,List.of(),new GaussDbSqlDecoding.DdlCommit("3",25,List.of(),false));
+        for (var unexpected : List.of(data,ddl,new GaussDbCnDecoding.Commit("4",31,List.of(),null)))
+            assertEquals("GAUSSDB_DDL_BOUNDARY_CHANGED",assertThrows(IllegalStateException.class,
+                    () -> GaussDbCdcSource.beforeApprovedBoundary(unexpected,20,30)).getMessage());
     }
 
     @Test void requiresTheSameEmptyCommitBeforeReplayingAndAcknowledgesOnlyTheProvenDigest() throws Exception {
@@ -298,9 +437,9 @@ class GaussDbCnDecodingTest {
         var failure = new GaussDbCdcSource.RowProofFailure(ddl,new GaussDbCnDecoding.Commit("76",31,List.of(),null));
         assertEquals(Map.of("ddlCsn","30","rowCsn","31","sameXid","false","rowCount","0","hasDdl","false"),
                 failure.contextValue());
-        assertDoesNotThrow(() -> GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,ddl.ddl().digest()));
+        assertTrue(GaussDbCdcSource.verifiedApproval(ddl,30,ddl.ddl().digest(),true));
         assertEquals("GAUSSDB_DDL_BOUNDARY_CHANGED",assertThrows(IllegalStateException.class,
-                () -> GaussDbCdcSource.verifyCoordinatorReplay(ddl,30,"0".repeat(64))).getMessage());
+                () -> GaussDbCdcSource.verifiedApproval(ddl,30,"0".repeat(64),true)).getMessage());
     }
 
     @Test void countsDdlAndRowsTogetherAndRejectsInvalidDdlEnvelopes() throws Exception {

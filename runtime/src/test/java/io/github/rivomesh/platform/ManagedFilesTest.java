@@ -242,19 +242,15 @@ class ManagedFilesTest {
     }
 
     @Test void brokerTrustRequiresPinnedRoleAndConvertsDerForBothDrivers() throws Exception {
-        var files = new ManagedFiles(directory, null, null, () -> {});
-        var factory = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
-        factory.init((java.security.KeyStore) null);
-        var ca = java.util.Arrays.stream(((javax.net.ssl.X509TrustManager) factory.getTrustManagers()[0]).getAcceptedIssuers())
-                .filter(cert -> cert.getBasicConstraints() >= 0 && cert.getNotAfter().after(new java.util.Date()))
-                .findFirst().orElseThrow();
+        var files = new ManagedFiles(directory.resolve("managed-files"), null, null, () -> {});
+        var ca = testCa();
         var file = files.upload(null, csv("").put("name", "root.crt").put("kind", "CA")
                 .put("base64", Base64.getEncoder().encodeToString(ca.getEncoded())), null);
         var expiry = ca.getNotAfter().toInstant();
         assertTrue(files.certificateAlerts(expiry.minusSeconds(31L * 86400)).isEmpty());
         assertEquals(file.id(), files.certificateAlerts(expiry.minusSeconds(29L * 86400)).getFirst().id());
         var uri = "rivomesh://files/" + file.id() + "@1";
-        try (var registry = new ConnectionRegistry(directory, null, null, () -> {}, files)) {
+        try (var registry = new ConnectionRegistry(directory.resolve("connections"), null, null, () -> {}, files)) {
             var kafka = registry.save(null, Model.JSON.valueToTree(Map.of("id","source","name","Kafka","product","KAFKA",
                     "endpoint","kafka://broker:9093","roles", Map.of("SOURCE", Map.of("kafka",Map.of(
                             "securityProtocol","SSL","tlsTrustCertsFilePath",uri))))));
@@ -276,6 +272,47 @@ class ManagedFilesTest {
                         "name",product,"product",product,"endpoint",address,"username","fixture","credential","fixture","roles",Map.of("SOURCE",role))));
             }
             assertEquals(6, registry.managedFileReferences(file.id()).size());
+            var inventory = TenantPreflight.inspectResources(directory);
+            assertEquals(6,inventory.get("connections"));
+            assertEquals(6,inventory.get("certificateReferences"));
+            assertEquals(0,inventory.get("unresolvedCertificateReferences"));
+            assertEquals(inventory,TenantPreflight.inspectResources(directory));
+            var permission = AccountGrants.Permission.CONNECTION_READ;
+            var all = new AccountGrants.Effective(List.of(new AccountGrants.Grant(permission,AccountGrants.Scope.ALL,List.of())));
+            var connection = new TenantOwnership.Resource(TenantOwnership.Kind.CONNECTION,"source");
+            var certificate = new TenantOwnership.Resource(TenantOwnership.Kind.FILE,file.id());
+            for (String owner : List.of("north","south")) {
+                var assignments = new TenantOwnership(List.of(new TenantOwnership.Assignment(connection,"north"),
+                        new TenantOwnership.Assignment(certificate,owner)));
+                var access = new TenantDirectory.ConnectionAccess("north",assignments,null,all,all,java.util.Set.of(),java.util.Set.of());
+                var visible = registry.tenantStatusPage(access,"",20,ConnectionRegistry.Filters.read(Map.of())).connections();
+                var none = new AccountGrants.Effective(List.of());
+                var admin = new TenantDirectory.ConnectionAccess("north",assignments,null,none,none,
+                        java.util.Set.of(),java.util.Set.of("TENANT_ADMIN"));
+                var catalog = registry.tenantStatusPage(admin,"",20,ConnectionRegistry.Filters.read(Map.of())).connections();
+                assertFalse(admin.canCreate());
+                assertFalse(admin.reader("manager").canDiscoverConnections());
+                for (var operation : AccountGrants.Permission.values())
+                    assertThrows(SecurityException.class,()->registry.requireTenantAccess(admin,"source",operation));
+                if (owner.equals("south")) assertTrue(catalog.isEmpty());
+                if (owner.equals("north")) {
+                    assertEquals(1,catalog.size());
+                    assertEquals(java.util.Set.of("id","product","name","roles","status"),catalog.getFirst().keySet());
+                    assertEquals(1,visible.size());
+                    assertEquals("source",visible.getFirst().get("id"));
+                    registry.requireTenantAccess(access,"source",permission);
+                    var test = AccountGrants.Permission.CONNECTION_TEST;
+                    var granted = new AccountGrants.Effective(List.of(new AccountGrants.Grant(test,AccountGrants.Scope.ALL,List.of())));
+                    var cannotUse = new TenantDirectory.ConnectionAccess("north",assignments,null,granted,granted,java.util.Set.of(),java.util.Set.of());
+                    assertThrows(SecurityException.class,()->registry.requireTenantAccess(cannotUse,"source",test));
+                    var canUse = new TenantDirectory.ConnectionAccess("north",assignments,null,granted,granted,java.util.Set.of(),java.util.Set.of("FILE_USER"));
+                    registry.requireTenantAccess(canUse,"source",test);
+                } else {
+                    assertTrue(visible.isEmpty());
+                    assertThrows(SecurityException.class,()->registry.requireTenantAccess(access,"source",permission));
+                }
+                assertThrows(SecurityException.class,()->registry.requireTenantAccess(access,"sink",permission));
+            }
             Path temporary = WorkerJdbcTrust.withFiles(files, () -> {
                 assertEquals(1, io.github.rivomesh.api.BrokerCa.trustStore(uri).size());
                 return Path.of(io.github.rivomesh.api.BrokerCa.resolve(uri));
@@ -362,6 +399,14 @@ class ManagedFilesTest {
                     WorkerJdbcTrust.connectionIdentity(endpoint + "rivomeshCa=" + second));
             assertNotEquals(endpoint, WorkerJdbcTrust.connectionIdentity(endpoint + "rivomeshCa=" + second));
         }
+    }
+
+    static java.security.cert.X509Certificate testCa() throws Exception {
+        var factory = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+        factory.init((java.security.KeyStore) null);
+        return java.util.Arrays.stream(((javax.net.ssl.X509TrustManager) factory.getTrustManagers()[0]).getAcceptedIssuers())
+                .filter(cert -> cert.getBasicConstraints() >= 0 && cert.getNotAfter().after(new java.util.Date()))
+                .findFirst().orElseThrow();
     }
 
     private static ObjectNode csv(String value) {

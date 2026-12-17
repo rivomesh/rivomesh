@@ -21,7 +21,7 @@ function fixture(context) {
       SQLSERVER:'trustStore', ORACLE:'javax.net.ssl.trustStore'
     }}),
     openPage:name => pages.push(name),
-    api:async (path, options) => {
+    resourceApi:async (path, options) => {
       calls.push(path);
       if (options?.method === 'POST') {
         uploads.push(JSON.parse(options.body));

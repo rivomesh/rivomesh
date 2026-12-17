@@ -89,6 +89,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     private SourcePosition approvedInitialCsn;
     private final java.util.concurrent.atomic.AtomicBoolean reportedUncheckedDn = new java.util.concurrent.atomic.AtomicBoolean();
     private Connection snapshotSession;
+    private boolean waitingForDnRelease;
     private SourcePosition snapshotCut;
     private Map<String, TableSchema> tables = Map.of();
     private Set<String> droppedRelations = Set.of();
@@ -132,6 +133,18 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     @Override public Map<String, Object> preflightEvidence() throws SQLException {
         if (baselineIsPartOfTaskIdentity()) position();
         else validateFailover(null, List.of());
+        return Map.of("gaussDbCdcProfile", profile());
+    }
+
+    @Override public Map<String,Object> inspectCheckpoint(SourcePosition captured, boolean live) throws SQLException {
+        if (!live) validateFailover(captured, List.of());
+        else try (var db = connect()) {
+            requireIdentity(db);
+            if (coordinator(config.slot())) {
+                boolean acceptRisk = config.pipelineId().equals(System.getProperty(GaussDbCnSlots.ALLOW_DENIED_DN_CHECK_TASK));
+                cnSlots().inspectLive(db, lsn(captured), acceptRisk);
+            } else requireRetainedPosition(slot(db).inspectConfirmed(true), lsn(captured));
+        }
         return Map.of("gaussDbCdcProfile", profile());
     }
 
@@ -421,6 +434,17 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         }
     }
 
+    @Override public void validateWorkerResume(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
+        waitingForDnRelease = false;
+        try {
+            validateFailover(captured,dependencies);
+        } catch (GaussDbCnSlots.DnBusy busy) {
+            if (captured == null || !coordinator(config.slot()) || lsn(captured)==start) throw busy;
+            for (var dependency : dependencies) lsn(dependency);
+            waitingForDnRelease = true;
+        }
+    }
+
     @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
         try (var db = connect()) {
             requireIdentity(db);
@@ -442,10 +466,12 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         if (Long.compareUnsigned(confirmed, start) < 0) throw rejected("GAUSSDB_CDC_SLOT_BEFORE_START");
     }
 
-    private void checkCoordinatorSlots(GaussDbCnSlots slots, Connection db, long durable, boolean starting) throws SQLException {
+    private java.util.Set<Long> checkCoordinatorSlots(GaussDbCnSlots slots, Connection db, long durable, boolean starting) throws SQLException {
         boolean acceptRisk = config.pipelineId().equals(System.getProperty(GaussDbCnSlots.ALLOW_DENIED_DN_CHECK_TASK));
-        if (!slots.check(db,durable,starting,acceptRisk) && reportedUncheckedDn.compareAndSet(false,true))
+        var positions = slots.checkedPositions(db,durable,starting,acceptRisk);
+        if (positions.isEmpty() && reportedUncheckedDn.compareAndSet(false,true))
             System.err.println(GaussDbCnSlots.DN_CHECK_SKIPPED);
+        return positions;
     }
 
     @Override public SourcePosition confirmJournalRecoveryPosition(SourcePosition baseline, String transactionId) throws SQLException {
@@ -462,10 +488,38 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         return position(candidate);
     }
 
+    @FunctionalInterface
+    interface TopologyConnection { Connection open() throws SQLException; }
+
+    // A failed auxiliary socket should not immediately tear down a healthy capture stream.
+    // Retry only the connection handshake, never a failed identity or slot check.
+    static Connection openTopologyProbe(TopologyConnection probe) throws SQLException {
+        SQLException previous = null;
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return probe.open();
+            } catch (SQLException failure) {
+                if (previous != null && previous != failure) failure.addSuppressed(previous);
+                boolean refused = failure.getCause() instanceof java.net.ConnectException;
+                boolean retry = attempt == 0 ? refused || failure.getCause() instanceof SocketTimeoutException
+                        : attempt == 1 && refused && previous.getCause() instanceof java.net.ConnectException;
+                if (!retry || !"08001".equals(failure.getSQLState()) || Thread.currentThread().isInterrupted())
+                    throw failure;
+                previous = failure;
+                try {
+                    Thread.sleep(attempt == 0 ? 250 : 1000);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    throw failure;
+                }
+            }
+        }
+    }
+
     @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
         // The reader validates the slot against its own durable cursor. A separate read here could observe
         // a slot already advanced just after the controller took its journal snapshot.
-        try (var db = connect()) {
+        try (var db = coordinator(config.slot()) ? openTopologyProbe(this::connect) : connect()) {
             requireIdentity(db);
             if (captured == null && config.fullAndIncremental()) {
                 if (!coordinator(config.slot()) && slot(db).confirmed() != start)
@@ -971,36 +1025,91 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         }
     }
 
-    GaussDbSqlDecoding.DdlCommit coordinatorDdl(Connection lock, long durable, java.util.function.BiConsumer<String,Integer> progress) throws Exception {
+    record CoordinatorProof(GaussDbSqlDecoding.DdlCommit ddl, String intervalDigest) {}
+
+    CoordinatorProof coordinatorDdl(Connection lock, long durable, boolean manual,
+                                    java.util.function.BiConsumer<String,Integer> progress, Runnable authorize) throws Exception {
         var slots = cnSlots();
-        slots.claim(lock);
-        // A DDL plan requires a verified retained position on every primary.
-        slots.check(lock,durable,false,false);
+        // The worker can exit before the CN releases its advisory lock and DN streams.
+        // Acquire once, then recheck every primary at the original durable cut.
+        awaitCoordinatorRelease(() -> slots.claim(lock),progress,"WAIT_TASK_LOCK");
+        awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false),progress,"WAIT_DDL_SLOT");
+        progress.accept("READ_DDL",0);
         // A CN may scan many empty transactions before returning the matching XID.
-        int timeoutSeconds = 180;
-        var first = readCoordinatorDdl(slots,durable,null,selectedRelations,timeoutSeconds);
+        var first = readCoordinatorDdl(lock,slots,manual,authorize,durable,null,selectedRelations,false).commit();
         if (first.ddl() == null) throw rejected("GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE");
         if (first.ddl().mixed()) throw rejected("GAUSSDB_DDL_ROW_STREAM_UNVERIFIED");
         String relations = GaussDbLogicalDdl.includeRenameTargets(selectedRelations,first.ddl());
+        awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false),progress,"WAIT_DDL_SLOT");
         progress.accept("VERIFY_ROWS",0);
-        awaitCoordinatorRelease(slots,lock,durable);
-        var rows = readCoordinatorDdl(slots,durable,first.csn(),relations,timeoutSeconds);
-        if (!sameEmptyCoordinatorCommit(first,rows)) throw new RowProofFailure(first,rows);
-        awaitCoordinatorRelease(slots,lock,durable);
-        return first.ddl();
+        var rows = readCoordinatorDdl(lock,slots,manual,authorize,durable,first.csn(),relations,false).commit();
+        String interval = null;
+        if (!sameEmptyCoordinatorCommit(first,rows)) {
+            if (!canCrossCheck(first,rows,manual,replayTables)) throw new RowProofFailure(first,rows);
+            // Never retry until the XIDs happen to match. Reproduce both streams, including
+            // the first BEGIN strictly past the cut. No later row payload or ACK is needed.
+            awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false),progress,"WAIT_DDL_SLOT");
+            progress.accept("READ_DDL",0);
+            var ddlPass = readCoordinatorDdl(lock,slots,manual,authorize,durable,null,relations,true);
+            awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false),progress,"WAIT_DDL_SLOT");
+            progress.accept("VERIFY_ROWS",0);
+            var rowPass = readCoordinatorDdl(lock,slots,manual,authorize,durable,first.csn(),relations,true);
+            interval = intervalProof(first,rows,ddlPass,rowPass);
+        }
+        awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false),progress,"WAIT_DDL_SLOT");
+        return new CoordinatorProof(first.ddl(),interval);
+    }
+
+    record ProofPass(GaussDbCnDecoding.Commit commit, long nextCsn) {}
+
+    private static boolean emptyAt(GaussDbCnDecoding.Commit first, GaussDbCnDecoding.Commit rows) {
+        return first.csn()==rows.csn() && rows.ddl()==null && rows.changes().isEmpty();
+    }
+
+    // Automatic cross-checking can only establish that an entire comment transaction
+    // is irrelevant. It must never authorize schema changes on a subscribed table.
+    static boolean canCrossCheck(GaussDbCnDecoding.Commit first, GaussDbCnDecoding.Commit rows,
+                                 boolean manual, Map<String,List<String>> scope) {
+        return first.ddl()!=null && !first.ddl().mixed() && first.changes().isEmpty()
+                && emptyAt(first,rows) && !first.xid().equals(rows.xid())
+                && (manual || GaussDbDdlBatch.outsideCaptureScope(first.ddl(),scope));
+    }
+
+    static String intervalProof(GaussDbCnDecoding.Commit first, GaussDbCnDecoding.Commit rows,
+                                ProofPass ddlPass, ProofPass rowPass) {
+        if (first.ddl()==null || first.ddl().mixed() || !first.changes().isEmpty() || !emptyAt(first,rows)
+                || !first.equals(ddlPass.commit()) || !rows.equals(rowPass.commit())
+                || ddlPass.nextCsn()!=rowPass.nextCsn() || Long.compareUnsigned(rowPass.nextCsn(),first.csn())<=0)
+            throw rejected("GAUSSDB_DDL_ROW_STREAM_UNVERIFIED");
+        return Codec.sha256(Codec.encode(List.of(first.ddl().digest(),rows.xid(),Long.toUnsignedString(rowPass.nextCsn()))));
     }
 
     // Closing the replication socket releases DN slots asynchronously. Never open a
     // second stream until all primaries prove that the original cut is still available.
-    private static void awaitCoordinatorRelease(GaussDbCnSlots slots, Connection lock, long durable) throws Exception {
-        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+    @FunctionalInterface
+    interface SlotCheck { void run() throws java.sql.SQLException; }
+
+    private static final long DN_RELEASE_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(15);
+
+    static void awaitCoordinatorRelease(SlotCheck check,java.util.function.BiConsumer<String,Integer> progress,
+                                        String stage) throws Exception {
+        // After a large scan a DN may still be flushing the last durable CSN after the CN closes.
+        long began = System.nanoTime();
+        long limit = java.util.concurrent.TimeUnit.SECONDS.toNanos("WAIT_DDL_SLOT".equals(stage) ? 120 : 45);
+        int delay = 250;
         while (true) {
             try {
-                slots.check(lock,durable,false,false);
+                check.run();
                 return;
             } catch (java.sql.SQLTransientException busy) {
-                if (!"55P03".equals(busy.getSQLState()) || System.nanoTime() >= deadline) throw busy;
-                Thread.sleep(250);
+                if (!"55P03".equals(busy.getSQLState()) || !"GAUSSDB_CDC_SLOT_IN_USE".equals(busy.getMessage())) throw busy;
+                // Only known draining DN slots on a capture reopen get the startup grace period.
+                boolean draining = "WAIT_CN_SLOT".equals(stage) && busy instanceof GaussDbCnSlots.DnBusy;
+                if (System.nanoTime()-began >= (draining ? DN_RELEASE_NANOS : limit))
+                    throw new IllegalStateException("GAUSSDB_CDC_SLOT_IN_USE",busy);
+                if (delay == 250) progress.accept(stage,0);
+                Thread.sleep(delay);
+                delay = Math.min(draining ? 5000 : 2000,delay*2);
             }
         }
     }
@@ -1037,28 +1146,40 @@ final class GaussDbCdcSource implements SlotCaptureSource {
 
     static final class ProofTimeout extends IllegalStateException implements io.github.rivomesh.api.SourceDiagnostic.Evidence {
         private final Map<String,String> fields;
-        ProofTimeout(boolean ddl,long cut,long packets,long commits,long empty,long last) {
+        ProofTimeout(boolean ddl,long cut,long packets,long commits,long empty,long last,GaussDbCnProgress.ProofWait wait) {
             super("GAUSSDB_DDL_PROOF_TIMEOUT",new java.sql.SQLTimeoutException("CN proof stream timed out","HYT00"));
             fields = Map.of("stream",ddl?"DDL":"ROWS","cut",Long.toUnsignedString(cut),
                     "packets",Long.toString(packets),"commits",Long.toString(commits),
-                    "empty",Long.toString(empty),"lastCsn",Long.toUnsignedString(last));
+                    "empty",Long.toString(empty),"lastCsn",Long.toUnsignedString(last),
+                    "elapsedSeconds",Long.toString(wait.elapsedSeconds(System.nanoTime())),
+                    "readerAdvances",Integer.toString(wait.advances()));
         }
         @Override public String contextKey() { return "gaussProofTimeout"; }
         @Override public Object contextValue() { return fields; }
         @Override public String failureCode() { return getMessage(); }
     }
 
-    private GaussDbCnDecoding.Commit readCoordinatorDdl(GaussDbCnSlots slots, long durable, Long expected,
-                                                       String relations, int timeoutSeconds) throws Exception {
+    private ProofPass readCoordinatorDdl(Connection lock, GaussDbCnSlots slots, boolean manual,
+                                         Runnable authorize, long durable, Long expected,
+                                                       String relations, boolean throughNext) throws Exception {
+        authorize.run();
         boolean ddlOutput = expected == null;
         try (var wire = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
                 config.slot().replicationPort(), sqlUrl, false)) {
             requireCoordinatorWireIdentity(wire,10);
-            var stream = slots.stream(wire,durable,relations,ddlOutput,false);
+            var stream = slots.stream(wire,durable,relations,ddlOutput);
             var decoder = new GaussDbCnDecoding(config.maxTransactionRows());
+            GaussDbCnDecoding.Commit boundary = null;
             long packets=0, commits=0, empty=0, last=0;
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(timeoutSeconds);
-            while (!stream.isClosed() && System.nanoTime() < deadline) {
+            var wait = new GaussDbCnProgress.ProofWait(System.nanoTime(),manual);
+            while (!stream.isClosed() && !wait.expired(System.nanoTime())) {
+                if (wait.due(System.nanoTime())) {
+                    authorize.run();
+                    var positions = slots.readerPositions(lock);
+                    long now = System.nanoTime();
+                    if (wait.expired(now)) break;
+                    wait.sample(now,positions);
+                }
                 var packet = stream.readPending();
                 if (packet == null) {
                     Thread.sleep(25);
@@ -1066,14 +1187,18 @@ final class GaussDbCdcSource implements SlotCaptureSource {
                 }
                 packets++;
                 var commit = decoder.accept(packet,stream.getLastReceiveLSN().asLong());
+                if (boundary!=null && decoder.inTransaction()) return new ProofPass(boundary,decoder.openCsn());
                 if (commit == null) continue;
                 commits++;
                 last = commit.csn();
                 if (commit.ddl()==null && commit.changes().isEmpty()) empty++;
                 if (Long.compareUnsigned(last,durable) <= 0) continue;
-                if (proofBoundary(commit,expected)) return commit;
+                if (proofBoundary(commit,expected)) {
+                    if (!throughNext) return new ProofPass(commit,0);
+                    boundary = commit;
+                }
             }
-            if (!stream.isClosed()) throw new ProofTimeout(ddlOutput,durable,packets,commits,empty,last);
+            if (!stream.isClosed()) throw new ProofTimeout(ddlOutput,durable,packets,commits,empty,last,wait);
         }
         throw rejected(ddlOutput ? "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE" : "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED");
     }
@@ -1086,12 +1211,18 @@ final class GaussDbCdcSource implements SlotCaptureSource {
             requireIdentity(lock);
             var cn = cnSlots();
             cn.claim(lock);
-            checkCoordinatorSlots(cn,lock,durable,false);
+            Set<Long> positions;
+            try {
+                positions = checkCoordinatorSlots(cn,lock,durable,false);
+            } catch (GaussDbCnSlots.DnBusy busy) {
+                if (!waitingForDnRelease) throw busy;
+                return new CoordinatorCapture(lock,cn,durable,approvedDdl,receiver);
+            }
+            long wireStart = replayStart(start,durable,approvedDdl,positions);
             wire = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
                 config.slot().replicationPort(), sqlUrl, false);
             requireCoordinatorWireIdentity(wire, 0);
-            return new CoordinatorCapture(lock, wire, cn.stream(wire, durable, selectedRelations,
-                    true, approvedDdl == null), durable, approvedDdl, receiver);
+            return new CoordinatorCapture(lock, wire, cn.stream(wire, wireStart, selectedRelations, true), wireStart, durable, approvedDdl, positions.equals(java.util.Set.of(durable)), receiver);
         } catch (Exception failure) {
             if (wire != null) try { wire.close(); } catch (SQLException close) { failure.addSuppressed(close); }
             try { lock.close(); } catch (SQLException close) { failure.addSuppressed(close); }
@@ -1100,55 +1231,151 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         }
     }
 
+    @FunctionalInterface
+    interface PrimaryCheck { Set<Long> check() throws SQLException; }
+
+    static Set<Long> awaitIdlePrimaries(PrimaryCheck check, long pollMillis, long limitNanos)
+            throws SQLException, InterruptedException {
+        long began = System.nanoTime();
+        while (true) {
+            Thread.sleep(pollMillis);
+            try {
+                return check.check();
+            } catch (GaussDbCnSlots.DnBusy draining) {
+                if (System.nanoTime()-began >= limitNanos) throw draining;
+            }
+        }
+    }
+
     private final class CoordinatorCapture implements Stream {
-        private final Connection lock, wire;
-        private final PGReplicationStream stream;
+        private final Connection lock;
+        private volatile Connection wire;
+        private PGReplicationStream stream;
         private final Receiver receiver;
         private final AtomicReference<Exception> failure = new AtomicReference<>();
         private final Thread reader;
         private volatile boolean closing;
 
-        CoordinatorCapture(Connection lock, Connection wire, PGReplicationStream stream, long durable,
-                           String approvedDdl, Receiver receiver) {
+        CoordinatorCapture(Connection lock, Connection wire, PGReplicationStream stream, long wireStart, long durable,
+                           String approvedDdl, boolean confirmedBoundary, Receiver receiver) {
             this.lock = lock;
             this.wire = wire;
             this.stream = stream;
             this.receiver = receiver;
-            reader = Thread.ofVirtual().name("rivomesh-gaussdb-cn-capture").start(() -> read(durable,approvedDdl));
+            reader = Thread.ofVirtual().name("rivomesh-gaussdb-cn-capture").start(() -> read(wireStart,durable,approvedDdl,confirmedBoundary));
         }
 
-        private void read(long durable, String approvedDdl) {
+        CoordinatorCapture(Connection lock, GaussDbCnSlots slots, long durable, String approvedDdl, Receiver receiver) {
+            this.lock = lock;
+            this.receiver = receiver;
+            reader = Thread.ofVirtual().name("rivomesh-gaussdb-cn-release").start(() -> {
+                try {
+                    System.err.println("GAUSSDB_CDC_WAIT_DN_RELEASE durable="+Long.toUnsignedString(durable));
+                    var positions = awaitIdlePrimaries(() -> slots.checkedPositions(lock,durable,false,false),
+                            5000,DN_RELEASE_NANOS);
+                    if (closing) return;
+                    requireIdentity(lock);
+                    long wireStart = replayStart(start,durable,approvedDdl,positions);
+                    openWire(slots,wireStart);
+                    System.err.println("GAUSSDB_CDC_DN_RELEASED");
+                    read(wireStart,durable,approvedDdl,positions.equals(Set.of(durable)));
+                } catch (Exception problem) {
+                    if (!closing) failure.set(new PipelineFailure(PipelineFailure.Phase.SOURCE_CONNECT,problem));
+                }
+            });
+        }
+
+        private void reopen(GaussDbCnSlots slots, long durable) throws Exception {
+            wire.close();
+            awaitCoordinatorRelease(() -> slots.check(lock,durable,false,false), (stage,n) -> {}, "WAIT_CN_SLOT");
+            requireIdentity(lock);
+            openWire(slots,durable);
+        }
+
+        private void openWire(GaussDbCnSlots slots, long durable) throws Exception {
+            if (closing) throw new InterruptedException();
+            var next = GaussDbCnSlots.connect(config.jdbc(), config.login().username(), config.login().password(),
+                    config.slot().replicationPort(), sqlUrl, false);
+            try {
+                wire = next;
+                if (closing) throw new InterruptedException();
+                requireCoordinatorWireIdentity(next,0);
+                stream = slots.stream(next,durable,selectedRelations,true);
+            } catch (Exception failure) {
+                try { next.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+                throw failure;
+            }
+        }
+
+        private void read(long wireStart, long durable, String approvedDdl, boolean confirmedBoundary) {
+            boolean verifyingPrefix = wireStart != durable;
+            boolean opening = false;
             var decoder = new GaussDbCnDecoding(config.maxTransactionRows());
-            // Match the proof stream for the entire lifetime of this socket. Empty commits
-            // are visible here but must neither be projected nor advance the slot.
-            boolean replayStream = approvedDdl != null;
             long confirmedByReader = 0;
+            long pollLimit = Math.min(100, config.pollIntervalMillis());
+            long idleMillis = 1;
             var health = new GaussDbCnSlots.StreamHealth();
+            var progress = new GaussDbCnProgress();
             var slots = cnSlots();
             long interval = java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
             long lastCheck = System.nanoTime();
             try {
                 while (!closing) {
-                    var packet = stream.readPending();
-                    if (packet == null) {
-                        if (stream.isClosed()) throw new java.sql.SQLTransientConnectionException("GAUSSDB_CDC_CN_DISCONNECTED", "08006");
-                        if (System.nanoTime()-lastCheck >= interval && !decoder.inTransaction()) {
-                            if (health.stalled(slots.inspectPrimaries(lock,durable)))
-                                throw new java.sql.SQLTransientConnectionException("GAUSSDB_CDC_CN_STALLED","08006");
-                            lastCheck = System.nanoTime();
-                        }
-                        Thread.sleep(Math.min(100, config.pollIntervalMillis()));
-                        continue;
+                    if (progress.replaySampleDue(System.nanoTime())) {
+                        var positions = slots.readerPositions(lock);
+                        progress.sampleReplay(System.nanoTime(),positions);
                     }
+                    // Heartbeats may keep readPending non-null even while one DN is disconnected.
+                    // Only sample outside a transaction. A heartbeat never acknowledges a CSN.
+                    if (System.nanoTime()-lastCheck >= interval && progress.pendingProof() == null && !decoder.inTransaction()) {
+                        if (slots.stalled(lock,durable,health))
+                            throw new java.sql.SQLTransientConnectionException("GAUSSDB_CDC_CN_STALLED","08006");
+                        lastCheck = System.nanoTime();
+                    }
+                    var packet = stream.readPending();
+                    if (packet == null && stream.isClosed())
+                        throw new java.sql.SQLTransientConnectionException("GAUSSDB_CDC_CN_DISCONNECTED", "08006");
                     GaussDbCnDecoding.Commit commit;
                     SourceTransaction projected = null;
                     try {
-                        commit = decoder.accept(packet, stream.getLastReceiveLSN().asLong());
+                        // Drain bursts promptly. Back off to the original cap on an idle stream.
+                        if (packet == null) {
+                            Thread.sleep(idleMillis);
+                            idleMillis = Math.min(pollLimit, idleMillis * 2);
+                        } else idleMillis = 1;
+                        try {
+                            commit = packet == null ? null : decoder.accept(packet,stream.getLastReceiveLSN().asLong());
+                        } catch (GaussDbCnDecoding.BoundaryFailure boundary) {
+                            if (verifyingPrefix || !progress.retry(boundary,durable,approvedDdl,System.nanoTime())) throw boundary;
+                            System.err.println("GAUSSDB_CDC_CN_BOUNDARY_REREAD durable="+Long.toUnsignedString(durable)
+                                    +" interrupted="+Long.toUnsignedString(boundary.interruptedCsn)
+                                    +" next="+Long.toUnsignedString(boundary.followingCsn));
+                            opening = true;
+                            reopen(slots,durable);
+                            opening = false;
+                            progress.reopened(System.nanoTime());
+                            decoder = new GaussDbCnDecoding(config.maxTransactionRows());
+                            health.reset();
+                            lastCheck = System.nanoTime();
+                            confirmedByReader = 0;
+                            continue;
+                        }
+                        if (progress.verifying(decoder.openCsn(),commit,durable,System.nanoTime())) {
+                            if (progress.pendingProof()==null)
+                                System.err.println("GAUSSDB_CDC_CN_BOUNDARY_VERIFIED next="+Long.toUnsignedString(decoder.openCsn()));
+                            continue;
+                        }
                         if (commit != null) {
                             health.reset();
                             lastCheck = System.nanoTime();
                         }
-                        if (commit != null && replayStream && skipReplayEmpty(commit,durable)) continue;
+                        if (commit != null && verifyingPrefix) {
+                            if (beforeApprovedBoundary(commit,wireStart,durable)) continue;
+                            verifyingPrefix = false;
+                        }
+                        if (commit != null && approvedDdl != null
+                                && verifiedApproval(commit,durable,approvedDdl,confirmedBoundary)) approvedDdl = null;
+                        commit = progress.select(commit,decoder.inTransaction(),durable,approvedDdl,System.nanoTime());
                         if (commit != null && Long.compareUnsigned(commit.csn(), durable) > 0 && commit.ddl() == null)
                             projected = projectCoordinator(commit);
                     } catch (IOException | IllegalArgumentException | IllegalStateException invalid) {
@@ -1161,7 +1388,6 @@ final class GaussDbCdcSource implements SlotCaptureSource {
                         throw new PipelineFailure(PipelineFailure.Phase.DDL,new GaussDbCnDecoding.DdlBlocked(commit.ddl(),
                                 supported ? GaussDbDdlBatch.REQUIRES_PLAN : GaussDbLogicalDdl.DISTRIBUTED_REPLAY_UNSUPPORTED));
                     }
-                    verifyCoordinatorReplay(commit,durable,approvedDdl);
                     if (projected != null) {
                         receiver.committed(projected);
                         durable = commit.csn();
@@ -1177,6 +1403,10 @@ final class GaussDbCdcSource implements SlotCaptureSource {
                 }
             } catch (Exception error) {
                 if (!closing) {
+                    if (progress.pendingProof() != null) {
+                        failure.set(new PipelineFailure(PipelineFailure.Phase.SOURCE_DECODE,progress.replayError(error,opening)));
+                        return;
+                    }
                     var diagnosed = error instanceof SQLException sql ? GaussDbCnSlots.classifyDnReplicationFailure(sql) : error;
                     failure.set(new PipelineFailure(PipelineFailure.phase(diagnosed, PipelineFailure.Phase.SOURCE_READ), diagnosed));
                 }
@@ -1193,19 +1423,45 @@ final class GaussDbCdcSource implements SlotCaptureSource {
             closing = true;
             receiver.cancelled();
             reader.interrupt();
-            try { wire.close(); } finally { try { reader.join(5000); } finally { lock.close(); } }
+            try { if (wire != null) wire.close(); } finally { try { reader.join(5000); } finally { lock.close(); } }
         }
     }
 
-    static boolean skipReplayEmpty(GaussDbCnDecoding.Commit commit, long durable) {
-        // The durable boundary itself must always reach the digest check.
-        return commit.csn()!=durable && commit.ddl()==null && commit.changes().isEmpty();
+    // A CN can emit a different local XID when opened exactly at a distributed DDL.
+    // Reproduce its original prefix when all primary slots still agree on that start.
+    static long replayStart(long start, long durable, String approved, java.util.Set<Long> positions) {
+        if (approved==null || positions.size()!=1) return durable;
+        long common = positions.iterator().next();
+        return Long.compareUnsigned(common,start)>=0 && Long.compareUnsigned(common,durable)<0 ? common : durable;
     }
 
-    static void verifyCoordinatorReplay(GaussDbCnDecoding.Commit commit, long durable, String approvedDdl) {
-        if (commit.csn() == durable && approvedDdl != null && (commit.ddl() == null || commit.ddl().mixed()
-                || !approvedDdl.equals(commit.ddl().digest())))
+    // The prefix is read-only. Neither deliver nor acknowledge any part of it, and
+    // never project a later transaction before verifying the exact approved digest.
+    static boolean beforeApprovedBoundary(GaussDbCnDecoding.Commit commit, long wireStart, long durable) {
+        if (Long.compareUnsigned(commit.csn(),wireStart)<=0) return true;
+        if (commit.csn()==durable) return false;
+        if (Long.compareUnsigned(commit.csn(),durable)>0 || commit.ddl()!=null || !commit.changes().isEmpty())
             throw rejected("GAUSSDB_DDL_BOUNDARY_CHANGED");
+        return true;
+    }
+
+    static boolean skipEmptyCommit(GaussDbCnDecoding.Commit commit, long durable, String approvedDdl) {
+        // Capture and proof use the same framing. Validate the COMMIT before filtering.
+        // An empty frame at an approved DDL boundary must fail the digest check.
+        return commit.ddl() == null && commit.changes().isEmpty()
+                && (approvedDdl == null || commit.csn() != durable);
+    }
+
+    // Inclusive streams must reproduce the approved DDL. An exclusive restart
+    // can omit it only when every inspected primary already confirmed this cut.
+    static boolean verifiedApproval(GaussDbCnDecoding.Commit commit, long durable, String approvedDdl,
+                                    boolean confirmedBoundary) {
+        if (commit.csn() != durable)
+            return confirmedBoundary && Long.compareUnsigned(commit.csn(),durable) > 0;
+        if (commit.ddl() == null || commit.ddl().mixed()
+                || !approvedDdl.equals(commit.ddl().digest()))
+            throw rejected("GAUSSDB_DDL_BOUNDARY_CHANGED");
+        return true;
     }
 
     private SourceTransaction projectCoordinator(GaussDbCnDecoding.Commit commit) {

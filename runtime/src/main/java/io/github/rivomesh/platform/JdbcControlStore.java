@@ -140,28 +140,6 @@ final class JdbcControlStore implements ControlStore {
             c.setAutoCommit(false);cluster(c);c.commit();
         }catch(SQLException failure){throw new Unavailable();}
     }
-    void lockAuthorizationMigrationRoster(Connection c) throws Exception {
-        cluster(c); // Also taken before a controller can register a new incarnation.
-        var expected = Set.copyOf(config.authorizationMigrationNodes);
-        String artifact = NodeDirectory.artifact();
-        if (expected.isEmpty()) throw new TaskService.Conflict("ACCOUNT_MIGRATION_NODE_LIST_REQUIRED");
-        if (!artifact.matches("[0-9a-f]{64}")) throw new TaskService.Conflict("ACCOUNT_MIGRATION_ARTIFACT_REQUIRED");
-        var healthy = new HashSet<String>();
-        long now = now(c);
-        try (var query = prepare(c, "SELECT node_id,metadata FROM " + table("node")
-                + " WHERE cluster_id=? AND lifecycle='RUNNING' AND lease_until>? FOR UPDATE", config.id, now);
-             var rows = query.executeQuery()) {
-            while (rows.next()) {
-                String id = rows.getString(1);
-                var member = Model.JSON.readValue(rows.getString(2), Node.class);
-                if (!expected.contains(id) || !artifact.equals(member.artifactSha256))
-                    throw new TaskService.Conflict("ACCOUNT_MIGRATION_MIXED_ARTIFACTS");
-                healthy.add(id);
-            }
-        }
-        if (!healthy.equals(expected)) throw new TaskService.Conflict("ACCOUNT_MIGRATION_NODE_UNAVAILABLE");
-    }
-
     private int requiredMode(){return config.recoverySkip?7:config.recoveryCommit?6:config.recoveryReview?5:config.separateExecution?4:config.sharedTasks?3:config.sharedAccess?2:1;}
     private void cluster(Connection c)throws SQLException{
         try(PreparedStatement p=prepare(c,"SELECT format_version,lease_millis,maximum_nodes FROM "+table("cluster")+" WHERE cluster_id=? FOR UPDATE",config.id);ResultSet rs=p.executeQuery()){

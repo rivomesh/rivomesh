@@ -50,6 +50,11 @@ final class InstalledProductRoles {
         if (analytical != null) return analytical.problem() == null ? analytical.provider() : null;
         var jdbc = JdbcTargets.find(product);
         if (jdbc != null) return jdbc.problem() == null ? jdbc.provider() : null;
+        if (JdbcVendorProfiles.legacy(product)) return JdbcVendorProfiles.find(product);
+        if (AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP))
+            return AnalyticalJdbcProfile.require(product);
+        var legacy = JdbcTargets.legacyCatalogProvider(product);
+        if (legacy != null) return legacy;
         if (CatalogSnapshots.hasCatalogTargetProfile(product)) return CatalogSnapshots.find(product);
         return StatefulTargets.entries().contains(product) ? StatefulTargets.require(product) : null;
     }

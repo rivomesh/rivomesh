@@ -36,6 +36,7 @@ final class RatisManagedAccess {
 
     private final RatisControlStore store;
     private final RatisTaskCommands commands;
+    private final ClusterConfig cluster;
     private final RatisCommandAudit audit;
     private final String bootstrapCodeSha256, recoveryCodeSha256;
     private volatile Cached cache;
@@ -43,6 +44,7 @@ final class RatisManagedAccess {
     RatisManagedAccess(RatisControlStore store, RatisTaskCommands commands, ClusterConfig config) {
         this.store = store;
         this.commands = commands;
+        this.cluster = config;
         audit = new RatisCommandAudit(store, config.id);
         bootstrapCodeSha256 = config.ratis.bootstrapCodeSha256;
         recoveryCodeSha256 = config.ratis.recoveryCodeSha256;
@@ -55,6 +57,31 @@ final class RatisManagedAccess {
         } catch (IOException error) {
             throw new ControlStore.Unavailable(error);
         }
+    }
+
+    Map<String,Object> scopedAudit(AuditProjection scope,String before,int limit,Map<String,String> filters)
+            throws AuditStore.Unavailable {
+        try {
+            commands.confirmPolicy();
+            var state = read(store.value(DIRECTORY));
+            if (state == null || !new AuditProjection.Anchor(state.identity,state.version,state.revision).equals(scope.anchor()))
+                throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+            return audit.auditTimeline(before,limit,filters,scope);
+        } catch (TaskService.Conflict | IllegalArgumentException rejected) {
+            throw rejected;
+        } catch (Exception failure) {
+            throw new AuditStore.Unavailable(failure);
+        }
+    }
+
+    TenantExecution execution(String task, String node, String operation, ClusterConfig config,
+                              java.util.List<Change> guards) throws IOException {
+        commands.confirmPolicy();
+        var before = store.value(DIRECTORY);
+        var binding = TenantExecution.require(read(before),task,node,operation,config.tenantNodes);
+        if (binding != null && guards != null && guards.stream().noneMatch(g -> DIRECTORY.equals(g.key())))
+            guards.add(new Change(DIRECTORY,before.revision(),before.value()));
+        return binding;
     }
 
     Change guard(AccessControl.Principal actor) throws IOException {
@@ -140,12 +167,7 @@ final class RatisManagedAccess {
     }
 
     Map<String, Object> mutate(String action, String id, JsonNode body, String request,
-                               AccessControl.Principal actor, Change... guards) throws Exception {
-        return mutate(action, id, body, request, actor, false, guards);
-    }
-
-    Map<String, Object> mutate(String action, String id, JsonNode body, String request,
-                               AccessControl.Principal actor, boolean scopedCredentials, Change... guards) throws Exception {
+                               AccessControl.Principal actor, boolean scopedCredentials) throws Exception {
         try {
             commands.confirmPolicy();
             for (int attempt = 0; attempt < RETRIES; attempt++) {
@@ -154,17 +176,15 @@ final class RatisManagedAccess {
                 if (state == null) throw new TaskService.Conflict("RATIS_SETUP_REQUIRED");
                 var change = AccountDirectory.mutate(state, action, id, body, request, actor,
                         payload -> AccountDirectory.hash(commands.payloadSignature("account-change\n" + payload)),
-                        false, scopedCredentials);
-                if (change.replayed || commit(before, change.state, change.audit, guards)) {
-                    var response = AccountDirectory.mutationView(change.state, actor);
+                        scopedCredentials);
+                String transition = TenantDirectory.SAVE.equals(action) ? TenantDrain.transition(state,change.state,id) : null;
+                if (change.replayed || commit(before, change.state, change.audit,
+                        transition == null ? Map.of() : drainChecks(state,id,!"SUSPENDED".equals(transition)))) {
+                    var response = AccountDirectory.mutationView(change.state, actor, action);
                     response.put("authority", "SHARED");
                     response.put("subjectId", change.userId);
                     response.put("replayed", change.replayed);
                     return response;
-                }
-                for (var guard : guards) {
-                    if (store.value(guard.key()).revision() != guard.expectedRevision())
-                        throw new TaskService.Conflict("ACCOUNT_MIGRATION_VOTER_CONFIGURATION_CHANGED");
                 }
             }
             throw new ControlStore.Unavailable();
@@ -400,7 +420,170 @@ final class RatisManagedAccess {
         return value.textValue();
     }
 
+    private record Attestation(TenantDrain.Proof proof, long ownership, long configuration,
+                               String directory) {}
+
+    private static void requireDrain(boolean valid) {
+        if (!valid) throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+    }
+
+    private static String drainKey(String tenant, String task) {
+        return "tenant/drain/"+AuditStore.hash(tenant+"/"+task);
+    }
+
+    // A transition writes only the directory and audit. All observed evidence is compared in that same CAS.
+    private final class Drain {
+        final Map<String,Long> checks = new java.util.HashMap<>();
+        private record Observation(String task, String node, String directory, String revision, String version,
+                                   TenantDrain.Proof proof) {}
+        final ArrayList<Observation> observations = new ArrayList<>();
+
+        Value guard(String key) throws IOException {
+            var value = store.value(key);
+            checks.put(key,value.revision());
+            requireDrain(checks.size() <= Mutation.MAX_CHECKS);
+            return value;
+        }
+
+        Attestation inspect(AccountDirectory.State state, String tenant, String task, boolean stopped,
+                            TenantDrain.Proof local) throws Exception {
+            var ownership = guard(RatisNodeDirectory.ownerKey(task));
+            requireDrain(ownership.revision() > 0 && !ownership.value().isEmpty());
+            var owner = Model.JSON.readValue(ownership.value(),RatisNodeDirectory.TaskOwner.class);
+            requireDrain(task.equals(owner.taskId()) && !Boolean.TRUE.equals(owner.deleted()) && owner.placement() == null
+                    && (owner.transfer() == null || owner.transfer().complete()));
+            String node = owner.nodeId();
+            var allowed = cluster.tenantNodes.get(node);
+            requireDrain(allowed != null && (allowed.contains("*") || allowed.contains(tenant)));
+            for (String key : java.util.List.of(RatisTaskCommands.activeKey(task),RatisTaskCommands.cancellationKey(task))) {
+                var pending = guard(key);
+                requireDrain(pending.revision() == 0 || pending.value().isEmpty());
+            }
+            String key = RatisTaskCommands.configurationKey(task);
+            var projection = guard(key);
+            requireDrain(projection.revision() > 0 && !projection.value().isEmpty());
+            var view = Model.JSON.readValue(projection.value(),RatisTaskCommands.ConfigurationView.class);
+            requireDrain(node.equals(view.node()) && owner.directoryId().equals(view.directory()));
+            var document = Model.JSON.readTree(commands.readVerifiedPayload(key,view.signature(),view.sealed()));
+            String version = document.path("configurationVersion").asText("");
+            requireDrain(task.equals(document.at("/config/pipelineId").textValue()) && !version.isBlank()
+                    && view.revision().equals(document.path("revision").textValue()));
+            var bindings = document.at("/config/connectionBindings");
+            if (!bindings.isMissingNode() && !bindings.isNull()) {
+                var assignments = new TenantOwnership(state.tenantOwners);
+                requireDrain(bindings.isObject() && bindings.findValuesAsText("id").stream()
+                        .allMatch(id -> assignments.owns(tenant,TenantOwnership.Kind.CONNECTION,id)));
+            }
+            Attestation prior = null;
+            if (stopped && local == null) {
+                String receipt = drainKey(tenant,task);
+                var stored = guard(receipt);
+                requireDrain(stored.revision() > 0 && !stored.value().isEmpty());
+                var sealed = Model.JSON.readValue(stored.value(),Envelope.class);
+                prior = Model.JSON.readValue(commands.readVerifiedPayload(receipt,sealed.signature(),sealed.sealed()),Attestation.class);
+            }
+            var proof = prior == null ? local : prior.proof();
+            observations.add(new Observation(task,node,owner.directoryId(),view.revision(),version,proof));
+            if (!stopped) return null;
+            requireDrain(proof != null && tenant.equals(proof.tenant()) && proof.version() == state.tenants.get(tenant).version()
+                    && task.equals(proof.task()) && node.equals(proof.node()) && view.revision().equals(proof.revision())
+                    && proof.checkpoint().matches("[a-f0-9]{64}") && proof.fingerprint().matches("[a-f0-9]{64}"));
+            var attestation = new Attestation(proof,ownership.revision(),projection.revision(),owner.directoryId());
+            if (local == null) requireDrain(attestation.equals(prior));
+            return attestation;
+        }
+
+        // Heartbeats update these keys frequently. Read each node once, after loading all task evidence.
+        void checkNodes(boolean local) throws Exception {
+            var members = new java.util.HashMap<String,RatisNodeDirectory.Registration>();
+            for (var expected : observations) {
+                String node = expected.node();
+                var registration = members.get(node);
+                if (registration == null) {
+                    var registered = guard(RatisNodeDirectory.PREFIX+node);
+                    requireDrain(registered.revision() > 0);
+                    registration = Model.JSON.readValue(registered.value(),RatisNodeDirectory.Registration.class);
+                    members.put(node,registration);
+                }
+                var worker = registration.node();
+                requireDrain(registration.live(System.currentTimeMillis()) && node.equals(worker.id) && worker.executes()
+                        && expected.directory().equals(worker.ownerDirectoryId));
+                var task = registration.tasks().stream().filter(t -> expected.task().equals(t.id)).findFirst().orElse(null);
+                requireDrain(task != null && expected.revision().equals(task.revision));
+                var proof = expected.proof();
+                if (proof == null) continue;
+                requireDrain(registration.epoch() == proof.epoch() && worker.incarnation.equals(proof.incarnation())
+                        && (("STOPPED".equals(task.desired) || "ARCHIVED".equals(task.desired))
+                                && "STOPPED".equals(task.workerState)
+                                || "PAUSED".equals(task.desired) && "PAUSED".equals(task.workerState)));
+                if (local) commands.verifyStoppedOwner(proof,registration,expected.version(),task.desired);
+            }
+        }
+    }
+
+    private Map<String,Long> drainChecks(AccountDirectory.State state, String tenant, boolean stopped) {
+        var drain = new Drain();
+        var tasks = TenantDrain.tasks(state,tenant);
+        // Reserve room for all six checks per task before suspension, including its eventual proof.
+        if (tasks.size() > Mutation.MAX_CHECKS / 6) throw new TaskService.Conflict("TENANT_DRAIN_LIMIT");
+        try {
+            for (String task : tasks) drain.inspect(state,tenant,task,stopped,null);
+            drain.checkNodes(false);
+            return drain.checks;
+        } catch (Exception invalid) {
+            throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+        }
+    }
+
+    boolean drained(AccountDirectory.State state, String tenant) {
+        try {
+            var current = accounts();
+            if (current == null || !current.revision.equals(state.revision)
+                    || current.tenants.get(tenant).status() != TenantDirectory.Status.SUSPENDED) return false;
+            drainChecks(current,tenant,true);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    void acknowledgeStop(TenantDrain.Proof proof) {
+        try {
+            commands.confirmPolicy();
+            for (int attempt = 0; attempt < RETRIES; attempt++) {
+                var drain = new Drain();
+                var state = read(drain.guard(DIRECTORY));
+                requireDrain(state != null && proof.tenant().equals(TenantExecution.owner(state,proof.task()))
+                        && state.tenants.get(proof.tenant()).status() == TenantDirectory.Status.SUSPENDED);
+                var receipt = drain.inspect(state,proof.tenant(),proof.task(),true,proof);
+                drain.checkNodes(true);
+                String key = drainKey(proof.tenant(),proof.task());
+                var prior = store.value(key);
+                String content = Model.JSON.writeValueAsString(receipt);
+                String signature = commands.payloadSignature(content);
+                if (prior.revision() > 0) {
+                    var envelope = Model.JSON.readValue(prior.value(),Envelope.class);
+                    if (content.equals(commands.readVerifiedPayload(key,envelope.signature(),envelope.sealed()))) return;
+                }
+                var signed = new Envelope(signature,commands.stagePayload(key,signature,content));
+                var changes = new ArrayList<Change>();
+                changes.add(new Change(key,prior.revision(),Model.JSON.writeValueAsString(signed)));
+                var scope = new TenantExecution(proof.tenant(),proof.version(),state.revision,proof.task(),proof.node(),proof.revision(),null);
+                TenantTaskSlots.ratis(store,changes,scope,"STOP",null,"SUCCEEDED");
+                if (store.mutate(new Mutation(UUID.randomUUID(),changes,null,drain.checks)).status() == Status.APPLIED) return;
+            }
+        } catch (Exception invalid) {
+            throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+        }
+        throw new ControlStore.Unavailable();
+    }
+
     private boolean commit(Value before, AccountDirectory.State state, AuditStore.Event event, Change... related) throws IOException {
+        return commit(before,state,event,Map.of(),related);
+    }
+
+    private boolean commit(Value before, AccountDirectory.State state, AuditStore.Event event,
+                           Map<String,Long> checks, Change... related) throws IOException {
         String contents = Model.JSON.writeValueAsString(state);
         String signature = commands.payloadSignature(contents);
         var envelope = new Envelope(signature, commands.stagePayload(DIRECTORY, signature, contents));
@@ -408,7 +591,7 @@ final class RatisManagedAccess {
         changes.add(new Change(DIRECTORY, before.revision(), Model.JSON.writeValueAsString(envelope)));
         changes.addAll(java.util.List.of(related));
         changes.addAll(audit.append(event));
-        var result = store.mutate(new Mutation(UUID.randomUUID(), changes));
+        var result = store.mutate(new Mutation(UUID.randomUUID(), changes,null,checks));
         if (result.status() != Status.APPLIED) return false;
         cache = new Cached(result.revision(), state);
         return true;

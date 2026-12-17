@@ -74,10 +74,18 @@ final class NodeDirectory implements AutoCloseable {
         });
     }
     private static String localId(Path data)throws Exception{
-        Path file=data.resolve("node-id");String id;
-        if(Files.isSymbolicLink(file))throw new IOException("NODE_ID_INVALID");
-        if(Files.exists(file)){id=new String(PrivateFiles.read(file,100),StandardCharsets.US_ASCII).trim();if(!id.matches("local-[a-f0-9-]{36}"))throw new IOException("NODE_ID_INVALID");}
-        else{id="local-"+UUID.randomUUID();PrivateFiles.write(file,id.getBytes(StandardCharsets.US_ASCII));}return id;
+        Path file=data.resolve("node-id");
+        if (!Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) return readLocalId(data);
+        String id="local-"+UUID.randomUUID();
+        PrivateFiles.write(file,id.getBytes(StandardCharsets.US_ASCII));
+        return id;
+    }
+    static String readLocalId(Path data) throws IOException {
+        Path file=data.resolve("node-id");
+        if (!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) throw new IOException("NODE_ID_INVALID");
+        String id=new String(PrivateFiles.read(file,100),StandardCharsets.US_ASCII).trim();
+        if (!id.matches("local-[a-f0-9-]{36}")) throw new IOException("NODE_ID_INVALID");
+        return id;
     }
     static String version()throws IOException{
         Properties p=new Properties();try(InputStream in=NodeDirectory.class.getResourceAsStream("/META-INF/maven/io.github.rivomesh/rivomesh-app/pom.properties")){if(in!=null)p.load(in);}return p.getProperty("version","DEVELOPMENT");
@@ -107,7 +115,9 @@ final class NodeDirectory implements AutoCloseable {
             if (config.cluster.ratis.commandKey != null) {
                 commands = new RatisTaskCommands(tasks, ratis, this::currentLease, config.cluster, directory);
                 if (config.ratisManagedAccess()) {
-                    tasks.bindRatisManagedAccess(new RatisManagedAccess(ratis.controlStore(), commands, config.cluster));
+                    var authority = new RatisManagedAccess(ratis.controlStore(), commands, config.cluster);
+                    ratis.bindManagedAccess(authority);
+                    tasks.bindRatisManagedAccess(authority);
                     taskCreators = new RatisTaskCreatorAccess(ratis.controlStore(), config.cluster.id);
                     tasks.bindRatisTaskCreators(taskCreators);
                     commands.bindDelegatedCreation(connectionRegistry(), taskCreators);
@@ -417,7 +427,7 @@ final class NodeDirectory implements AutoCloseable {
         return commands.taskCatalog(cursor, limit, actor);
     }
 
-    private record LiveNode(String state, List<ControlStore.Task> tasks) {}
+    record LiveNode(String state, List<ControlStore.Task> tasks) {}
     private volatile Map<String, LiveNode> liveNodes = Map.of();
     private long nextSample = System.nanoTime();
 
@@ -443,10 +453,16 @@ final class NodeDirectory implements AutoCloseable {
                 nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
             }
         }
+        return visibleNodeStates(actor,visible,node.id,liveNodes);
+    }
+
+    static Map<String,String> visibleNodeStates(AccessControl.Principal actor, Map<String,TaskService.ConsoleTask> visible,
+                                                 String localId, Map<String,LiveNode> snapshot) {
+        if (actor.tenantMode && !actor.administers()) throw new SecurityException("FORBIDDEN");
         var states = new TreeMap<String, String>();
-        liveNodes.forEach((id, row) -> {
+        snapshot.forEach((id, row) -> {
             if (actor.readsNode(id)) states.put(id, row.state);
-            if (!actor.readsTasks() || !actor.node(id) || node.id.equals(id)) return;
+            if (actor.tenantMode || !actor.readsTasks() || !actor.node(id) || localId.equals(id)) return;
             for (var task : row.tasks) if (actor.task(task.id)) {
                 boolean failed = "ERROR".equals(task.workerState) || "CRASH_LOOP".equals(task.workerState)
                         || "START_BLOCKED".equals(task.workerState);
@@ -777,11 +793,6 @@ final class NodeDirectory implements AutoCloseable {
         Map<String,Object> row=new LinkedHashMap<>();row.put("id",node.id);row.put("epoch",1L);row.put("state","HEALTHY");row.put("role","CONTROLLER_WORKER");row.put("version",node.version);row.put("artifactSha256",node.artifactSha256);row.put("jvm",node.jvm);row.put("architecture",node.architecture);row.put("processors",node.processors);row.put("heapBytes",node.heapBytes);row.put("taskCapacity",node.taskCapacity);row.put("runningCapacity",node.runningCapacity);row.put("lastHeartbeat",Instant.now().toString());row.put("leaseExpiresAt",null);row.put("tasks",tasks.nodeObservations());
         Map<String,Object> page=new LinkedHashMap<>();page.put("clusterId",null);page.put("mode","STANDALONE");page.put("localNodeId",node.id);page.put("observedAt",Instant.now().toString());page.put("nodes",Collections.singletonList(row));page.put("next",null);page.put("taskControlScope","LOCAL");return page;
     }
-    RatisControlStore.Change accountMigrationMembershipGuard() throws IOException {
-        return store instanceof RatisNodeDirectory ratis
-                ? ratis.accountMigrationMembershipGuard(Set.copyOf(config.cluster.authorizationMigrationNodes)) : null;
-    }
-
     boolean browserPermissionRolloutReady() throws Exception {
         if (config.cluster == null || !config.cluster.sharedAccess && !config.ratisManagedAccess()) return true;
         var expected = new HashSet<>(config.cluster.authorizationMigrationNodes);
@@ -811,36 +822,9 @@ final class NodeDirectory implements AutoCloseable {
         return observed.contains(node.id) && observed.containsAll(expected);
     }
 
-    String authorizationMigrationBlocker() throws Exception {
-        if (config.cluster == null) return null;
-        var expected = Set.copyOf(config.cluster.authorizationMigrationNodes);
-        if (expected.isEmpty()) return "ACCOUNT_MIGRATION_NODE_LIST_REQUIRED";
-        try {
-            accountMigrationMembershipGuard();
-        } catch (TaskService.Conflict blocked) {
-            return blocked.getMessage();
-        }
-        if (node.artifactSha256 == null || !node.artifactSha256.matches("[0-9a-f]{64}"))
-            return "ACCOUNT_MIGRATION_ARTIFACT_REQUIRED";
-        var healthy = new java.util.HashSet<String>();
-        String cursor = "";
-        do {
-            var page = store.page(cursor, 50);
-            for (Object entry : (List<?>) page.get("nodes")) {
-                var row = (Map<?, ?>) entry;
-                if (!"HEALTHY".equals(row.get("state"))) continue;
-                String id = (String) row.get("id");
-                if (!expected.contains(id) || !node.artifactSha256.equals(row.get("artifactSha256")))
-                    return "ACCOUNT_MIGRATION_MIXED_ARTIFACTS";
-                healthy.add(id);
-            }
-            cursor = (String) page.get("next");
-        } while (cursor != null);
-        return healthy.equals(expected) ? null : "ACCOUNT_MIGRATION_NODE_UNAVAILABLE";
-    }
-
     Map<String,Object> readablePage(String after, int limit, AccessControl.Principal actor) throws Exception {
-        if (actor.administers()) return page(after, limit);
+        boolean platform = actor.administers() && actor.tenantMode;
+        if (actor.administers() && !platform) return page(after, limit);
         if (limit < 1 || limit > 50) throw new IllegalArgumentException("NODE_CURSOR_INVALID");
         var visible = new java.util.ArrayList<Map<String,Object>>();
         var result = new LinkedHashMap<String,Object>();
@@ -848,6 +832,16 @@ final class NodeDirectory implements AutoCloseable {
         do {
             var source = page(cursor, limit);
             result.put("mode", source.get("mode"));
+            if (platform) {
+                for (var key : java.util.List.of("observedAt","clusterId","controlBackend","localNodeId","localNodeEpoch","ratisNodeMetrics"))
+                    if (source.containsKey(key)) result.put(key,source.get(key));
+                if (source.get("raft") instanceof Map<?,?> raft) {
+                    var quorum = new LinkedHashMap<String,Object>();
+                    for (var key : java.util.List.of("voters","requiredQuorum","transport"))
+                        if (raft.containsKey(key)) quorum.put(key,raft.get(key));
+                    result.put("raft",quorum);
+                }
+            }
             for (Object raw : (java.util.List<?>) source.get("nodes")) {
                 var row = (Map<?,?>) raw;
                 String id = (String) row.get("id");
@@ -861,6 +855,15 @@ final class NodeDirectory implements AutoCloseable {
                 for (var field : java.util.List.of("id", "role", "state", "version", "lastHeartbeat",
                         "taskCapacity", "runningCapacity", "architecture", "processors")) {
                     if (row.containsKey(field)) projected.put(field, row.get(field));
+                }
+                if (platform) {
+                    for (var key : java.util.List.of("epoch","leaseExpiresAt","jvm","heapBytes"))
+                        if (row.containsKey(key)) projected.put(key,row.get(key));
+                    if (row.get("tasks") instanceof java.util.List<?> tasks && "HEALTHY".equals(row.get("state"))) {
+                        projected.put("taskCount",tasks.size());
+                        projected.put("runningWorkers",tasks.stream().filter(t -> t instanceof ControlStore.Task task
+                                && "RUNNING".equals(task.workerState)).count());
+                    }
                 }
                 if ((config.cluster == null || settings != null) && actor.managesNodeRuntime(id))
                     projected.put("runtimeSettings", true);

@@ -100,6 +100,14 @@ final class AccountGrants {
             return new ResourceScope(false, Set.copyOf(ids));
         }
 
+        ResourceScope intersect(ResourceScope other) {
+            if (all) return other;
+            if (other.all) return this;
+            var common = new HashSet<>(ids);
+            common.retainAll(other.ids);
+            return selected(common);
+        }
+
         ResourceScope union(ResourceScope other) {
             if (all || other.all) return ALL;
             var combined = new HashSet<>(ids);
@@ -113,6 +121,15 @@ final class AccountGrants {
 
     static final class Effective {
         private final Map<Permission, ResourceScope> grants = new EnumMap<>(Permission.class);
+
+        static Effective workspaceWrites(TenantDirectory.ConnectionAccess access) {
+            var effective = new Effective(List.of());
+            for (var permission : WorkspaceWrites.WRITE_PERMISSIONS) {
+                var scope = access.queryScope(permission);
+                if (scope.available()) effective.grants.put(permission,scope);
+            }
+            return effective;
+        }
 
         Effective(Collection<Grant> source) {
             for (var grant : source) {

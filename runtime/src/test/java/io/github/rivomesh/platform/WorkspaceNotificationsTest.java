@@ -46,6 +46,14 @@ class WorkspaceNotificationsTest {
                     (id, login, secret) -> fail(), actor -> fail(), event -> fail());
             assertTrue(reopened.readNotices(bob, reopened.notifications(bob)).contains(key));
             assertTrue(reopened.readNotices(member("carol", WORKSPACE_WRITE_APPROVE, "orders"), review).isEmpty());
+            var north = new AccessControl.Principal(bob,AccountGrants.ResourceScope.EMPTY,
+                    new TenantDirectory.SessionScope("north",TenantDirectory.Login.TOKEN,"rev"),bob.grants);
+            var south = new AccessControl.Principal(bob,AccountGrants.ResourceScope.EMPTY,
+                    new TenantDirectory.SessionScope("south",TenantDirectory.Login.TOKEN,"rev"),bob.grants);
+            assertTrue(reopened.readNotices(north,review).isEmpty());
+            assertTrue(reopened.markRead(north,ack).contains(key));
+            assertTrue(writes.readNotices(north,review).contains(key));
+            assertTrue(writes.readNotices(south,review).isEmpty());
             assertEquals(WorkspaceWrites.State.PROPOSED, review.getFirst().state());
             assertFalse(Model.JSON.writeValueAsString(review).contains("private-value"));
             assertTrue(writes.notifications(member("bob", WORKSPACE_WRITE_APPROVE, "unrelated")).isEmpty());

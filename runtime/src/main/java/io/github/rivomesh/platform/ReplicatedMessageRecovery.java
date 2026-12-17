@@ -152,7 +152,7 @@ final class ReplicatedMessageRecovery {
     Map<String, Object> replayNoticeApproval(TaskRequest request, AccessControl.Principal actor) throws Exception {
         var principal = noticeAdministrator(request.taskId, actor);
         host.confirmPolicy();
-        String content = encode(new Payload(request, Principal.from(principal)));
+        String content = encode(new Payload(request, Principal.from(principal),null));
         return replayNoticeApproval(request, principal, content, store.value(commandKey(request.requestId)));
     }
 
@@ -181,7 +181,7 @@ final class ReplicatedMessageRecovery {
         }
         var plan = approval.plan();
         String key = commandKey(request.requestId);
-        String content = encode(new Payload(request, Principal.from(principal)));
+        String content = encode(new Payload(request, Principal.from(principal),null));
         String signature = cipher.signature(content);
         String approvalKey = noticeApprovalKey(request.requestId);
         String approved = encode(approval);
@@ -279,7 +279,8 @@ final class ReplicatedMessageRecovery {
         var command = decode(store.value(commandKey(request.requestId)), Command.class);
         if (command == null) return null;
         if (!TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH.wireName().equals(command.action()) || !principal.node(command.node())
-                || !cipher.matches(encode(new Payload(request, Principal.from(principal))), command.signature())) {
+                || !cipher.matches(encode(new Payload(request, Principal.from(principal),
+                        nodes.execution(request.taskId,command.node(),request.revision,null))), command.signature())) {
             throw new TaskService.Conflict("REQUEST_ID_REUSED");
         }
         return noticeDispatchView(command);
@@ -333,10 +334,12 @@ final class ReplicatedMessageRecovery {
         noticeRetryAt.remove(request.requestId);
         var fence = new MessageNoticePlanning.DispatchFence() {
             @Override public void verify() throws Exception {
+                host.checkExecution(payload,current.nodeId);
                 verifyNoticeDispatch(entry, request, payload.actor(), current, false);
             }
 
             @Override public void commit(MessageNoticeRecovery.CommitAction commit) throws Exception {
+                host.checkExecution(payload,current.nodeId);
                 verifyNoticeDispatch(entry, request, payload.actor(), current, true);
                 commit.run();
                 verify();
@@ -346,6 +349,7 @@ final class ReplicatedMessageRecovery {
         MessageNoticePlanning.DispatchReceipt receipt;
         try {
             var principal = payload.actor().resolve(tasks);
+            host.checkExecution(payload,current.nodeId);
             var approved = verifyNoticeDispatch(entry, request, payload.actor(), current, false);
             receipt = tasks.dispatchMessageNotice(approved, principal, fence);
             if (receipt != null && (!approved.approval().plan().noticeId().equals(receipt.noticeId())

@@ -47,7 +47,13 @@ final class WorkspaceWrites {
     }
     enum Stage { REQUESTED, FINISHED }
 
-    record Actor(String id, String authorizationRevision, String browserSecurityRevision) {}
+    record Actor(String id, String authorizationRevision, String browserSecurityRevision,
+                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                 TenantDirectory.SessionScope writeScope) {
+        Actor(String id,String authorizationRevision,String browserSecurityRevision) {
+            this(id,authorizationRevision,browserSecurityRevision,null);
+        }
+    }
     private record Operator(Actor proof, PlatformConfig.Role role, String displayName) {
         String id() { return proof.id(); }
     }
@@ -163,7 +169,8 @@ final class WorkspaceWrites {
     record Reads(Set<String> keys) {}
 
     private static String readKey(AccessControl.Principal actor) {
-        return "reads-" + AccountDirectory.hash(actor.id);
+        String key = actor.writeScope == null ? actor.id : "tenant:"+actor.writeScope.tenant()+"\n"+actor.id;
+        return "reads-" + AccountDirectory.hash(key);
     }
 
     synchronized Set<String> readNotices(AccessControl.Principal actor, List<Notice> items) throws IOException {
@@ -772,15 +779,47 @@ final class WorkspaceWrites {
 
     private State state(Intent stored) {
         if (stored.state() == State.EXECUTING && !executing.contains(stored.id())) return State.OUTCOME_UNKNOWN;
+        return stateAt(stored,clock.instant());
+    }
+
+    private static State stateAt(Intent stored,Instant now) {
         if ((stored.state() == State.PROPOSED || stored.state() == State.APPROVED)
-                && !Instant.parse(stored.expiresAt()).isAfter(clock.instant())) return State.EXPIRED;
+                && !Instant.parse(stored.expiresAt()).isAfter(now)) return State.EXPIRED;
         return stored.state();
+    }
+
+    static Map<String,Integer> inspectBackup(Path backup,Set<String> connections) throws IOException {
+        var directory = backup.resolve("workspace-writes");
+        int pending = 0, unknown = 0, unaudited = 0, total = 0;
+        var now = Instant.now();
+        if (!Files.notExists(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw new IOException("TENANT_LEDGER_INVALID");
+            var ledger = new WorkspaceWriteStore(directory,NodeDirectory.readLocalId(backup));
+            try {
+                for (var key : ledger.list("intent-","direct-")) {
+                    var intent = ledger.read(key,Intent.class);
+                    if (intent == null || intent.state() == null || !uuid(intent.id())
+                            || !connections.contains(intent.connectionId()) || !key.equals(receiptKey(intent)))
+                        throw new IOException("TENANT_LEDGER_INVALID");
+                    total++;
+                    if (intent.pendingAudit() != null) unaudited++;
+                    switch (stateAt(intent,now)) {
+                        case PROPOSED, APPROVED -> pending++;
+                        case EXECUTING, OUTCOME_UNKNOWN -> unknown++;
+                        default -> {}
+                    }
+                }
+            } catch (RuntimeException invalid) {
+                throw new IOException("TENANT_LEDGER_INVALID");
+            }
+        }
+        return Map.of("writeReceipts",total,"openWrites",pending,"uncertainWrites",unknown,"pendingWriteAudits",unaudited);
     }
 
     private Operator actor(AccessControl.Principal principal) {
         if (principal == null || principal.authorizationRevision == null || principal.id == null)
             throw new SecurityException("FORBIDDEN");
-        return new Operator(new Actor(principal.id, principal.authorizationRevision, principal.browserSecurityRevision), principal.role, principal.auditDisplayName);
+        return new Operator(new Actor(principal.id, principal.authorizationRevision, principal.browserSecurityRevision, principal.writeScope), principal.role, principal.auditDisplayName);
     }
 
     private AccessControl.Principal current(Actor proof) {

@@ -6,7 +6,11 @@ let state=null,generation=0,sqlDetailDialog=null,renderedEvents=null;
 bridge.register({auditScope:'审计来源',auditCluster:'集群任务与安全事件',auditLocal:'本节点安全事件'},
  {auditScope:'Audit source',auditCluster:'Cluster task and security events',auditLocal:'Local node security events'});
 function node(tag,value){const element=document.createElement(tag);element.textContent=value==null?'':String(value);return element;}
-function current(ticket){return state&&state.generation===ticket&&bridge.can('AUDIT_READ');}
+const scoped=()=>Boolean(bridge.session()?.platformOnly||bridge.session()?.tenantChoices);
+bridge.register({auditPlatformHelp:'这里显示平台账号、租户管理和系统设置记录。查看任务、连接和 SQL 执行记录，请切换到对应租户。'},
+ {auditPlatformHelp:'Platform events cover accounts, tenant administration and system settings. Switch to a tenant for tasks, connections and SQL executions.'});
+bridge.register({auditScopedHelp:'仅显示当前权限范围内的操作摘要，可导出当前页。'},{auditScopedHelp:'Only authorized summaries are shown. You can export the current page.'});
+function current(ticket){return state&&state.generation===ticket&&bridge.canReadAudit();}
 function auditPath(){return state.scope==='cluster'?'/cluster/audit':'/audit';}
 bridge.register({
  auditFilter:'筛选审计日志',auditFrom:'开始时间',auditTo:'结束时间',auditFilterActor:'账号 ID',
@@ -103,6 +107,8 @@ const operations={
  ACCOUNT_EXTERNAL_REVOKE:['解除组织账号绑定','Unbind organization identity'],
  ACCOUNT_ROLE_SAVE:['保存角色','Save role'],
  PUT_ACCOUNT_ROLE:['保存角色','Save role'],
+ ACCOUNT_SYSTEM_MEMBERS_SAVE:['更新平台系统角色成员','Update built-in platform role members'],
+ PUT_ACCOUNT_SYSTEM_ROLE:['更新平台系统角色成员','Update built-in platform role members'],
  ACCOUNT_MIGRATE_ROLES:['迁移旧版角色记录','Migrate legacy role records'],
  PUT_WORKSPACE_WRITE_OWNER:['固定工作区写入节点','Pin workspace write executor'],
  ACCOUNT_ROLE_DELETE:['删除角色','Delete role'],
@@ -255,6 +261,7 @@ function eventKey(event){
 bridge.register({
  auditActorName:'操作时的名称',auditCurrentName:'当前目录名称',auditFilterAccount:'按此账号筛选',
  auditAuthorization:'授权变更',auditAuthorizationRole:'角色授权',auditAuthorizationDirect:'直接授权',auditAuthorizationAccount:'账号与角色',
+ auditTenantPermissions:'自定义角色权限',auditTenant:'租户',auditTenantStatus:'准入状态',auditTenantLogin:'登录方式',auditTenantRoles:'成员和角色',
  auditAdded:'新增',auditRemoved:'移除',auditGrantCount:'权限项',auditScopeALL:'全部',auditScopeNONE:'无授权',auditScopeSELECTED:'指定资源',
  auditSystemRole:'系统角色',auditAccountEnabled:'允许登录',auditTaskScope:'任务范围',auditNodeScope:'节点范围',
  auditRoleMembers:'角色成员',auditAccountRoles:'账号角色',auditAuthorizationMore:'部分权限仅列出名称',
@@ -262,6 +269,7 @@ bridge.register({
 },{
  auditActorName:'Name at event time',auditCurrentName:'Current directory name',auditFilterAccount:'Filter by this account',
  auditAuthorization:'Authorization change',auditAuthorizationRole:'Role grants',auditAuthorizationDirect:'Direct grants',auditAuthorizationAccount:'Account and roles',
+ auditTenantPermissions:'Custom role permissions',auditTenant:'Tenant',auditTenantStatus:'Admission status',auditTenantLogin:'Sign-in methods',auditTenantRoles:'Members and roles',
  auditAdded:'Added',auditRemoved:'Removed',auditGrantCount:'Permissions',auditScopeALL:'All',auditScopeNONE:'No grant',auditScopeSELECTED:'Selected resources',
  auditSystemRole:'System role',auditAccountEnabled:'Sign-in allowed',auditTaskScope:'Task scope',auditNodeScope:'Node scope',
  auditRoleMembers:'Role members',auditAccountRoles:'Account roles',auditAuthorizationMore:'Some permissions are listed by name only',
@@ -275,6 +283,7 @@ function sampleLabel(sample){
 }
 
 function authorizationValue(value){
+ if(Array.isArray(value))return value.map(authorizationValue).join(', ');
  if(value==null)return '—';
  if(typeof value==='boolean')return t(value?'auditYes':'auditNo');
  if(typeof value==='string')return labeled('ROLE_'+value,value);
@@ -285,14 +294,14 @@ function authorizationValue(value){
 function authorizationDetails(change){
  const details=node('section','');
  details.append(node('h4',t('auditAuthorization')));
- const sources={ACCOUNT:'auditAuthorizationAccount',DIRECT:'auditAuthorizationDirect',ROLE:'auditAuthorizationRole'};
+ const sources={SYSTEM_ROLE:'auditSystemRole',TENANT:'auditTenant',ACCOUNT:'auditAuthorizationAccount',DIRECT:'auditAuthorizationDirect',ROLE:'auditAuthorizationRole'};
  const summary=labeled(sources[change.source],change.source);
- details.append(node('p',summary+(change.roleName?' · '+change.roleName:'')));
+ details.append(node('p',summary+(change.tenantId?' · '+change.tenantId:'')+(change.roleName?' · '+change.roleName:'')));
  const lines=node('ul','');
- for(const [field,label] of [['systemRole','auditSystemRole'],['enabled','auditAccountEnabled'],['taskScope','auditTaskScope'],['nodeScope','auditNodeScope']]){
+ for(const [field,label] of [['tenantStatus','auditTenantStatus'],['loginMethods','auditTenantLogin'],['systemRole','auditSystemRole'],['systemRoles','auditSystemRole'],['enabled','auditAccountEnabled'],['taskScope','auditTaskScope'],['nodeScope','auditNodeScope']]){
   if(change[field])lines.append(node('li',t(label)+' · '+authorizationValue(change[field].before)+' → '+authorizationValue(change[field].after)));
  }
- for(const [field,label] of [['roles','auditAccountRoles'],['members','auditRoleMembers']]){
+ for(const [field,label] of [['tenantPermissions','auditTenantPermissions'],['tenantRoles','auditTenantRoles'],['roles','auditAccountRoles'],['members','auditRoleMembers']]){
   if(!change[field])continue;
   const descriptions=['added','removed'].filter(key=>change[field][key]?.count)
    .map(key=>t(key==='added'?'auditAdded':'auditRemoved')+' '+sampleLabel(change[field][key]));
@@ -417,11 +426,14 @@ function sqlDetails(sql,expanded,statementExpanded){
  return details;
 }
 
+function canReadSqlDetail(){
+ return bridge.session()?.tenantChoices ? bridge.tenantAdministrator() : bridge.can('AUDIT_DETAIL_READ');
+}
 function sqlDetailButton(event){
  const proposal=event.action==='PROPOSE_WORKSPACE_WRITE'&&event.sql.outcome==='PROPOSED';
  const execution=event.sql.elapsedMillis!=null
   && ['EXECUTE_NATIVE_SQL','EXECUTE_CONNECTION_QUERY','EXECUTE_WORKSPACE_WRITE','EXECUTE_DIRECT_WORKSPACE_WRITE','EXECUTE_DDL_WORKSPACE_WRITE'].includes(event.action);
- if(!bridge.can('AUDIT_DETAIL_READ')||!/^[a-f0-9-]{36}$/.test(event.id||'')||!event.sql.statement||!(proposal||execution))return null;
+ if(!canReadSqlDetail()||!/^[a-f0-9-]{36}$/.test(event.id||'')||!event.sql.statement||!(proposal||execution))return null;
  const shared=state?.scope==='cluster';
  if(shared&&(!event.originNodeId||!Number.isSafeInteger(event.sequence)||event.sequence<1))return null;
  const locator=shared?event.sequence:event.id;
@@ -473,7 +485,7 @@ function renderWriteResult(body,write){
 }
 
 async function readSqlDetail(event,path){
- if(!state||!bridge.can('AUDIT_DETAIL_READ'))return;
+ if(!state||!canReadSqlDetail())return;
  closeSqlDetail();
  const ticket=state.generation,dialog=node('dialog',''),heading=node('h2',t(event.action==='PROPOSE_WORKSPACE_WRITE'?'auditOriginalStatement':'auditOriginalSql'));
  heading.id='audit-original-sql-title';dialog.setAttribute('aria-labelledby',heading.id);
@@ -489,8 +501,8 @@ async function readSqlDetail(event,path){
  sqlDetailDialog=dialog;
  bridge.showManagedDialog(dialog);
  try{
-  const detail=await bridge.api(path);
-  if(!current(ticket)||!bridge.can('AUDIT_DETAIL_READ')||sqlDetailDialog!==dialog)return;
+  const detail=await bridge.resourceApi(path);
+  if(!current(ticket)||!canReadSqlDetail()||sqlDetailDialog!==dialog)return;
   body.replaceChildren();
   if(detail.statement)body.append(node('h3',t(detail.write?'auditExecutedStatement':'auditOriginalStatement')),node('pre',detail.statement));
   if(detail.write)renderWriteResult(body,detail.write);
@@ -513,9 +525,16 @@ async function readSqlDetail(event,path){
  }
 }
 function render(){
- if(!bridge.can('AUDIT_DETAIL_READ'))closeSqlDetail();
- $('audit-nav').disabled=!bridge.can('AUDIT_READ');if(!bridge.can('AUDIT_READ')&&state){bridge.openPage('tasks');return;}
- document.querySelectorAll('[data-audit-i18n]').forEach(element=>element.textContent=t(element.dataset.auditI18n));
+ if(!canReadSqlDetail())closeSqlDetail();
+ $('audit-nav').disabled=!bridge.canReadAudit();if(!bridge.canReadAudit()&&state){bridge.openPage('tasks');return;}
+ const platform=Boolean(bridge.session()?.platformOnly && !bridge.session()?.tenantChoices);
+ const help=platform?'auditPlatformHelp':scoped()?'auditScopedHelp':'auditHelp';
+ document.querySelectorAll('[data-audit-i18n]').forEach(element=>element.textContent=t(element.dataset.auditI18n==='auditHelp'?help:element.dataset.auditI18n));
+ for(const key of ['task','connection']){
+  const field=$('audit-filters').elements.namedItem(key);
+  field.closest('label').classList.toggle('hidden',platform);
+  field.disabled=platform;
+ }
  const page=state?.page,busy=Boolean(state?.busy);$('audit-reload').disabled=busy||!state;$('audit-export').disabled=busy||!page?.events.length;$('audit-next').disabled=busy||page?.next==null;
  const onlySql=state?.mode==='SQL_EXECUTION',changes=state?.mode==='WORKSPACE_CHANGE',allEvents=state?.mode==='ALL';
  $('audit-sql-only').setAttribute('aria-pressed',String(onlySql));
@@ -530,16 +549,18 @@ function render(){
  $('audit-next').textContent=t(page?.next!=null&&!page.events.length?'auditContinueScan':'auditNext');
  $('audit-scope-row').classList.toggle('hidden',!bridge.session()?.ratisTaskCommands);$('audit-scope').disabled=busy||!state;
  if(state)$('audit-scope').value=state.scope;
- $('audit-chain-export').disabled=busy||!page||page.through<=page.after;
+ for(const id of ['audit-sql-only','audit-workspace-changes'])$(id).classList.toggle('hidden',platform);
+ $('audit-chain-export').classList.toggle('hidden',scoped());
+ $('audit-chain-export').disabled=scoped()||busy||!page||page.through<=page.after;
  const refined=Boolean(state&&Object.keys(state.filters).length)||onlySql||changes;
  $('audit-export').textContent=t(refined?'auditFilteredExport':'auditExport');
  $('audit-window').textContent=page?t('auditPageCount')+' · '+page.events.length+' / '+t(refined?'auditFilteredWindow':allEvents?'auditWindow':'auditOperations')
-  +' · #'+page.after+' → #'+page.through+(page.retentionAdvanced?' · '+t('auditRetentionAdvanced'):''):'';
+  +(scoped()?'':' · #'+page.after+' → #'+page.through)+(page.retentionAdvanced?' · '+t('auditRetentionAdvanced'):''):'';
  renderEvents(page,onlySql);
 }
 
 function renderEvents(page,onlySql){
- const locale=document.documentElement.lang,detailAllowed=bridge.can('AUDIT_DETAIL_READ');
+ const locale=document.documentElement.lang,detailAllowed=canReadSqlDetail();
  if(renderedEvents && renderedEvents.page===page && renderedEvents.locale===locale && renderedEvents.scope===state?.scope
     && renderedEvents.onlySql===onlySql && renderedEvents.detailAllowed===detailAllowed)return;
  const root=$('audit-events');
@@ -569,23 +590,23 @@ function activeFilters(){
  return state.mode==='ALL'?state.filters:{type:state.mode,...state.filters};
 }
 async function load(next=false){
- if(!state||state.busy||!bridge.can('AUDIT_READ'))return;const ticket=state.generation,previous=state.page;
+ if(!state||state.busy||!bridge.canReadAudit())return;const ticket=state.generation,previous=state.page;
  state.busy=true;$('audit-error').textContent='';render();
  try{
   const query=new URLSearchParams(activeFilters());
   query.set('order','desc');
   if(next)query.set('before',previous.next);
   query.set('limit','100');
-  const page=await bridge.api(auditPath()+'?'+query);
+  const page=await bridge.resourceApi(auditPath()+'?'+query);
   if(!current(ticket))return;
-  state.page=page;
+  state.page=page;state.query=query.toString();
  }
  catch(error){if(current(ticket))$('audit-error').textContent=error.message;}
  finally{if(current(ticket)){state.busy=false;render();}}
 }
 function close(){closeSqlDetail();generation++;state=null;renderedEvents=null;$('audit-filters').reset();$('audit-filter-panel').open=false;$('audit-events').replaceChildren();$('audit-window').textContent='';$('audit-error').textContent='';}
 async function open(){
- if(!bridge.can('AUDIT_READ'))return;
+ if(!bridge.canReadAudit())return;
  bridge.openPage('audit');
  if(state)return;
  state={generation:++generation,page:null,busy:false,scope:bridge.session()?.ratisTaskCommands?'cluster':'local',mode:'OPERATION',filters:{}};
@@ -596,14 +617,26 @@ function downloadAudit(data,filename){
  const url=URL.createObjectURL(blob),link=node('a','');
  link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),0);
 }
-function exportPage(){
- if(!state||state.busy||!state.page||!bridge.can('AUDIT_READ'))return;
+async function exportPage(){
+ if(!state||state.busy||!state.page||!bridge.canReadAudit())return;
  const {storeId,through,events}=state.page;
+ if(scoped()){
+  const ticket=state.generation;
+  state.busy=true;$('audit-error').textContent='';render();
+  try{
+   const exported=await bridge.resourceApi(auditPath()+'/export?'+state.query);
+   if(!current(ticket))return;
+   if(exported.events.length!==events.length||events.some((event,i)=>event.id!==exported.events[i].id))
+    throw new Error(t('AUDIT_HISTORY_CHANGED'));
+  }catch(error){if(current(ticket))$('audit-error').textContent=error.message;return;}
+  finally{if(current(ticket)){state.busy=false;render();}}
+ }
  downloadAudit({storeId,snapshotThrough:through,order:'EVENT_TIME_DESC',filters:activeFilters(),events},
-  'rivomesh-audit-page-'+(events[0]?.sequence??through)+'.json');
+  'rivomesh-audit-page-'+(events[0]?.sequence??through??events[0]?.id)+'.json');
 }
 async function exportChain(){
- if(!state||state.busy||!state.page||!bridge.can('AUDIT_READ'))return;
+ if(scoped())return;
+ if(!state||state.busy||!state.page||!bridge.canReadAudit())return;
  const {after,through,storeId}=state.page,ticket=state.generation;
  state.busy=true;$('audit-error').textContent='';render();
  try{

@@ -442,13 +442,68 @@ function openDataNodeRisk(task,{text,t,requestId,layoutDialog,api,notify,refresh
  };
  document.body.append(dialog);dataNodeRiskDialog=dialog;showManagedDialog(dialog);
 }
-function diagnosticPanel(task,{text,t,api,renderCaptureProtocolReview,isCurrent}){
+function distributedCapture(task){
+ const profile=task.status?.captureProfile??task.status?.sourcePosition?.payload?.profile;
+ return ['RUNNING','ERROR'].includes(task.workerState)&&profile==='DISTRIBUTED_CN_CSN_EXPERIMENTAL';
+}
+function decodeSample(task,api){
+ return api('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?decodeProgress=true');
+}
+function detailProgress(task,{text,t,api}){
+ if(!distributedCapture(task))return null;
+ const panel=text('section','','task-source-progress'),head=text('header'),total=text('strong',t('pending'));
+ const stamp=text('small'),refresh=text('button',t('gaussWalRefresh'),'quiet'),nodes=text('div','','source-nodes');
+ refresh.type='button';
+ head.append(text('span',t('gaussUnreadWal')),total,stamp,refresh);
+ panel.append(head,nodes,text('small',t('gaussWalScope')));
+ const size=bytes=>{
+  const units=['B','KiB','MiB','GiB','TiB','PiB','EiB'];
+  let n=Number(bytes),i=0;
+  while(n>=1024&&i<units.length-1){n/=1024;i++;}
+  return n.toLocaleString(undefined,{maximumFractionDigits:2})+' '+units[i];
+ };
+ let next=0;
+ async function load(){
+  if(refresh.disabled)return;
+  refresh.disabled=true;
+  panel.setAttribute('aria-busy','true');
+  try{
+   const sample=await decodeSample(task,api);
+   if(!panel.isConnected)return;
+   if(sample.connectionUnavailable)throw new Error(t('SOURCE_CONNECTION_UNAVAILABLE'));
+   if(!Number.isFinite(Date.parse(sample.observedAt)))throw new Error(t('diagnosticsGaussUnavailable'));
+   const names=Object.keys(sample.nodes||{}),rows=[];
+   let sum=0n,count=0;
+   for(const name of names){
+    const value=sample.decoders?.[name]?.remainingBytes;
+    const bytes=/^\d+$/.test(value)?BigInt(value):null;
+    if(bytes!==null){sum+=bytes;count++;}
+    const item=text('span');
+    item.append(text('span',name,'subtle'),text('b',bytes===null?'—':size(bytes)));
+    rows.push(item);
+   }
+   total.textContent=!count?'—':count===names.length?size(sum):t('gaussWalPartial')+' '+size(sum)+' ('+count+'/'+names.length+' DN)';
+   stamp.textContent=new Date(sample.observedAt).toLocaleString()+(!count?' · '+t('gaussStatsUnavailable'):'');
+   nodes.replaceChildren(...rows);
+  }catch(error){
+   total.textContent='—';stamp.textContent=error.message;nodes.replaceChildren();
+  }finally{
+   next=Date.now()+30000;
+   refresh.disabled=false;
+   panel.removeAttribute('aria-busy');
+  }
+ }
+ refresh.onclick=load;
+ panel.refreshIfDue=()=>{if(Date.now()>=next)load();};
+ return panel;
+}
+function diagnosticPanel(task,{text,t,api,renderCaptureProtocolReview,isCurrent,progressOnly}){
  const showCnReview=task.statusAvailable&&
   (task.status?.error_code===gaussDnReplicationAuthCode||gaussSnapshotFailureCodes.has(task.status?.error_code)
    ||task.status?.error_stage==='SOURCE_CONNECT'
    &&[gaussSlotAheadCode,gaussReplicationHbaCode,gaussReplicationUnavailableCode].includes(task.status?.error_code));
- if(!showCnReview){
-  if(task.workerState!=='RUNNING'||task.status?.sourcePosition?.payload?.profile!=='DISTRIBUTED_CN_CSN_EXPERIMENTAL')return null;
+ if(progressOnly||!showCnReview){
+  if(!distributedCapture(task))return null;
   const element=text('section','','diagnostics-gauss-review'),result=text('div');
   const refresh=text('button',t('diagnosticsRefresh'),'quiet');
   refresh.type='button';result.setAttribute('aria-live','polite');
@@ -464,24 +519,115 @@ function diagnosticPanel(task,{text,t,api,renderCaptureProtocolReview,isCurrent}
   }
   async function load(){
    refresh.disabled=true;
+   const previous=panel.decodeProgress;
    delete panel.decodeProgress;
    result.replaceChildren(text('p',t('pending')));
    try{
-    const sample=await api('/tasks/'+encodeURIComponent(task.id)+'/diagnostics?decodeProgress=true');
+    const sample=await decodeSample(task,api);
     if(!isCurrent())return;
     if(sample.connectionUnavailable)throw new Error(t('SOURCE_CONNECTION_UNAVAILABLE'));
     if(!sample.observedAt)throw new Error(t('diagnosticsGaussUnavailable'));
     panel.decodeProgress=sample;
     result.replaceChildren(text('p',t('diagnosticsObservedAt')+' · '+new Date(sample.observedAt).toLocaleString(),'subtle'));
+    const elapsed=Date.parse(sample.observedAt)-Date.parse(previous?.observedAt);
+    const comparable=elapsed>0 && previous.slices.length>0 && previous.slices.length===sample.slices.length;
+    const connectionsChanged=comparable && sample.slices.some(s=>
+     previous.slices.find(old=>old.slice===s.slice)?.connections!==s.connections);
+    const advanced=key=>comparable && /^\d+$/.test(sample[key]) && /^\d+$/.test(previous[key]) && BigInt(sample[key])>BigInt(previous[key]);
+    const decoders=Object.entries(sample.decoders||{}),rates=new Map(),ahead=[],behind=[];
+    const flow=[],blocked=[];
+    const counters=['inputFull','outputFull','transactions','sentTransactions','networkWait','spillBytes'];
+    const queueCount=(name,n,key)=>{
+     const before=previous?.decoders?.[name]?.[key],value=n[key];
+     if(!rates.has(name)||!/^\d+$/.test(before)||!/^\d+$/.test(value)||BigInt(value)<BigInt(before))return value;
+     return value+' (+'+(BigInt(value)-BigInt(before))+')';
+    };
+    const position=lsn=>/^[0-9a-f]{1,8}\/[0-9a-f]{1,8}$/i.test(lsn)
+     ?BigInt('0x'+lsn.split('/').map(n=>n.padStart(8,'0')).join('')):null;
+    const mib=value=>(Number(value)/1048576).toLocaleString(undefined,{maximumFractionDigits:2});
+    for(const [name,n] of decoders){
+     const old=previous?.decoders?.[name],from=position(old?.readerLsn),to=position(n.readerLsn);
+     if(!(elapsed>0)||from==null||to==null)continue;
+     if(to>from)ahead.push(name);
+     if(to<from)behind.push(name);
+     if(!comparable||connectionsChanged||to<from||counters.some(k=>
+      /^\d+$/.test(old[k])&&/^\d+$/.test(n[k])&&BigInt(n[k])<BigInt(old[k])))continue;
+     const delta=/^\d+$/.test(n.remainingBytes)&&/^\d+$/.test(old.remainingBytes)
+      ?BigInt(n.remainingBytes)-BigInt(old.remainingBytes):null;
+     const read=to-from;
+     if(delta!==null && read+delta<0n)continue;
+     const diff=k=>/^\d+$/.test(old[k])&&/^\d+$/.test(n[k])?BigInt(n[k])-BigInt(old[k]):null;
+     const decoded=diff('transactions'),sent=diff('sentTransactions'),wait=diff('networkWait'),spill=diff('spillBytes');
+     if(decoded>0n && sent===0n && diff('outputFull')>0n)blocked.push(name);
+     const rate=bytes=>bytes===null?'—':mib(Number(bytes)*60000/elapsed);
+     const eta=elapsed>=30000 && delta!==null && delta<0n
+      ?String(Math.ceil(Number(n.remainingBytes)*elapsed/Number(-delta)/60000)):'—';
+     flow.push([name,rate(delta===null?null:read+delta),rate(delta===null?null:-delta),eta,
+      decoded?.toString()??'—',sent?.toString()??'—',wait===null?'—':t(wait>0n?'gaussWaitYes':'gaussWaitNo'),spill===null?'—':mib(spill)]);
+     rates.set(name,[mib(Number(to-from)*60000/elapsed),delta===null?'—':(delta>0n?'+':'')+mib(delta)]);
+    }
     if(sample.slices.length){
-     result.append(text('p',t('gaussSentCsn')+' '+sample.sent+' · '+t('gaussConfirmedCsn')+' '+sample.confirmed));
+     if(connectionsChanged)result.append(text('p',t('gaussReconnect'),'callout warning'));
+     if(sample.slices.some(s=>s.queued>0)){
+      const waiting=sample.slices.filter(s=>s.queued===0).map(s=>s.slice);
+      const hint=waiting.length?' '+t('gaussEmptySlices')+' '+waiting.join(', '):'';
+      const moving=advanced('sent')||advanced('confirmed');
+      const reading=ahead.length>0||sample.slices.some(s=>{
+       const old=previous?.slices.find(item=>item.slice===s.slice);
+       return old && /^\d+$/.test(s.received) && /^\d+$/.test(old.received) && BigInt(s.received)>BigInt(old.received);
+      });
+      const mode=!comparable||connectionsChanged?'gaussQueuedHelp':moving?'gaussMerging':reading?'gaussReading':
+       elapsed>=60000?'gaussStill':'gaussQueuedHelp';
+      result.append(text('p',t(mode)+hint,mode==='gaussStill'?'callout warning':'callout'));
+     }else if(String(sample.sent)==='0' && decoders.some(([,n])=>Number(n.remainingBytes)>0)){
+      result.append(text('p',t('gaussScanningWal'),'callout'));
+     }
+     const sent=String(sample.sent)==='0'?t('gaussNoSend'):t('gaussSentCsn')+' '+sample.sent;
+     const receivers=sample.receivers?' · '+t('gaussReceivers')+' '+sample.receivers+' / '+sample.slices.length:'';
+     result.append(text('p',sent+' · '+t('gaussConfirmedCsn')+' '+sample.confirmed+receivers));
+     if(comparable){
+      if(advanced('confirmed'))result.append(text('p',t('gaussConfirmationAdvanced'),'subtle'));
+      else if(advanced('sent')){
+       const waitingAck=!connectionsChanged && elapsed>=60000 && sample.confirmed===previous.confirmed;
+       result.append(text('p',t(waitingAck?'gaussAckWait':'gaussSentAdvanced'),waitingAck?'callout warning':'subtle'));
+      }
+     }
      table(['gaussSlice','gaussQueued','gaussConnectCount','gaussReceivedCsn'].map(key=>t(key)),sample.slices.map(s=>[s.slice,s.queued,s.connections,s.received]));
-    }else result.append(text('p',t('gaussNoSlices')));
+    }
     const nodes=Object.entries(sample.nodes);
-    if(nodes.length)table([t('diagnosticsGaussNode'),t('diagnosticsGaussActive'),t('gaussWalTime')],
+    if(!sample.slices.length){
+     const active=nodes.filter(([,n])=>n.active);
+     const moving=active.filter(([name,n])=>{
+      const old=previous?.nodes?.[name];
+      return elapsed>0 && old?.active && /^\d+$/.test(old.confirmedCsn) && /^\d+$/.test(n.confirmedCsn)
+       && BigInt(n.confirmedCsn)>BigInt(old.confirmedCsn);
+     });
+     result.append(text('p',t(active.length?'gaussDnBusy':'gaussNoSlices'),active.length?'callout':'subtle'));
+     if(moving.length)result.append(text('p',t('gaussDnConfirming')+' '+moving.map(([name])=>name).join(', '),'subtle'));
+    }
+    if(previous && Date.parse(sample.observedAt)>Date.parse(previous.observedAt)
+     && sample.confirmed && sample.confirmed===previous.confirmed && sample.sent===previous.sent){
+     const advanced=nodes.filter(([name,n])=>n.active && previous.nodes[name]?.active
+      && Date.parse(n.walTime)>Date.parse(previous.nodes[name].walTime));
+     if(advanced.length)result.append(text('p',t('gaussWalAdvancing')+' '+advanced.map(([name])=>name).join(', '),'callout'));
+    }
+    if(nodes.length)table([t('diagnosticsGaussNode'),t('diagnosticsGaussActive'),'confirmed_csn','restart_lsn',t('gaussWalTime')],
      nodes.map(([name,n])=>[name,t(n.active?'diagnosticsGaussActiveYes':'diagnosticsGaussActiveNo'),
-      n.walTime?new Date(n.walTime).toLocaleString():'—']));
+      n.confirmedCsn||'—',n.restartLsn||'—',n.walTime?new Date(n.walTime).toLocaleString():'—']));
     else result.append(text('p',t('diagnosticsGaussUnavailable'),'subtle'));
+    if(decoders.length){
+     if(ahead.length)result.append(text('p',t('gaussReaderAhead')+' '+ahead.join(', '),'subtle'));
+     if(behind.length)result.append(text('p',t('gaussReaderBehind')+' '+behind.join(', '),'callout warning'));
+     result.append(text('p',t('gaussDecoderHelp')+' '+t('gaussRateHelp'),'subtle'));
+     table([t('diagnosticsGaussNode'),'reader_lsn',t('gaussDistance'),t('gaussSpeed'),t('gaussDelta'),t('gaussInputFull'),t('gaussOutputFull')],
+      decoders.map(([name,n])=>[name,n.readerLsn,n.remainingBytes==null?'—':mib(n.remainingBytes),
+       ...(rates.get(name)||['—','—']),queueCount(name,n,'inputFull'),queueCount(name,n,'outputFull')]));
+     if(flow.length){
+      if(blocked.length)result.append(text('p',t('gaussOutputPressure')+' '+blocked.join(', '),'callout warning'));
+      result.append(text('p',t('gaussFlowHelp'),'subtle'));
+      table(['diagnosticsGaussNode','gaussProduced','gaussNet','gaussEta','gaussDecoded','gaussDispatched','gaussNetWait','gaussSpill'].map(k=>t(k)),flow);
+     }
+    }else if(sample.decoderStatusUnavailable)result.append(text('p',t('gaussStatsUnavailable'),'subtle'));
    }catch(error){
     if(isCurrent())result.replaceChildren(text('p',error.message,'callout warning'));
    }finally{refresh.disabled=false;}
@@ -514,6 +660,8 @@ function diagnosticPanel(task,{text,t,api,renderCaptureProtocolReview,isCurrent}
  return {element:gaussReview,load:checkCnRecovery};
 }
 function pipelineFault(task,stage,code){
+ if(code==='GAUSSDB_CDC_CSN_ORDER_INVALID'||code==='GAUSSDB_CDC_COMMIT_CSN_MISMATCH')
+  return {title:'diagnosticsDecodeLog',help:code,rawCode:true};
  if(hasGaussCnDnPermissionFault(task))return {stage:'SOURCE_CONNECT',code:gaussCnDnPermissionCode,
   title:'gaussCnDnPermissionTitle',help:'gaussCnDnPermissionHelp',rawCode:true,permission:true};
  if(gaussLsnSlotFaults.has(code))return {title:'gaussLsnSlotFaultTitle',help:code,lsnSlot:true};
@@ -565,7 +713,7 @@ views.GAUSSDB={
    edit.onclick=()=>editSource('source-repair');card.append(edit);
   }else card.append(text('p',t('gaussRepairAdmin'),'subtle'));
  },
- diagnosticPanel,
+ detailProgress,diagnosticPanel,
  diagnosticPhase(item){return gaussSnapshotFailureCodes.has(item.code)?'SOURCE_SNAPSHOT':null;},
  diagnosticLabel(item){
   if(gaussSnapshotFailureCodes.has(item.code))return 'diagnosticsGaussSnapshot';
@@ -709,12 +857,19 @@ views.GAUSSDB={
    details.append(text('p',[t('gaussDnReplicationEndpoint'),[node,port].filter(Boolean).join(':')].filter(Boolean).join(' · ')));
   }
   if(item.gaussProofTimeout){
-   const {stream,cut,packets,commits,empty,lastCsn}=item.gaussProofTimeout;
+   const {stream,cut,packets,commits,empty,lastCsn,elapsedSeconds,readerAdvances}=item.gaussProofTimeout;
+   if(elapsedSeconds!=null && readerAdvances!=null)details.append(text('p',t('gaussProofDuration')+' '+elapsedSeconds+' s · '+t('gaussProofAdvances')+' '+readerAdvances));
    details.append(text('p',[stream,'cut='+cut,'packets='+packets,'commits='+commits,'empty='+empty,'lastCsn='+lastCsn].join(' · ')));
   }
   if(item.gaussRowProof){
    const {ddlCsn,rowCsn,sameXid,rowCount,hasDdl}=item.gaussRowProof;
    details.append(text('p',`DDL CSN=${ddlCsn} · row CSN=${rowCsn} · sameXid=${sameXid} · rows=${rowCount} · hasDdl=${hasDdl}`));
+  }
+  if(item.gaussCnOrder){
+   if(item.gaussCnOrder.replayFailure)details.append(text('p',t('gaussReplay_'+item.gaussCnOrder.replayFailure),'callout warning'));
+   const {kind,lastCsn,currentCsn,nextCsn,wirePosition,openRows,openDdlFrames}=item.gaussCnOrder;
+   details.append(text('p',[kind,'lastCSN='+lastCsn,'currentCSN='+currentCsn,'nextCSN='+nextCsn,'wirePosition='+wirePosition,
+    ...(openRows==null?[]:['openRows='+openRows]),...(openDdlFrames==null?[]:['openDDL='+openDdlFrames])].join(' · ')));
   }
   if(item.gaussCnFrame){
    const {kind,bytes,wirePosition,currentCsn}=item.gaussCnFrame;
@@ -981,10 +1136,10 @@ function gaussSourceFields(){
   CONNECTION_ROLE_UNAVAILABLE:'gaussProbeRole',
   CONNECTION_PROFILE_MISMATCH:'GAUSSDB_SLOT_PROBE_PROFILE_UNSUPPORTED'
  }[probe?.error];
- const issue=probeError||probe?.cnIssue
+ const issue=probeError||probe?.error||probe?.cnIssue
   ||(probe?.topology==='CENTRALIZED'&&!probe.incremental?'gaussIncrementalUnavailable':null);
  $('gauss-source-status').textContent=[t(status),probe?.nodeName?'· '+probe.nodeName:'',
-  probe?.cnPinnedFirstAddress?t('gaussCnPinnedFirstAddress'):'',issue?t(issue):'',
+  probe?.cnPinnedFirstAddress?t('gaussCnPinnedFirstAddress'):'',issue?(t(issue)||issue):'',
   probe?.incremental&&probe.databaseEncoding==='SQL_ASCII'?t('gaussSqlAsciiInfo'):'',
   probe?.captureRoleIssue?t(probe.captureRoleIssue):''].filter(Boolean).join(' ');
  const slots=probe?.slots||[],slotList=$('gauss-slot-options');
@@ -1349,7 +1504,7 @@ async function provisionGaussSlot(){
  const update=()=>f.sourceType.form.dispatchEvent(new Event('wizard-gauss-provision'));
  update();
  try{
-  const response=await bridge.api('/connections/'+encodeURIComponent(source.id)+'/gauss-replication-slot',{
+  const response=await bridge.resourceApi('/connections/'+encodeURIComponent(source.id)+'/gauss-replication-slot',{
    method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({expectedRevision:source.revision,requestId:operation.requestId,
     database:f.pgDatabase.value,topology:observed.topology,mode:f.gaussSourceProfile.value})
@@ -1389,7 +1544,7 @@ function loadWizardGaussSource(retry=false){
  const current=()=>getWizard()===state&&state.gaussSource===request&&state.slots.get('source')?.definition===definition;
  const update=()=>{if(current())$('create-form').dispatchEvent(new Event('wizard-gauss-probe'));};
  update();
- void bridge.api('/connections/'+encodeURIComponent(definition.id)+'/gauss-source-options',{
+ void bridge.resourceApi('/connections/'+encodeURIComponent(definition.id)+'/gauss-source-options',{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevision:definition.revision})
  }).then(result=>{
   if(!current())return;
@@ -1428,7 +1583,7 @@ async function expandGaussScope(){
   const params=new URLSearchParams({role:'SOURCE',catalog:f.pgDatabase.value.trim(),revision:definition.revision,limit:'50',businessOnly:'true'});
   if(kind)params.set('schema',kind);
   do{
-   const page=await bridge.api('/connections/'+encodeURIComponent(definition.id)+'/browse?'+params);
+   const page=await bridge.resourceApi('/connections/'+encodeURIComponent(definition.id)+'/browse?'+params);
    if(!current())return [];
    if(page.revision!==definition.revision||page.kind!==(kind?'TABLE':'SCHEMA'))throw new Error(t('gaussScopeEmpty'));
    entries.push(...page.items);
@@ -1527,7 +1682,13 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlBoundary": "断点处的 GaussDB 结构变更",
   "gaussDdlStatements": "DDL 条目",
   "gaussDdlMixed": "同时包含行变更",
-  "gaussCnReviewDeferred": "可在诊断记录中查看 Worker 捕获的 DDL。审阅方案时会从断点重读结构和行变更，两次读取各最多等待 180 秒。",
+  "GAUSSDB_SOURCE_PROBE_DEFERRED": "已读取任务日志，尚未连接源库。可直接审阅 DDL，或单独核对原断点和当前目录。",
+  "gaussLiveProbe": "核对源位置和结构差异",
+  "gaussReviewRunning": "正在从原断点核对 DDL、行变更及目标结构",
+  "gaussIntervalProof": "两路事务 ID 不同。已从原断点分别复读并核对下一笔事务边界，未发现订阅行变更。仅允许手动确认。",
+  "gaussDropWarning": "删除列将永久删除该列的所有值。请先确认备份和变更范围。",
+  "gaussStartupReview": "审阅范围仅含全量快照前已批准的启动记录及本次结构变更。应用后仍保留历史风险记录，需另行比对源目标数据。",
+  "gaussCnReviewDeferred": "可在诊断记录中查看 Worker 捕获的 DDL。审阅方案时会从断点重读结构和行变更，每轮连续 180 秒未观察到同一 DN 的 WAL 读取位置推进就超时，手动审阅单轮最多 15 分钟，自动审阅单轮最多 45 分钟。事务 ID 不同时，支持复核的变更会再读取两次以核对下一笔事务边界。仅订阅范围外的纯注释事务可在复核通过后自动继续。",
   "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE": "未能在原断点后读取预期的结构变更，已保留断点。请核对诊断记录。",
   "gaussDdlBoundaryUnavailable": "当前无法从原断点重读 DDL。可下载诊断日志查看 Worker 记录。",
   "gaussDdlConfirm": "批准目标迁移并更新已验证的断点，随后手动恢复任务。",
@@ -1535,22 +1696,27 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlFormerConstraint": "已核实目标没有需要删除的旧约束",
   "gaussDdlPending": "迁移已开始，可重新提交本计划以完成迁移。",
   "GAUSSDB_DDL_REQUIRES_PLAN": "检测到 GaussDB 结构变更。可在采集恢复查看事务和校验结果。",
-  "GAUSSDB_DDL_BOUNDARY_CHANGED": "重读的 GaussDB 提交与任务日志中已重放的事务摘要不一致。已保留原源端确认位点。",
+  "GAUSSDB_DDL_BOUNDARY_CHANGED": "重读的事务边界或摘要与已处理的 DDL 不符。已保留源端确认位点。请核对原始日志与复制槽，修复后从原断点恢复，无需重复应用 DDL。",
   "GAUSSDB_DDL_STREAM_PROFILE_UNSUPPORTED": "检测到分布式 GaussDB 结构变更，原采集位点已保留。当前采集路径尚未支持 DDL 重放，可在诊断记录查看提交位点和 DDL 类型。",
+  "GAUSSDB_DDL_SOURCE_EXCLUSION": "当前订阅有采集排除记录。即使待应用为零，也无法证明结构变更前的数据完整。如记录均在全量快照前已获批准，可手动审阅支持的非破坏性 DDL。请另行核对源目标数据。",
   "GAUSSDB_DDL_MIGRATION_PENDING": "目标结构迁移尚未完成。可在诊断记录查看重试结果。",
   "GAUSSDB_DDL_MIGRATION_APPLIED": "已应用 GaussDB DDL。请检查目标后恢复任务。",
   "GAUSSDB_DDL_BATCH_UNSUPPORTED": "当前日志中的 DDL 组合超出支持范围，请核对原始事务。",
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "源端和目标端的回填值无法核对一致，请检查缺失、重复和非 ASCII 的编码。",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "目标存在旧名称或旧列上的唯一约束，需要单独核对。",
   "GAUSSDB_DDL_SOURCE_CUT_CHANGED": "源端复制槽、目录或待重放事务发生变化，请重新核对。",
+  "gaussProofDuration": "已等待",
+  "gaussProofAdvances": "检测到 WAL 读取位置推进的采样次数",
   "GAUSSDB_DDL_PROOF_TIMEOUT": "读取原断点处的事务超时，已保留断点。",
-  "GAUSSDB_DDL_ROW_XID_MISMATCH": "提交位置相同，但结构变更与行变更的事务 ID 不一致。未检测到订阅行变更，已保留断点并停止重试。",
+  "GAUSSDB_DDL_ROW_XID_MISMATCH": "提交位置相同，但结构变更与行变更的事务 ID 不一致。已保留断点。请手动审阅 DDL，若无法核实事务边界，请下载诊断记录。",
   "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED": "关闭 DDL 输出后，无法确认同一提交位置的行变更，已保留断点。",
   "GAUSSDB_DDL_DELIVERY_NOT_DRAINED": "目标尚未确认变更前的事务，已保留结构变更前的断点。",
-  "GAUSSDB_CDC_SLOT_IN_USE": "专用复制槽正在使用。检查是否有另一任务或客户端正在读取同一个槽。",
+  "GAUSSDB_CDC_SLOT_IN_USE": "检查时复制槽正在使用。采集、审阅和释放连接期间可能短暂占用。请等待当前操作结束后重新核对，持续占用时再排查其他任务或客户端。",
   "GAUSSDB_CDC_SLOT_MISSING": "当前数据库找不到配置的专用复制槽。核对数据库、节点和槽名称。",
   "GAUSSDB_CDC_CN_SLOT_INVALID": "协调节点返回的复制槽与采集配置不匹配。核对槽类型、所在数据库和 CSN。",
   "GAUSSDB_CDC_CN_SLOT_MISSING": "当前库未找到指定 CSN 槽。请让 DBA 在 CN 上确认槽名和输出顺序。",
+  "GAUSSDB_CDC_CSN_ORDER_INVALID": "协调节点返回了重叠的事务或未递增的 CSN。已停止采集，请在诊断记录中核对前后 CSN 和事务边界。请勿跳过事务或重建复制槽。",
+  "GAUSSDB_CDC_COMMIT_CSN_MISMATCH": "协调节点的提交位置与事务 CSN 不符，已停止采集。",
   "GAUSSDB_CDC_CN_STALLED": "主 DN 复制槽持续不活跃，所有分片的日志位置均未推进。正在从持久断点重连。",
   "GAUSSDB_CDC_CN_DISCONNECTED": "与协调节点的复制连接已中断。检查 CN 状态和执行节点的网络。",
   "GAUSSDB_CDC_TRANSACTION_INVALID": "GaussDB 解码日志中的事务边界或事务 ID 不匹配。请保留专用槽及当前位点，并检查采集恢复诊断。",
@@ -1851,7 +2017,13 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlBoundary": "GaussDB schema changes at the checkpoint",
   "gaussDdlStatements": "DDL records",
   "gaussDdlMixed": "Includes row changes",
-  "gaussCnReviewDeferred": "See diagnostics for captured DDL. Reviewing a plan rereads DDL and row changes from the checkpoint, allowing up to 180 seconds per pass.",
+  "GAUSSDB_SOURCE_PROBE_DEFERRED": "Task journal loaded. Review DDL directly or check the source position and live catalog separately.",
+  "gaussLiveProbe": "Check source position and schema drift",
+  "gaussReviewRunning": "Checking DDL, row changes and target schema at the checkpoint",
+  "gaussIntervalProof": "Transaction IDs differ. Both streams were reread through the next transaction boundary with no subscribed row changes. Manual approval required.",
+  "gaussDropWarning": "Dropping a column permanently removes its values. Verify the backup and change scope before approval.",
+  "gaussStartupReview": "Review includes approved pre-snapshot decisions and this schema change. Historical risks remain recorded. Verify source and target data separately.",
+  "gaussCnReviewDeferred": "See diagnostics for captured DDL. Reviewing a plan rereads DDL and row changes from the checkpoint, allowing 180 seconds without observed WAL reader progress on any DN and at most 15 minutes per manual pass or 45 minutes per automatic pass. For supported transaction ID conflicts, two extra passes verify the next boundary. Only verified comment-only transactions outside the subscription may continue automatically.",
   "GAUSSDB_DDL_SOURCE_DDL_UNAVAILABLE": "Expected DDL was not available after the saved checkpoint. The checkpoint was retained. Check diagnostics.",
   "gaussDdlBoundaryUnavailable": "Cannot read DDL at the retained checkpoint. Download diagnostics for recorded Worker events.",
   "gaussDdlConfirm": "Approve the destination migration and the verified checkpoint. Resume the task after it completes.",
@@ -1859,22 +2031,27 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "gaussDdlFormerConstraint": "Verified old destination constraint is absent",
   "gaussDdlPending": "Migration started. Submit this plan again to finish the migration.",
   "GAUSSDB_DDL_REQUIRES_PLAN": "GaussDB schema change detected. See capture recovery for the transaction and verification result.",
-  "GAUSSDB_DDL_BOUNDARY_CHANGED": "The reread GaussDB commit does not match the replay digest recorded in the journal. The source acknowledgement was retained.",
+  "GAUSSDB_DDL_BOUNDARY_CHANGED": "The transaction boundary or digest differs from the recorded DDL. Source acknowledgement retained. Check the original logs and slots, then resume after repair without applying the DDL again.",
   "GAUSSDB_DDL_STREAM_PROFILE_UNSUPPORTED": "Distributed GaussDB schema change detected. The capture checkpoint was retained. This capture profile does not yet replay DDL. See diagnostics for the commit position and DDL types.",
+  "GAUSSDB_DDL_SOURCE_EXCLUSION": "This subscription has capture exclusions. Zero pending transactions cannot prove data completeness before the schema change. If all exclusions were approved before the snapshot, review supported non-destructive DDL manually. Compare source and target data separately.",
   "GAUSSDB_DDL_MIGRATION_PENDING": "The destination migration is pending. See diagnostics for retry results.",
   "GAUSSDB_DDL_MIGRATION_APPLIED": "GaussDB DDL applied. Check the destination, then resume the task.",
   "GAUSSDB_DDL_BATCH_UNSUPPORTED": "The logged DDL batch falls outside the supported profile. Inspect the original transaction.",
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "The source and destination backfill could not be matched. Check missing rows, duplicates and non-ASCII codes.",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "The destination has the former constraint name or a unique constraint on the old column. Review it separately.",
   "GAUSSDB_DDL_SOURCE_CUT_CHANGED": "The source slot, catalog or pending transaction changed. Review the boundary again.",
+  "gaussProofDuration": "Waited",
+  "gaussProofAdvances": "Samples with WAL reader progress",
   "GAUSSDB_DDL_PROOF_TIMEOUT": "Timed out reading the transaction at the saved checkpoint. The checkpoint was retained.",
-  "GAUSSDB_DDL_ROW_XID_MISMATCH": "Same CSN but different transaction IDs in the DDL and row streams. No subscribed rows observed. Checkpoint retained, retries stopped.",
+  "GAUSSDB_DDL_ROW_XID_MISMATCH": "Same CSN but different transaction IDs in the DDL and row streams. Checkpoint retained. Review DDL manually and download diagnostics if the boundary remains unverified.",
   "GAUSSDB_DDL_ROW_STREAM_UNVERIFIED": "The row stream could not be verified at the same commit with DDL output disabled. The checkpoint was retained.",
   "GAUSSDB_DDL_DELIVERY_NOT_DRAINED": "The destination has unacknowledged transactions. The checkpoint before the schema change was retained.",
-  "GAUSSDB_CDC_SLOT_IN_USE": "The dedicated replication slot is in use. Check whether another task or client is consuming it.",
+  "GAUSSDB_CDC_SLOT_IN_USE": "The slot was busy during the check. Capture, review or connection cleanup can hold it temporarily. Recheck after the operation finishes before investigating other clients.",
   "GAUSSDB_CDC_SLOT_MISSING": "The dedicated replication slot is missing from the current database. Check the database, node, and slot name.",
   "GAUSSDB_CDC_CN_SLOT_INVALID": "The coordinator returned a slot that does not match the capture configuration. Verify the slot type, database, and CSN.",
   "GAUSSDB_CDC_CN_SLOT_MISSING": "The requested CSN slot is missing. Ask the DBA to verify the slot name and output order.",
+  "GAUSSDB_CDC_CSN_ORDER_INVALID": "Capture stopped because the coordinator sent overlapping transactions or a non-increasing CSN. Inspect transaction boundaries and CSNs in diagnostics. Do not skip transactions or recreate the slot.",
+  "GAUSSDB_CDC_COMMIT_CSN_MISMATCH": "Capture stopped because the coordinator commit position does not match the transaction CSN.",
   "GAUSSDB_CDC_CN_STALLED": "A primary DN slot stayed inactive and no shard advanced. Reconnecting from the durable checkpoint.",
   "GAUSSDB_CDC_CN_DISCONNECTED": "The replication connection to the coordinator was interrupted. Check coordinator availability and network access.",
   "GAUSSDB_CDC_TRANSACTION_INVALID": "The transaction boundary or ID did not match in the GaussDB decode stream. Preserve the dedicated slot and current checkpoint, then review capture recovery.",
@@ -2142,12 +2319,15 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
 
 (window.RivomeshDdlReviewPlans??=Object.create(null)).DECODED=(plan,profile,{t,presentDdlDestinations})=>{
  const batch=plan.columnBatch;
- const position='LSN '+plan.checkpointBefore+' → '+plan.checkpointAfter;
+ const position=(/^\d+$/.test(plan.checkpointBefore)?'CSN ':'LSN ')+plan.checkpointBefore+' → '+plan.checkpointAfter;
  if(!plan.destinations||!plan.checkpointBefore||!plan.checkpointAfter)return null;
  if(batch){
   const validHash=value=>/^[a-f0-9]{64}$/.test(value||'');
   const validMember=({change,destination})=>{
    if(!change?.schema||!change.table||!destination?.relation||(!change.column&&!change.action))return false;
+   if(change.dropRename&&(!change.dropColumn||!change.dropRename.from||!change.dropRename.to))return false;
+   if(change.additionalColumns!=null&&(!change.nullableType||!Array.isArray(change.additionalColumns)||
+    !change.additionalColumns.every(c=>c?.column&&typeof c.nullableType==='string'&&c.nullableType)))return false;
    if(change.action||change.nullableType)return validHash(destination.actionBeforeHash||destination.indexAction?.nativeCutSha256);
    if(change.columnDefault)return validHash(destination.defaultBeforeHash)
     &&(change.columnDefault.integerValue==null||/^-?[0-9]{1,19}$/.test(change.columnDefault.integerValue));
@@ -2158,10 +2338,23 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   if(!Array.isArray(batch)||!batch.length||!batch.every(member=>member&&validMember(member)))return null;
   return {
    title:t('gaussDdlBatchTitle'),position,pending:'gaussDdlPending',
+   notes:[...(plan.intervalDigest?[t('gaussIntervalProof')]:[]),
+    ...(plan.startupReceiptDigest?[t('gaussStartupReview')]:[]),
+    ...(batch.some(m=>m.change.dropColumn)?[t('gaussDropWarning')]:[])],
    destinations:batch.map(({change,destination})=>{
+    if(change.dropRename){
+     const pair=change.dropRename;
+     return [change.schema+'.'+change.table,t('gaussDdlDropColumn')+' '+change.column,
+      t('gaussDdlAction_COLUMN_RENAME')+' '+pair.from+' → '+pair.to,
+      t('gaussDdlAction_TABLE_COMMENT'),t('gaussDdlAction_COLUMN_COMMENT')+' '+pair.to].join(' · ')+' → '+destination.relation;
+    }
+    if(change.nullableType){
+     const columns=[change,...(change.additionalColumns||[])].map(c=>
+      c.column+' '+c.nullableType.toUpperCase()+(c.width?'('+c.width+')':''));
+     return change.schema+'.'+change.table+' · '+t('gaussDdlAddColumn')+' '+columns.join(', ')+' → '+destination.relation;
+    }
     const value=change.columnDefault?.integerValue,action=change.action,operand=action?.name||change.column;
     const operation=action?t('gaussDdlAction_'+action.kind)+(action.replacement?' → '+action.replacement:'')
-     :change.nullableType?t('gaussDdlAddColumn')+' '+(change.width?'VARCHAR('+change.width+')':change.nullableType.toUpperCase())
      :change.columnDefault?(value==null?t('gaussDdlDropDefault'):t('gaussDdlSetDefault')+' '+value)
      :change.dropColumn===true?t('gaussDdlDropColumn')
      :destination.varcharBeforeHash?t('gaussDdlSetVarchar')+' VARCHAR('+change.width+')'

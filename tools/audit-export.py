@@ -216,6 +216,8 @@ def export(base, output, token, page_size=1000):
                 if len(raw) > 16 * 1024 * 1024:
                     raise ValueError("Audit page exceeds limit")
                 page = json.loads(raw.decode("utf-8"), object_pairs_hook=strict_pairs)
+            if isinstance(page, dict) and 'retentionAdvanced' in page and 'storeId' not in page:
+                raise ValueError("Scoped audit projections cannot be exported as a complete audit chain")
             sequence, chain_hash = verify_page(page, after, through, previous)
             if through is None:
                 through, expected_through_hash, store_id = page["through"], page["throughHash"], page["storeId"]

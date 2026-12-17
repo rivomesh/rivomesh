@@ -11,6 +11,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlatformAuditTest {
     @TempDir Path directory;
     PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    @Test void platformTimelineSurvivesRetentionAndReopen() throws Exception {
+        var scope = new AuditProjection(null,null,"admin",null,null);
+        try (var store = new AuditStore(directory, 3)) {
+            for (String action : List.of("GET_PLATFORM_TENANTS","ACCOUNT_TENANT_SAVE","GET_TASKS","POST_OIDC_SETTINGS")) {
+                var event = new AuditStore.Event();
+                event.kind = action.startsWith("ACCOUNT_") ? "ACCOUNT_COMMITTED" : "HTTP_END";
+                event.action = action;
+                event.httpStatus = 200;
+                store.append(event);
+            }
+            var first = store.auditTimeline(null,1,Map.of(),scope);
+            assertTrue(first.get("events").toString().contains("POST_OIDC_SETTINGS"));
+            assertNotNull(first.get("next"));
+            var second = store.auditTimeline((String) first.get("next"),1,Map.of(),scope);
+            assertTrue(second.get("events").toString().contains("ACCOUNT_TENANT_SAVE"));
+            assertNull(second.get("next"));
+        }
+        try (var store = new AuditStore(directory, 3)) {
+            assertEquals(2, ((List<?>) store.auditTimeline(null,10,Map.of(),scope).get("events")).size());
+            assertEquals(3, ((List<?>) store.auditTimeline(null,10,Map.of()).get("events")).size());
+        }
+    }
+
     @Test void authenticationDenialsAndConfigReadsAreAuditedWithoutSecrets()throws Exception{
         PlatformConfig c=config();String viewer="audit-viewer-private-token-at-least24";c.users.add(PlatformTest.user("reader",PlatformConfig.Role.VIEWER,viewer));
         try(TaskService service=new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers());ConsoleServer server=new ConsoleServer(c,service)){
@@ -421,6 +444,9 @@ class PlatformAuditTest {
                 new NativeSqlWorkspace.Tabular(List.of("value", "nullable"), rows, null, false),
                 new NativeSqlWorkspace.Tabular(List.of(), List.of(), 2, false)), 5, false);
         var detail = WorkspaceSqlDetail.completed(sql, execution);
+        assertFalse(detail.toString().contains(sql));
+        assertFalse(detail.toString().contains("sensitive-result-"));
+        assertEquals(detail, Model.JSON.readValue(Model.JSON.writeValueAsBytes(detail), WorkspaceSqlDetail.class));
         assertEquals(10, detail.results().getFirst().rows().size());
         assertTrue(detail.previewLimited());
         assertNull(detail.results().getFirst().rows().getFirst().get(1));

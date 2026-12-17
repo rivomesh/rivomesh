@@ -16,13 +16,43 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     private final boolean providerLogout;
     final String identity;
     private volatile boolean available=true;
+    private volatile JdbcTenantDrain drain;
+
+    void bindTenantDrain(JdbcTenantDrain authority) {
+        if (config.cluster.sharedTasks && !config.cluster.tenantNodes.isEmpty()) drain = authority;
+    }
+
+    void acknowledgeStop(TenantDrain.Proof proof) {
+        if (drain == null) throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+        try {
+            drain.acknowledge(proof);
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new ControlStore.Unavailable();
+        }
+    }
+
+    boolean drained(AccountDirectory.State state, String tenant) {
+        if (!state.tenants.containsKey(tenant) || state.tenants.get(tenant).status() != TenantDirectory.Status.SUSPENDED) return false;
+        if (TenantDrain.tasks(state,tenant).isEmpty()) return true;
+        if (drain == null) return false;
+        try (Connection c = db.connect()) {
+            c.setAutoCommit(false);
+            drain.check(c,state,tenant,false);
+            c.rollback();
+            return true;
+        } catch (Exception unavailable) {
+            return false;
+        }
+    }
     boolean ready(){return available;}
     private static final int MAX_DIRECTORY=4*1024*1024;
     private static final long LOGOUT_TOMBSTONE_MILLIS=600_000;
     SharedAccessStore(PlatformConfig config,AccountDirectory.State seed,String expected,Map<String,Object> migrationAnchor)throws Exception{
         this.config=config;cluster=config.cluster.id;db=new JdbcControlStore(config.cluster);audit=new SharedAudit(db,cluster,config.auditMaxEvents);
         providerLogout=config.oidc!=null&&config.oidc.backChannelLogout;
-        policy=AuditStore.hash(config.sessions.enabled+":"+config.sessions.secureCookie+":"+config.sessions.rememberBrowser+":"+config.sessions.idleSeconds+":"+config.sessions.absoluteSeconds+":"+config.sessions.maximum+":"+config.auditMaxEvents);
+        policy=AuditStore.hash(config.sessions.enabled+":"+config.sessions.secureCookie+":"+config.sessions.rememberBrowser+":"+config.sessions.idleSeconds+":"+config.sessions.absoluteSeconds+":"+config.sessions.maximum+":"+config.auditMaxEvents+config.cluster.tenantNodePolicy());
         String chosen;
         try(Connection c=db.connect()){
             db.bootstrapLock(c);String suffix=db.tableSuffix();
@@ -45,6 +75,12 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
             }
             audit.initialize(c);
             var expectedTables=new ArrayList<>(List.of("rmc_access_root","rmc_session","rmc_audit_head","rmc_audit_event","rmc_audit_receipt","rmc_audit_time"));
+            if (config.cluster.sharedTasks && !config.cluster.tenantNodes.isEmpty()) {
+                JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("tenant_stop")
+                        +" (cluster_id VARCHAR(128) NOT NULL,tenant_id VARCHAR(64) NOT NULL,task_id VARCHAR(128) NOT NULL,"
+                        +"envelope "+db.payloadType()+" NOT NULL,PRIMARY KEY(cluster_id,tenant_id,task_id))"+suffix);
+                expectedTables.add("rmc_tenant_stop");
+            }
             if(config.oidc!=null)expectedTables.add("rmc_oidc_attempt");
             if(providerLogout)expectedTables.addAll(List.of("rmc_oidc_session","rmc_oidc_logout"));
             db.checkTables(c,null,false,expectedTables.toArray(String[]::new));
@@ -94,6 +130,9 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
             if(!AuditStore.hash(payload).equals(hash))throw new IOException("ACCOUNT_STATE_INVALID");AccountDirectory.State state=Model.JSON.readValue(payload,AccountDirectory.State.class);AccountDirectory.validate(state);audit.checkAccess(c,state,lock);verified=new Verified(hash,state);return state;
         }
     }
+    TenantExecution execution(Connection c,String task,String node,String operation)throws Exception{
+        return TenantExecution.require(serviceState(c,true),task,node,operation,config.cluster.tenantNodes);
+    }
     AccountDirectory.State serviceState(Connection c,boolean lock)throws Exception{return root(c,lock,identity);}
     boolean containsReceipt(Connection c,String eventId)throws SQLException{return audit.containsReceipt(c,eventId);}
     boolean controls(ClusterConfig c){return cluster.equals(c.id)&&config.cluster.driver.equals(c.driver)&&config.cluster.url.equals(c.url)&&config.cluster.namespace.equals(c.namespace);}
@@ -114,14 +153,14 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                               AccessControl.Principal actor, boolean scopedCredentials) throws Exception {
         try(Connection c=db.connect()){
             c.setAutoCommit(false);
-            if (AccountDirectory.MIGRATE_ROLES.equals(action)) {
-                var previous = root(c, false, identity);
-                if (previous.requiresRoleDirectoryMigration())
-                    db.lockAuthorizationMigrationRoster(c);
-            }
             AccountDirectory.State current = root(c, true, identity);
-            AccountDirectory.Change change = AccountDirectory.mutate(current, action, id, body, request, actor, null, false, scopedCredentials);
+            AccountDirectory.Change change = AccountDirectory.mutate(current, action, id, body, request, actor, null, scopedCredentials);
             if (!change.replayed) {
+                String transition = TenantDrain.transition(current,change.state,id);
+                if (transition != null && !TenantDrain.tasks(current,id).isEmpty()) {
+                    if (drain == null) throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+                    drain.check(c,current,id,"SUSPENDED".equals(transition));
+                }
                 save(c, change.state);
                 if (!current.browserRevision().equals(change.state.browserRevision()))
                     db.update(c, "DELETE FROM " + db.table("session") + " WHERE cluster_id=?", cluster);
@@ -129,7 +168,7 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
                     db.update(c, "DELETE FROM " + db.table("session") + " WHERE cluster_id=? AND user_id=?", cluster, id);
                 audit.append(c, change.audit);
             }
-            Map<String,Object> result=AccountDirectory.mutationView(change.state, actor);result.put("replayed",change.replayed);result.put("subjectId",change.userId);result.put("authority","SHARED");c.commit();return result;
+            Map<String,Object> result=AccountDirectory.mutationView(change.state, actor, action);result.put("replayed",change.replayed);result.put("subjectId",change.userId);result.put("authority","SHARED");c.commit();return result;
         }catch(SQLException failure){throw new ControlStore.Unavailable();}
     }
     private void save(Connection c,AccountDirectory.State state)throws Exception{String payload=encode(state);if(db.update(c,"UPDATE "+db.table("access_root")+" SET state_payload=?,state_hash=? WHERE cluster_id=? AND store_id=?",payload,AuditStore.hash(payload),cluster,identity)!=1)throw new IOException("SHARED_ACCESS_IDENTITY_CHANGED");}
@@ -142,7 +181,11 @@ final class SharedAccessStore implements OidcBrowserLogin.AttemptStore {
     void append(AuditStore.Event event)throws AuditStore.Unavailable{audit.append(event);}
     Map<String,Object> auditPage(long after,long through,int limit)throws AuditStore.Unavailable{return audit.page(after,through,limit);}
     Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws AuditStore.Unavailable {
-        return audit.auditTimeline(before, limit, filters);
+        return audit.auditTimeline(before,limit,filters,null);
+    }
+    Map<String,Object> scopedAudit(AuditProjection scope,String before,int limit,Map<String,String> filters)
+            throws AuditStore.Unavailable {
+        return audit.auditTimeline(before,limit,filters,Objects.requireNonNull(scope));
     }
     @Override public void beginOidc(String stateHash,long lifetimeMillis){
         try(Connection c=db.connect()){

@@ -111,6 +111,8 @@ def validate_console(java, classpath, output, name, installed):
         "tasksDirectory": str(directory / "tasks"),
     }))
     with controller(java, classpath, config, os.environ, "controller", directory, secrets.token_hex(24), port) as request:
+        # The session must remain available when an optional JDBC writer is absent.
+        assert isinstance(request("/api/session")["managedCaParameters"], dict)
         entries = request("/api/capabilities")
         evidence = {}
         for directory_name, declared in PRODUCTS.items():

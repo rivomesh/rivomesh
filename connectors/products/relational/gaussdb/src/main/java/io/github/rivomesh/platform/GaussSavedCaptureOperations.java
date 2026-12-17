@@ -15,8 +15,8 @@ import static io.github.rivomesh.api.SavedConnectionCommand.requiredText;
 /** Saved-connection handlers for slot discovery and provisioning on a pinned source. */
 public final class GaussSavedCaptureOperations implements SavedConnectionCommand {
     @Override public List<Operation> operations() {
-        return List.of(new Operation("gauss-source-options", GaussSavedCaptureOperations::options),
-                new Operation("gauss-replication-slot", GaussSavedCaptureOperations::provision));
+        return List.of(new Operation("gauss-source-options", GaussSavedCaptureOperations::options,true),
+                new Operation("gauss-replication-slot", GaussSavedCaptureOperations::provision,true));
     }
 
     private static Map<String, Object> options(JsonNode request, Context host) throws IOException {

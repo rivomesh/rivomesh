@@ -89,6 +89,14 @@ public final class JdbcTargets {
         }
     }
 
+    /** Built-in V1 targets can install a writer or receipt profile without a JdbcTargetProvider. */
+    public static Object legacyCatalogProvider(String product) {
+        var family = LegacyJdbcFamilies.profile(product);
+        if (family != null) return LegacyWriters.PROFILES.get(family.writer());
+        var layout = NativeReceipts.PROFILES.get(product);
+        return layout != null ? layout : legacyReceipt(product);
+    }
+
     public static JdbcLegacyWriter legacyWriter(TargetProduct product) {
         String family = LegacyJdbcFamilies.writer(product);
         if (family == null) return null;

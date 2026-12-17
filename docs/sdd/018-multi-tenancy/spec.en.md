@@ -1,0 +1,64 @@
+# RM-SDD-018 · Multi-tenancy
+
+Enterprise isolation within one trusted cluster. Nodes share a trust boundary. [Plan](plan.en.md).
+
+- MT-01 Map console route families, commands, persistence and access checks.
+- MT-02 Report formats, authoritative stores, unfinished work and unknowns without disclosing credentials.
+- MT-03 Require one owner per business object and reject missing or conflicting ownership.
+- MT-04 Separate identities from tenant memberships and grant revisions.
+- MT-05 Repeated default imports preserve grants and backups can be restored.
+- MT-06 Match decisions at the same revision across local, JDBC and Ratis stores.
+- MT-07 Removing one membership preserves the other.
+- MT-08 Platform administration grants no data access and the last tenant admin cannot be removed.
+- MT-09 Bound template and custom role delegation by the delegator's rights.
+- MT-10 Constrain ALL, selected IDs and creator privileges to the active tenant.
+- MT-11 Keep OIDC settings global and identify users by issuer and subject.
+- MT-12 Enrollment creates no membership and switching rechecks login method.
+- MT-13 Reject revoked tokens and obsolete grants.
+- MT-14 Review effective permission deltas per account.
+- MT-15 Hide tenant content from platform views.
+- MT-16 Keep tenant IDs immutable and reject stale edits.
+- MT-17 Handle zero, one and many memberships on login.
+- MT-18 Warn about drafts and clear dialogs, caches and pending requests on switch.
+- MT-19 Refresh grants on membership changes and prevent self-escalation.
+- MT-20 Allow tenant policies to restrict passwords, tokens and OIDC.
+- MT-21 Isolate URL, requests and responses across tabs.
+- MT-22 Switch tenants in both languages and themes.
+- MT-23 Scope credential rotation, tests, archival and creator grants.
+- MT-24 Separate file use, download and management and deny foreign versions.
+- MT-25 Partition metadata by tenant and grant revision.
+- MT-26 Scope query history, cancellation and drafts.
+- MT-27 Submitters may query and execute their approved requests. Prevent self-approval and require direct grants for direct execution.
+- MT-28 Reject foreign references in imports, previews and revisions.
+- MT-29 Run independently of sessions and verify ownership on actions.
+- MT-30 Restrict telemetry, downloads and cleanup to authorized tasks.
+- MT-31 Preserve ownership and versions through Ratis recovery.
+- MT-32 Reject concurrent stale JDBC updates.
+- MT-33 Verify execution on shared, assigned and exclusive nodes.
+- MT-34 Bound members, connections, file counts and bytes, tasks and concurrency.
+- MT-35 Reserve atomically and release once after failures or retries.
+- MT-36 Reject stale remote tenant, authorization and operation revisions.
+- MT-37 Check ownership, assignment and lease on takeover.
+- MT-38 Preserve pipeline IDs, journals, slots, positions and receipts.
+- MT-39 End subscriptions when access expires.
+- MT-40 Scope approval notices and read markers by recipient and tenant.
+- MT-41 Send task, node and CA alerts only to eligible recipients.
+- MT-42 Audit platform actions and restrict business details.
+- MT-43 Filter tenant audit before pagination and export.
+- MT-44 Resolve historical ownership without rewriting audit hashes.
+- MT-45 Block admissions before draining and suspending.
+- MT-46 Confirm resources and checkpoints before resuming.
+- MT-47 Preserve archived history and reject new writes.
+- MT-48 Remove old role fields only after migration and rollback tests.
+- MT-49 Allow transitional calls only with unambiguous ownership and current grants.
+- MT-50 Document deployment, verification and recovery in both languages.
+- MT-51 Reconcile default resource counts, references and grants.
+- MT-52 Exercise cross-tenant lists, direct IDs, caches and exports.
+- MT-53 Keep concurrent tabs and OIDC callbacks isolated.
+- MT-54 Test standalone upgrade and restart in isolated Docker.
+- MT-55 Verify grants and leases after three-node failover.
+- MT-56 Reconnect shared JDBC without duplicate migration.
+- MT-57 Verify CDC recovery boundaries and historical audit chains.
+- MT-58 Rehearse backup restoration and verify write boundaries.
+- MT-59 Migrate development only after approval and record cutover.
+- MT-60 Review release evidence and close outstanding acceptance gaps.

@@ -266,6 +266,18 @@ final class RatisControlStateMachine extends BaseStateMachine {
     }
 
     private Result changeValues(Mutation mutation, long index) throws SQLException {
+        // Compare guard keys without rewriting owner records or refreshing registrations.
+        if (!mutation.tenantChecks().isEmpty()) {
+            try (var lookup = connection.prepareStatement("SELECT revision FROM control_values WHERE item_key=?")) {
+                for (var expected : mutation.tenantChecks().entrySet()) {
+                    lookup.setString(1, expected.getKey());
+                    try (var row = lookup.executeQuery()) {
+                        long actual = row.next() ? row.getLong(1) : 0L;
+                        if (actual != expected.getValue()) return new Result(Status.REVISION_MISMATCH, actual);
+                    }
+                }
+            }
+        }
         for (var change : mutation.changes()) {
             long current = read(change.key()).revision();
             if (change.expectedRevision() != current) {

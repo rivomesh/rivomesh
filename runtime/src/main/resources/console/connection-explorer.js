@@ -134,8 +134,13 @@ function close(){
  if(!active)return;
  const dialog=active.dialog;active=null;dialog.close();dialog.remove();
 }
+function allowed(picker){
+ if(bridge.tenantAdministrator())return !picker||picker.current();
+ if(picker?.tenantCatalog)return bridge.canOpenSqlWorkspace()&&picker.current();
+ return bridge.can('ACCOUNT_ADMIN')&&(!picker||picker.current());
+}
 function open(connection,routing=null,picker=null){
- if(!bridge.can('ACCOUNT_ADMIN')||picker&&!picker.current())return;
+ if(!allowed(picker))return;
  const roles=['SOURCE','SINK','SQL'].filter(role=>Object.hasOwn(connection.roles||{},role)
   &&(!routing?.roles||routing.roles.includes(role)));
  if(picker&&!roles.includes(picker.role))return;
@@ -232,7 +237,7 @@ function deeper(scope,kind,name){
  return {...scope,[field]:name};
 }
 function current(state,sequence){
- return active===state&&sequence===state.sequence&&bridge.can('ACCOUNT_ADMIN')&&(!state.picker||state.picker.current());
+ return active===state&&sequence===state.sequence&&allowed(state.picker);
 }
 function closeInvalidPicker(){
  if(active?.picker&&!active.picker.current())close();
@@ -313,6 +318,27 @@ function renderRelation(content,relation,product){
  if(unavailable.length)content.append(text('p',t('explorerDetailUnavailable')+' · '+
   unavailable.map(key=>t('explorerMeta_'+key)).join(' / '),'callout warning'));
 }
+async function restrictedPage({connection,scope}){
+ const query=new URLSearchParams({revision:connection.revision});
+ const path='/connections/'+encodeURIComponent(connection.id)+'/query-catalog?';
+ const root=await bridge.resourceApi(path+query);
+ const page=(kind,items)=>({kind,items,revision:connection.revision});
+ if(!scope.catalog&&root.database)return page('CATALOG',[{name:root.database}]);
+ if(scope.catalog&&scope.catalog!==root.database)throw new Error(t('REVISION_CHANGED'));
+ if(!scope.schema){
+  const names=root.schemas??[...new Set(root.relations.map(table=>table.schema))];
+  return page('SCHEMA',names.map(name=>({name})));
+ }
+ let tables=root.relations;
+ if(root.schemas){
+  if(!root.schemas.includes(scope.schema))throw new Error(t('REVISION_CHANGED'));
+  query.set('schema',scope.schema);
+  tables=(await bridge.resourceApi(path+query)).relations;
+ }
+ const rows=tables.filter(table=>table.schema===scope.schema);
+ if(!scope.table)return page('TABLE',rows);
+ return page('COLUMN',rows.find(table=>table.name===scope.table)?.columns||[]);
+}
 async function load(state,after=null,focusLocation=false){
  const sequence=++state.sequence,{scope,preview,format,connection,content,controls}=state;
  if(!current(state,sequence))return;
@@ -330,17 +356,23 @@ async function load(state,after=null,focusLocation=false){
   const requestPath=base+(format?'/relation?':preview?'/preview?':'/browse?');
   let page;
   for(let read=0;read<5;read++){
-   page=await bridge.api(requestPath+params);
+   if(state.picker?.tenantCatalog){
+    if(preview||format||state.executor)return;
+    page=await restrictedPage(state);
+   }else if(bridge.tenantAdministrator()){
+    if(preview||state.executor)return;
+    page=await bridge.resourceApi(requestPath.replace(/^\/v1\//,'/')+params);
+   }else page=await bridge.api(requestPath+params);
    if(!current(state,sequence))return;
    if((state.picker||format)&&page.revision!==connection.revision)throw new Error(t('REVISION_CHANGED'));
    if(!state.picker||preview||format||page.items.length||!page.next)break;
    params.set('after',page.next);
   }
   const names=[scope.catalog,scope.schema,scope.table].filter(Boolean);
-  const details=text('p',t('explorerNode')+' · '+page.nodeId+' · '+new Date(page.observedAt).toLocaleString(),'subtle catalog-observation');
+  const details=state.picker?.tenantCatalog?text('p',connection.name,'subtle'):text('p',t('explorerNode')+' · '+page.nodeId+' · '+new Date(page.observedAt).toLocaleString(),'subtle catalog-observation');
   controls.append(button('explorerRefresh',()=>load(state)));
   if(names.length)controls.append(button('explorerBack',()=>browseScope(state,ancestor(scope))));
-  if(scope.table&&(format||state.canPreview))controls.append(button(preview||format?'explorerColumns':state.executor?'explorerLocalPreview':'explorerPreview',
+  if(scope.table&&!bridge.tenantAdministrator()&&(format||state.canPreview))controls.append(button(preview||format?'explorerColumns':state.executor?'explorerLocalPreview':'explorerPreview',
    ()=>{state.preview=!preview&&!format;state.format=null;load(state);}));
   if(scope.table&&!state.picker&&state.role&&state.formats.includes('NATIVE')){
    if(!format)controls.append(button('explorerRelation',()=>{state.preview=false;state.format='NATIVE';load(state);}));

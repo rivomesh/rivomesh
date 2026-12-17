@@ -12,6 +12,23 @@ import java.util.Map;
 public final class ClusterConfig {
     public String id, nodeId, url, username, password;
     public Ratis ratis;
+    /** Explicit worker allowlists. A single "*" shares a worker across active tenants. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public Map<String,List<String>> tenantNodes = Map.of();
+
+    String tenantNodePolicy() {
+        if (tenantNodes == null) throw new IllegalArgumentException("TENANT_NODE_POLICY_INVALID");
+        var ordered = new java.util.TreeMap<String,List<String>>();
+        tenantNodes.forEach((node,ids) -> {
+            if (node == null || !node.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}") || ids == null || ids.isEmpty()
+                    || !ids.equals(List.of("*")) && ids.stream().anyMatch(id -> !TenantDirectory.validId(id))
+                    || new HashSet<>(ids).size() != ids.size())
+                throw new IllegalArgumentException("TENANT_NODE_POLICY_INVALID");
+            ordered.put(node,ids.stream().sorted().toList());
+        });
+        tenantNodes = Map.copyOf(ordered);
+        return ordered.isEmpty() ? "" : AuditStore.hash(ordered.toString());
+    }
 
     @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     public static final class Ratis {
@@ -112,6 +129,7 @@ public final class ClusterConfig {
     public long heartbeatMillis=2000, leaseMillis=15000;
     public int maximumNodes=1000;
     void validate() {
+        tenantNodePolicy();
         if(recoveryReview&&!sharedTasks)throw new IllegalArgumentException("RECOVERY_REVIEW_POLICY_INVALID");
         if(recoveryCommit&&!recoveryReview)throw new IllegalArgumentException("RECOVERY_COMMIT_POLICY_INVALID");
         if(recoverySkip&&!recoveryCommit)throw new IllegalArgumentException("RECOVERY_SKIP_POLICY_INVALID");

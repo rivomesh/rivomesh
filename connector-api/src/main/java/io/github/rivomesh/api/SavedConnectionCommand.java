@@ -16,7 +16,9 @@ public interface SavedConnectionCommand {
 
     List<Operation> operations();
 
-    record Operation(String name, Handler handler) {}
+    record Operation(String name, Handler handler, boolean tenantWizard) {
+        public Operation(String name, Handler handler) { this(name,handler,false); }
+    }
 
     @FunctionalInterface
     interface Handler {

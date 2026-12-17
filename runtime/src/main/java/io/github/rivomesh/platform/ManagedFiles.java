@@ -36,7 +36,7 @@ final class ManagedFiles {
     static final int MAX_UPLOAD_BODY_BYTES = MAX_ENCODED_BYTES + 4096;
     private static final int MAX_CONTENT_BYTES = MAX_ENCODED_BYTES + 2048;
     static final int MAX_SEALED_CONTENT_BYTES = ((MAX_CONTENT_BYTES + 28 + 2) / 3) * 4 + 3;
-    private static final int MAX_VERSIONS = 32;
+    static final int MAX_VERSIONS = 32;
     private static final int MAX_TOTAL = 512;
     static final String ID = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
     private static final Pattern PEM = Pattern.compile(
@@ -64,6 +64,12 @@ final class ManagedFiles {
     private List<CertificateAlert> alerts = List.of();
     private Instant nextCheck = Instant.MIN;
 
+    List<CertificateAlert> certificateAlerts(Instant now, AccountGrants.ResourceScope allowed) throws IOException {
+        if (!allowed.available()) return List.of();
+        var all = certificateAlerts(now);
+        return allowed.all() ? all : all.stream().filter(alert -> allowed.contains(alert.id())).toList();
+    }
+
     synchronized List<CertificateAlert> certificateAlerts(Instant now) throws IOException {
         if (now.isBefore(nextCheck)) return alerts;
         var result = new ArrayList<CertificateAlert>();
@@ -85,17 +91,22 @@ final class ManagedFiles {
     }
 
     synchronized Page list(String after) throws IOException {
+        return list(after,AccountGrants.ResourceScope.ALL);
+    }
+
+    synchronized Page list(String after, AccountGrants.ResourceScope scope) throws IOException {
         if (!after.isEmpty()) requireId(after);
         requireIdentity.run();
         List<Entry> page = new ArrayList<>();
         if (ratis != null) {
+            if (!scope.all()) throw new TaskService.Conflict("TENANT_LOCAL_REQUIRED");
             for (var item : ratis.scan(HEAD, after.isEmpty() ? "" : HEAD + after, 51))
                 page.add(decode(item.key(), item.value(), Entry.class));
         } else if (Files.exists(directory)) {
             try (var entries = Files.list(directory)) {
                 for (String id : entries.map(Path::getFileName).map(Path::toString)
                         .filter(name -> name.startsWith("head-")).map(name -> name.substring(5))
-                        .filter(id -> id.matches(ID) && id.compareTo(after) > 0).sorted().limit(51).toList())
+                        .filter(id -> id.matches(ID) && id.compareTo(after) > 0 && scope.contains(id)).sorted().limit(51).toList())
                     page.add(entry(id));
             }
         }
@@ -104,11 +115,36 @@ final class ManagedFiles {
     }
 
     synchronized Entry upload(String id, JsonNode input, RatisControlStore.Change authority) throws IOException {
+        return upload(id,input,authority,null);
+    }
+
+    @FunctionalInterface
+    interface BindOwner { void persist(boolean published) throws IOException; }
+
+    synchronized Entry upload(String id, JsonNode input, RatisControlStore.Change authority, BindOwner bind) throws IOException {
+        return upload(id,input,authority,bind,null,null);
+    }
+
+    synchronized Entry upload(String id, JsonNode input, RatisControlStore.Change authority, BindOwner bind,
+                              AccountGrants.ResourceScope owned, Long byteLimit) throws IOException {
         requireIdentity.run();
-        boolean create = id == null;
-        if (create) id = UUID.randomUUID().toString();
+        if (bind != null && (ratis != null || id == null)) throw new TaskService.Conflict("TENANT_LOCAL_REQUIRED");
+        boolean create = id == null || bind != null;
+        if (id == null) id = UUID.randomUUID().toString();
+        requireId(id);
         var saved = value(HEAD + id);
         var prior = decode(HEAD + id, saved, Entry.class);
+        if (create && prior != null) {
+            if (bind == null) throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
+            bind.persist(true);
+            if (prior.kind() != kind(text(input,"kind",4)))
+                throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
+            var original = content(prior,1);
+            if (!original.metadata().name().equals(input.path("name").textValue())
+                    || !original.base64().equals(input.path("base64").textValue()))
+                throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
+            return prior;
+        }
         if (!create && prior == null) throw new NoSuchElementException("MANAGED_FILE_GONE");
         if (prior != null && (prior.archived() || expected(input) != prior.version()))
             throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
@@ -130,7 +166,32 @@ final class ManagedFiles {
         if (bytes.length == 0) throw new IllegalArgumentException("MANAGED_FILE_EMPTY");
         if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("MANAGED_FILE_TOO_LARGE");
         String expiresAt = validate(kind, bytes);
+        if (byteLimit != null) {
+            long usage = bytes.length;
+            for (String file : owned.ids()) {
+                // Ownership can be durable just before the first head becomes visible.
+                if (value(HEAD + requireId(file)).revision() == 0) {
+                    if (file.equals(id)) continue;
+                    String key = contentKey(file,1);
+                    var staged = decode(key,value(key),Content.class);
+                    if (staged == null) throw new TaskService.Conflict("MANAGED_FILE_GONE");
+                    usage += staged.metadata().size();
+                } else {
+                    for (var item : versions(file)) usage += item.size();
+                }
+            }
+            TenantDirectory.Quota.FILE_BYTES.check(byteLimit,usage);
+        }
         String now = Instant.now().toString();
+        if (bind != null) {
+            String key = contentKey(id,1);
+            var staged = decode(key,value(key),Content.class);
+            if (staged != null) {
+                if (!staged.metadata().name().equals(name) || !staged.base64().equals(base64))
+                    throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
+                now = staged.metadata().createdAt();
+            }
+        }
         var head = new Entry(id, name, kind, version, false, now);
         var content = new Content(new Version(name, version, bytes.length, digest(bytes), now, expiresAt), base64);
         String contentKey = contentKey(id, version);
@@ -147,6 +208,8 @@ final class ManagedFiles {
                         && !Files.exists(local(contentKey))) throw new TaskService.Conflict("MANAGED_FILE_LIMIT");
             }
             PrivateFiles.write(local(contentKey), Model.JSON.writeValueAsBytes(content));
+            // The head is the visibility boundary. A retry can finish after either durable write.
+            if (bind != null) bind.persist(false);
             PrivateFiles.write(local(HEAD + id), Model.JSON.writeValueAsBytes(head));
         }
         nextCheck = Instant.MIN;

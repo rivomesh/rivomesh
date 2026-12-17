@@ -25,6 +25,8 @@ final class DurableCommands {
         public TaskRequest localRequest;
         public TaskRequest executionTemplate;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        public TenantExecution tenantExecution;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public MessageReceiptReview.Observation messageReceiptReview;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public MessageNoticeApproval.Scope noticeApproval;
@@ -61,6 +63,12 @@ final class DurableCommands {
             db.index(c,"command","rmc_command_owner_pending","cluster_id, owner_id, phase, priority, created_at, request_id");
             db.index(c,"command","rmc_command_task_history","cluster_id, task_id, created_at, request_id");
             db.checkTables(c,null,false,"rmc_command_root","rmc_command");
+            if (!config.tenantNodes.isEmpty()) {
+                JdbcControlStore.execute(c,"CREATE TABLE IF NOT EXISTS "+db.table("tenant_run")
+                        +" (cluster_id VARCHAR(128) NOT NULL,tenant_id VARCHAR(64) NOT NULL,task_id VARCHAR(128) NOT NULL,"
+                        +"token VARCHAR(64) NOT NULL,PRIMARY KEY(cluster_id,tenant_id,task_id))"+suffix);
+                db.checkTables(c,null,false,"rmc_tenant_run");
+            }
             c.setAutoCommit(false);tasks.service(c,(transaction,directory)->{
                 boolean exists;try(PreparedStatement p=db.prepare(c,"SELECT store_id FROM "+db.table("command_root")+" WHERE cluster_id=? FOR UPDATE",cluster);ResultSet r=p.executeQuery()){exists=r.next();}
                 boolean recorded=access.containsReceipt(c,anchor);
@@ -134,6 +142,9 @@ final class DurableCommands {
         AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_ACCEPTED";event.taskId=task.id;event.action=request.action==null?request.kind.wireName():request.action;event.actorId=actor.id;event.actorRole=actor.role.name();event.clientRequestHash=AuditStore.hash(command.id);event.status="PENDING";access.append(c,event);return command;
     }
     void storeAccepted(Connection c,Stored command,long acceptedCount)throws Exception{
+        command.tenantExecution = access.execution(c,command.task,command.owner,command.acceptedRevision);
+        if (command.request.kind == TaskRequest.Kind.ACTION)
+            TenantTaskSlots.jdbc(db,c,cluster,command.tenantExecution,command.request.action,command.id,command.phase);
         db.update(c,"INSERT INTO "+db.table("command")+" (cluster_id,request_id,task_id,owner_id,phase,priority,created_at,envelope) VALUES (?,?,?,?,?,?,?,?)",cluster,command.id,command.task,command.owner,command.phase,command.priority,command.createdAt,cipher.seal("command/"+command.id,Model.JSON.writeValueAsString(command)));
         long nextCount=Math.addExact(acceptedCount,1);
         db.update(c,"UPDATE "+db.table("command_root")+" SET accepted_count=?,state_hash=? WHERE cluster_id=?",nextCount,stateHash(nextCount),cluster);
@@ -168,10 +179,16 @@ final class DurableCommands {
     }
     static boolean terminal(String phase){return Arrays.asList("SUCCEEDED","FAILED","REJECTED","CANCELLED").contains(phase);}
     void outcome(Connection c,Stored command,String phase,String code)throws Exception{
+        outcome(c,command,phase,code,command.request.action);
+    }
+    private void outcome(Connection c,Stored command,String phase,String code,String slotAction)throws Exception{
+        if (command.request.kind == TaskRequest.Kind.ACTION)
+            TenantTaskSlots.jdbc(db,c,cluster,command.tenantExecution,slotAction,command.id,phase);
         command.phase=phase;command.code=code;write(c,command);
         AuditStore.Event event=new AuditStore.Event();event.kind="GLOBAL_COMMAND_OUTCOME";event.taskId=command.task;event.subjectId=command.owner;event.actorId=command.actor;event.clientRequestHash=AuditStore.hash(command.id);event.action=command.request.action==null?command.request.kind.wireName():command.request.action;event.status=phase;event.code=code;access.append(c,event);
     }
     static AccessControl.Principal actor(AccountDirectory.State state,Stored command){
+        if (!TenantExecution.current(state,command.tenantExecution,command.task,command.owner,command.acceptedRevision)) return null;
         var actor = TaskCommandAuthorization.resolve(state, command.actor, command.actorRole, command.actorRevision, command.request);
         if(actor==null||!actor.task(command.task)||!actor.node(command.owner))return null;
         try{authorize(command.request,actor);return actor;}catch(SecurityException denied){return null;}
@@ -207,6 +224,9 @@ final class DurableCommands {
             if(terminal(command.phase))return null;
             AccessControl.Principal current=actor(accounts,command);
             if("PENDING".equals(command.phase)){
+                if(command.tenantExecution!=null&&!task.revision.equals(command.acceptedRevision)){
+                    outcome(c,command,"REJECTED","REVISION_CHANGED");return null;
+                }
                 if(current==null){outcome(c,command,"REJECTED","AUTHORIZATION_CHANGED");return null;}
                 if(command.parent!=null){
                     Stored parent=read(c,command.parent);if(parent==null||!command.task.equals(parent.task))throw new TaskService.Conflict("COMMAND_PARENT_REQUIRED");
@@ -242,10 +262,10 @@ final class DurableCommands {
         if(!lease.nodeId.equals(command.owner)||!directory.equals(command.directory)||command.dispatchEpoch!=lease.epoch||!Objects.equals(command.dispatchIncarnation,lease.incarnation)||dispatch.command.dispatchEpoch!=lease.epoch||!Objects.equals(dispatch.command.dispatchIncarnation,lease.incarnation))throw new ControlStore.Fenced();return command;
     }
     void complete(Dispatch dispatch,String phase,String code,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
-        complete(dispatch,phase,code,null,agents,lease,directory);
+        complete(dispatch,phase,code,null,agents,lease,directory,dispatch.command.request.action);
     }
     void complete(Dispatch dispatch,String phase,String code,MessageReceiptReview.Observation messageReceiptReview,
-                  AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
+                  AgentDirectory agents,ControlStore.Lease lease,String directory,String slotAction)throws Exception{
         if(!Arrays.asList("DISPATCHED","ACCEPTED","UNKNOWN","SUCCEEDED","FAILED","REJECTED","CANCELLED").contains(phase)||code==null||!code.matches("[A-Z0-9_]{1,120}"))throw new IllegalArgumentException("COMMAND_OUTCOME_INVALID");
         tasks.service((c,accounts)->{
             agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);
@@ -257,7 +277,7 @@ final class DurableCommands {
             if(command.phase.equals(phase)&&Objects.equals(command.code,code))return null;
             if("SUCCEEDED".equals(phase)&&Arrays.asList(TaskRequest.Kind.CREATE,TaskRequest.Kind.CONFIG_UPDATE,TaskRequest.Kind.RESTORE).contains(command.request.kind))tasks.applied(c,tasks.record(c,command.task),command.configurationVersion);
             command.messageReceiptReview=messageReceiptReview;
-            outcome(c,command,phase,code);agents.require(c,lease,directory);return null;
+            outcome(c,command,phase,code,slotAction);agents.require(c,lease,directory);return null;
         });
     }
     void verifyDispatch(Dispatch dispatch,AgentDirectory agents,ControlStore.Lease lease,String directory)throws Exception{
@@ -279,7 +299,11 @@ final class DurableCommands {
         if(definition==null)return;
         tasks.service((c,accounts)->{agents.require(c,lease,directory);root(c);Stored command=dispatched(c,dispatch,lease,directory);if(actor(accounts,command)==null)throw new TaskService.Conflict("AUTHORIZATION_CHANGED");resources.reserve(c,tasks.record(c,command.task),definition);agents.require(c,lease,directory);return null;});
     }
-    void reserveExisting(Connection c,GlobalTaskStore.Record record,TaskDefinition definition)throws Exception{resources.reserve(c,record,definition);}
+    void reserveExisting(Connection c,GlobalTaskStore.Record record,TaskDefinition definition,boolean running)throws Exception{
+        var scope = access.execution(c,record.id,record.owner,record.revision);
+        if (running) TenantTaskSlots.jdbc(db,c,cluster,scope,"START",null,"SUCCEEDED");
+        resources.reserve(c,record,definition);
+    }
     void retainExisting(Connection c, GlobalTaskStore.Record record) throws Exception { resources.requireRetained(c, record.id); }
     GlobalTaskStore.Record create(String id,String owner,String directory,TaskRequest supplied,AccessControl.Principal actor)throws Exception{
         TaskRequest request=supplied.snapshot();if(request.kind!=TaskRequest.Kind.CREATE)throw new IllegalArgumentException("COMMAND_CREATE_REQUIRED");request.taskId=id;definition(id,request.yaml);

@@ -83,6 +83,11 @@ public interface SourceSchemaMigrationProvider {
         Map<String, Object> lockedJob() throws Exception;
         Map<String, Object> readJob() throws Exception;
         void requireDrained(long sequence, Map<String, Object> job, String errorPrefix) throws Exception;
+        /** Only verified pre-snapshot decisions may be carried into a reviewed schema-only plan. */
+        default void requireDrainedAtBaseline(long sequence, Map<String, Object> job, String errorPrefix,
+                java.util.function.BiPredicate<String, Map<String,Object>> baseline) throws Exception {
+            requireDrained(sequence, job, errorPrefix);
+        }
         List<TableSchema> currentSchemas() throws Exception;
         Map<String, Object> failureEvidence(String code, long generation, SourcePosition position) throws Exception;
         Journal.SnapshotState snapshot(String tableId) throws Exception;

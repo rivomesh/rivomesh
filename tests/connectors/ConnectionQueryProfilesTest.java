@@ -37,6 +37,15 @@ final class ConnectionQueryProfilesTest {
 
     @TempDir Path directory;
 
+    @Test void gaussFailoverKeepsAllPeersAndRejectsInvalidAuthorities() {
+        var provider = NativeQueryProfile.provider("GAUSSDB");
+        var address = provider.address("jdbc:postgresql://a:8001,b:8002,c/db?sslmode=verify-full");
+        assertEquals("a:8001,b:8002,c:5432",address.host()+":"+address.port());
+        assertEquals("verify-full",address.transport());
+        for (String invalid : List.of("a,,b","a,b:0","a,b:65536","a,user@b","a,b%2fc"))
+            assertThrows(IllegalArgumentException.class,()->provider.address("jdbc:postgresql://"+invalid+"/db"));
+    }
+
     @Test void usesPrivateEncryptedStorageAndRestoresTheTypedProfileAfterRestart() throws Exception {
         Path ca = policyPath();
         String connectionRevision;

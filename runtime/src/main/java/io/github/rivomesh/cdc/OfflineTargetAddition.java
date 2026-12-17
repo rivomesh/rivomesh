@@ -466,11 +466,25 @@ public final class OfflineTargetAddition {
         var addition=added.getFirst();
         if(!supportsPublicationStart(addition))
             throw new IllegalArgumentException("TARGET_ADDITION_NEW_TARGET_UNSUPPORTED");
-        ObjectNode candidate=Codec.JSON.valueToTree(after);
-        ((ArrayNode)candidate.get("targets")).remove(after.targets.indexOf(addition));
-        if(!candidate.equals(Codec.JSON.valueToTree(before)))throw new IllegalArgumentException("TARGET_ADDITION_CONFIG_SCOPE_CHANGED");
+        requireUnchangedScope(Codec.JSON.valueToTree(before),Codec.JSON.valueToTree(after),after.targets.indexOf(addition));
         if(local)LocalMessageTargetAddition.requireProfile(before,after,addition);
         return addition;
+    }
+
+    // Compare a detached document. A bound task adds exactly one destination and its matching pin.
+    static void requireUnchangedScope(ObjectNode original,ObjectNode candidate,int index) {
+        var added=((ArrayNode)candidate.get("targets")).remove(index);
+        if (original.hasNonNull("connectionBindings")) {
+            String id=added.path("id").textValue();
+            if (id==null || !(candidate.at("/connectionBindings/targets") instanceof ObjectNode pins)
+                    || original.at("/connectionBindings/targets").has(id) || !pins.hasNonNull(id))
+                throw new IllegalArgumentException("TARGET_ADDITION_CONFIG_SCOPE_CHANGED");
+            var pin=pins.remove(id);
+            if (!pin.path("id").isTextual() || !pin.path("revision").isTextual()
+                    || pin.size()!=(pin.has("role")?3:2) || pin.has("role") && !"SINK".equals(pin.path("role").textValue()))
+                throw new IllegalArgumentException("TARGET_ADDITION_CONFIG_SCOPE_CHANGED");
+        }
+        if (!candidate.equals(original)) throw new IllegalArgumentException("TARGET_ADDITION_CONFIG_SCOPE_CHANGED");
     }
 
     private static boolean local(PipelineConfig config){return "LOCAL".equals(config.journal.mode);}

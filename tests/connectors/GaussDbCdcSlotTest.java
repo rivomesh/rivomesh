@@ -250,19 +250,70 @@ final class GaussDbCdcSlotTest {
         return coordinator(cnCsn,secondDnCsn,null);
     }
 
+    @Test void liveInspectionAllowsActiveSlotsButStillRejectsAheadAndNeverRelaxesCapture() throws Exception {
+        var slots = new GaussDbCnSlots("rm_orders_cn", 101L, List.of("dn1","dn2"), true);
+        var active = coordinator(null,"105",null,true);
+        slots.inspectLive(active,105L,false);
+        assertThrows(GaussDbCnSlots.SlotAhead.class, () -> slots.inspectLive(active,104L,false));
+        assertEquals("55P03",assertThrows(GaussDbCnSlots.DnBusy.class, () -> slots.check(active,105L,false,false)).getSQLState());
+    }
+
     private static Connection coordinator(String cnCsn, String secondDnCsn, String deniedSqlState) {
+        return coordinator(cnCsn,secondDnCsn,deniedSqlState,false);
+    }
+
+    @Test void workerWaitOnlyRetriesVerifiedBusyPrimariesAndReturnsFreshPositions() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var result = GaussDbCdcSource.awaitIdlePrimaries(()->{
+            if (calls.incrementAndGet()<3) throw new GaussDbCnSlots.DnBusy();
+            return java.util.Set.of(105L);
+        },0,Long.MAX_VALUE);
+        assertEquals(java.util.Set.of(105L),result);
+        assertEquals(3,calls.get());
+        assertThrows(GaussDbCnSlots.DnBusy.class,()->GaussDbCdcSource.awaitIdlePrimaries(()->{
+            throw new GaussDbCnSlots.DnBusy();
+        },0,0));
+        var occupied = new java.sql.SQLTransientException("GAUSSDB_CDC_SLOT_IN_USE","55P03");
+        assertEquals(occupied,assertThrows(SQLException.class,()->GaussDbCdcSource.awaitIdlePrimaries(()->{
+            throw occupied;
+        },0,Long.MAX_VALUE)));
+    }
+
+    @Test void deferredCaptureRequiresIdleCnAndVerifiedPrimarySet() throws Exception {
+        var slots = new GaussDbCnSlots("rm_orders_cn",101L,List.of("dn1","dn2"),true);
+        var busyCn = coordinator(null,"102",null,false,true,true);
+        var error = assertThrows(SQLException.class,()->slots.checkedPositions(busyCn,105L,false,false));
+        assertEquals("55P03",error.getSQLState());
+        assertFalse(error instanceof GaussDbCnSlots.DnBusy);
+        assertThrows(GaussDbCnSlots.SlotAhead.class,()->slots.checkedPositions(
+                coordinator(null,"106",null,false,false,true),105L,false,false));
+        var missing = assertThrows(IllegalStateException.class,()->slots.checkedPositions(
+                coordinator(null,null,null,false,false,true),105L,false,false));
+        assertEquals("GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED",missing.getMessage());
+        assertThrows(GaussDbCnSlots.DnBusy.class,()->slots.checkedPositions(
+                coordinator(null,"102",null,false,false,true),105L,false,false));
+        assertEquals(java.util.Set.of(101L,105L),slots.checkedPositions(
+                coordinator(null,"105",null),105L,false,false));
+    }
+
+    private static Connection coordinator(String cnCsn, String secondDnCsn, String deniedSqlState, boolean active) {
+        return coordinator(cnCsn,secondDnCsn,deniedSqlState,active,false,false);
+    }
+
+    private static Connection coordinator(String cnCsn, String secondDnCsn, String deniedSqlState, boolean active,
+                                          boolean cnActive, boolean firstActive) {
         return proxy(Connection.class, (instance, method, args) -> switch (method.getName()) {
             case "prepareStatement" -> proxy(PreparedStatement.class, (statement, command, values) -> switch (command.getName()) {
-                case "executeQuery" -> rows(new Object[] {cnCsn, false});
+                case "executeQuery" -> rows(new Object[] {cnCsn, cnActive});
                 case "setString", "setQueryTimeout", "close" -> null;
                 default -> throw new AssertionError(command);
             });
             case "createStatement" -> proxy(Statement.class, (statement, command, values) -> switch (command.getName()) {
                 case "executeQuery" -> {
                     if (deniedSqlState != null) throw new SQLException("primary DN query failed",deniedSqlState);
-                    Object[] first = {"dn1", "rm_orders_cn", "101", false, "0/10"};
+                    Object[] first = {"dn1", "rm_orders_cn", "101", firstActive, "0/10"};
                     yield secondDnCsn == null ? rows(first)
-                            : rows(first, new Object[] {"dn2", "rm_orders_cn", secondDnCsn, false, "0/11"});
+                            : rows(first, new Object[] {"dn2", "rm_orders_cn", secondDnCsn, active, "0/11"});
                 }
                 case "setQueryTimeout", "close" -> null;
                 default -> throw new AssertionError(command);

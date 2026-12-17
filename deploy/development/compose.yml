@@ -3,6 +3,8 @@ services:
     image: rivomesh:dev-latest
     entrypoint: ["java", "-cp", "/app/rivomesh.jar:/app/drivers/*", "io.github.rivomesh.Main"]
     command: ["serve", "/app/config/platform.yml"]
+    environment:
+      RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM: "${RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM:-4}"
     mem_limit: 3g
     volumes:
       - ./development/platform.yml:/app/config/platform.yml:ro
@@ -12,3 +14,7 @@ services:
       interval: 5s
       timeout: 10s
       start_period: "${RIVOMESH_DEV_STARTUP_TIMEOUT_SECONDS:-600}s"
+
+volumes:
+  rivomesh-data:
+    name: ${RIVOMESH_DEV_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_rivomesh-data}

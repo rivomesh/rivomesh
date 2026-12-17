@@ -117,6 +117,83 @@ final class GaussDbDdlBatchTest {
                 .contains("nullableType"));
     }
 
+    @Test void compoundDropRenameRequiresOneRelationAndExactCommentTarget() throws Exception {
+        var sql = List.of("ALTER TABLE  app.orders DROP COLUMN  year ",
+                "ALTER TABLE   app.orders RENAME COLUMN annual_limit TO total_limit",
+                "COMMENT ON TABLE app.orders IS 'table'", "COMMENT ON COLUMN app.orders.total_limit IS 'total'");
+        var changes = GaussDbDdlBatch.historicalChanges(GaussDbDdlBatch.firstDdl(frames(sql),0x10,20),Map.of());
+        assertEquals(1,changes.size());
+        var change = changes.getFirst();
+        assertEquals(change,Codec.decode(Codec.encode(change),GaussDbDdlBatch.Change.class));
+        assertEquals("total",change.dropRename().columnComment());
+        assertTrue(GaussDbDdlBatch.allowedInterval(true,false,changes));
+        assertFalse(GaussDbDdlBatch.allowedInterval(false,false,changes));
+        assertFalse(GaussDbDdlBatch.allowedInterval(false,true,changes));
+        var old = schema("orders");
+        addVarchar(old,"year",4);
+        addVarchar(old,"annual_limit",20);
+        var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(old)).getFirst().after();
+        assertEquals(old.version+1,after.version);
+        assertEquals(List.of("id","total_limit"),after.columns.stream().map(c->c.name).toList());
+        for (String invalid : List.of("app.orders.year","app.other.total_limit")) {
+            var bad = new java.util.ArrayList<>(sql);
+            bad.set(3,"COMMENT ON COLUMN "+invalid+" IS 'bad'");
+            assertTrue(GaussDbDdlBatch.historicalChanges(GaussDbDdlBatch.firstDdl(frames(bad),0x10,20),Map.of()).isEmpty());
+        }
+    }
+
+    @Test void reviewsOnlyOneCommentedNullableJsonbAdditionAcrossDifferentCnXids() throws Exception {
+        String add = "ALTER TABLE  app.orders ADD COLUMN doc pg_catalog.jsonb";
+        String note = "COMMENT ON COLUMN app.orders.doc IS 'document'";
+        var scope = Map.of("app",List.of("orders"));
+        var commit = GaussDbDdlBatch.firstDdl(frames(List.of(add,note)),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,scope);
+        assertFalse(GaussDbDdlBatch.outsideCaptureScope(commit,scope));
+        assertTrue(GaussDbDdlBatch.allowedInterval(true,false,changes));
+        assertFalse(GaussDbDdlBatch.allowedInterval(false,false,changes));
+        var before = schema("orders");
+        var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(before)).getFirst().after();
+        assertEquals("3802",after.properties.get("pg.oid.doc"));
+        assertEquals("-1",after.properties.get("pg.modifier.doc"));
+        assertEquals(TableSchema.Type.JSON,after.columns.get(after.column("doc")).type);
+        assertTrue(after.columns.get(after.column("doc")).nullable);
+        assertEquals("document",changes.getFirst().comment());
+        for (var invalid : List.of(List.of(add),List.of(add+" NOT NULL",note),List.of(add+" DEFAULT NULL",note),
+                List.of(add,note.replace(".doc",".other")),List.of(add,note,add.replace(" doc "," other ")),
+                List.of(add.replace("jsonb","text"),note))) {
+            var batch = GaussDbDdlBatch.firstDdl(frames(invalid),0x10,20);
+            assertFalse(GaussDbDdlBatch.allowedInterval(true,false,GaussDbDdlBatch.historicalChanges(batch,scope)));
+        }
+    }
+
+    @Test void addsThreeTypedColumnsAndTheirCommentsInOneTableVersion() throws Exception {
+        String add = "ALTER TABLE  app.orders ADD COLUMN ";
+        String comment = "COMMENT ON COLUMN app.orders.";
+        var statements = List.of(add+"period_key pg_catalog.\"nvarchar2\"(20)",
+                add+"credits pg_catalog.\"numeric\"(18,6)",add+"alert_time TIMESTAMP",
+                comment+"alert_time IS 'time'",comment+"credits IS 'credits'",comment+"period_key IS 'period'");
+        var commit = GaussDbDdlBatch.firstDdl(frames(statements),0x10,20);
+        var changes = GaussDbDdlBatch.historicalChanges(commit,Map.of());
+        assertEquals(1,changes.size());
+        var change = changes.getFirst();
+        assertEquals(change,Codec.decode(Codec.encode(change),GaussDbDdlBatch.Change.class));
+        assertEquals(List.of("period","credits","time"),change.additions().stream()
+                .map(GaussDbDdlBatch.Addition::comment).toList());
+        var before = schema("orders");
+        var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(before)).getFirst().after();
+        assertEquals(before.version+1,after.version);
+        assertEquals(4,after.columns.size());
+        assertEquals("GAUSSDB_VARCHAR_CHARACTER_LENGTH",after.columns.get(1).sourceType);
+        assertEquals("24",after.properties.get("pg.modifier.period_key"));
+        assertEquals("1179658",after.properties.get("pg.modifier.credits"));
+        assertEquals("1114",after.properties.get("pg.oid.alert_time"));
+        assertTrue(after.columns.stream().skip(1).allMatch(c -> c.nullable));
+        for (String bad : List.of(statements.getFirst(),add+"extra numeric(4,5)",comment+"other IS 'bad'")) {
+            var invalid = GaussDbDdlBatch.firstDdl(frames(List.of(statements.getFirst(),bad)),0x10,20);
+            assertTrue(GaussDbDdlBatch.historicalChanges(invalid,Map.of()).isEmpty());
+        }
+    }
+
     @Test void derivesTheTwoTableConstantDefaultBatchAtTheJournalCut() throws Exception {
         var commit = GaussDbDdlBatch.firstDdl(frames(List.of(
                 "ALTER TABLE app.providers ADD COLUMN config_version pg_catalog.int8 NOT NULL DEFAULT 1",

@@ -92,10 +92,14 @@ final class WorkerDiagnostics {
     private static final Set<String> PUBLIC_TARGET_CODES = Set.of(
             "TARGET_CONNECTION_RETRY", "TARGET_PREPARE_ERROR", "TARGET_WRITE_FAILED");
 
-    private record TextEvidence(String key, Map<String, String> fields) {
+    private record TextEvidence(String key, Map<String, String> fields, Set<String> optional) {
+        TextEvidence {
+            optional = optional == null ? Set.of() : Set.copyOf(optional);
+        }
         void validate() {
             if (key == null || !key.matches("[a-z][A-Za-z0-9]{0,63}") || fields == null
-                    || fields.isEmpty() || fields.size() > 16)
+                    || fields.isEmpty() || fields.size() > 16 || !fields.keySet().containsAll(optional)
+                    || optional.size() == fields.size())
                 throw new IllegalStateException("WORKER_DIAGNOSTICS_V1_CATALOG_INVALID");
             fields.forEach((name, pattern) -> {
                 if (!name.matches("[a-z][A-Za-z0-9]{0,63}") || pattern == null || pattern.length() > 256)
@@ -109,7 +113,8 @@ final class WorkerDiagnostics {
             if (!source.isObject()) return;
             var evidence = Codec.JSON.createObjectNode();
             fields.forEach((name, pattern) -> copyText(source, evidence, name, pattern));
-            if (evidence.size() == fields.size()) context.set(key, evidence);
+            if (fields.keySet().stream().allMatch(name -> optional.contains(name) || evidence.has(name)))
+                context.set(key, evidence);
         }
     }
 
@@ -660,6 +665,17 @@ final class WorkerDiagnostics {
         }
 
         synchronized List<Map<String,String>> snapshot() { return List.copyOf(events); }
+    }
+
+    static JsonNode platformPage(Object page) {
+        com.fasterxml.jackson.databind.node.ObjectNode result = Codec.JSON.valueToTree(page);
+        result.retain("nodeId","coverage","observedAt","events","nextCursor");
+        for (var event : result.required("events")) {
+            var row = (com.fasterxml.jackson.databind.node.ObjectNode) event;
+            row.retain("id","at","event","code");
+            if (publicCode(row.path("code").textValue()) == null) row.remove("code");
+        }
+        return result;
     }
 
     static synchronized Map<String,Object> nodePage(Path directory, String cursor, int limit, String taskId,

@@ -41,7 +41,12 @@ final class ConnectionQueryProfiles {
         }
     }
     record ReaderAccess(String actor, String key, AccountGrants.ResourceScope workspaceConnections,
-                        AccountGrants.ResourceScope writerConnections) {
+                        AccountGrants.ResourceScope writerConnections, TenantDirectory.ConnectionAccess tenantAccess) {
+        ReaderAccess(String actor,String key,AccountGrants.ResourceScope workspaceConnections,
+                     AccountGrants.ResourceScope writerConnections) {
+            this(actor,key,workspaceConnections,writerConnections,null);
+        }
+
         static ReaderAccess direct(String actor, String key) {
             return new ReaderAccess(actor, key, AccountGrants.ResourceScope.EMPTY, AccountGrants.ResourceScope.EMPTY);
         }
@@ -59,6 +64,7 @@ final class ConnectionQueryProfiles {
         }
 
         boolean permitsJdbc(ConnectionRegistry.Definition definition) {
+            if (tenantAccess != null && (!tenantAccess.owns(definition.id()) || !tenantAccess.canUseTrust(definition))) return false;
             return workspaceConnections.contains(definition.id())
                     || writerConnections.contains(definition.id()) && WorkspaceWriter.supports(definition.product());
         }
@@ -78,9 +84,15 @@ final class ConnectionQueryProfiles {
             this(id, name, revision, product, false);
         }
     }
+    record Unavailable(String id, String name, String product, String reason) {}
     record Page(List<Entry> connections, String next,
                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                boolean filePreviewRouting) {
+                boolean filePreviewRouting,
+                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                List<Unavailable> unavailable) {
+        Page(List<Entry> connections, String next, boolean filePreviewRouting) {
+            this(connections, next, filePreviewRouting, List.of());
+        }
         Page(List<Entry> connections, String next) {
             this(connections, next, false);
         }
@@ -271,6 +283,9 @@ final class ConnectionQueryProfiles {
     synchronized Page readerPage(String after, int limit, ReaderAccess access, boolean jdbc, boolean files) throws IOException {
         if (after == null || !after.isEmpty() && !CONNECTION_ID.matcher(after).matches() || limit < 1 || limit > 50)
             throw invalid();
+        if (jdbc && !files && access.tenantAccess() != null
+                && access.tenantAccess().roles().contains(TenantDirectory.Role.TENANT_ADMIN.name()))
+            return administratorPage(after, limit, access);
         List<String> ids = List.of();
         if (jdbc && Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             try (var paths = Files.list(directory)) {
@@ -281,6 +296,7 @@ final class ConnectionQueryProfiles {
         }
         var entries = new java.util.TreeMap<String, Entry>();
         for (String id : ids) {
+            if (access.tenantAccess() != null && !access.mayRead(id)) continue;
             Stored stored = read(id);
             if (stored == null || !access.mayRead(id) && !access.isDirectReader(stored)) continue;
             try {
@@ -309,8 +325,39 @@ final class ConnectionQueryProfiles {
         return new Page(visible, entries.size() > limit ? visible.getLast().id() : null);
     }
 
+    // Page the owned directory once, including explanations only for administrators.
+    private Page administratorPage(String after, int limit, ReaderAccess access) throws IOException {
+        var candidates = registry.queryCandidates(after, limit, entry ->
+                access.mayRead(entry.id()) && access.tenantAccess().canList(entry));
+        var available = new ArrayList<Entry>();
+        var unavailable = new ArrayList<Unavailable>();
+        for (var entry : candidates.stream().limit(limit).toList()) {
+            String reason;
+            if (!access.permitsJdbc(entry)) reason = "TRUST";
+            else if (!NativeQueryProfile.supports(entry.product())) reason = "PRODUCT";
+            else if (!supports(entry)) reason = "TRUST";
+            else {
+                try {
+                    readable(entry.id(), entry.revision(), access);
+                    available.add(new Entry(entry.id(), entry.name(), entry.revision(), entry.product()));
+                    continue;
+                } catch (TaskService.Conflict | NoSuchElementException stale) {
+                    reason = "STALE";
+                } catch (SecurityException | IllegalArgumentException missing) {
+                    var provider = NativeQueryProfile.provider(entry.product());
+                    reason = provider.usesSavedSourceCredential() || provider.usesSavedDestinationCredential()
+                            ? "SETTINGS" : "PROFILE";
+                }
+            }
+            unavailable.add(new Unavailable(entry.id(), entry.name(), entry.product(), reason));
+        }
+        return new Page(available, candidates.size() > limit ? candidates.get(limit - 1).id() : null,
+                false, unavailable);
+    }
+
     private Stored readable(String id, String revision, ReaderAccess access) throws IOException {
         if (id == null || !CONNECTION_ID.matcher(id).matches()) throw invalid();
+        if (access.tenantAccess() != null && !access.mayRead(id)) throw new SecurityException("FORBIDDEN");
         Stored stored = read(id);
         if (!access.mayRead(id) && !access.isDirectReader(stored)) throw new SecurityException("FORBIDDEN");
         var definition = connection(id, revision);

@@ -27,6 +27,14 @@ public interface SlotCaptureSource extends SourceAdapter {
     boolean canReplayStructure();
     boolean retainedTable(TableSchema table);
     Map<String, Object> preflightEvidence() throws Exception;
+    /** Read-only diagnostics only. Never used to authorize starting or resuming capture. */
+    default Map<String,Object> inspectCheckpoint(SourcePosition captured, boolean live) throws Exception {
+        return preflightEvidence();
+    }
+    /** Worker-only resume. A source may defer opening its reader while durable journal entries drain. */
+    default void validateWorkerResume(SourcePosition captured, java.util.List<SourcePosition> dependencies) throws Exception {
+        validateFailover(captured, dependencies);
+    }
     void checkDraftPosition() throws Exception;
     SourcePosition confirmJournalRecoveryPosition(SourcePosition baseline, String transactionId) throws Exception;
 }

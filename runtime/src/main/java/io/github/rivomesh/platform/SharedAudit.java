@@ -56,13 +56,30 @@ final class SharedAudit {
     }
     void verifyStartup()throws Exception{
         try(Connection c=db.connect()){
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);c.setAutoCommit(false);Head h=head(c,false);long cursor=h.anchor;String previous=h.anchorHash;
-            while(cursor<h.last){int count=0;try(PreparedStatement p=db.prepare(c,"SELECT * FROM "+db.table("audit_event")+" WHERE cluster_id=? AND event_seq>? AND event_seq<=? ORDER BY event_seq LIMIT 1000",cluster,cursor,h.last);ResultSet r=p.executeQuery()){
-                while(r.next()){verify(r,++cursor,previous);previous=r.getString("event_hash");count++;}
-            }if(count==0)throw new IOException("AUDIT_CHAIN_INVALID");}
-            if(!previous.equals(h.lastHash))throw new IOException("AUDIT_CHAIN_INVALID");c.commit();
+            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            c.setAutoCommit(false);
+            verifyHistory(c,head(c,false));
+            c.commit();
         }
     }
+
+    private void verifyHistory(Connection c,Head h) throws Exception {
+        long cursor = h.anchor;
+        String previous = h.anchorHash;
+        while (cursor < h.last) {
+            try (var query = db.prepare(c,"SELECT * FROM "+db.table("audit_event")+
+                    " WHERE cluster_id=? AND event_seq>? AND event_seq<=? ORDER BY event_seq LIMIT 1000",
+                    cluster,cursor,h.last); var rows=query.executeQuery()) {
+                if (!rows.next()) throw new IOException("AUDIT_CHAIN_INVALID");
+                do {
+                    verify(rows,++cursor,previous);
+                    previous = rows.getString("event_hash");
+                } while (rows.next());
+            }
+        }
+        if (!previous.equals(h.lastHash)) throw new IOException("AUDIT_CHAIN_INVALID");
+    }
+
     void append(Connection c,AuditStore.Event input)throws Exception{
         if(input==null||input.id==null||!input.id.matches("[a-f0-9-]{36}")||input.sequence!=0)throw new IOException("AUDIT_EVENT_INVALID");Head h=head(c,true);verifyTail(c,h,true,true);
         String signature=AuditStore.hash(Model.JSON.writeValueAsString(input));boolean durable=!"HTTP_BEGIN".equals(input.kind)&&!"HTTP_END".equals(input.kind);
@@ -76,7 +93,8 @@ final class SharedAudit {
         long cut=value.sequence-retention;if(cut>h.anchor){h.anchorHash=hashAt(c,cut,h);h.anchor=cut;db.update(c,"DELETE FROM "+db.table("audit_event")+" WHERE cluster_id=? AND event_seq<=?",cluster,cut);}
         db.update(c,"UPDATE "+db.table("audit_head")+" SET anchor_seq=?,anchor_hash=?,last_seq=?,last_hash=?,access_identity=?,access_version=?,access_revision=? WHERE cluster_id=?",h.anchor,h.anchorHash,value.sequence,hash,h.accessIdentity,h.accessVersion,h.accessRevision,cluster);
     }
-    Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws AuditStore.Unavailable {
+    Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters, AuditProjection scope)
+            throws AuditStore.Unavailable {
         try (Connection connection = db.connect()) {
             connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             connection.setAutoCommit(false);
@@ -85,10 +103,15 @@ final class SharedAudit {
             catchUpTimeline(connection, through);
             connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             var current = head(connection, false);
+            if (scope != null) {
+                if (!new AuditProjection.Anchor(current.accessIdentity,current.accessVersion,current.accessRevision)
+                        .equals(scope.anchor())) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                verifyHistory(connection,current);
+            }
             var history = new AuditSearch.History(current.store, current.anchor, Math.max(current.anchor, through), retention);
             var page = AuditSearch.dateOrder(history, (end, cutoff, count) ->
                     timeline.read(connection, end, cutoff, count, "SQL_EXECUTION".equals(filters.get("type")), this::verify),
-                    before, limit, filters);
+                    before, limit, filters,scope);
             connection.commit();
             return page;
         } catch (TaskService.Conflict | IllegalArgumentException rejection) {

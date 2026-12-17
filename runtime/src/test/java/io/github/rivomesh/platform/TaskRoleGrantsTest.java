@@ -37,7 +37,8 @@ final class TaskRoleGrantsTest {
 
             var accounts = call(server, "GET", "/api/accounts", ADMIN, null, 200);
             assertEquals(2, accounts.path("formatVersion").asInt());
-            assertFalse(call(server, "GET", "/api/accounts/authorization-migration", ADMIN, null, 200).path("eligible").asBoolean());
+            call(server, "GET", "/api/accounts/authorization-migration", ADMIN, null, 404);
+            call(server, "POST", "/api/accounts/authorization-migration", ADMIN, Map.of(), 404);
             accounts = createMember(server, accounts, "operator", OPERATOR);
             accounts = createMember(server, accounts, "reader", READER);
             call(server, "GET", "/api/tasks", OPERATOR, null, 403);

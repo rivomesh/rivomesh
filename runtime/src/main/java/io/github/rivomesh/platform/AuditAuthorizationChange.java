@@ -19,9 +19,25 @@ final class AuditAuthorizationChange {
         if (subject == null) return Map.of();
         var change = new LinkedHashMap<String,Object>();
         switch (action) {
+            case TenantDirectory.SAVE, TenantDirectory.SETTINGS -> {
+                var before = previous.tenants.get(subject);
+                var after = current.tenants.get(subject);
+                change.put("source","TENANT");
+                change.put("tenantId",subject);
+                valueChange(change,"tenantStatus",before == null ? null : before.status().name(),after.status().name());
+                valueChange(change,"loginMethods",before == null ? null : before.loginMethods().toString(),
+                        after.loginMethods().toString());
+                difference(change,"tenantRoles",tenantRoles(before),tenantRoles(after));
+                difference(change,"tenantPermissions",tenantPermissions(before),tenantPermissions(after));
+            }
+            case "SYSTEM_MEMBERS_SAVE" -> {
+                change.put("source","SYSTEM_ROLE");
+                change.put("roleName",subject);
+                difference(change,"members",AccountDirectory.systemMembers(previous,subject),AccountDirectory.systemMembers(current,subject));
+            }
             case "ROLE_SAVE", "ROLE_DELETE" -> {
-                var before = previous.unifiedRoles().get(subject);
-                var after = current.unifiedRoles().get(subject);
+                var before = previous.roles.get(subject);
+                var after = current.roles.get(subject);
                 change.put("source", "ROLE");
                 change.put("roleName", (after == null ? before : after).name());
                 grants(change, before == null ? List.of() : before.grants(), after == null ? List.of() : after.grants());
@@ -38,20 +54,51 @@ final class AuditAuthorizationChange {
                 var before = previous.users.get(subject);
                 var after = current.users.get(subject);
                 accountScope(change, before, after);
-                if ("DELETE".equals(action)) grants(change, before.grants, after.grants);
+                if (current.formatVersion==AccountDirectory.TENANT_FORMAT) {
+                    var prior = new AccountGrants.Effective(before==null?List.of():AccountDirectory.grants(previous.roles,before));
+                    var next = new AccountGrants.Effective(AccountDirectory.grants(current.roles,after));
+                    var permissions = java.util.Arrays.stream(AccountGrants.Permission.values())
+                            .filter(p -> !prior.scope(p).equals(next.scope(p))).map(Enum::name).toList();
+                    if (!permissions.isEmpty()) change.put("permissions",permissions);
+                } else if ("DELETE".equals(action)) grants(change, before.grants, after.grants);
             }
             default -> { return Map.of(); }
         }
         return change.size() == 1 ? Map.of() : change;
     }
 
+    private static Collection<String> tenantPermissions(TenantDirectory.Tenant tenant) {
+        if (tenant == null) return List.of();
+        var pairs = new java.util.HashSet<String>();
+        tenant.selectedGrants().forEach((user, grants) -> grants.forEach(grant ->
+                grant.resourceIds().forEach(resource -> pairs.add("selected/" + user + "/" + grant.permission().name()
+                        + "/" + AuditStore.hash(resource)))));
+        tenant.roleScopes().forEach((role, scope) -> {
+            scope.files().forEach(file -> pairs.add(role + "/file/" + file));
+            scope.grants().forEach(grant -> grant.resourceIds().forEach(resource ->
+                    pairs.add(role + "/selected/" + grant.permission() + "/" + AuditStore.hash(resource))));
+        });
+        tenant.customRoles().forEach((role, permissions) ->
+                permissions.forEach(permission -> pairs.add(role + "/" + permission.name())));
+        return pairs;
+    }
+
+    private static Collection<String> tenantRoles(TenantDirectory.Tenant tenant) {
+        if (tenant == null) return List.of();
+        var pairs = new java.util.HashSet<String>();
+        tenant.members().forEach((id, roles) -> roles.forEach(role -> pairs.add(id + "/" + role)));
+        return pairs;
+    }
+
     private static List<String> memberships(AccountDirectory.State state, String account) {
-        return state.unifiedRoles().entrySet().stream().filter(entry -> entry.getValue().members().contains(account))
+        return state.roles.entrySet().stream().filter(entry -> entry.getValue().members().contains(account))
                 .map(Map.Entry::getKey).sorted().toList();
     }
 
     private static void accountScope(Map<String,Object> change, AccountDirectory.User before, AccountDirectory.User after) {
-        valueChange(change, "systemRole", before == null ? null : before.role.effective().name(), after.role.effective().name());
+        if (after != null && !after.systemRoles.isEmpty() || before != null && !before.systemRoles.isEmpty())
+            valueChange(change,"systemRoles",before==null?null:before.assignedRoles(),after==null?null:after.assignedRoles());
+        else valueChange(change, "systemRole", before == null ? null : before.role.effective().name(), after.role.effective().name());
         valueChange(change, "enabled", before == null ? null : before.enabled && !before.deleted, after.enabled && !after.deleted);
         valueChange(change, "taskScope", before == null ? null : taskScope(before), taskScope(after));
         valueChange(change, "nodeScope", before == null ? null : accountScope(before.nodeIds), accountScope(after.nodeIds));

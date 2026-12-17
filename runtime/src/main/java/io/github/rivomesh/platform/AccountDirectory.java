@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.Model;
 import java.nio.charset.StandardCharsets;
@@ -12,11 +13,10 @@ import java.util.*;
 final class AccountDirectory {
     static final int MAX_USERS=200,MAX_RECEIPTS=500,MAX_WORKSPACE_ROLES=64, MAX_TASK_ROLES=64, MAX_TASK_ROLE_TASKS=200;
     private static final int MAX_REVOKED_ORGANIZATION_IDENTITIES = 10_000;
-    static final int LEGACY_FORMAT = 1, CANONICAL_FORMAT = 2;
+    static final int LEGACY_FORMAT = 1, CANONICAL_FORMAT = 2, TENANT_FORMAT = 3;
+    static final Set<PlatformConfig.Role> PLATFORM_ROLES = EnumSet.of(PlatformConfig.Role.ADMIN,PlatformConfig.Role.AUDITOR,PlatformConfig.Role.MEMBER);
     static final String RECOVER_ORGANIZATION_LOGIN = "RECOVER_ORGANIZATION_LOGIN";
-    static final String MIGRATE_ROLES = "MIGRATE_ROLES";
-    static final Set<String> ROLE_DIRECTORY_WRITES = Set.of("UPDATE", "ROLE_SAVE", "ROLE_DELETE", "MEMBERSHIPS_SAVE");
-    private static final Set<String> PERMISSION_EDITS = Set.of("ROLE_SAVE", "ROLE_DELETE", "DIRECT_GRANTS_SAVE", "MEMBERSHIPS_SAVE",
+    private static final Set<String> PERMISSION_EDITS = Set.of(TenantDirectory.SAVE, TenantDirectory.SETTINGS, "ROLE_SAVE", "ROLE_DELETE", "DIRECT_GRANTS_SAVE", "MEMBERSHIPS_SAVE","SYSTEM_MEMBERS_SAVE",
             "WORKSPACE_ROLE_SAVE", "WORKSPACE_ROLE_DELETE", "TASK_ROLE_SAVE", "TASK_ROLE_DELETE");
 
     static boolean changesAccountCredentials(State state, String action, String subject, JsonNode body) {
@@ -69,7 +69,21 @@ final class AccountDirectory {
         public String passwordVerifier;
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public String credentialRevision;
+        // Keep the privileged projection for old directories and credential consumers.
         public PlatformConfig.Role role;
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        public List<PlatformConfig.Role> systemRoles = List.of();
+
+        List<PlatformConfig.Role> assignedRoles() {
+            return systemRoles.isEmpty() ? List.of(role.effective()) : systemRoles;
+        }
+
+        void assign(Collection<PlatformConfig.Role> roles) {
+            if (!PLATFORM_ROLES.containsAll(roles)) throw AccountGrants.invalid();
+            systemRoles = roles.isEmpty() ? List.of(PlatformConfig.Role.MEMBER) : roles.stream().distinct().sorted().toList();
+            role = projection(systemRoles);
+        }
+
         public boolean enabled=true,deleted;
         public List<String> taskIds;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -108,6 +122,10 @@ final class AccountDirectory {
         }
         public long version;
         public boolean managed;
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        public Map<String,TenantDirectory.Tenant> tenants = new TreeMap<>();
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        public List<TenantOwnership.Assignment> tenantOwners = List.of();
         public Map<String,User> users=new LinkedHashMap<>();
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         public Map<String,WorkspaceRole> workspaceRoles=new LinkedHashMap<>();
@@ -120,6 +138,27 @@ final class AccountDirectory {
         public Set<String> revokedOrganizationIdentities = new TreeSet<>();
         @JsonInclude(JsonInclude.Include.NON_EMPTY)
         public Map<String, ImportedAccountRole> importedRoles = new LinkedHashMap<>();
+
+        // Absent fields and explicitly reintroduced empty objects must be distinguishable on restore.
+        private boolean oldRoleFieldsPresent;
+
+        @JsonSetter("workspaceRoles")
+        void readWorkspaceRoles(Map<String,WorkspaceRole> roles) {
+            oldRoleFieldsPresent = true;
+            workspaceRoles = roles;
+        }
+
+        @JsonSetter("taskRoles")
+        void readTaskRoles(Map<String,TaskRole> roles) {
+            oldRoleFieldsPresent = true;
+            taskRoles = roles;
+        }
+
+        @JsonSetter("importedRoles")
+        void readImportedRoles(Map<String,ImportedAccountRole> roles) {
+            oldRoleFieldsPresent = true;
+            importedRoles = roles;
+        }
 
         Map<String, WorkspaceRole> workspaceRoles() {
             if (formatVersion == LEGACY_FORMAT) return workspaceRoles;
@@ -137,24 +176,13 @@ final class AccountDirectory {
             return result;
         }
 
-        void removeImportedMemberships(String user) {
-            if (formatVersion == CANONICAL_FORMAT) {
-                importedRoles.replaceAll((key, role) -> role.without(user));
-            } else {
-                workspaceRoles.replaceAll((id, role) -> new WorkspaceRole(role.connectionId(),
-                        role.members().stream().filter(member -> !member.equals(user)).toList()));
-                taskRoles.replaceAll((id, role) -> new TaskRole(role.taskIds(), role.permission(),
-                        role.members().stream().filter(member -> !member.equals(user)).toList()));
-            }
-        }
-
         boolean needsRoleMigration() {
             return !workspaceRoles.isEmpty() || !taskRoles.isEmpty() || !importedRoles.isEmpty()
                     || users.values().stream().anyMatch(user -> user.role.retired());
         }
 
         boolean requiresRoleDirectoryMigration() {
-            return formatVersion == LEGACY_FORMAT || needsRoleMigration();
+            return formatVersion == LEGACY_FORMAT || oldRoleFieldsPresent || needsRoleMigration();
         }
 
         Map<String, AccountGrants.Role> unifiedRoles() {
@@ -185,6 +213,7 @@ final class AccountDirectory {
             workspaceRoles.clear();
             taskRoles.clear();
             importedRoles.clear();
+            oldRoleFieldsPresent = false;
             for (var user : users.values()) {
                 if (!user.role.retired()) continue;
                 user.role = PlatformConfig.Role.MEMBER;
@@ -203,7 +232,7 @@ final class AccountDirectory {
         State s=new State();
         s.formatVersion = CANONICAL_FORMAT;
         if(config.authToken!=null)add(s,"legacy-admin",PlatformConfig.Role.ADMIN,config.authToken,null);
-        for(PlatformConfig.User user:config.users)add(s,user.id,user.role.effective(),user.token,user.role.retired()?null:user.taskIds);
+        for(PlatformConfig.User user:config.users)add(s,user.id,user.role,user.token,user.taskIds);
         s.revision=hash(encode(s.users));return s;
     }
     private static void add(State s,String id,PlatformConfig.Role role,String token,List<String> tasks){User u=new User();u.id=id;u.role=role;u.tokenHash=tokenHash(token,false);u.taskIds=tasks==null?null:new ArrayList<>(tasks);s.users.put(id,u);}
@@ -290,6 +319,51 @@ final class AccountDirectory {
         return change;
     }
 
+    private static PlatformConfig.Role projection(Collection<PlatformConfig.Role> roles) {
+        if (roles.contains(PlatformConfig.Role.ADMIN)) return PlatformConfig.Role.ADMIN;
+        if (roles.contains(PlatformConfig.Role.AUDITOR)) return PlatformConfig.Role.AUDITOR;
+        return PlatformConfig.Role.MEMBER;
+    }
+
+    static List<String> systemMembers(State state, String role) {
+        var value = PlatformConfig.Role.valueOf(role);
+        return state.users.values().stream().filter(u -> !u.deleted && u.assignedRoles().contains(value))
+                .map(u -> u.id).sorted().toList();
+    }
+
+    private static void systemMembers(State state, String id, JsonNode body) {
+        var role = PlatformConfig.Role.valueOf(id);
+        if (!PLATFORM_ROLES.contains(role)) throw AccountGrants.invalid();
+        var ids = AccountGrants.strings(body.path("members"),MAX_USERS);
+        var members = new HashSet<>(ids);
+        if (members.size()!=ids.size() || members.stream().anyMatch(key -> !state.users.containsKey(key)
+                || state.users.get(key).deleted)) throw AccountGrants.invalid();
+        for (var user : state.users.values()) {
+            if (user.deleted || members.contains(user.id)==user.assignedRoles().contains(role)) continue;
+            var roles = EnumSet.copyOf(user.assignedRoles());
+            if (members.contains(user.id)) roles.add(role); else roles.remove(role);
+            user.assign(roles);
+            user.updatedAt = Instant.now().toString();
+        }
+    }
+
+    private static void assignSystem(User user, JsonNode body) {
+        var names = AccountGrants.strings(body.path("systemRoles"),PLATFORM_ROLES.size());
+        if (new HashSet<>(names).size()!=names.size()) throw AccountGrants.invalid();
+        try {
+            user.assign(names.stream().map(PlatformConfig.Role::valueOf).toList());
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("ACCOUNT_ROLE_INVALID");
+        }
+        if (body.has("role") && !user.role.name().equals(body.path("role").textValue())) throw AccountGrants.invalid();
+    }
+
+    private static void assignCustom(State state, String account, Set<String> managed, JsonNode body) {
+        var selected = selectedRoles(body, managed);
+        for (String id : managed) state.roles.computeIfPresent(id,
+                (key, role) -> role.withMember(account,selected.contains(key)));
+    }
+
     private static Set<String> selectedRoles(JsonNode body, Set<String> available) {
         var requested = AccountGrants.strings(body.path("roleIds"), AccountGrants.MAX_ROLES);
         var selected = new HashSet<>(requested);
@@ -298,9 +372,15 @@ final class AccountDirectory {
         return selected;
     }
 
-    private static List<Map<String,Object>> defaultRoles() {
-        return Arrays.stream(PlatformConfig.Role.values()).filter(role -> !role.retired())
-                .map(role -> new AccessControl.Principal(role.name(), role).view()).toList();
+    static final List<String> PLATFORM_ADMIN_PERMISSIONS = List.of("ACCOUNT_ADMIN","ACCOUNT_MEMBERSHIP_MANAGE",
+            "SESSION_POLICY_MANAGE","SESSION_REVOKE_ALL","AUDIT_READ","NODE_READ","CONNECTORS_READ","GUIDE_READ");
+    private static List<Map<String,Object>> defaultRoles(boolean tenant) {
+        return Arrays.stream(PlatformConfig.Role.values()).filter(role -> tenant ? PLATFORM_ROLES.contains(role) : !role.retired())
+                .map(role -> tenant ? Map.<String,Object>of("id",role.name(),"permissions",switch (role) {
+                    case ADMIN -> PLATFORM_ADMIN_PERMISSIONS;
+                    case AUDITOR -> List.of("AUDIT_READ");
+                    default -> List.of();
+                }) : new AccessControl.Principal(role.name(), role).view()).toList();
     }
     private static String legacyRecoveryAccount(State state) {
         if (state.revokedOrganizationIdentities.size() != 1 || state.requests.size() >= MAX_RECEIPTS)
@@ -357,14 +437,34 @@ final class AccountDirectory {
         state.revokedOrganizationIdentities.add(digest);
     }
 
-    static AccessControl.Principal principal(State state,User user) {
+    static List<AccountGrants.Grant> grants(Map<String,AccountGrants.Role> roles, User user) {
         var grants = new ArrayList<>(user.grants);
-        for (var role : state.unifiedRoles().values()) {
+        for (var role : roles.values()) {
             if (role.members().contains(user.id)) grants.addAll(role.grants());
         }
-        return new AccessControl.Principal(user.id, user.role.effective(), user.taskIds, state.revision, user.nodeIds,
-                new AccountGrants.Effective(grants), displayName(state, user), state.browserRevision(user),
-                auditDisplayName(state, user));
+        return grants;
+    }
+
+    // Directory writes use global CAS. A selected tenant only depends on this account and its tenant.
+    static String tenantRevision(State state, String tenant, String account, TenantDirectory.Login login) {
+        var user = state.users.get(account);
+        return hash(encode(Arrays.asList(tenant, state.tenants.get(tenant).version(), account, login,
+                state.browserRevision(user), user.role, user.taskIds, user.nodeIds, grants(state.roles,user))));
+    }
+
+    static AccessControl.Principal principal(State state, User user) {
+        return principal(state,user,user.role,state.roles);
+    }
+
+    static AccessControl.Principal migrationPrincipal(State state, User user) {
+        return principal(state,user,user.role.effective(),state.unifiedRoles());
+    }
+
+    private static AccessControl.Principal principal(State state, User user, PlatformConfig.Role role,
+                                                     Map<String,AccountGrants.Role> roles) {
+        return new AccessControl.Principal(user.id, role, user.taskIds, state.revision, user.nodeIds,
+                new AccountGrants.Effective(grants(roles,user)), displayName(state, user), state.browserRevision(user),
+                auditDisplayName(state, user),state.tenants.containsKey(TenantOwnership.DEFAULT));
     }
 
     static AccessControl.Principal browserPrincipal(State state, String id, String revision) {
@@ -395,8 +495,16 @@ final class AccountDirectory {
     static void current(State state,AccessControl.Principal actor){
         if(actor!=null&&actor.authorizationRevision!=null&&!Objects.equals(actor.authorizationRevision,state.revision))throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
     }
-    static void validate(State state){
-        if(state==null||(state.formatVersion != LEGACY_FORMAT && state.formatVersion != CANONICAL_FORMAT)||!state.managed||state.identity==null||!state.identity.matches("[a-f0-9-]{36}")||state.revision==null||!state.revision.matches("[a-f0-9-]{36}")||state.version<1||state.users==null||state.users.size()>MAX_USERS||state.requests==null||state.requests.size()>MAX_RECEIPTS)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
+    static void validate(State state) {
+        validate(state, false);
+    }
+
+    static void validateForMigration(State state) {
+        validate(state, true);
+    }
+
+    private static void validate(State state, boolean offline) {
+        if(state==null||(state.formatVersion != LEGACY_FORMAT && state.formatVersion != CANONICAL_FORMAT && state.formatVersion != TENANT_FORMAT)||!state.managed||state.identity==null||!state.identity.matches("[a-f0-9-]{36}")||state.revision==null||!state.revision.matches("[a-f0-9-]{36}")||state.version<1||state.users==null||state.users.size()>MAX_USERS||state.requests==null||state.requests.size()>MAX_RECEIPTS)throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
         if (state.browserSecurityRevision != null && !state.browserSecurityRevision.matches("[a-f0-9-]{36}"))
             throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
         if (state.revokedOrganizationIdentities == null
@@ -417,12 +525,42 @@ final class AccountDirectory {
                 throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");
             if (u.displayName != null && !AccountGrants.validName(u.displayName)) throw AccountGrants.invalid();
             AccountGrants.validated(u.grants);
+            if (u.systemRoles == null || !u.systemRoles.isEmpty() && (state.formatVersion != TENANT_FORMAT
+                    || !PLATFORM_ROLES.containsAll(u.systemRoles) || projection(u.systemRoles)!=u.role
+                    || !u.systemRoles.equals(u.systemRoles.stream().distinct().sorted().toList()))) throw AccountGrants.invalid();
             scope(u.role,u.taskIds);nodeScope(u.role,u.nodeIds);if(u.enabled&&!u.deleted&&u.role==PlatformConfig.Role.ADMIN
                     &&(u.tokenHash!=null||u.passwordVerifier!=null))admin=true;
         }
+        if (state.formatVersion == TENANT_FORMAT) {
+            if (!state.tenants.containsKey(TenantOwnership.DEFAULT)) throw new IllegalArgumentException("TENANT_INVALID");
+            for (var user : state.users.values())
+                if (!PLATFORM_ROLES.contains(user.role) || user.grants.stream().anyMatch(g -> TenantDirectory.ASSIGNABLE.contains(g.permission())))
+                    throw AccountGrants.invalid();
+            for (var role : state.roles.values())
+                if (role.grants().stream().anyMatch(g -> TenantDirectory.ASSIGNABLE.contains(g.permission())))
+                    throw AccountGrants.invalid();
+        }
+        TenantDirectory.validate(state);
         if(!admin)throw new TaskService.Conflict("ACCOUNT_LAST_ADMIN");
-        if (state.workspaceRoles == null || state.taskRoles == null || state.importedRoles == null
-                || state.formatVersion == LEGACY_FORMAT && !state.importedRoles.isEmpty()
+        for(Map.Entry<String,Receipt> entry:state.requests.entrySet()){Receipt r=entry.getValue();if(!requestId(entry.getKey())||r==null||r.signature==null||!r.signature.matches("[a-f0-9]{64}")||!id(r.actorId)||r.userId!=null&&!id(r.userId)||!Arrays.asList("ACTIVATE","CREATE","UPDATE","TOKEN","PASSWORD","DELETE","EXTERNAL_BIND","EXTERNAL_REVOKE",RECOVER_ORGANIZATION_LOGIN,"REVOKE_SESSIONS","WORKSPACE_ROLE_SAVE","WORKSPACE_ROLE_DELETE","TASK_ROLE_SAVE","TASK_ROLE_DELETE","ROLE_SAVE","ROLE_DELETE","DIRECT_GRANTS_SAVE","MEMBERSHIPS_SAVE","SYSTEM_MEMBERS_SAVE","MIGRATE_ROLES",TenantDirectory.SAVE,TenantDirectory.SETTINGS).contains(r.action))throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");}
+        if (state.roles == null || state.roles.size() > AccountGrants.MAX_ROLES) throw AccountGrants.invalid();
+        for (var entry : state.roles.entrySet()) {
+            if (!id(entry.getKey()) || entry.getValue() == null) throw AccountGrants.invalid();
+            for (var member : entry.getValue().members()) {
+                var user = state.users.get(member);
+                if (user == null || user.deleted) throw AccountGrants.invalid();
+            }
+        }
+        if (state.workspaceRoles == null || state.taskRoles == null || state.importedRoles == null)
+            throw new IllegalArgumentException("ACCOUNT_ROLE_MIGRATION_INVALID");
+        if (state.requiresRoleDirectoryMigration()) {
+            if (!offline || !state.tenants.isEmpty()) throw new IllegalArgumentException("ACCOUNT_ROLE_MIGRATION_INVALID");
+            validateImportedRoles(state);
+        }
+    }
+
+    private static void validateImportedRoles(State state) {
+        if (state.formatVersion == LEGACY_FORMAT && !state.importedRoles.isEmpty()
                 || state.formatVersion == CANONICAL_FORMAT && (!state.taskRoles.isEmpty() || !state.workspaceRoles.isEmpty())
                 || state.importedRoles.size() > MAX_TASK_ROLES + MAX_WORKSPACE_ROLES)
             throw new IllegalArgumentException("ACCOUNT_ROLE_MIGRATION_INVALID");
@@ -440,15 +578,6 @@ final class AccountDirectory {
                     throw new TaskService.Conflict("WORKSPACE_ROLE_MEMBER_REQUIRED");
             }
         }
-        for(Map.Entry<String,Receipt> entry:state.requests.entrySet()){Receipt r=entry.getValue();if(!requestId(entry.getKey())||r==null||r.signature==null||!r.signature.matches("[a-f0-9]{64}")||!id(r.actorId)||r.userId!=null&&!id(r.userId)||!Arrays.asList("ACTIVATE","CREATE","UPDATE","TOKEN","PASSWORD","DELETE","EXTERNAL_BIND","EXTERNAL_REVOKE",RECOVER_ORGANIZATION_LOGIN,"REVOKE_SESSIONS","WORKSPACE_ROLE_SAVE","WORKSPACE_ROLE_DELETE","TASK_ROLE_SAVE","TASK_ROLE_DELETE","ROLE_SAVE","ROLE_DELETE","DIRECT_GRANTS_SAVE","MEMBERSHIPS_SAVE",MIGRATE_ROLES).contains(r.action))throw new IllegalArgumentException("ACCOUNT_STATE_INVALID");}
-        if (state.roles == null || state.roles.size() > AccountGrants.MAX_ROLES) throw AccountGrants.invalid();
-        for (var entry : state.roles.entrySet()) {
-            if (!id(entry.getKey()) || entry.getValue() == null) throw AccountGrants.invalid();
-            for (var member : entry.getValue().members()) {
-                var user = state.users.get(member);
-                if (user == null || user.deleted) throw AccountGrants.invalid();
-            }
-        }
         var taskRoles = state.taskRoles();
         if (taskRoles.size() > MAX_TASK_ROLES) throw new IllegalArgumentException("TASK_ROLE_INVALID");
         for (var entry : taskRoles.entrySet()) {
@@ -462,7 +591,7 @@ final class AccountDirectory {
     }
     static boolean id(String id){return id!=null&&id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");}
     private static boolean taskId(String id){return id!=null&&id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");}
-    private static boolean requestId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{8,128}");}
+    static boolean requestId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{8,128}");}
     private static void scope(PlatformConfig.Role role,List<String> ids){
         if(ids==null)return;if(role==PlatformConfig.Role.ADMIN||role==PlatformConfig.Role.TASK_MEMBER||!role.readsTasks()||ids.size()>10000)throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");Set<String> unique=new HashSet<>();for(String id:ids)if(id==null||!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||!unique.add(id))throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");
     }
@@ -471,7 +600,11 @@ final class AccountDirectory {
     }
     private static User user(String id,JsonNode body,User previous){
         if(!id(id))throw new IllegalArgumentException("ACCOUNT_ID_INVALID");User u=new User();u.id=id;
-        try{u.role=PlatformConfig.Role.valueOf(body.path("role").asText(""));}catch(Exception invalid){throw new IllegalArgumentException("ACCOUNT_ROLE_INVALID");}
+        if (body.has("systemRoles")) assignSystem(u,body);
+        else if (previous!=null && previous.role.name().equals(body.path("role").textValue())) {
+            u.role=previous.role;
+            u.systemRoles=previous.systemRoles;
+        } else try{u.role=PlatformConfig.Role.valueOf(body.path("role").asText(""));}catch(Exception invalid){throw new IllegalArgumentException("ACCOUNT_ROLE_INVALID");}
         if(u.role.retired())throw new IllegalArgumentException("ACCOUNT_ROLE_INVALID");
         if(!body.path("enabled").isBoolean())throw new IllegalArgumentException("ACCOUNT_ENABLED_REQUIRED");u.enabled=body.path("enabled").asBoolean();
         JsonNode tasks=body.get("taskIds");if(tasks!=null&&!tasks.isNull()){if(!tasks.isArray())throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");u.taskIds=new ArrayList<>();for(JsonNode task:tasks){if(!task.isTextual())throw new IllegalArgumentException("ACCOUNT_SCOPE_INVALID");u.taskIds.add(task.asText());}scope(u.role,u.taskIds);Collections.sort(u.taskIds);}
@@ -501,7 +634,7 @@ final class AccountDirectory {
     private static Map<String, AccountGrants.Role> assignableRoles(State state, AccessControl.Principal actor) {
         var scope = actor.grants.scope(AccountGrants.Permission.ACCOUNT_MEMBERSHIP_MANAGE);
         var roles = new LinkedHashMap<String, AccountGrants.Role>();
-        state.unifiedRoles().forEach((id, role) -> {
+        state.roles.forEach((id, role) -> {
             if (scope.contains(id) && role.grants().stream().allMatch(grant -> DELEGABLE_MEMBERSHIP_GRANTS.contains(grant.permission())))
                 roles.put(id, role);
         });
@@ -530,7 +663,8 @@ final class AccountDirectory {
                 "users", members.values(), "roles", roles));
     }
 
-    static Map<String, Object> mutationView(State state, AccessControl.Principal actor) {
+    static Map<String, Object> mutationView(State state, AccessControl.Principal actor, String action) {
+        if (TenantDirectory.SETTINGS.equals(action)) return new LinkedHashMap<>(Map.of("revision",state.revision));
         if (actor.administers()) return view(state);
         var current = principal(state, state.users.get(actor.id));
         if (current.managesAccountMemberships()) return viewFor(state, current);
@@ -543,22 +677,28 @@ final class AccountDirectory {
         return mutate(current, action, pathId, body, request, actor, keyedFingerprint, false);
     }
 
-    static Change mutate(State current,String action,String pathId,JsonNode body,String request,AccessControl.Principal actor,
-                         java.util.function.UnaryOperator<String> keyedFingerprint,boolean localMigration)throws Exception{
-        return mutate(current, action, pathId, body, request, actor, keyedFingerprint, localMigration, false);
-    }
-
     static Change mutate(State current, String action, String pathId, JsonNode body, String request,
                          AccessControl.Principal actor, java.util.function.UnaryOperator<String> keyedFingerprint,
-                         boolean localMigration, boolean scopedCredentials) throws Exception {
+                         boolean scopedCredentials) throws Exception {
         current(current,actor);
-        if (actor == null || !actor.administers() && !(
+        boolean delegated = TenantDirectory.SETTINGS.equals(action);
+        if (delegated && actor != null && body != null) {
+            TenantDirectory.administrator(current,pathId,actor.id,TenantDirectory.Login.valueOf(body.path("authenticatedBy").asText()));
+        }
+        if (actor == null || !actor.administers() && !delegated && !(
                 "MEMBERSHIPS_SAVE".equals(action) && actor.managesAccountMemberships()
                         && canManageMember(current, actor, current.users.get(pathId))
                 || "REVOKE_SESSIONS".equals(action) && actor.revokesBrowserSessions()))
             throw new SecurityException("FORBIDDEN");
         if(!requestId(request)||body==null||!body.isObject())throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
-        Set<String> allowed=new HashSet<>(Arrays.asList("expectedRevision"));if(action.equals("CREATE"))allowed.addAll(Arrays.asList("id","role","enabled","taskIds","nodeIds","token","displayName","roleIds"));if(action.equals("UPDATE"))allowed.addAll(Arrays.asList("role","enabled","taskIds","nodeIds","displayName"));if(action.equals("ROLE_SAVE"))allowed.addAll(List.of("name","grants","members"));if(action.equals("DIRECT_GRANTS_SAVE"))allowed.add("grants");if(action.equals("MEMBERSHIPS_SAVE"))allowed.add("roleIds");if(action.equals("TOKEN"))allowed.add("token");if(action.equals("PASSWORD")&&keyedFingerprint!=null)allowed.add("password");if(action.equals("EXTERNAL_BIND"))allowed.addAll(List.of("issuer","subject"));if(action.equals(RECOVER_ORGANIZATION_LOGIN))allowed.addAll(List.of("issuer","confirmed"));Iterator<String> names=body.fieldNames();while(names.hasNext())if(!allowed.contains(names.next()))throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
+        Set<String> allowed=new HashSet<>(Arrays.asList("expectedRevision"));if(action.equals("CREATE"))allowed.addAll(Arrays.asList("id","role","enabled","taskIds","nodeIds","token","displayName","roleIds"));if(action.equals("UPDATE"))allowed.addAll(Arrays.asList("role","enabled","taskIds","nodeIds","displayName"));if(delegated)allowed.add("authenticatedBy");if(action.equals(TenantDirectory.SAVE))allowed.addAll(List.of("quotas","selectedGrants"));if(delegated||action.equals(TenantDirectory.SAVE))allowed.addAll(List.of("name","members","loginMethods","status","customRoles","confirmed"));if(action.equals("ROLE_SAVE"))allowed.addAll(List.of("name","grants","members"));if(action.equals("DIRECT_GRANTS_SAVE"))allowed.add("grants");if(action.equals("MEMBERSHIPS_SAVE"))allowed.add("roleIds");if(action.equals("TOKEN"))allowed.add("token");if(action.equals("PASSWORD")&&keyedFingerprint!=null)allowed.add("password");if(action.equals("EXTERNAL_BIND"))allowed.addAll(List.of("issuer","subject"));if(action.equals(RECOVER_ORGANIZATION_LOGIN))allowed.addAll(List.of("issuer","confirmed"));
+        if (current.formatVersion==TENANT_FORMAT && (delegated || action.equals(TenantDirectory.SAVE))) allowed.add("roleScopes");
+        if (current.formatVersion==TENANT_FORMAT && delegated) allowed.add("selectedGrants");
+        if (current.formatVersion==TENANT_FORMAT && actor.administers()) {
+            if (Set.of("CREATE","UPDATE","MEMBERSHIPS_SAVE").contains(action)) allowed.addAll(List.of("systemRoles","roleIds"));
+            if ("SYSTEM_MEMBERS_SAVE".equals(action)) allowed.add("members");
+        }
+        Iterator<String> names=body.fieldNames();while(names.hasNext())if(!allowed.contains(names.next()))throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
         String serialized=actor.id+":"+actor.role+":"+action+":"+pathId+":"+encode(body);
         String signature=keyedFingerprint==null?hash(serialized):keyedFingerprint.apply(serialized);
         Receipt old=current.requests.get(request);
@@ -566,18 +706,8 @@ final class AccountDirectory {
         if(!body.path("expectedRevision").isTextual()||!Objects.equals(body.path("expectedRevision").asText(),current.revision))throw new TaskService.Conflict("ACCOUNTS_REVISION_CHANGED");
         if(!action.equals("ACTIVATE")&&!current.managed)throw new TaskService.Conflict("ACCOUNT_MANAGEMENT_NOT_ENABLED");
         State next=Model.JSON.readValue(Model.JSON.writeValueAsBytes(current),State.class);String subject=pathId;
-        if ((ROLE_DIRECTORY_WRITES.contains(action) || action.equals("CREATE") && body.has("roleIds")) && next.needsRoleMigration()) {
-            if (!localMigration) throw new TaskService.Conflict("ACCOUNT_MIGRATION_REQUIRED");
-            next.migrateRoles();
-        }
         if(action.equals("ACTIVATE")){
             if(current.managed)throw new TaskService.Conflict("ACCOUNT_MANAGEMENT_ALREADY_ENABLED");next.managed=true;next.identity=UUID.randomUUID().toString();
-        }else if(action.equals(MIGRATE_ROLES)){
-            if (pathId != null) throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
-            if (!current.needsRoleMigration() && current.formatVersion == CANONICAL_FORMAT)
-                throw new TaskService.Conflict("ACCOUNT_ROLES_ALREADY_MIGRATED");
-            validate(current);
-            next.migrateRoles();
         }else if(action.equals("REVOKE_SESSIONS")){
             if(pathId!=null)throw new IllegalArgumentException("ACCOUNT_REQUEST_INVALID");
             subject=null;
@@ -599,11 +729,17 @@ final class AccountDirectory {
             if (next.users.containsKey(subject)) throw new TaskService.Conflict("ACCOUNT_EXISTS");
             if (next.users.size() >= MAX_USERS) throw new TaskService.Conflict("ACCOUNT_LIMIT");
             next.users.put(subject, user(subject, body, null));
-            if (body.has("roleIds")) {
-                String accountId = subject;
-                for (String roleId : selectedRoles(body, next.roles.keySet())) {
-                    next.roles.computeIfPresent(roleId, (id, role) -> role.withMember(accountId, true));
-                }
+            if (body.has("roleIds")) assignCustom(next,subject,next.roles.keySet(),body);
+        } else if ("SYSTEM_MEMBERS_SAVE".equals(action)) {
+            if (current.formatVersion!=TENANT_FORMAT || !actor.administers()) throw new SecurityException("FORBIDDEN");
+            systemMembers(next,subject,body);
+        } else if (delegated || action.equals(TenantDirectory.SAVE)) {
+            TenantDirectory.save(next,subject,body,actor.id,delegated);
+            var previous = current.tenants.get(pathId);
+            var status = next.tenants.get(pathId).status();
+            if (previous != null && previous.status() != status) {
+                if (status == TenantDirectory.Status.ACTIVE && !body.path("confirmed").booleanValue())
+                    throw new TaskService.Conflict("TENANT_REACTIVATION_CONFIRMATION_REQUIRED");
             }
         } else if (action.equals("ROLE_SAVE")) {
             if (!id(subject) || !body.path("name").isTextual()) throw AccountGrants.invalid();
@@ -615,16 +751,18 @@ final class AccountDirectory {
             if (next.roles.remove(subject) == null) throw new NoSuchElementException("ACCOUNT_ROLE_NOT_FOUND");
         }else{
             User previous=next.users.get(subject);if(previous==null)throw new NoSuchElementException("ACCOUNT_NOT_FOUND");if(previous.deleted)throw new TaskService.Conflict("ACCOUNT_DELETED");
-            if(action.equals("UPDATE"))next.users.put(subject,user(subject,body,previous));
+            if(action.equals("UPDATE")){
+                next.users.put(subject,user(subject,body,previous));
+                if (body.has("roleIds")) assignCustom(next,subject,next.roles.keySet(),body);
+            }
             else if (action.equals("DIRECT_GRANTS_SAVE")) {
                 previous.grants = AccountGrants.parse(body.path("grants"));
                 previous.updatedAt = Instant.now().toString();
             }
             else if (action.equals("MEMBERSHIPS_SAVE")) {
                 Set<String> managed = actor.administers() ? current.roles.keySet() : assignableRoles(current, actor).keySet();
-                var selected = selectedRoles(body, managed);
-                for (String roleId : managed) next.roles.computeIfPresent(roleId,
-                        (id, role) -> role.withMember(previous.id, selected.contains(id)));
+                if (body.has("systemRoles")) assignSystem(previous,body);
+                assignCustom(next,subject,managed,body);
                 previous.updatedAt = Instant.now().toString();
             }
             else if(action.equals("TOKEN")){if(!body.path("token").isTextual())throw new IllegalArgumentException("ACCOUNT_TOKEN_INVALID");previous.tokenHash=tokenHash(body.path("token").asText(),true);previous.updatedAt=Instant.now().toString();}
@@ -638,7 +776,6 @@ final class AccountDirectory {
                 previous.grants = List.of();
                 final String removed = subject;
                 next.roles.replaceAll((id, role) -> role.without(removed));
-                next.removeImportedMemberships(removed);
             }else if(action.equals("EXTERNAL_BIND")){
                 ExternalIdentity binding=ExternalIdentity.of(body.path("issuer").textValue(),body.path("subject").textValue());
                 for(User other:next.users.values())if(other!=previous&&binding.equals(other.externalIdentity))
@@ -654,6 +791,16 @@ final class AccountDirectory {
             else throw new IllegalArgumentException("ACCOUNT_ACTION_INVALID");
         }
         if(subject!=null){User changed=next.users.get(subject);if(changed!=null&&changed.tokenHash!=null)for(User other:next.users.values())if(!other.id.equals(subject)&&Objects.equals(other.tokenHash,changed.tokenHash))throw new TaskService.Conflict("ACCOUNT_TOKEN_COLLISION");}
+        if (current.formatVersion==TENANT_FORMAT && current.users.containsKey(actor.id)) {
+            var self = current.users.get(actor.id);
+            var updated = next.users.get(actor.id);
+            var before = new AccountGrants.Effective(grants(current.roles,self));
+            var after = new AccountGrants.Effective(grants(next.roles,updated));
+            if (updated.assignedRoles().stream().anyMatch(role -> role != PlatformConfig.Role.MEMBER && !self.assignedRoles().contains(role))
+                    || Arrays.stream(AccountGrants.Permission.values()).anyMatch(permission ->
+                        !before.scope(permission).union(after.scope(permission)).equals(before.scope(permission))))
+                throw new TaskService.Conflict("ACCOUNT_SELF_GRANT");
+        }
         next.version = current.version + 1;
         next.revision = UUID.randomUUID().toString();
         boolean rotateAccount = scopedCredentials && changesAccountCredentials(current, action, subject, body);
@@ -668,11 +815,27 @@ final class AccountDirectory {
     }
     static AuditStore.Event event(State state,String action,String subject,AccessControl.Principal actor){AuditStore.Event e=new AuditStore.Event();e.kind="ACCOUNT_COMMITTED";e.action="ACCOUNT_"+action;e.subjectId=subject;if(actor==null){e.actorId="bootstrap";e.actorRole="ADMIN";}else e.actor(actor);e.accessIdentity=state.identity;e.accessRevision=state.revision;e.accessVersion=state.version;e.status="COMMITTED";return e;}
     private static Map<String, AccountGrants.Role> activeRoleViews(State state) {
-        var roles = new LinkedHashMap<>(state.unifiedRoles());
+        var roles = new LinkedHashMap<>(state.roles);
         roles.replaceAll((id, role) -> new AccountGrants.Role(role.name(), AccountGrants.active(role.grants()), role.members()));
         return roles;
     }
 
-    static Map<String,Object> view(State state){Map<String,Object> result=new LinkedHashMap<>();result.put("mode",state.managed?"MANAGED":"CONFIG");result.put("revision",state.revision);result.put("version",state.version);List<Map<String,Object>> users=new ArrayList<>();String legacyRecovery=legacyRecoveryAccount(state);for(User u:state.users.values()){Map<String,Object> row=new LinkedHashMap<>();row.put("id",u.id);row.put("displayName",displayName(state,u));row.put("grants",AccountGrants.active(u.grants));row.put("role",u.role.effective().name());row.put("enabled",u.enabled);row.put("deleted",u.deleted);row.put("taskIds",u.taskIds==null?null:new ArrayList<>(u.taskIds));row.put("nodeIds",u.nodeIds==null?null:new ArrayList<>(u.nodeIds));row.put("updatedAt",u.updatedAt);if(u.externalIdentity!=null)row.put("externalIdentity",u.externalIdentity);if(u.organizationEnrolledAt!=null){row.put("organizationEnrolled",true);row.put("organizationEnrolledAt",u.organizationEnrolledAt);}if(recoveryDigest(state,u,null,legacyRecovery)!=null)row.put("organizationLoginRecovery",true);users.add(row);}result.put("users",users);result.put("formatVersion",state.formatVersion);result.put("roles",activeRoleViews(state));result.put("defaultRoles",defaultRoles());if(state.needsRoleMigration())result.put("roleDirectoryUpgradeRequired",true);return result;}
+    static Map<String,Object> view(State state){Map<String,Object> result=new LinkedHashMap<>();result.put("mode",state.managed?"MANAGED":"CONFIG");result.put("revision",state.revision);result.put("version",state.version);List<Map<String,Object>> users=new ArrayList<>();String legacyRecovery=legacyRecoveryAccount(state);for(User u:state.users.values()){Map<String,Object> row=new LinkedHashMap<>();row.put("id",u.id);row.put("displayName",displayName(state,u));row.put("grants",AccountGrants.active(u.grants));row.put("role",u.role.effective().name());if(state.formatVersion==TENANT_FORMAT)row.put("systemRoles",u.assignedRoles());row.put("enabled",u.enabled);row.put("deleted",u.deleted);row.put("taskIds",u.taskIds==null?null:new ArrayList<>(u.taskIds));row.put("nodeIds",u.nodeIds==null?null:new ArrayList<>(u.nodeIds));row.put("updatedAt",u.updatedAt);if(u.externalIdentity!=null)row.put("externalIdentity",u.externalIdentity);if(u.organizationEnrolledAt!=null){row.put("organizationEnrolled",true);row.put("organizationEnrolledAt",u.organizationEnrolledAt);}if(recoveryDigest(state,u,null,legacyRecovery)!=null)row.put("organizationLoginRecovery",true);users.add(row);}result.put("users",users);result.put("tenants",Map.copyOf(state.tenants));
+        if (!state.tenants.isEmpty()) {
+            var resources = new TreeMap<String,Map<TenantOwnership.Kind,Set<String>>>();
+            for (var assignment : state.tenantOwners) {
+                var resource = assignment.resource();
+                if (resource.kind() == TenantOwnership.Kind.FILE) continue;
+                resources.computeIfAbsent(assignment.tenant(), ignored -> new EnumMap<>(TenantOwnership.Kind.class))
+                        .computeIfAbsent(resource.kind(), ignored -> new TreeSet<>()).add(resource.id());
+            }
+            result.put("tenantResources", resources);
+            result.put("tenantsWithTasks", resources.keySet().stream()
+                    .filter(id -> resources.get(id).containsKey(TenantOwnership.Kind.TASK)).toList());
+        }
+        boolean scoped = state.formatVersion == TENANT_FORMAT;
+        result.put("tenantRoles",TenantDirectory.templates(state));
+        if (scoped) result.put("tenantFilePermissions",TenantDirectory.FILE_ROLES.stream().sorted().toList());
+        result.put("tenantPermissions",TenantDirectory.ASSIGNABLE);result.put("formatVersion",state.formatVersion);result.put("roles",activeRoleViews(state));result.put("defaultRoles",defaultRoles(scoped));return result;}
 
 }

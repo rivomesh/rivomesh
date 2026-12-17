@@ -93,12 +93,16 @@ public final class GaussDbCdcSlot {
     }
 
     long confirmed() throws SQLException {
+        return inspectConfirmed(false);
+    }
+
+    long inspectConfirmed(boolean live) throws SQLException {
         try (var query = prepare(selectedRelations == null ? INSPECT : INSPECT_CENTRALIZED_B,
                 SLOT_CONTROL_TIMEOUT_SECONDS)) {
             query.setString(1, slot);
             try (var row = query.executeQuery()) {
                 if (!row.next()) throw invalid("GAUSSDB_CDC_SLOT_MISSING");
-                requireProfile(row);
+                requireProfile(row, live);
                 long restart = lsn(row.getString(5)), confirmed = lsn(row.getString(6));
                 if (Long.compareUnsigned(restart, confirmed) > 0)
                     throw invalid("GAUSSDB_CDC_SLOT_RETAINED_RANGE_INVALID");
@@ -108,7 +112,7 @@ public final class GaussDbCdcSlot {
         }
     }
 
-    private void requireProfile(ResultSet row) throws SQLException {
+    private void requireProfile(ResultSet row, boolean live) throws SQLException {
         String csn = row.getString(7);
         // The final flag is remote_stream or dummy_standby depending on the catalog layout.
         boolean nonLocalSlot = row.getBoolean(8);
@@ -118,7 +122,7 @@ public final class GaussDbCdcSlot {
             throw invalid("GAUSSDB_CDC_SLOT_PROFILE_MISMATCH");
         if (csn != null && !csn.equals("0"))
             throw invalid("GAUSSDB_CDC_SLOT_REQUIRES_LSN");
-        if (row.getBoolean(4)) throw new java.sql.SQLTransientException("GAUSSDB_CDC_SLOT_IN_USE", "55P03");
+        if (row.getBoolean(4) && !live) throw new java.sql.SQLTransientException("GAUSSDB_CDC_SLOT_IN_USE", "55P03");
         if (row.wasNull()) throw invalid("GAUSSDB_CDC_SLOT_PROFILE_MISMATCH");
     }
 

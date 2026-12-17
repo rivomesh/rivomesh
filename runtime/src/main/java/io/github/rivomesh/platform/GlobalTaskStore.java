@@ -25,6 +25,9 @@ final class GlobalTaskStore {
     interface RowView{Map<String,Object> read(Connection connection,Record record,AccessControl.Principal actor)throws Exception;}
     private final JdbcControlStore db;
     private final SharedAccessStore access;
+    TenantExecution execution(Connection c,String task,String node,String revision)throws Exception{
+        return access.execution(c,task,node,revision);
+    }
     private final String cluster;
     final String identity;
     private final ControlCipher cipher;
@@ -173,6 +176,7 @@ final class GlobalTaskStore {
                 owner=chosen.node;directory=chosen.directory;
                 scope(actor,id,owner,true);
             }else requireReservedCapacity(c,owner);
+            execution(c,id,owner,null);
             Record record=new Record();record.id=id;record.owner=owner;record.directory=directory;record.yaml=yaml;record.revision=UUID.randomUUID().toString();record.configurationVersion=UUID.randomUUID().toString();record.configurationIndex=1;
             try(PreparedStatement p=db.prepare(c,"SELECT next_sequence FROM "+db.table("task_root")+" WHERE cluster_id=?",cluster);ResultSet r=p.executeQuery()){r.next();record.sequence=r.getLong(1)+1;}
             version(c,record,actor);db.update(c,"INSERT INTO "+db.table("task_authority")+" (cluster_id,task_id,owner_id,directory_id,revision,configuration_version,active_version,configuration_index,record_hash,sequence_no) VALUES (?,?,?,?,?,?,?,?,?,?)",cluster,id,owner,directory,record.revision,record.configurationVersion,null,record.configurationIndex,recordSignature(record),record.sequence);
@@ -207,6 +211,7 @@ final class GlobalTaskStore {
             c.setAutoCommit(false);AccessControl.Principal actor=authorize(c,supplied);root(c);Record record=read(c,id);scope(actor,id,record.owner,true);
             if(replay(c,request,signature,id,actor)){configuration(c,record);c.commit();return record;}
             if(!record.revision.equals(revision))throw new TaskService.Conflict("REVISION_CHANGED");
+            execution(c,id,record.owner,revision);
             preparations.requireUnreserved(c,id);
             String previousYaml=version(c,id,record.configurationVersion).yaml;
             ManagedWriterDeclaration.requireUnchanged(previousYaml,yaml);
@@ -299,6 +304,7 @@ final class GlobalTaskStore {
             throw new TaskService.Conflict("HANDOFF_CANDIDATE_ADMISSION_REQUIRED");
         HandoffPreparations.Evidence evidence=plan.evidence();
         HandoffPreparations.WriterActivation activation=plan.activation();
+        access.execution(c,record.id,evidence.candidate().node(),record.revision);
         if(!actor.administers()||!actor.node(evidence.original().node())||!actor.node(evidence.candidate().node()))
             throw new SecurityException("FORBIDDEN");
         if(!plan.actor().equals(actor.id)||!plan.actorRevision().equals(actor.authorizationRevision))
@@ -406,6 +412,7 @@ final class GlobalTaskStore {
     }
     private ManagedRecipientImport.Grant verifiedStoppedRecipient(Connection c,Record current,HandoffPreparations.Plan plan,
                                                             ControlStore.Lease lease,String directory)throws Exception{
+        execution(c,current.id,lease.nodeId,current.revision);
         if(plan.writerCommit()==null||plan.activation()==null)
             throw new TaskService.Conflict("HANDOFF_RECIPIENT_COMMIT_REQUIRED");
         String task=current.id;
@@ -487,6 +494,8 @@ final class GlobalTaskStore {
                            JournalWriterAssignment.FenceAuthorization authorize)throws Exception{
         HandoffPreparations.Plan plan=grant.committed();
         if(!"START_PENDING".equals(plan.phase()))throw new TaskService.Conflict("HANDOFF_WORKER_START_REQUEST_CHANGED");
+        var scope = execution(c,plan.task(),plan.evidence().candidate().node(),null);
+        TenantTaskSlots.jdbc(db,c,cluster,scope,"START",null,"SUCCEEDED");
         ManagedWriterDeclaration previous=ManagedWriterDeclaration.read(version(c,plan.task(),plan.evidence().configuration()).yaml);
         ManagedWriterDeclaration successor=ManagedWriterDeclaration.read(grant.successorYaml());
         requireRecipientConfiguration(plan,config,previous,successor);
@@ -505,6 +514,7 @@ final class GlobalTaskStore {
     ManagedRecipientImport.Grant admittedRecipient(Connection c,Record current,ControlStore.Lease lease,String directory)throws Exception{
         var plan=preparations.latest(c,current.id,db.now(c));
         if(!HandoffPreparations.workerAdmitted(plan))return null;
+        execution(c,current.id,lease.nodeId,current.revision);
         var candidate=plan.evidence().candidate();
         if(!lease.nodeId.equals(candidate.node())||!directory.equals(candidate.directory())
                 ||!current.owner.equals(candidate.node())||!current.directory.equals(candidate.directory())

@@ -795,8 +795,7 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
 
     try:
         for node in controllers:
-            start(node, routing=not args.previous_artifact,
-                  artifact=args.previous_artifact or (args.session_baseline if node == "c" else None))
+            start(node, artifact=args.session_baseline if node == "c" else None)
         for node in controllers:
             ready(node)
         check("a", "/api/setup", {"id": "routed-admin", "code": bootstrap, "password": secret},
@@ -1014,159 +1013,96 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             "id": "orders-routed", "name": "Orders routed", "product": "POSTGRESQL",
             "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres", "username": "routed_sync_login",
             "credential": secrets.token_hex(24), "roles": {"SOURCE": {}}}, status=201)
-        if args.previous_artifact:
-            old_reader, old_operator = secrets.token_hex(24), secrets.token_hex(24)
-            for login, role, token in [("legacy-reader", "WORKSPACE_READER", old_reader),
-                                       ("legacy-operator", "TASK_MEMBER", old_operator)]:
-                account_mutation("", {"id": login, "role": role, "enabled": True, "token": token},
-                                 method="POST", status=201)
-            before_role, _ = check("a", "/api/accounts")
-            legacy_workspace_route = "/api/accounts/workspace-roles/reports-old"
-            legacy_workspace_request = "ratis_legacy_workspace_role"
-            legacy_workspace_body = {"connectionId": "orders-routed", "members": ["legacy-reader"],
-                                     "expectedRevision": before_role["revision"]}
-            check("b", legacy_workspace_route, legacy_workspace_body, "PUT", request_id=legacy_workspace_request)
-            refresh_admin()
-            account_mutation("/task-roles/orders-old", {"taskIds": ["orders-rollout"],
-                                                       "permission": "CONTROL", "members": ["legacy-operator"]})
-            account_before = check("a", "/api/accounts")[0]
-            def access_snapshot():
-                views = []
-                for token in (old_reader, old_operator):
-                    session, _ = check("a", "/api/session", actor=token)
-                    permissions = session["permissions"]
-                    views.append((permissions, session.get("taskScope") if "TASK_READ" in permissions else [],
-                                  session.get("taskControlIds") or [], session.get("connectionQueryAvailable")))
-                return views
-            previous_access = access_snapshot()
-            for node in ("c", "b", "a"):
-                stop(node)
-                start(node, routing=False)
-                ready(node)
-                if node == "c":
-                    refresh_admin()
-                assert access_snapshot() == previous_access
-                if node == "c":
-                    migration = "/api/accounts/authorization-migration"
-                    _, plan, _ = wait_for(lambda: request("c", migration),
-                                          lambda reply: reply[0] == 200
-                                          and reply[1].get("blocker") == "ACCOUNT_MIGRATION_MIXED_ARTIFACTS",
-                                          "Mixed artifacts were not visible after the first upgraded node registered")
-                    assert not plan["eligible"]
-                    mismatched = {"expectedRevision": plan["expectedRevision"]}
-                    status, denied, _ = wait_for(
-                        lambda: request("c", migration, mismatched, request_id="ratis_mixed_directory_preflight"),
-                        lambda reply: reply[0] != 503 and reply[1].get("code") != "ACCOUNT_MIGRATION_NODE_UNAVAILABLE",
-                        "The mixed-artifact admission check did not settle")
-                    assert status == 409 and denied["code"] == "ACCOUNT_MIGRATION_MIXED_ARTIFACTS", denied.get("code")
-            account_after = check("c", "/api/accounts")[0]
-            for key in ("revision", "version"):
-                assert account_after[key] == account_before[key], key
-            assert account_after["roles"]["reports-old"]["members"] == ["legacy-reader"]
-            assert account_after["roles"]["orders-old"]["grants"] == [
-                {"permission": "TASK_CONTROL", "scope": "SELECTED", "resourceIds": ["orders-rollout"]}]
-            assert "workspaceRoles" not in account_after and "taskRoles" not in account_after
-            check("a", "/api/connections", actor=old_reader, status=403)
-            check("c", "/api/accounts", actor=old_operator, status=403)
-            for node in ("c", "b", "a"):
-                stop(node)
-                start(node)
-                ready(node)
-                if node == "c":
-                    refresh_admin()
-            report["checks"].append("Rolling upgrade preserves legacy role IDs, membership, directory revision and effective scopes")
-
-        if not args.previous_artifact:
-            sql("""CREATE TABLE business.reviewed_sql (slot int, note text NOT NULL, CONSTRAINT reviewed_sql_slot_key UNIQUE (slot));
-                INSERT INTO business.reviewed_sql VALUES (1, 'old'), (2, 'old');
-                GRANT SELECT, INSERT, UPDATE, DELETE ON business.reviewed_sql TO workspace_writer;""")
-            saved, _ = check("a", "/api/connections", {"id": "profile-free", "name": "SQL approval fixture",
-                "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres?sslmode=disable",
-                "username": "workspace_writer", "credential": writer_credential, "roles": {"SINK": {}}}, status=201)
-            review_root = "/api/v1/connections/profile-free"
-            review_intents = review_root + "/write-intents"
-            sql_actor = secrets.token_hex(24)
-            account_mutation("", {"id": "profile-free-member", "role": "MEMBER", "enabled": True, "token": sql_actor, "nodeIds": ["b"]},
-                             "POST", 201)
-            submit_grant = {"permission": "WORKSPACE_WRITE_SUBMIT", "scope": "SELECTED", "resourceIds": ["profile-free"]}
-            account_mutation("/profile-free-member/grants", {"grants": [submit_grant]})
-            assert check("c", review_root + "/write-owner")[0] is None
-            assert check("b", review_intents, actor=sql_actor)[0]["intents"] == []
-            assert any(entry["id"] == "profile-free" for entry in check(
-                "a", "/api/workspace-write-connections", actor=sql_actor)[0]["connections"])
-            draft = "UPDATE business.reviewed_sql SET note = 'human; review' WHERE slot IN (1, 2) RETURNING slot"
-            payload = {"expectedRevision": saved["revision"], "sql": draft, "database": "postgres"}
-            check("b", review_intents, payload | {"sql": draft + "; DELETE FROM business.reviewed_sql"},
-                  actor=sql_actor, status=400)
-            check("b", review_intents, payload | {"database": "unrelated"}, actor=sql_actor, status=409)
-            assert check("a", review_root + "/write-owner")[0] is None
-            rid = "profile_free_sql_" + secrets.token_hex(10)
-            submitted, _ = check("a", review_intents, payload, actor=sql_actor, status=201, request_id=rid)
-            assert check("a", review_root + "/write-owner")[0]["nodeId"] == "b"
-            assert submitted["reviewedSql"] == {"sql": draft, "operation": "UPDATE", "database": "postgres"}
-            assert submitted.get("profileRevision") is None and submitted["canApprove"]
-            assert check("b", review_intents, actor=sql_actor)[0]["intents"] == [submitted]
-            assert check("c", review_intents, payload, actor=sql_actor, status=201, request_id=rid)[0] == submitted
-            check("c", review_intents, payload | {"sql": draft + " "}, actor=sql_actor, status=409, request_id=rid)
-            assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'old';") == "2"
+        sql("""CREATE TABLE business.reviewed_sql (slot int, note text NOT NULL, CONSTRAINT reviewed_sql_slot_key UNIQUE (slot));
+            INSERT INTO business.reviewed_sql VALUES (1, 'old'), (2, 'old');
+            GRANT SELECT, INSERT, UPDATE, DELETE ON business.reviewed_sql TO workspace_writer;""")
+        saved, _ = check("a", "/api/connections", {"id": "profile-free", "name": "SQL approval fixture",
+            "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres?sslmode=disable",
+            "username": "workspace_writer", "credential": writer_credential, "roles": {"SINK": {}}}, status=201)
+        review_root = "/api/v1/connections/profile-free"
+        review_intents = review_root + "/write-intents"
+        sql_actor = secrets.token_hex(24)
+        account_mutation("", {"id": "profile-free-member", "role": "MEMBER", "enabled": True, "token": sql_actor, "nodeIds": ["b"]},
+                         "POST", 201)
+        submit_grant = {"permission": "WORKSPACE_WRITE_SUBMIT", "scope": "SELECTED", "resourceIds": ["profile-free"]}
+        account_mutation("/profile-free-member/grants", {"grants": [submit_grant]})
+        assert check("c", review_root + "/write-owner")[0] is None
+        assert check("b", review_intents, actor=sql_actor)[0]["intents"] == []
+        assert any(entry["id"] == "profile-free" for entry in check(
+            "a", "/api/workspace-write-connections", actor=sql_actor)[0]["connections"])
+        draft = "UPDATE business.reviewed_sql SET note = 'human; review' WHERE slot IN (1, 2) RETURNING slot"
+        payload = {"expectedRevision": saved["revision"], "sql": draft, "database": "postgres"}
+        check("b", review_intents, payload | {"sql": draft + "; DELETE FROM business.reviewed_sql"},
+              actor=sql_actor, status=400)
+        check("b", review_intents, payload | {"database": "unrelated"}, actor=sql_actor, status=409)
+        assert check("a", review_root + "/write-owner")[0] is None
+        rid = "profile_free_sql_" + secrets.token_hex(10)
+        submitted, _ = check("a", review_intents, payload, actor=sql_actor, status=201, request_id=rid)
+        assert check("a", review_root + "/write-owner")[0]["nodeId"] == "b"
+        assert submitted["reviewedSql"] == {"sql": draft, "operation": "UPDATE", "database": "postgres"}
+        assert submitted.get("profileRevision") is None and submitted["canApprove"]
+        assert check("b", review_intents, actor=sql_actor)[0]["intents"] == [submitted]
+        assert check("c", review_intents, payload, actor=sql_actor, status=201, request_id=rid)[0] == submitted
+        check("c", review_intents, payload | {"sql": draft + " "}, actor=sql_actor, status=409, request_id=rid)
+        assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'old';") == "2"
+        intent_path = review_intents + "/" + submitted["id"]
+        decision = {"expectedVersion": submitted["version"], "action": "APPROVE"}
+        check("a", intent_path, decision, actor=sql_actor, status=403)
+        approved, _ = check("a", intent_path, decision)
+        execute = {"expectedVersion": approved["version"], "action": "EXECUTE"}
+        check("c", intent_path, execute, status=409)
+        account_mutation("/profile-free-member/grants", {"grants": [{
+            "permission": "WORKSPACE_WRITE_EXECUTE", "scope": "ALL", "resourceIds": []
+        }]})
+        check("c", intent_path, execute, actor=sql_actor, status=403)
+        assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'old';") == "2"
+        account_mutation("/profile-free-member/grants", {"grants": [submit_grant]})
+        completed, _ = check("c", intent_path, execute, actor=sql_actor)
+        assert completed["state"] == "COMMITTED" and completed["affectedRows"] == 2, completed
+        assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review';") == "2"
+        audit_path = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": submitted["id"]})
+        codes = {"WORKSPACE_WRITE_PROPOSED", "WORKSPACE_WRITE_APPROVED", "WORKSPACE_WRITE_COMMITTED"}
+        wait_for(lambda: {row.get("code") for row in check("a", audit_path)[0]["events"]},
+                 lambda recorded: codes <= recorded, "The SQL approval audit did not reach the cluster log")
+        failures = [
+            ("INSERT INTO business.reviewed_sql VALUES (1, 'duplicate-candidate')", "23505",
+             {"schema": "business", "table": "reviewed_sql", "constraint": "reviewed_sql_slot_key"}),
+            ("INSERT INTO business.reviewed_sql VALUES (3, NULL)", "23502",
+             {"schema": "business", "table": "reviewed_sql", "column": "note"}),
+            ("UPDATE business.reviewed_sql SET note = WHERE slot = 1", "42601", {}),
+        ]
+        for failed_sql, sql_state, metadata in failures:
+            submitted, _ = check("a", review_intents, payload | {"sql": failed_sql}, actor=sql_actor, status=201)
             intent_path = review_intents + "/" + submitted["id"]
-            decision = {"expectedVersion": submitted["version"], "action": "APPROVE"}
-            check("a", intent_path, decision, actor=sql_actor, status=403)
-            approved, _ = check("a", intent_path, decision)
-            execute = {"expectedVersion": approved["version"], "action": "EXECUTE"}
-            check("c", intent_path, execute, status=409)
-            account_mutation("/profile-free-member/grants", {"grants": [{
-                "permission": "WORKSPACE_WRITE_EXECUTE", "scope": "ALL", "resourceIds": []
-            }]})
-            check("c", intent_path, execute, actor=sql_actor, status=403)
-            assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'old';") == "2"
-            account_mutation("/profile-free-member/grants", {"grants": [submit_grant]})
-            completed, _ = check("c", intent_path, execute, actor=sql_actor)
-            assert completed["state"] == "COMMITTED" and completed["affectedRows"] == 2, completed
-            assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review';") == "2"
-            audit_path = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": submitted["id"]})
-            codes = {"WORKSPACE_WRITE_PROPOSED", "WORKSPACE_WRITE_APPROVED", "WORKSPACE_WRITE_COMMITTED"}
-            wait_for(lambda: {row.get("code") for row in check("a", audit_path)[0]["events"]},
-                     lambda recorded: codes <= recorded, "The SQL approval audit did not reach the cluster log")
-            failures = [
-                ("INSERT INTO business.reviewed_sql VALUES (1, 'duplicate-candidate')", "23505",
-                 {"schema": "business", "table": "reviewed_sql", "constraint": "reviewed_sql_slot_key"}),
-                ("INSERT INTO business.reviewed_sql VALUES (3, NULL)", "23502",
-                 {"schema": "business", "table": "reviewed_sql", "column": "note"}),
-                ("UPDATE business.reviewed_sql SET note = WHERE slot = 1", "42601", {}),
-            ]
-            for failed_sql, sql_state, metadata in failures:
-                submitted, _ = check("a", review_intents, payload | {"sql": failed_sql}, actor=sql_actor, status=201)
-                intent_path = review_intents + "/" + submitted["id"]
-                approved, _ = check("a", intent_path, {"expectedVersion": submitted["version"], "action": "APPROVE"})
-                rolled_back, _ = check("c", intent_path, {"expectedVersion": approved["version"], "action": "EXECUTE"},
-                                       actor=sql_actor)
-                assert rolled_back["state"] == "ROLLED_BACK", (rolled_back["state"], rolled_back["code"])
-                diagnostic = rolled_back["failure"]
-                assert diagnostic["sqlState"] == sql_state, diagnostic
-                assert all(diagnostic.get(key) == value for key, value in metadata.items()), diagnostic
-                if sql_state == "42601":
-                    assert 1 <= diagnostic["position"] <= len(failed_sql), diagnostic
-                assert set(diagnostic) <= {"sqlState", "table", "schema", "column", "constraint", "position"}, diagnostic
-                assert check("a", intent_path, actor=sql_actor)[0]["failure"] == diagnostic
-            assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review';") == "2"
-            report["checks"].append("Approved SQL failures report sanitized SQLSTATE, constraint, column and syntax position in the durable rollback receipt")
-            direct_actor = secrets.token_hex(24)
-            account_mutation("", {"id": "direct-member-routed", "role": "MEMBER", "enabled": True,
-                                 "token": direct_actor, "nodeIds": ["b"]}, "POST", 201)
-            account_mutation("/direct-member-routed/grants", {"grants": [submit_grant | {"permission": "WORKSPACE_WRITE_DIRECT"}]})
-            direct_payload = payload | {"sql": "UPDATE business.reviewed_sql SET note = note || ' direct'"}
-            direct_request_id = "routed_direct_" + secrets.token_hex(12)
-            direct_receipt, _ = check("a", review_root + "/write-direct", direct_payload, actor=direct_actor,
-                                      request_id=direct_request_id)
-            assert direct_receipt["executor"] == "b" and direct_receipt["direct"] and direct_receipt["affectedRows"] == 2
-            assert check("c", review_root + "/write-direct", direct_payload, actor=direct_actor,
-                         request_id=direct_request_id)[0] == direct_receipt
-            assert check("c", review_intents + "/" + direct_receipt["id"], actor=direct_actor)[0] == direct_receipt
-            assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review direct';") == "2"
-            report["checks"].append("Direct SQL routes to its pinned executor and replays the same receipt across two ingress nodes")
-            sql("DROP TABLE business.reviewed_sql;")
-            report["checks"].append("Ratis combines submission and execution on the same connection, enforces independent approval and revocation, and audits the two-row commit")
+            approved, _ = check("a", intent_path, {"expectedVersion": submitted["version"], "action": "APPROVE"})
+            rolled_back, _ = check("c", intent_path, {"expectedVersion": approved["version"], "action": "EXECUTE"},
+                                   actor=sql_actor)
+            assert rolled_back["state"] == "ROLLED_BACK", (rolled_back["state"], rolled_back["code"])
+            diagnostic = rolled_back["failure"]
+            assert diagnostic["sqlState"] == sql_state, diagnostic
+            assert all(diagnostic.get(key) == value for key, value in metadata.items()), diagnostic
+            if sql_state == "42601":
+                assert 1 <= diagnostic["position"] <= len(failed_sql), diagnostic
+            assert set(diagnostic) <= {"sqlState", "table", "schema", "column", "constraint", "position"}, diagnostic
+            assert check("a", intent_path, actor=sql_actor)[0]["failure"] == diagnostic
+        assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review';") == "2"
+        report["checks"].append("Approved SQL failures report sanitized SQLSTATE, constraint, column and syntax position in the durable rollback receipt")
+        direct_actor = secrets.token_hex(24)
+        account_mutation("", {"id": "direct-member-routed", "role": "MEMBER", "enabled": True,
+                             "token": direct_actor, "nodeIds": ["b"]}, "POST", 201)
+        account_mutation("/direct-member-routed/grants", {"grants": [submit_grant | {"permission": "WORKSPACE_WRITE_DIRECT"}]})
+        direct_payload = payload | {"sql": "UPDATE business.reviewed_sql SET note = note || ' direct'"}
+        direct_request_id = "routed_direct_" + secrets.token_hex(12)
+        direct_receipt, _ = check("a", review_root + "/write-direct", direct_payload, actor=direct_actor,
+                                  request_id=direct_request_id)
+        assert direct_receipt["executor"] == "b" and direct_receipt["direct"] and direct_receipt["affectedRows"] == 2
+        assert check("c", review_root + "/write-direct", direct_payload, actor=direct_actor,
+                     request_id=direct_request_id)[0] == direct_receipt
+        assert check("c", review_intents + "/" + direct_receipt["id"], actor=direct_actor)[0] == direct_receipt
+        assert sql("SELECT count(*) FROM business.reviewed_sql WHERE note = 'human; review direct';") == "2"
+        report["checks"].append("Direct SQL routes to its pinned executor and replays the same receipt across two ingress nodes")
+        sql("DROP TABLE business.reviewed_sql;")
+        report["checks"].append("Ratis combines submission and execution on the same connection, enforces independent approval and revocation, and audits the two-row commit")
 
         base = "/api/v1/connections/orders-routed"
         owner_path = base + "/write-owner"
@@ -1336,8 +1272,7 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         check("b", query_root + "/query", query, actor=scoped, status=403)
         check("b", query_root + "/query-profile", {"expectedRevision": revision,
               "expectedProfileRevision": query_profile["profile"]["profileRevision"]}, "DELETE")
-        if not args.previous_artifact:
-            sql("""
+        sql("""
 CREATE TABLE business.saved_destination(id bigint PRIMARY KEY, label varchar(60));
 INSERT INTO business.saved_destination VALUES (1, 'existing destination row');
 CREATE VIEW business.saved_destination_view AS SELECT id FROM business.saved_destination;
@@ -1347,31 +1282,31 @@ GRANT USAGE ON SCHEMA hidden_management TO routed_query_reader;
 GRANT SELECT, UPDATE ON business.saved_destination TO routed_query_reader;
 GRANT SELECT ON business.saved_destination_view, hidden_management.state TO routed_query_reader;
 """)
-            destination, _ = check("a", "/api/connections", {"id": "query-destination", "name": "Query destination",
-                "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres",
-                "username": "routed_query_reader", "credential": query_credential,
-                "roles": {"SINK": {"businessSchema": "business", "managementSchema": "hidden_management"}}}, status=201)
-            destination_root = "/api/connections/query-destination"
-            saved_selection = "?" + urlencode({"revision": destination["revision"]})
-            set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", "query-destination")
-            folder, _ = check("c", destination_root + "/query-catalog" + saved_selection, actor=scoped)
-            relations = {(row["schema"], row["name"]) for row in folder["relations"]}
-            assert ("business", "saved_destination") in relations
-            assert not {("business", "saved_destination_view"), ("hidden_management", "state")} & relations
-            saved_query = query | {"expectedRevision": destination["revision"], "queryId": str(uuid4()),
-                                   "sql": "SELECT label FROM business.saved_destination WHERE id = ?"}
-            result, _ = check("a", destination_root + "/query", saved_query, actor=scoped)
-            assert result["rows"] == [["existing destination row"]]
-            check("c", destination_root + "/query", saved_query | {"queryId": str(uuid4()),
-                  "sql": "UPDATE business.saved_destination SET label = 'blocked'", "parameters": []},
-                  actor=scoped, status=403)
-            assert sql("SELECT label FROM business.saved_destination WHERE id=1;") == "existing destination row"
-            set_grant(scope_account, "NODE_READ", "b")
-            check("a", destination_root + "/query-catalog" + saved_selection, actor=scoped, status=403)
-            report["checks"].append("A PostgreSQL destination exposes its scoped object tree and only bounded reads through the saved write-capable account")
-            print("PASS PostgreSQL destination object tree and saved-account read-only queries", flush=True)
+        destination, _ = check("a", "/api/connections", {"id": "query-destination", "name": "Query destination",
+            "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres",
+            "username": "routed_query_reader", "credential": query_credential,
+            "roles": {"SINK": {"businessSchema": "business", "managementSchema": "hidden_management"}}}, status=201)
+        destination_root = "/api/connections/query-destination"
+        saved_selection = "?" + urlencode({"revision": destination["revision"]})
+        set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", "query-destination")
+        folder, _ = check("c", destination_root + "/query-catalog" + saved_selection, actor=scoped)
+        relations = {(row["schema"], row["name"]) for row in folder["relations"]}
+        assert ("business", "saved_destination") in relations
+        assert not {("business", "saved_destination_view"), ("hidden_management", "state")} & relations
+        saved_query = query | {"expectedRevision": destination["revision"], "queryId": str(uuid4()),
+                               "sql": "SELECT label FROM business.saved_destination WHERE id = ?"}
+        result, _ = check("a", destination_root + "/query", saved_query, actor=scoped)
+        assert result["rows"] == [["existing destination row"]]
+        check("c", destination_root + "/query", saved_query | {"queryId": str(uuid4()),
+              "sql": "UPDATE business.saved_destination SET label = 'blocked'", "parameters": []},
+              actor=scoped, status=403)
+        assert sql("SELECT label FROM business.saved_destination WHERE id=1;") == "existing destination row"
+        set_grant(scope_account, "NODE_READ", "b")
+        check("a", destination_root + "/query-catalog" + saved_selection, actor=scoped, status=403)
+        report["checks"].append("A PostgreSQL destination exposes its scoped object tree and only bounded reads through the saved write-capable account")
+        print("PASS PostgreSQL destination object tree and saved-account read-only queries", flush=True)
 
-            sql("""
+        sql("""
 CREATE SCHEMA discovered_secondary;
 CREATE TABLE discovered_secondary.example(id bigint PRIMARY KEY);
 INSERT INTO discovered_secondary.example VALUES (17);
@@ -1380,30 +1315,30 @@ GRANT SELECT ON discovered_secondary.example TO routed_query_reader;
 CREATE SCHEMA inaccessible_schema;
 CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
 """)
-            shared, _ = check("a", "/api/connections", {"id": "shared-destination", "name": "Shared destination",
-                "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres",
-                "username": "routed_query_reader", "credential": query_credential,
-                "roles": {"SINK": {"managementSchema": "hidden_management"}}}, status=201)
-            shared_root = "/api/connections/shared-destination"
-            catalog = shared_root + "/query-catalog?" + urlencode({"revision": shared["revision"]})
-            set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", "shared-destination")
-            assert [row["id"] for row in check("c", "/api/query-connections", actor=scoped)[0]["connections"]] == [
-                "shared-destination"]
-            discovered, _ = check("a", catalog, actor=scoped)
-            assert discovered["schemas"] == ["business", "discovered_secondary"]
-            tables, _ = check("c", catalog + "&schema=discovered_secondary", actor=scoped)
-            assert [row["name"] for row in tables["relations"]] == ["example"]
-            assert check("b", catalog + "&schema=hidden_management", actor=scoped)[0]["relations"] == []
-            shared_query = saved_query | {"expectedRevision": shared["revision"],
-                "queryId": str(uuid4()), "sql": "SELECT id FROM discovered_secondary.example", "parameters": []}
-            assert check("c", shared_root + "/query", shared_query, actor=scoped)[0]["rows"] == [["17"]]
-            check("a", shared_root + "/query", shared_query | {"queryId": str(uuid4()),
-                "sql": "SELECT id FROM hidden_management.state"}, actor=scoped, status=403)
-            set_grant(scope_account, "WORKSPACE_READ", "shared-destination")
-            check("a", catalog, actor=scoped, status=403)
-            set_grant(scope_account, "NODE_READ", "b")
-            report["checks"].append("PostgreSQL submit grants discover readable schemas across ingress and exclude management and inaccessible schemas")
-            print("PASS PostgreSQL shared destination schema discovery and revocation", flush=True)
+        shared, _ = check("a", "/api/connections", {"id": "shared-destination", "name": "Shared destination",
+            "product": "POSTGRESQL", "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres",
+            "username": "routed_query_reader", "credential": query_credential,
+            "roles": {"SINK": {"managementSchema": "hidden_management"}}}, status=201)
+        shared_root = "/api/connections/shared-destination"
+        catalog = shared_root + "/query-catalog?" + urlencode({"revision": shared["revision"]})
+        set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", "shared-destination")
+        assert [row["id"] for row in check("c", "/api/query-connections", actor=scoped)[0]["connections"]] == [
+            "shared-destination"]
+        discovered, _ = check("a", catalog, actor=scoped)
+        assert discovered["schemas"] == ["business", "discovered_secondary"]
+        tables, _ = check("c", catalog + "&schema=discovered_secondary", actor=scoped)
+        assert [row["name"] for row in tables["relations"]] == ["example"]
+        assert check("b", catalog + "&schema=hidden_management", actor=scoped)[0]["relations"] == []
+        shared_query = saved_query | {"expectedRevision": shared["revision"],
+            "queryId": str(uuid4()), "sql": "SELECT id FROM discovered_secondary.example", "parameters": []}
+        assert check("c", shared_root + "/query", shared_query, actor=scoped)[0]["rows"] == [["17"]]
+        check("a", shared_root + "/query", shared_query | {"queryId": str(uuid4()),
+            "sql": "SELECT id FROM hidden_management.state"}, actor=scoped, status=403)
+        set_grant(scope_account, "WORKSPACE_READ", "shared-destination")
+        check("a", catalog, actor=scoped, status=403)
+        set_grant(scope_account, "NODE_READ", "b")
+        report["checks"].append("PostgreSQL submit grants discover readable schemas across ingress and exclude management and inaccessible schemas")
+        print("PASS PostgreSQL shared destination schema discovery and revocation", flush=True)
         for entry in ("a", "c"):
             directory, _ = check(entry, "/api/nodes?limit=1", actor=scoped)
             assert [row["id"] for row in directory["nodes"]] == ["b"] and directory.get("next") is None
@@ -1432,24 +1367,23 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
             }), text=True, check=True, timeout=75)
             report["checks"].append("Chrome loads the scoped connection and remote write receipt without profile controls")
 
-        if not args.previous_artifact:
-            editor_original = "-- editor-routed\nUPDATE business.stock SET note='preview only' WHERE id=1 AND note='cluster-written';"
-            editor_input = {"expectedRevision": revision, "database": "postgres", "sql": editor_original}
-            edit, _ = check("a", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")
-            assert edit["executor"] == "b" and edit["reviewedSql"]["sql"] == editor_original
-            stop("b")
-            start("b")
-            ready("b")
-            wait_for(lambda: request("c", base + "/write-profile?" + urlencode({"revision": revision}), actor=writer),
-                     lambda reply: reply[0] == 200, "Ratis write executor did not recover")
-            assert check("c", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")[0] == edit
-            proposal_url = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": edit["id"]})
-            event = wait_for(lambda: next((row for row in check("c", proposal_url)[0]["events"]
-                            if row.get("code") == "WORKSPACE_WRITE_PROPOSED"), None), bool, "Editor proposal audit was not replicated")
-            assert "editor-routed" not in json.dumps(event)
-            assert check("c", "/api/cluster/audit/sql-details/" + str(event["sequence"]))[0]["statement"] == editor_original
-            assert decide(edit, "CANCEL", writer, "a")["state"] == "CANCELLED"
-            report["checks"].append("Ratis replays approved SQL workflow submissions across executor restart and protects SQL audit details")
+        editor_original = "-- editor-routed\nUPDATE business.stock SET note='preview only' WHERE id=1 AND note='cluster-written';"
+        editor_input = {"expectedRevision": revision, "database": "postgres", "sql": editor_original}
+        edit, _ = check("a", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")
+        assert edit["executor"] == "b" and edit["reviewedSql"]["sql"] == editor_original
+        stop("b")
+        start("b")
+        ready("b")
+        wait_for(lambda: request("c", base + "/write-profile?" + urlencode({"revision": revision}), actor=writer),
+                 lambda reply: reply[0] == 200, "Ratis write executor did not recover")
+        assert check("c", intents, editor_input, actor=writer, status=201, request_id="fixture_editor_proposal")[0] == edit
+        proposal_url = "/api/cluster/audit?" + urlencode({"type": "WORKSPACE_CHANGE", "request": edit["id"]})
+        event = wait_for(lambda: next((row for row in check("c", proposal_url)[0]["events"]
+                        if row.get("code") == "WORKSPACE_WRITE_PROPOSED"), None), bool, "Editor proposal audit was not replicated")
+        assert "editor-routed" not in json.dumps(event)
+        assert check("c", "/api/cluster/audit/sql-details/" + str(event["sequence"]))[0]["statement"] == editor_original
+        assert decide(edit, "CANCEL", writer, "a")["state"] == "CANCELLED"
+        report["checks"].append("Ratis replays approved SQL workflow submissions across executor restart and protects SQL audit details")
 
         revoked = decide(propose("cluster-written", "blocked-by-revoke"), "APPROVE", reviewer, "c")
         account_mutation("/routed-reviewer/grants", {"grants": []})
@@ -1583,18 +1517,9 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
         check("a", archived_target + "/archive", {"expectedRevision": restored["archiveRevision"]}, actor=creator, status=403)
         report["checks"].append("Delegated archive and restore remain scoped, reject stale tokens and preserve bound connection revisions")
 
-        if args.previous_artifact:
-            directory, _ = check("c", "/api/accounts")
-            assert directory["roleDirectoryUpgradeRequired"]
-            blocked, _ = check("a", "/api/accounts/roles/blocked-until-upgrade", {
-                "expectedRevision": directory["revision"], "name": "Blocked", "members": [], "grants": []},
-                "PUT", status=409)
-            assert blocked["code"] == "ACCOUNT_MIGRATION_REQUIRED"
-
-        migration = "/api/accounts/authorization-migration"
         if args.verify_ratis_rollback:
-            snapshot_directory = home / "ratis-before-format-change"
-            pre_migration, _ = check("c", "/api/accounts")
+            snapshot_directory = home / "ratis-checkpoint"
+            checkpoint_accounts, _ = check("c", "/api/accounts")
             for node in list(processes):
                 stop(node)
             for node in controllers:
@@ -1607,31 +1532,11 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
             for node in controllers:
                 ready(node)
             refresh_admin()
-        planned, _ = check("c", migration)
-        if planned["formatVersion"] == 1:
-            planned = wait_for(lambda: check("c", migration)[0], lambda plan: plan["eligible"], "Ratis migration roster not healthy")
-            applied, _ = check("c", migration, {"expectedRevision": planned["expectedRevision"]}, request_id="ratis_directory_migrate")
-            refresh_admin()
-        else:
-            assert not planned["eligible"]
-            applied, _ = check("c", "/api/accounts")
+        applied, _ = check("c", "/api/accounts")
         assert applied["formatVersion"] == 2
         check("a", "/api/accounts/task-roles/retired-role", {"expectedRevision": applied["revision"],
               "taskIds": ["delegated-snapshot"], "permission": "READ", "members": []}, "PUT", status=404)
-        if "orders-old" in applied["roles"]:
-            prior_role = applied["roles"]["orders-old"]
-            old_body = {"taskIds": ["orders-rollout"], "permission": "CONTROL", "members": ["legacy-operator"],
-                        "expectedRevision": applied["revision"]}
-            check("c", "/api/accounts/task-roles/orders-old", old_body, "PUT", status=404)
-            check("b", "/api/accounts/roles/imported/task/orders-old", old_body, "PUT", status=404)
-            applied, _ = check("b", "/api/accounts/roles/orders-old",
-                               prior_role | {"expectedRevision": applied["revision"]}, "PUT")
-            assert applied["roles"]["orders-old"] == prior_role
-            refresh_admin()
-        if args.previous_artifact:
-            check("a", legacy_workspace_route, legacy_workspace_body, "PUT", request_id=legacy_workspace_request, status=404)
-            check("c", legacy_workspace_route, {"expectedRevision": applied["revision"]}, "DELETE", status=404)
-        report["checks"].append("Converted directories edit all roles through the same API and reject retired routes")
+        report["checks"].append("Controllers serve the unified directory and reject retired role routes")
         assert check("a", "/api/accounts")[0]["roles"] == applied["roles"]
         assert check("b", "/api/accounts")[0]["roles"] == applied["roles"]
         assert check("a", base + "/write-owner")[0]["nodeId"] == "b"
@@ -1639,15 +1544,15 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
         start("b")
         ready("b")
         _, restarted, _ = wait_for(lambda: request("b", "/api/accounts"), lambda reply: reply[0] == 200,
-                                   "Migrated Ratis directory unavailable after executor restart")
+                                   "Ratis directory unavailable after executor restart")
         assert restarted["formatVersion"] == 2 and restarted["revision"] == applied["revision"]
         _, receipt, _ = wait_for(lambda: request("a", intents + "/" + intent["id"], actor=writer),
-                                 lambda reply: reply[0] == 200, "Migrated workspace receipt unavailable after executor restart")
+                                 lambda reply: reply[0] == 200, "Workspace receipt unavailable after executor restart")
         assert receipt["state"] == "COMMITTED"
-        report["checks"].append("Ratis format conversion preserves role data and independent write receipts across restart")
+        report["checks"].append("Ratis preserves role data and independent write receipts across restart")
 
         wait_for(lambda: request("a", "/api/accounts"), lambda reply: reply[0] == 200,
-                 "Ratis account directory did not become readable after the migration restart")
+                 "Ratis account directory did not become readable after the restart")
         role_delegate = secrets.token_hex(24)
         account_mutation("", {"id": "role-delegate", "role": "MEMBER", "enabled": True, "token": role_delegate,
                               "displayName": "原授权负责人"}, method="POST", status=201)
@@ -1798,26 +1703,25 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
         set_grant(scope_account, "GUIDE_READ")
         check("c", "/api/tasks", actor=scoped, status=403)
         report["checks"].append("An independent task-read grant sees only its remote task and cannot start it")
-        if not args.previous_artifact:
-            set_grant(scope_account, "WORKSPACE_READ", pins["SINK"]["id"])
-            target_query = "/api/connections/" + pins["SINK"]["id"]
-            target_revision = pins["SINK"]["revision"]
-            inferred, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
-            assert {(row["schema"], row["name"]) for row in inferred["relations"]} == {("delegated_copy", "workspace_probe")}
-            row, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
-                "sql": "SELECT note FROM delegated_copy.workspace_probe WHERE id = ?", "parameters": [1], "limit": 10}, actor=scoped)
-            assert row["rows"] == [["authorized destination schema"]]
-            check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
-                "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped, status=403)
-            set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", pins["SINK"]["id"])
-            discovered, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
-            assert {"delegated_copy", "delegated_existing"} <= set(discovered["schemas"])
-            cross_schema, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
-                "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped)
-            assert cross_schema["rows"] == [["original bill"]]
-            set_grant(scope_account, "GUIDE_READ")
-            report["checks"].append("Read-only grants use the task-bound schema and submit grants discover other readable schemas on the same revision")
-            print("PASS PostgreSQL separates task-bound reads from submitter schema discovery", flush=True)
+        set_grant(scope_account, "WORKSPACE_READ", pins["SINK"]["id"])
+        target_query = "/api/connections/" + pins["SINK"]["id"]
+        target_revision = pins["SINK"]["revision"]
+        inferred, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
+        assert {(row["schema"], row["name"]) for row in inferred["relations"]} == {("delegated_copy", "workspace_probe")}
+        row, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
+            "sql": "SELECT note FROM delegated_copy.workspace_probe WHERE id = ?", "parameters": [1], "limit": 10}, actor=scoped)
+        assert row["rows"] == [["authorized destination schema"]]
+        check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
+            "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped, status=403)
+        set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", pins["SINK"]["id"])
+        discovered, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
+        assert {"delegated_copy", "delegated_existing"} <= set(discovered["schemas"])
+        cross_schema, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
+            "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped)
+        assert cross_schema["rows"] == [["original bill"]]
+        set_grant(scope_account, "GUIDE_READ")
+        report["checks"].append("Read-only grants use the task-bound schema and submit grants discover other readable schemas on the same revision")
+        print("PASS PostgreSQL separates task-bound reads from submitter schema discovery", flush=True)
 
         control_actor = secrets.token_hex(24)
         account_mutation("", {"id": "queued-operator", "role": "MEMBER", "enabled": True,
@@ -2117,24 +2021,18 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
                 volume = home / ("ratis-" + node)
                 for directory in ("data", "tasks"):
                     if (volume / directory).is_dir():
-                        (volume / directory).rename(volume / ("post-migration-" + directory))
+                        (volume / directory).rename(volume / ("post-checkpoint-" + directory))
                     backup = snapshot_directory / node / directory
                     if backup.is_dir():
                         shutil.copytree(backup, volume / directory)
             for node in controllers:
-                start(node, artifact=args.previous_artifact)
+                start(node)
             for node in controllers:
                 ready(node)
             refresh_admin()
             restored, _ = check("c", "/api/accounts")
-            assert restored["formatVersion"] == pre_migration["formatVersion"] and restored["revision"] == pre_migration["revision"]
-            if args.previous_artifact:
-                assert restored["taskRoles"]["orders-old"]["members"] == pre_migration["roles"]["orders-old"]["members"]
-                assert restored["workspaceRoles"]["reports-old"]["members"] == pre_migration["roles"]["reports-old"]["members"]
-            else:
-                assert restored["roles"] == pre_migration["roles"]
-            migration_audit = "/api/cluster/audit?" + urlencode({"action": "ACCOUNT_MIGRATE_ROLES"})
-            assert not check("a", migration_audit)[0]["events"]
+            assert restored["formatVersion"] == checkpoint_accounts["formatVersion"] and restored["revision"] == checkpoint_accounts["revision"]
+            assert restored["roles"] == checkpoint_accounts["roles"]
             _, existing, _ = wait_for(lambda: request("a", intents + "/" + intent["id"], actor=writer),
                                       lambda reply: reply[0] == 200, "Restored workspace write receipt is unavailable")
             assert existing["state"] == "COMMITTED"
@@ -2147,7 +2045,7 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
         for node in list(processes):
             stop(node)
 
-def shared_role_conversion(args, home, pg_port, root, sql, dump, report):
+def shared_role_restore(args, home, pg_port, root, sql, dump, report):
     ports = dict(a=reserve_port(), b=reserve_port())
     processes = {}
     token = secrets.token_hex(24)
@@ -2169,7 +2067,7 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
             "dataDirectory": str(parent / "data"), "tasksDirectory": str(parent / "tasks"),
             "sessions": {"secureCookie": False},
             "cluster": {
-                "id": "shared-access-migration-fixture", "nodeId": node, "namespace": "dw_access",
+                "id": "shared-access-restore-fixture", "nodeId": node, "namespace": "dw_access",
                 "url": f"jdbc:postgresql://localhost:{pg_port}/postgres?sslmode=verify-full&sslrootcert={root}",
                 "username": "shared_governance", "password": password,
                 "sharedAccess": True, "heartbeatMillis": 200, "leaseMillis": 5000,
@@ -2225,31 +2123,19 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
             raise AssertionError((str(error), node, reasons[-5:])) from error
 
     try:
-        previous = args.previous_artifact or args.session_baseline
+        previous = args.session_baseline
         start("b", previous)
         ready("b")
         start("a")
         ready("a")
-        route = "/api/accounts/authorization-migration"
-        ingress = "b" if args.previous_artifact or args.session_baseline else "a"
+        ingress = "b" if args.session_baseline else "a"
         original = check(ingress, "/api/accounts")
         account = check(ingress, "/api/accounts", {"expectedRevision": original["revision"],
-                        "id": "legacy-reader", "role": "TASK_MEMBER" if args.previous_artifact else "MEMBER",
+                        "id": "legacy-reader", "role": "MEMBER",
                         "enabled": True, "token": reader}, status=201)
         grants = [{"permission": "TASK_READ", "scope": "SELECTED", "resourceIds": ["orders"]}]
-        if args.previous_artifact:
-            before = check(ingress, "/api/accounts/task-roles/legacy-orders", {"expectedRevision": account["revision"],
-                           "permission": "READ", "taskIds": ["orders"], "members": ["legacy-reader"]}, "PUT")
-        else:
-            before = check(ingress, "/api/accounts/roles/legacy-orders", {"expectedRevision": account["revision"],
-                           "name": "legacy-orders", "grants": grants, "members": ["legacy-reader"]}, "PUT")
-        if args.previous_artifact:
-            plan = check("a", route)
-            assert plan["blocker"] == "ACCOUNT_MIGRATION_MIXED_ARTIFACTS"
-            check("a", route, {"expectedRevision": before["revision"]}, status=409)
-            stop("b")
-            start("b")
-            ready("b")
+        before = check(ingress, "/api/accounts/roles/legacy-orders", {"expectedRevision": account["revision"],
+                       "name": "legacy-orders", "grants": grants, "members": ["legacy-reader"]}, "PUT")
         if args.session_baseline:
             status, original, headers = exchange("b", "/api/session", {}, actor=reader)
             assert status == 200, original
@@ -2273,25 +2159,7 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
             report["checks"].append("Shared JDBC preserves a real older browser session during rollout and renews it after the final controller upgrades")
         previous_scope = check("b", "/api/session", actor=reader)["taskScope"]
         backup = dump("dw_access")
-        if before["formatVersion"] == 1:
-            plan = wait_for(lambda: request("a", route), lambda reply: reply[0] == 200 and reply[1]["eligible"],
-                            "Shared access migration members not ready")[1]
-            request_id = "shared_migrate_fixture_replay"
-            body = {"expectedRevision": plan["expectedRevision"]}
-            state = check("a", route, body, request_id=request_id)
-            replay = check("b", route, body, request_id=request_id)
-            assert replay["replayed"] and replay["revision"] == state["revision"]
-            assert check("b", "/api/audit?action=ACCOUNT_MIGRATE_ROLES")["events"]
-            stop("b")
-            offline_replay = check("a", route, body, request_id=request_id)
-            assert offline_replay["replayed"] and offline_replay["revision"] == state["revision"]
-            start("b")
-            ready("b")
-            report["checks"].append("PostgreSQL shared directory migrates atomically with audit and stable cross-controller replay")
-        else:
-            assert not check("a", route)["eligible"]
-            state = check("a", "/api/accounts")
-            report["checks"].append("A fresh PostgreSQL shared directory starts in the canonical role format")
+        state = check("a", "/api/accounts")
         assert state["formatVersion"] == 2
         assert state["roles"]["legacy-orders"] == {"name": "legacy-orders", "grants": grants, "members": ["legacy-reader"]}
         assert check("b", "/api/session", actor=reader)["taskScope"] == previous_scope
@@ -2343,14 +2211,12 @@ GRANT CREATE ON DATABASE postgres TO shared_governance;
         # Isolated database: restore the directory and its exact audit checkpoint together.
         # Revoke restored sessions before admitting clients to the restored control store.
         sql(backup + "\nDELETE FROM dw_access.rmc_session;")
-        start("a", args.previous_artifact or args.session_baseline)
+        start("a", args.session_baseline)
         ready("a")
         rolled_back = check("a", "/api/accounts")
         assert rolled_back["revision"] == before["revision"]
-        key = "taskRoles" if args.previous_artifact else "roles"
-        assert rolled_back[key] == before[key]
+        assert rolled_back["roles"] == before["roles"]
         assert check("a", "/api/session", actor=reader)["taskScope"] == previous_scope
-        assert not check("a", "/api/audit?action=ACCOUNT_MIGRATE_ROLES")["events"]
         report["checks"].append("A coordinated PostgreSQL directory and audit restore preserves the original revision, role scope and audit checkpoint")
     finally:
         for node in list(processes):
@@ -2370,19 +2236,17 @@ def main():
     parser.add_argument("--verify-ratis", action="store_true", help="Also verify writes routed through three controllers")
     parser.add_argument("--csv-provider", type=Path, help="Verify routed CSV preview with this plugin on two fixture nodes")
     parser.add_argument("--verify-ratis-rollback", action="store_true",
-                        help="Restore the isolated three-node control volumes to their pre-conversion checkpoint")
-    parser.add_argument("--verify-shared", action="store_true", help="Verify shared JDBC account migration on PostgreSQL")
+                        help="Restore the isolated three-node control volumes to their backup checkpoint")
+    parser.add_argument("--verify-shared", action="store_true", help="Verify shared JDBC account restore on PostgreSQL")
     parser.add_argument("--chrome", type=Path, help="Verify the routed workspace in Chrome with --verify-ratis")
     parser.add_argument("--previous-editor-artifact", type=Path,
                         help="Generate a historical approved editor DELETE and execute it with the candidate")
-    parser.add_argument("--previous-artifact", type=Path,
-                        help="Initialize the Ratis fixture from an earlier JAR and verify its legacy role directory across rolling upgrades")
     parser.add_argument("--session-baseline", type=Path,
                         help="Verify rolling from a JAR with the current roles API and pre-renewal browser sessions")
     args = parser.parse_args()
-    if args.session_baseline and (args.previous_artifact or not (args.verify_ratis or args.verify_shared)):
-        parser.error("--session-baseline requires --verify-ratis or --verify-shared and no --previous-artifact")
-    if args.csv_provider and (not args.verify_ratis or args.previous_artifact):
+    if args.session_baseline and not (args.verify_ratis or args.verify_shared):
+        parser.error("--session-baseline requires --verify-ratis or --verify-shared")
+    if args.csv_provider and not args.verify_ratis:
         parser.error("--csv-provider requires --verify-ratis with a single core artifact")
     report = {"status": "FAIL", "checks": []}
     with args.artifact.open("rb") as stream:
@@ -2448,7 +2312,7 @@ ALTER TABLE business.schema_stock OWNER TO schema_owner;
                 if args.verify_ratis:
                     routed_writes(args, home, port, root, sql, report, password)
                 if args.verify_shared:
-                    shared_role_conversion(args, home, port, root, sql, dump, report)
+                    shared_role_restore(args, home, port, root, sql, dump, report)
                 report["status"] = "PASS"
             finally:
                 pg("pg_ctl", "stop", "-D", data, "-m", "immediate", "-w")

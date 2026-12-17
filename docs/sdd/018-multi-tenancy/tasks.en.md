@@ -1,0 +1,225 @@
+# RM-SDD-018 · Multi-tenancy
+
+Parent items track [acceptance criteria](acceptance.en.md). Subtasks distinguish verified work from remaining work.
+
+- [x] T-MT-01 Map console route families, commands, persistence and access checks.
+- [x] T-MT-02 Report formats, authoritative stores, unfinished work and unknowns without disclosing credentials.
+  - [x] Identify controller formats 1–4, account formats 1–2, pending operations and audit backlog
+  - [x] Check shared stores, workers and external consumers
+- [x] T-MT-03 Require one owner per business object and reject missing or conflicting ownership.
+  - [x] Validate unique ownership, deny unknown resources and check admission state
+  - [x] Persist task, connection and file ownership in the local candidate
+  - [x] Enforce ownership across shared stores and all business APIs
+- [x] T-MT-04 Separate identities from tenant memberships and grant revisions.
+  - [x] Separate tenant membership and roles from user records
+  - [x] Separate authorization revisions by tenant
+- [x] T-MT-05 Repeated default imports preserve grants and backups can be restored.
+  - [x] Stage default offline, replay byte-for-byte and preserve the original controller
+  - [x] Verify full resource migration and recovery on shared backends
+- [x] T-MT-06 Match decisions at the same revision across local, JDBC and Ratis stores.
+  - [x] Verify local restart, shared JDBC and three-node Ratis directory operations
+  - [x] Compare resource decisions at the same migrated revision
+- [x] T-MT-07 Removing one membership preserves the other.
+  - [x] Revoke one of two memberships without losing the other
+  - [x] Verify an existing viewer retains only the original task scope in the isolated fixture
+- [x] T-MT-08 Platform administration grants no data access and the last tenant admin cannot be removed.
+  - [x] Check role separation and protect the last administrator
+  - [x] Enforce the separation on business endpoints
+- [x] T-MT-09 Bound template and custom role delegation by the delegator's rights. · See [verification](acceptance.en.md#tenant-settings-and-backup-checks)
+  - [x] Implement ten templates, custom roles, delegation bounds and in-use protection
+- [x] T-MT-10 Constrain ALL, selected IDs and creator privileges to the active tenant.
+  - [x] Support selected resources
+  - [x] Check unrestricted, selected and creator scopes against task ownership
+  - [x] Intersect old grants, tenant scope and ownership on the local read-only task API
+  - [x] Cover writes and other resources
+- [x] T-MT-11 Keep OIDC settings global and identify users by issuer and subject.
+  - [x] Record password, token and OIDC provenance through session rotation
+  - [x] Verify tenant membership with organization sign-in
+- [x] T-MT-12 Enrollment creates no membership and switching rechecks login method.
+  - [x] Recheck method, status and membership on directory and settings requests
+  - [x] Verify first enrollment and switching
+- [x] T-MT-13 Reject revoked tokens and obsolete grants.
+  - [x] Reject old tokens, cached principals and stale edits after rotation
+  - [x] Check token rotation and stale revisions on tenant task reads
+  - [x] Check approval revocation and WebSocket reauthentication and closure on token rotation
+- [x] T-MT-14 Review effective permission deltas per account.
+  - [x] Preview per-account task grants and flag cases for review
+  - [x] Import selected task and connection grants without implicit administrator data access
+  - [x] Project active connection creator receipts and recheck them at runtime
+  - [x] Preserve create-only connection grants in default during rehearsal
+  - [x] Review outstanding node scopes and platform grants
+- [x] T-MT-15 Hide tenant content from platform views.
+- [x] T-MT-16 Keep tenant IDs immutable and reject stale edits.
+  - [x] Implement platform listing, creation, edits, conflict checks and replay
+  - [x] Verify the migrated default tenant
+- [x] T-MT-17 Handle zero, one and many memberships on login.
+- [x] T-MT-18 Warn about drafts and clear dialogs, caches and pending requests on switch.
+- [x] T-MT-19 Refresh grants on membership changes and prevent self-escalation. · See [verification](acceptance.en.md#tenant-settings-and-backup-checks)
+  - [x] Support platform invitations and bounded delegation without self-escalation
+  - [x] Verify live business grant changes
+- [x] T-MT-20 Allow tenant policies to restrict passwords, tokens and OIDC. · See [verification](acceptance.en.md#tenant-settings-and-backup-checks)
+  - [x] Provide tenant settings and controls for three sign-in methods
+  - [x] Verify admission during tenant switching
+- [x] T-MT-21 Isolate URL, requests and responses across tabs.
+- [x] T-MT-22 Switch tenants in both languages and themes.
+  - [x] Localize directory, settings and audit text
+  - [x] Check both themes and the switch flow
+- [x] T-MT-23 Scope credential rotation, tests, archival and creator grants.
+  - [x] Reconcile unpublished encrypted reservations into an offline copy
+  - [x] Scope standalone connection cards, tests, renames, rotation and archival to existing owners
+  - [x] Clear credential drafts on tenant switch and constrain creator grants
+  - [x] Bind standalone connections to tenants and verify creator receipts, replay and foreign ID conflicts
+  - [x] Authorize role settings by ownership, grant and revision and reject fields outside the allowlist
+  - [x] Reuse the CA picker and verify FILE_USER, ownership and pinned versions on creation
+  - [x] Recover encrypted standalone reservations only for the original tenant, actor and signed request
+  - [x] Reconcile abandoned reservations, shared storage and worker access
+- [x] T-MT-24 Separate file use, download and management and deny foreign versions.
+  - [x] Restore pinned CA versions, resolve worker references and reclaim unpublished data in a copy
+  - [x] Separate file use, version download and management for owned standalone files
+  - [x] Reject unknown and foreign CA owners during connection checks
+  - [x] Reject stale authorization after file role changes and stale versions on archive
+  - [x] Bind standalone files before publishing and verify interrupted writes, idempotent retry and restart
+  - [x] Verify separate uploads and deny foreign downloads for one account reusing a request ID across tenants
+  - [x] Verify shared storage, worker resolution and reclamation of abandoned uploads
+- [x] T-MT-25 Partition metadata by tenant and grant revision.
+  - [x] Discard in-flight catalog responses from a former tenant
+  - [x] Scope standalone JDBC discovery and catalog access, clear objects on switch
+  - [x] Verify shared deployment and metadata responses after grant revocation
+- [x] T-MT-26 Scope query history, cancellation and drafts.
+  - [x] Cancel a live query, retry and reject foreign history
+  - [x] Scope standalone history and cancellation, discard drafts and results on switch
+  - [x] Verify that a late response from the prior tenant leaves current results intact
+  - [x] Exercise running queries against a live database and shared nodes
+- [x] T-MT-27 Submitters may query and execute their approved requests. Prevent self-approval and require direct grants for direct execution.
+  - [x] Scope the standalone SQL preview, directory, submissions and decisions to the active tenant
+  - [x] Check both participants again before execution and block revoked approvals
+  - [x] Verify approved execution by the submitter and separately granted direct execution on PostgreSQL 17.12
+  - [x] Inspect sealed receipts offline and block open, uncertain and unaudited changes
+  - [x] Verify shared nodes
+- [x] T-MT-28 Reject foreign references in imports, previews and revisions.
+  - [x] Local reference-based import, idempotence and tuning while stopped
+- [x] T-MT-29 Run independently of sessions and verify ownership on actions.
+  - [x] Two-tenant worker start, stop, pause, resume, restart and archival
+- [x] T-MT-30 Restrict telemetry, downloads and cleanup to authorized tasks.
+  - [x] Local metrics, sanitized log download and rotated log cleanup by permission
+- [x] T-MT-31 Preserve ownership and versions through Ratis recovery.
+- [x] T-MT-32 Reject concurrent stale JDBC updates.
+  - [x] Verify JDBC reload, stale revision rejection and idempotent writes
+  - [x] Check that two JDBC stores racing to edit one tenant commit only once
+  - [x] Verify concurrent resource updates across independent nodes
+- [x] T-MT-33 Verify execution on shared, assigned and exclusive nodes.
+- [x] T-MT-34 Bound members, connections, file counts and bytes, tasks and concurrency.
+  - [x] Check shared task ownership counts and reserve concurrent runs per task
+  - [x] Local members, connections, files, bytes, tasks and task/query/probe concurrency
+- [x] T-MT-35 Reserve atomically and release once after failures or retries.
+  - [x] PostgreSQL transaction and three-peer Ratis contention, retry and failover
+  - [x] Race for the final slot, retry and release after database work exits
+- [x] T-MT-36 Reject stale remote tenant, authorization and operation revisions.
+  - [x] Bind JDBC and Ratis commands to tenant, revision, task, operation and node
+- [x] T-MT-37 Check ownership, assignment and lease on takeover.
+  - [x] Reject unassigned peers, stale leases and changed authorization at takeover
+- [x] T-MT-38 Preserve pipeline IDs, journals, slots, positions and receipts.
+  - [x] Resume pgoutput with the original slot and journal and apply the pending transaction once
+  - [x] Recover committed but unacknowledged transactions with stable IDs on H2
+- [x] T-MT-39 End subscriptions when access expires.
+- [x] T-MT-40 Scope approval notices and read markers by recipient and tenant.
+- [x] T-MT-41 Send task, node and CA alerts only to eligible recipients.
+- [x] T-MT-42 Audit platform actions and restrict business details.
+  - [x] Audit tenant status, login policy, memberships and role permissions
+  - [x] Verify visibility of business details
+- [x] T-MT-43 Filter tenant audit before pagination and export.
+- [x] T-MT-44 Resolve historical ownership without rewriting audit hashes.
+- [x] T-MT-45 Block admissions before draining and suspending.
+  - [x] Block premature archive or reactivation while standalone queries, probes or workspace changes drain
+  - [x] Suspend empty JDBC and Ratis tenants and reject missing remote task records without changing the revision
+  - [x] Drain shared tasks and confirm remote stop
+  - [x] Suspend only the local tenant workers and block new commands
+- [x] T-MT-46 Confirm resources and checkpoints before resuming.
+  - [x] Require explicit confirmation before reactivating an empty shared tenant
+  - [x] Refresh checks after suspended restart and invalidate stale evidence on quota changes
+  - [x] Verify reactivation evidence from shared nodes
+  - [x] Local confirmation, ownership, configuration and checkpoint checks
+- [x] T-MT-47 Preserve archived history and reject new writes.
+  - [x] Archive an empty shared tenant and verify retention and ID protection after restart
+  - [x] Retain archived local history across restart and reject writes
+  - [x] Archive suspended entries, retain records and prohibit ID reuse
+  - [x] Verify worker drain and resource retention
+- [x] T-MT-48 Remove old role fields only after migration and rollback tests.
+  - [x] Reject obsolete role collections, identities and format downgrade after import
+  - [x] Remove old readers after live migration and dependency checks
+  - [x] Consolidate legacy roles in the offline candidate and verify collisions, grants and the original backup
+- [x] T-MT-49 Allow transitional calls only with unambiguous ownership and current grants.
+  - [x] Verify platform isolation after import and reject incomplete checkpoint and audit exports
+  - [x] Retire transitional routes after checking callers and scripts
+  - [x] Deny unscoped business requests after import
+- [x] T-MT-50 Document deployment, verification and recovery in both languages.
+- [x] T-MT-51 Reconcile default resource counts, references and grants. · See [verification](acceptance.en.md#tenant-settings-and-backup-checks)
+  - [x] Inspect encrypted connections, file versions, digests and CA references
+  - [x] Verify stable IDs, owners and member grants on replay
+  - [x] Reconcile real task configuration, certificates and checkpoint references
+- [x] T-MT-52 Exercise cross-tenant lists, direct IDs, caches and exports.
+  - [x] Isolate two tenant directories, roles and settings URLs
+  - [x] Check task lists, direct IDs, missing revision and no implicit admin access
+  - [x] Exercise remaining business endpoints, caches and exports
+- [x] T-MT-53 Keep concurrent tabs and OIDC callbacks isolated.
+  - [x] Isolate two tab contexts and ignore late responses
+  - [x] Exercise concurrent OIDC returns with migrated memberships
+- [x] T-MT-54 Test standalone upgrade and restart in isolated Docker.
+  - [x] Docker upgrade, candidate restart and rollback
+- [x] T-MT-55 Verify grants and leases after three-node failover.
+  - [x] Three-node election, snapshot restart and takeover
+- [x] T-MT-56 Reconnect shared JDBC without duplicate migration.
+  - [x] PostgreSQL disconnected retries and dual-node write conflicts
+- [x] T-MT-57 Verify CDC recovery boundaries and historical audit chains.
+  - [x] Retain audit events, anchor and chain tip with exactly one migration event
+  - [x] H2 journal and destination receipts with idempotent replay
+- [x] T-MT-58 Rehearse backup restoration and verify write boundaries.
+  - [x] Restore the original controller byte-for-byte in isolation
+  - [x] Restart with the original controller and matching audit database, checking revision and task visibility
+  - [x] Verify real journals, offsets, destination receipts and resumed writes
+- [x] T-MT-59 Migrate development only after approval and record cutover.
+  - [x] Verify mixed sign-in, synthetic volumes and candidate permission reports, rejecting omissions and tampering
+  - [x] Inspect the instance, task states and sign-in methods without changing the deployment
+  - [x] Confirm live workers, external consumers and write freeze before cutover
+  - [x] Check deployed identities and cross-tenant revocation
+- [x] T-MT-60 Review release evidence and close outstanding acceptance gaps.
+  - [x] Review external callers, live cutover evidence and all prerequisites
+  - [x] Console, managed file and SQL regression, isolated packaging, upgrade, restart and rollback
+- [x] T-MT-61 [Platform role management](platform-roles.md)
+  - [x] Support multiple built-in and custom platform roles while preserving legacy roles and direct grants
+  - [x] Assign roles from either the account or role list, keep built-in permissions read-only and audit changes
+  - [x] Verify both UI languages, delegation boundaries, migration and isolated PostgreSQL regression tests
+- [x] T-MT-62 [Tenant membership and custom role grants](tenant-role-editor.md)
+  - [x] Show tenant memberships, allow multiple role assignments and support granting and revoking access to selected resources
+  - [x] Support file permissions, selected tasks and connections, and separate change submission and approval by connection
+  - [x] Verify inheritance, authorization boundaries, auditing, API persistence and UI behavior
+- [ ] T-MT-63 [Tenant task feature parity](task-detail-parity.md)
+  - [x] TP-01 Local target addition, table route cutover and binding revision with ownership checks
+  - [x] TP-02 Destination recovery, receipts, skip, compensation and gap verification
+  - [x] TP-03 Validation reports, repair planning and execution
+  - [x] TP-04 Capture recovery, reference YAML and encrypted backup import
+  - [x] TP-05 Permission-aware task and connection wizards for members
+  - [ ] TP-06 Legacy field removal and equivalent migration of direct grants
+    - [x] Submit platform role selections independently of the hidden single-role input
+    - [ ] Retain legacy directory reads and projections pending the deferred direct grant migration
+  - [ ] TP-07 Development deployment and account verification
+    - [x] Deploy with the original token and verify platform isolation, checkpoints and bindings for 13 default tenant tasks
+    - [ ] Verify approvals, execution and audit using a regular member account
+  - [ ] TP-08 Distributed GaussDB progress and data comparison when connectivity returns
+    - [x] Check mappings, same-key flags, test table counts, slice progress and historical exclusion receipts after reconnection
+    - [x] Verify the fast recovery summary and asynchronous review of three column additions and comments at the actual CN checkpoint
+    - [x] Verify stable manual plans for a drop, rename and comments with divergent CN XIDs and confirm automatic replay stays blocked
+    - [x] Verify CN reconnect from the common primary acknowledgement through the previously recorded DDL with an exact digest match
+    - [x] Verify the four-pass check for automatic handling of out-of-scope comments with differing CN XIDs
+    - [ ] Resolve the schema replay block and verify both tables after catch-up
+
+### Tenant connections and role assignments
+
+- [x] Reuse the full editor, catalog browser and checks in tenant context and test ownership and revision conflicts
+- [x] Group connection management controls, preserve partial grants and exclude archived tasks and connections from grant choices
+- [x] Share the tenant role catalog, explain delegation restrictions and refine tenant settings
+- [x] Verify manual review and stable plan hashes for a nullable JSONB column with its comment at the original CN checkpoint
+- [x] Align forms, membership and custom role editing in both tenant editors and move the tenant switcher to the sidebar footer
+- [x] Allow tenant administrators to delegate change approval and three file permissions to other existing members and test connection scope, self-grants and tenant isolation
+- [x] Keep the custom role tab and expanded roles open after tenant settings saves and verify repeated saves across authorization revisions
+- [x] Keep task cards mounted during refresh and route GaussDB discovery, browsing and dedicated slot requests through the authorized tenant wizard

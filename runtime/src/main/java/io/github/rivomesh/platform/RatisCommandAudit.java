@@ -22,6 +22,7 @@ final class RatisCommandAudit {
     private final String identity;
     private final NavigableSet<AuditSearch.Position> positions = new TreeSet<>();
     private Head indexed = new Head(0, AuditStore.ZERO);
+    private AuditProjection.Anchor accountAnchor;
 
     record Head(long sequence, String hash) {}
     record Event(String previous, String hash, String payload) {}
@@ -97,6 +98,11 @@ final class RatisCommandAudit {
     }
 
     synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters) throws Exception {
+        return auditTimeline(before,limit,filters,null);
+    }
+
+    synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters,
+                                                  AuditProjection scope) throws Exception {
         var current = head(store.value(HEAD_KEY));
         while (indexed.sequence() < current.sequence()) {
             // Read and validate contiguous chain windows to update the in-memory time index.
@@ -105,13 +111,20 @@ final class RatisCommandAudit {
             for (Object value : (List<?>)window.get("events")) {
                 var row = (Map<?,?>)value;
                 long sequence = ((Number)row.get("sequence")).longValue();
+                if ("ACCOUNT_COMMITTED".equals(row.get("kind")) && row.get("originNodeId") == null
+                        && row.get("accessVersion") instanceof Number version && version.longValue() > 0) {
+                    accountAnchor = new AuditProjection.Anchor((String)row.get("accessIdentity"),version.longValue(),
+                            (String)row.get("accessRevision"));
+                }
                 positions.add(new AuditSearch.Position(java.time.Instant.parse(row.get("at").toString()), sequence));
                 indexed = new Head(sequence, row.get("hash").toString());
             }
         }
         if (!indexed.equals(current)) throw new IOException("AUDIT_CHAIN_INVALID");
+        if (scope != null && (accountAnchor == null || !accountAnchor.equals(scope.anchor())))
+            throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
         var history = new AuditSearch.History(identity, 0, current.sequence(), null);
-        return AuditSearch.dateOrder(history, this::byTime, before, limit, filters);
+        return AuditSearch.dateOrder(history, this::byTime, before, limit, filters,scope);
     }
 
     private List<AuditSearch.EventRow> byTime(long through, AuditSearch.Position before, int limit) throws IOException {

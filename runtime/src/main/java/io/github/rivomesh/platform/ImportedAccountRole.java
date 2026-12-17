@@ -43,10 +43,6 @@ record ImportedAccountRole(Kind kind, String id, AccountGrants.Grant grant, List
         return task(grant, members);
     }
 
-    ImportedAccountRole without(String user) {
-        return new ImportedAccountRole(kind, id, grant, members.stream().filter(id -> !id.equals(user)).toList());
-    }
-
     private static AccountDirectory.WorkspaceRole workspace(AccountGrants.Grant grant, List<String> members) {
         if (grant.permission() != Permission.WORKSPACE_READ || grant.resourceIds().size() != 1) throw invalid();
         return new AccountDirectory.WorkspaceRole(grant.resourceIds().getFirst(), members);

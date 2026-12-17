@@ -34,7 +34,7 @@
   <script src="/node-recovery.js" defer></script>
   <script src="/node-settings.js" defer></script>
 </head>
-<body>
+<body class="session-pending">
 <a class="skip-link" href="#main-content" data-i18n="skipToContent"></a>
 <aside class="sidebar">
   <div class="brand-row">
@@ -54,23 +54,36 @@
     <button class="nav hidden" id="managed-files-nav" type="button" data-i18n="managedFiles"></button>
     <button class="nav hidden" id="query-workspace-nav" type="button" data-i18n="query-workspace"></button>
     <button class="nav" id="adapters-nav" type="button" data-i18n="adapters"></button>
+    <button class="nav hidden" id="tenant-settings-nav" type="button" data-accounts-i18n="tenantSettings"></button>
     <button class="nav" id="accounts-nav" type="button" data-i18n="accountsTitle" disabled></button>
     <button class="nav" id="audit-nav" type="button" data-audit-i18n="auditTitle" disabled></button>
     <button class="nav hidden" id="system-settings-nav" type="button" data-i18n="systemSettingsTitle"></button>
     <button class="nav" id="operations-nav" type="button" data-i18n="operationsGuide" disabled></button>
   </nav>
+  <div class="hidden" id="tenant-switcher" hidden>
+    <button type="button" class="quiet" id="tenant-trigger" aria-controls="tenant-menu" aria-expanded="false">
+      <span data-i18n="tenantLabel"></span><strong id="tenant-current"></strong>
+    </button>
+    <div id="tenant-menu" hidden></div>
+    <select hidden id="tenant-select"></select>
+  </div>
   <div class="sidebar-foot"><span class="dot"></span><span data-i18n="localControl"></span></div>
 </aside>
 <main id="main-content" tabindex="-1">
+<p id="session-loading" class="subtle" role="status" data-i18n="pending"></p>
 <header class="workspace-header">
   <div>
     <h1 id="page-title" tabindex="-1" data-i18n="tasks"></h1>
-    <p id="session-info" class="subtle"></p>
   </div>
   <div class="header-actions">
     <button id="inbox-toggle" class="quiet" type="button" aria-haspopup="dialog" aria-live="polite" hidden></button>
     <button id="language" class="quiet" type="button">English</button>
-    <button id="logout" class="quiet" type="button" data-i18n="logout"></button>
+    <div id="user-menu">
+      <button id="session-info" class="quiet" type="button" aria-expanded="false" aria-controls="user-actions"></button>
+      <div id="user-actions" hidden>
+        <button id="logout" class="quiet" type="button" data-i18n="logout"></button>
+      </div>
+    </div>
   </div>
 </header>
 <dialog id="inbox-dialog" aria-labelledby="inbox-title">
@@ -78,6 +91,23 @@
   <div id="inbox-items"></div>
 </dialog>
 <div id="notice" class="notice hidden" role="status"></div>
+<section id="tenant-view" class="hidden" aria-labelledby="page-title">
+ <section class="panel task-panel">
+  <header class="panel-heading"><h2 id="tenant-heading"></h2>
+    <div class="header-actions">
+      <button type="button" id="tenant-refresh" class="quiet" data-i18n="tenantReload"></button>
+      <button type="button" id="tenant-import" class="quiet hidden" data-i18n="importTask"></button>
+      <button type="button" id="tenant-new" class="primary hidden" data-i18n="newTask"></button>
+    </div>
+  </header>
+  <p class="subtle" id="tenant-feedback" role="status"></p>
+  <ul id="tenant-tasks"></ul>
+ </section>
+ <section id="tenant-detail-page" class="hidden">
+  <button id="tenant-list-back" class="quiet" type="button">← <span data-i18n="taskListBack"></span></button>
+  <div class="panel detail-panel" id="tenant-detail"></div>
+ </section>
+</section>
 <section id="access-welcome-view" class="panel access-welcome hidden" aria-labelledby="access-welcome-title">
   <div class="access-welcome-mark" aria-hidden="true"><span></span><span></span><span></span></div>
   <h2 id="access-welcome-title" data-i18n="accessWelcomeTitle"></h2>
@@ -85,7 +115,7 @@
   <p class="subtle" data-i18n="accessWelcomeHelp"></p>
 </section>
 <section id="task-owner-control" class="panel hidden"><label><span data-i18n="ownerNode"></span><input id="task-owner" list="owner-options" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" autocomplete="off" disabled></label><datalist id="owner-options"></datalist><label class="placement-option"><input id="task-auto-placement" type="checkbox" disabled><span data-i18n="automaticPlacement"></span></label><p class="subtle" data-i18n="ownerHelp"></p><button id="owners-reload" type="button" data-i18n="nodesReload"></button><button id="owners-more" type="button" class="hidden" data-i18n="nodesNext"></button></section>
-<section id="tasks-view"><div id="task-list-page"><div class="metrics"><article><span data-i18n="totalTasks"></span><strong id="total-count">0</strong></article><article><span data-i18n="running"></span><strong id="running-count">0</strong></article><article><span data-i18n="attention"></span><strong id="attention-count">0</strong></article><article><span data-i18n="pendingTransactions"></span><strong id="pending-count">0</strong></article></div>
+<section id="tasks-view"><div id="task-list-page"><div id="task-counts" class="metrics"><article><span data-i18n="totalTasks"></span><strong id="total-count">0</strong></article><article><span data-i18n="running"></span><strong id="running-count">0</strong></article><article><span data-i18n="attention"></span><strong id="attention-count">0</strong></article><article><span data-i18n="pendingTransactions"></span><strong id="pending-count">0</strong></article></div>
 <section class="panel task-panel" aria-labelledby="task-list-title">
 <div class="panel-heading">
   <h2 id="task-list-title" tabindex="-1" data-i18n="pipelines"></h2>
@@ -194,6 +224,10 @@
     </div>
   </div>
   <p id="sql-workspace-status" class="subtle" role="status"></p>
+  <details id="sql-unavailable" class="subtle" hidden>
+    <summary data-sql-i18n="sqlUnavailable"></summary>
+    <ul></ul>
+  </details>
   <button id="sql-manage-connections" type="button" hidden data-sql-i18n="sqlManageConnections"></button>
   <div class="sql-workspace-layout">
     <aside class="panel sql-workspace-sidebar" aria-labelledby="sql-objects-title">
@@ -377,17 +411,15 @@
     <div class="account-navigation">
       <div class="account-sections" role="group" aria-labelledby="page-title">
         <button id="account-section-users" type="button" aria-pressed="true" aria-controls="account-directory" data-accounts-i18n="accountDirectoryTitle"></button>
+        <button id="account-section-tenants" type="button" hidden aria-pressed="false" aria-controls="tenant-directory" data-accounts-i18n="tenantDirectory"></button>
         <button id="account-section-roles" type="button" aria-pressed="false" aria-controls="feature-roles" data-accounts-i18n="featureRolesTitle"></button>
       </div>
       <button id="accounts-reload" type="button" data-accounts-i18n="accountsReload"></button>
     </div>
     <p id="accounts-mode" class="subtle"></p>
     <p id="accounts-error" class="error" role="alert"></p>
-    <div id="account-directory-upgrade" class="callout account-navigation hidden">
-      <p data-accounts-i18n="accountDirectoryUpgradeHelp"></p>
-      <button id="account-directory-upgrade-action" type="button" data-accounts-i18n="accountDirectoryUpgrade"></button>
-    </div>
     <section id="accounts-activation" class="hidden"><label><input id="accounts-activation-ack" type="checkbox"><span data-accounts-i18n="accountsActivateAck"></span></label><button id="accounts-activate" type="button" data-accounts-i18n="accountsActivate"></button></section>
+    <section id="tenant-directory" class="hidden" aria-labelledby="account-section-tenants"></section>
     <section id="account-directory" aria-labelledby="account-section-users">
       <div class="account-toolbar">
         <div class="account-filters">
@@ -421,6 +453,7 @@
 <div class="form-grid"><label><span data-accounts-i18n="accountId"></span><input id="account-id" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"></label><label><span data-accounts-i18n="accountSystemRole"></span><select id="account-role"><option value="VIEWER" data-accounts-i18n="defaultRoleVIEWER"></option><option value="OPERATOR" data-accounts-i18n="defaultRoleOPERATOR"></option><option value="ADMIN" data-accounts-i18n="defaultRoleADMIN"></option><option value="AUDITOR" data-accounts-i18n="defaultRoleAUDITOR"></option><option value="MEMBER" data-accounts-i18n="defaultRoleMEMBER"></option></select></label></div>
 <label id="account-display-row"><span data-accounts-i18n="accountDisplayName"></span><input id="account-display-name" maxlength="80"></label>
 <label><input id="account-enabled" type="checkbox" checked><span data-accounts-i18n="accountEnabled"></span></label>
+<div id="account-platform-roles"></div>
 <section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options"></div><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
 <section id="account-node-grants" class="hidden"><label><span data-accounts-i18n="accountNodeScope"></span><select id="account-node-scope"><option value="SELECTED" data-accounts-i18n="accountSelectedNodes"></option><option value="ALL" data-accounts-i18n="accountAllNodes"></option></select></label><div id="account-node-options"></div><p class="subtle" data-accounts-i18n="accountNodeHelp"></p></section>
 <section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096"></label><div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
@@ -671,6 +704,11 @@
  <p id="accounts-oidc-error" class="error" role="alert"></p>
   </div>
  </section>
+</section>
+<section id="tenant-settings-view" class="panel hidden" aria-labelledby="page-title">
+  <p class="subtle" data-accounts-i18n="tenantPolicyHelp"></p>
+  <p class="error" role="alert" id="tenant-settings-error"></p>
+  <div id="tenant-settings-body"></div>
 </section>
 </main>
 <dialog id="node-settings-dialog" aria-labelledby="node-settings-title" class="managed-dialog"><div class="dialog-frame" id="node-settings-frame">

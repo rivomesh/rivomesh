@@ -70,7 +70,9 @@ final class RatisTaskCommands implements AutoCloseable {
         }
     }
 
-    record Payload(TaskRequest request, Principal actor) {}
+    record Payload(TaskRequest request, Principal actor,
+                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                   TenantExecution execution) {}
     record Inbox(List<String> keys) {}
     @com.fasterxml.jackson.databind.annotation.JsonNaming(MessageRecoveryV1.PropertyNames.class)
     record Binding(String keyProof, int limit,
@@ -151,7 +153,7 @@ final class RatisTaskCommands implements AutoCloseable {
     private final ReplicatedMessageRecovery recovery;
     private final int limit;
     private final String bootstrapCodeSha256, recoveryCodeSha256;
-    private final boolean fixedMessageRoutes;
+    private final boolean fixedMessageRoutes, tenantSlots;
     private final String directory;
     private final ScheduledExecutorService executor;
     private final ScheduledExecutorService failoverExecutor;
@@ -183,6 +185,7 @@ final class RatisTaskCommands implements AutoCloseable {
         bootstrapCodeSha256 = cluster.ratis.bootstrapCodeSha256;
         recoveryCodeSha256 = cluster.ratis.recoveryCodeSha256;
         fixedMessageRoutes = cluster.ratis.fixedMessageRoutes;
+        tenantSlots = !cluster.tenantNodes.isEmpty();
         recovery = new ReplicatedMessageRecovery(this, tasks, local, nodes, store, lease, cipher, directory, fixedMessageRoutes);
         executor = Executors.newSingleThreadScheduledExecutor(action -> {
             var thread = new Thread(action, "rivomesh-ratis-task-commands");
@@ -324,7 +327,11 @@ final class RatisTaskCommands implements AutoCloseable {
                         && nodes.ownerHasArtifact(owner, NodeDirectory.artifact())
                         ? new Principal(principal.id, principal.role, TaskCommandAuthorization.issue(principal))
                         : legacyActor;
-                String content = Model.JSON.writeValueAsString(new Payload(request, commandActor));
+                var admission = new ArrayList<>(guards);
+                var execution = nodes.execution(request.taskId,owner.nodeId(),request.revision,admission);
+                if (execution != null && !execution.authorization().equals(principal.authorizationRevision))
+                    throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                String content = Model.JSON.writeValueAsString(new Payload(request, commandActor, execution));
                 String signature = cipher.signature(content);
                 if (!signature.equals(stagedSignature)) {
                     envelope = stagePayload(key, signature, content);
@@ -340,7 +347,8 @@ final class RatisTaskCommands implements AutoCloseable {
                 var changes = new ArrayList<>(List.of(new Change(key, 0, encode(command)),
                         new Change(inboxKey, current.revision(), encode(new Inbox(pending))),
                         new Change(active, prior.revision(), key), new Change(latest, previous.revision(), key)));
-                changes.addAll(guards);
+                changes.addAll(admission);
+                TenantTaskSlots.ratis(store,changes,execution,operation,request.requestId,"QUEUED");
                 if (commitAudited(changes, command)) {
                     return request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH ? recovery.noticeDispatchView(command) : command.view();
                 }
@@ -357,12 +365,13 @@ final class RatisTaskCommands implements AutoCloseable {
             if (!current.id().equals(saved.actorId()) || !current.role().name().equals(saved.actorRole())) return false;
             original = verifiedPayload(key, saved).actor();
         }
-        return cipher.matches(Model.JSON.writeValueAsString(new Payload(request, original)), saved.signature());
+        return cipher.matches(Model.JSON.writeValueAsString(new Payload(request, original, nodes.execution(request.taskId,saved.node(),request.revision,null))), saved.signature());
     }
 
     boolean permitsWorkerStart(String taskId) {
         try {
             confirmPolicy();
+            var current = lease.get();
             if (tasks.automaticFailover(taskId)) {
                 var projection = decode(store.value(configurationKey(taskId)), ConfigurationView.class);
                 if (projection == null || projection.automaticFailover() == null
@@ -370,14 +379,29 @@ final class RatisTaskCommands implements AutoCloseable {
                         || !"RUNNING".equals(projection.automaticFailover().desired())) return false;
             }
             var pointer = store.value(activeKey(taskId));
-            if (pointer.revision() == 0 || pointer.value().isEmpty()) return true;
-            var request = decode(store.value(pointer.value()), Command.class);
-            if (request == null) return false;
-            if (!directory.equals(request.directory())) {
-                return retireMovedCommand(nodes.ownership(taskId, lease.get()), pointer);
+            if (pointer.revision() != 0 && !pointer.value().isEmpty()) {
+                var request = decode(store.value(pointer.value()), Command.class);
+                if (request == null) return false;
+                if (!directory.equals(request.directory())) {
+                    if (!retireMovedCommand(nodes.ownership(taskId,current),pointer)) return false;
+                    pointer = store.value(activeKey(taskId));
+                    if (!empty(pointer)) return false;
+                } else if ("STOP".equals(request.action()) || "PAUSE".equals(request.action())
+                        || TaskRequest.Kind.TARGET_ADDITION.name().equals(request.action())) return false;
             }
-            return !"STOP".equals(request.action()) && !"PAUSE".equals(request.action())
-                    && !TaskRequest.Kind.TARGET_ADDITION.name().equals(request.action());
+            var guards = new ArrayList<Change>();
+            var scope = nodes.execution(taskId,current.nodeId,null,guards);
+            if (scope == null) return true;
+            var ownership = nodes.ownership(taskId,current);
+            var owner = ownership.owner();
+            if (!current.nodeId.equals(owner.nodeId()) || !directory.equals(owner.directoryId())) return false;
+            int before = guards.size();
+            TenantTaskSlots.ratis(store,guards,scope,"START",null,"SUCCEEDED");
+            if (guards.size() == before) return true;
+            guards.add(nodes.registrationGuard(current));
+            guards.add(nodes.ownershipGuard(ownership));
+            guards.add(new Change(activeKey(taskId),pointer.revision(),empty(pointer) ? "" : pointer.value()));
+            return commit(guards.toArray(Change[]::new));
         } catch (IOException failure) {
             throw new ControlStore.Unavailable(failure);
         }
@@ -968,7 +992,20 @@ final class RatisTaskCommands implements AutoCloseable {
         return backup;
     }
 
-    private void publishConfigurations(ControlStore.Lease current) throws Exception {
+    void verifyStoppedOwner(TenantDrain.Proof proof, RatisNodeDirectory.Registration registration,
+                            String configurationVersion, String desired) throws Exception {
+        var current = lease.get();
+        var task = tasks.recoveryState(proof.task());
+        if (!current.nodeId.equals(proof.node()) || current.epoch != proof.epoch()
+                || !current.incarnation.equals(proof.incarnation())
+                || !directory.equals(registration.node().ownerDirectoryId)
+                || task.operationPending() || !desired.equals(task.desired())
+                || !proof.revision().equals(task.revision()) || !proof.fingerprint().equals(task.definition().fingerprint())
+                || !configurationVersion.equals(task.configurationVersion()))
+            throw new TaskService.Conflict("TENANT_REMOTE_DRAIN_REQUIRED");
+    }
+
+    void publishConfigurations(ControlStore.Lease current) throws Exception {
         var observations = tasks.nodeObservations();
         if (observations.isEmpty()) return;
         int start = Math.floorMod(configurationCursor, observations.size());
@@ -1110,6 +1147,8 @@ final class RatisTaskCommands implements AutoCloseable {
         var cancellation = store.value(cancellationKey(seed.taskId()));
         if (!empty(active) || !empty(cancellation)) return;
 
+        var tenantGuard = new ArrayList<Change>();
+        nodes.execution(seed.taskId(),current.nodeId,null,tenantGuard);
         var recovered = readVerifiedPayload(key + "/recovery", view.recovery().signature(), view.recovery().sealed());
         var candidate = tasks.recoveryCandidate(seed.taskId(), recovered, local ? owner.placement() : null);
         if (candidate == null || !data.recoverable(candidate.pipeline)) return;
@@ -1124,6 +1163,7 @@ final class RatisTaskCommands implements AutoCloseable {
             event.status = "COMMITTED";
             var changes = new ArrayList<>(List.of(nodes.finishPlacement(ownership, true),
                     nodes.registrationGuard(current), hold, configurationChange(key, value, current.nodeId, config)));
+            changes.addAll(tenantGuard);
             changes.addAll(audit.append(event));
             commit(changes.toArray(Change[]::new));
         } else {
@@ -1189,6 +1229,7 @@ final class RatisTaskCommands implements AutoCloseable {
                 ||!owner.nodeId().equals(command.node())||!owner.directoryId().equals(command.directory())) return;
         var payload=verifiedPayload(key,command);
         if(!recovery.matches(payload.request()))return;
+        checkRecoveryExecution(payload,current.nodeId,null);
         var retained=readRouteRecoveryConfiguration(decisionKey,recovery);
         boolean eligible=recovery.kind()==TaskRequest.Kind.MANAGED_REKEY
                 ?tasks.canRecoverManagedRekey(payload.request(),retained,payload.actor().role())
@@ -1228,6 +1269,8 @@ final class RatisTaskCommands implements AutoCloseable {
         String activeKey=activeKey(command.taskId());
         var active=store.value(activeKey);
         if (!key.equals(active.value())) throw new ControlStore.Fenced();
+        var guard = new ArrayList<Change>();
+        checkRecoveryExecution(payload,current.nodeId,guard);
         var definition=readRouteRecoveryConfiguration(decisionKey,recovery);
         boolean rekey=recovery.kind()==TaskRequest.Kind.MANAGED_REKEY;
         if(rekey)tasks.recoverManagedRekey(payload.request(),definition,payload.actor().id(),payload.actor().role());
@@ -1237,6 +1280,7 @@ final class RatisTaskCommands implements AutoCloseable {
         var changes=new ArrayList<>(List.of(nodes.finishPlacement(ownership,true),nodes.registrationGuard(current),
                 new Change(key,commandValue.revision(),commandValue.value()),new Change(activeKey,active.revision(),active.value()),
                 configurationChange(configurationKey,configuration,current.nodeId,tasks.ratisConfiguration(command.taskId()))));
+        changes.addAll(guard);
         if(rekey)changes.add(new Change(decisionKey,decision.revision(),decision.value()));
         var event=new AuditStore.Event();
         event.kind="TASK_OWNERSHIP";event.action=rekey?LegacyJdbcOperations.name("managedRekeyRecovery", "MANAGED_REKEY_RECOVERY"):"CROSS_DATABASE_ROUTE_RECOVERY";event.actorId="system";
@@ -1269,7 +1313,7 @@ final class RatisTaskCommands implements AutoCloseable {
         if (((request.kind==TaskRequest.Kind.ROUTE_CUTOVER&&request.crossDatabaseRouteApproval!=null)
                 ||request.kind==TaskRequest.Kind.MANAGED_REKEY)&&restoreMaintenanceRoute(key,value,command,payload,current))return;
         if (request.kind == TaskRequest.Kind.CREATE) {
-            place(value, command, request, payload.actor(), current);
+            place(value, command, request, payload, current);
             return;
         }
         if (request.kind == TaskRequest.Kind.MESSAGE_NOTICE_DISPATCH) {
@@ -1357,6 +1401,7 @@ final class RatisTaskCommands implements AutoCloseable {
         }
         try {
             tasks.pinOwnerRequest(request.requestId);
+            checkExecution(payload,current.nodeId);
             var proof = payload.actor();
             var actor = TaskCommandAuthorization.scoped(proof.revision())
                     ? tasks.taskCommandPrincipal(proof.id(), proof.role().name(), proof.revision(), request)
@@ -1439,19 +1484,40 @@ final class RatisTaskCommands implements AutoCloseable {
         finish(value,command,result,plan,guards.toArray(Change[]::new));
     }
 
+    // Only a reserved recovery can move the executor. The approved tenant and revisions stay fixed.
+    private void checkRecoveryExecution(Payload payload, String target, List<Change> guards) throws IOException {
+        var request = payload.request();
+        var current = nodes.execution(request.taskId,target,request.revision,guards);
+        var approved = payload.execution();
+        if (approved != null)
+            approved = new TenantExecution(approved.tenant(),approved.version(),approved.authorization(),
+                    approved.task(),target,approved.operation(),approved.concurrentLimit());
+        if (!java.util.Objects.equals(current,approved)) throw new TaskService.Conflict("TENANT_EXECUTION_CHANGED");
+    }
+
+    void checkExecution(Payload payload, String node) throws IOException {
+        var request = payload.request();
+        if (!java.util.Objects.equals(payload.execution(),nodes.execution(request.taskId,node,request.revision,null)))
+            throw new TaskService.Conflict("TENANT_EXECUTION_CHANGED");
+    }
+
+    private Payload authenticatedPayload(String key, Command command) throws IOException {
+        return Model.JSON.readValue(readVerifiedPayload(key,command.signature(),command.sealed()),Payload.class);
+    }
+
     Payload verifiedPayload(String key, Command command) throws Exception {
-        String content = readVerifiedPayload(key, command.signature(), command.sealed());
-        var payload = Model.JSON.readValue(content, Payload.class);
+        var payload = authenticatedPayload(key,command);
         var request = payload.request().snapshot();
         if (!commandKey(request.requestId).equals(key) || !command.taskId().equals(request.taskId)
                 || !command.requestId().equals(request.requestId) || !command.action().equals(operation(request))) {
             throw new TaskService.Conflict("CONTROL_PAYLOAD_INVALID");
         }
-        return new Payload(request, payload.actor());
+        return new Payload(request, payload.actor(),payload.execution());
     }
 
-    private void place(Value value, Command command, TaskRequest request, Principal actor,
+    private void place(Value value, Command command, TaskRequest request, Payload payload,
                        ControlStore.Lease current) throws Exception {
+        var actor = payload.actor();
         var ownership = nodes.ownership(command.taskId(), current);
         var owner = ownership.owner();
         if (!command.requestId().equals(owner.placement()) || !directory.equals(owner.directoryId())
@@ -1477,6 +1543,7 @@ final class RatisTaskCommands implements AutoCloseable {
         }
         try {
             tasks.pinOwnerRequest(request.requestId);
+            checkExecution(payload,current.nodeId);
             var principal = actor.resolve(tasks);
             if (request.delegatedCreation == null) {
                 tasks.createWithReservation(request.yaml, request.requestId, principal,
@@ -1537,6 +1604,11 @@ final class RatisTaskCommands implements AutoCloseable {
                 new Change(inboxKey, current.revision(), encode(new Inbox(pending))),
                 new Change(active, pointer.revision(), "")));
         changes.addAll(List.of(guards));
+        if (tenantSlots && TenantTaskSlots.tracked(prior.action()) && !"CONTROL_PAYLOAD_INVALID".equals(next.code())) {
+            var scope = authenticatedPayload(key,prior).execution();
+            var action = TenantTaskSlots.settlement(tasks,scope,prior.action(),next.phase());
+            TenantTaskSlots.ratis(store,changes,scope,action,prior.requestId(),next.phase());
+        }
         if (!commitAudited(changes, next,resources)) return false;
         tasks.releaseOwnerRequest(prior.requestId());
         return true;
@@ -1683,7 +1755,7 @@ final class RatisTaskCommands implements AutoCloseable {
         return "commands/active/" + AuditStore.hash(task);
     }
 
-    private static String cancellationKey(String task) {
+    static String cancellationKey(String task) {
         return "commands/cancellations/" + AuditStore.hash(task);
     }
 

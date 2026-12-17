@@ -9,6 +9,8 @@ import io.github.rivomesh.GaussDbDdlBatch;
 import io.github.rivomesh.api.JdbcTargetSchemaChanges.RecoveryBudget;
 import io.github.rivomesh.api.SourcePosition;
 
+import io.github.rivomesh.recovery.GaussCnGapPlan;
+import io.github.rivomesh.recovery.GaussKeylessRiskPlan;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +32,9 @@ public final class JdbcGaussDdlReplay {
                        String schemaBefore, String schemaAfter,
                        GaussDbDdlBatch.Change change, GaussDbDdlBatch.Rows rows,
                        Map<String,DecodedDdlTarget.Cut> destinations,
-                       @JsonInclude(JsonInclude.Include.NON_NULL) List<ColumnPlan> columnBatch) {
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<ColumnPlan> columnBatch,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String startupReceiptDigest,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String intervalDigest) {
         public String digest() { return hash(this); }
     }
 
@@ -120,7 +124,7 @@ public final class JdbcGaussDdlReplay {
                 if (automatic && !intent.automatic()) throw rejected("APPROVAL_REQUIRED");
             } else {
                 var history = journal.currentSchemas();
-                var batch = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),generation,checkpoint,history,config::reportProgress);
+                var batch = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),generation,checkpoint,history,!automatic,config::reportProgress,authorize);
                 config.reportProgress("VERIFY_PLAN",0);
                 if (batch != null && batch.outsideScope()) {
                     require(automatic,"BATCH_UNSUPPORTED");
@@ -132,10 +136,10 @@ public final class JdbcGaussDdlReplay {
                     db.commit();
                     return Map.of("state","OUTSIDE_SCOPE");
                 }
-                journal.requireDrained(sequence,state,"GAUSSDB_DDL");
                 if (batch != null) {
                     intent = planHistoricalBatch(journal,config,target,state,sequence,failureGeneration,checkpoint,batch,request,automatic);
                 } else {
+                    journal.requireDrained(sequence,state,"GAUSSDB_DDL");
                     var transition = GaussDbDdlBatch.inspect(captureSettings(config),generation,checkpoint,history);
                     var snapshot = snapshot(journal,target,transition.before());
                     try (var participant = journal.openParticipant(target,generation,false,RecoveryBudget.BOUNDED)) {
@@ -147,7 +151,7 @@ public final class JdbcGaussDdlReplay {
                                 failureGeneration,sequence,snapshot.snapshotId,cursor(checkpoint),cursor(transition.position()),
                                 transition.transactionDigest(),hash(checkpoint),hash(transition.position()),
                                 hash(transition.before()),hash(transition.after()),
-                                transition.change(),transition.rows(),Map.of(target.id(),destination),null);
+                                transition.change(),transition.rows(),Map.of(target.id(),destination),null,null,null);
                         intent = new Intent(request,plan,transition.before(),transition.after(),transition.position(),automatic,null);
                         remote.rollback();
                     }
@@ -169,9 +173,55 @@ public final class JdbcGaussDdlReplay {
                 authorize.run();
                 db.commit();
             }
-            config.reportProgress("APPLY_PLAN",0);
+            if (intent.columns()==null) config.reportProgress("APPLY_PLAN",0);
             return finish(journal,config,target,intent,authorize);
         }
+    }
+
+    static boolean baselineDecision(String key, Map<String,Object> receipt, SourcePosition cut) {
+        if (key == null || !(receipt.get("planHash") instanceof String digest) || !validHash(digest)) return false;
+        if (key.startsWith(GaussKeylessRiskPlan.PREFIX))
+            return GaussKeylessRiskPlan.CODE.equals(receipt.get("code"))
+                    && receipt.get("tableIds") instanceof Map<?,?> tables && !tables.isEmpty();
+        if (!key.startsWith(GaussCnGapPlan.STARTUP_PREFIX) || !GaussCnGapPlan.CODE.equals(receipt.get("code"))
+                || !Boolean.TRUE.equals(receipt.get("startup")) || !"0".equals(receipt.get("afterSequence"))
+                || !cut.getPayload().get("slot").equals(receipt.get("slot"))) return false;
+        var resume = Codec.decode(Codec.encode(receipt.get("resumePosition")),SourcePosition.class);
+        if (resume == null || !cut.getSourceId().equals(resume.getSourceId())
+                || !cut.getSourceType().equals(resume.getSourceType())) return false;
+        var lineage = new java.util.TreeMap<>(resume.getPayload());
+        var csn = lineage.remove("csn");
+        return csn != null && csn.equals(receipt.get("resumeCsn")) && lineage.containsKey("slot")
+                && cut.getPayload().entrySet().containsAll(lineage.entrySet())
+                && Long.compareUnsigned(Long.parseUnsignedLong(csn),Long.parseUnsignedLong(cut.getPayload().get("csn")))<=0;
+    }
+
+    private static String verifyDelivery(Session journal, Map<String,Object> state, long sequence,
+                                         SourcePosition checkpoint, List<GaussDbDdlBatch.ColumnChange> columns,
+                                         boolean automatic) throws Exception {
+        // A historical snapshot can cover decisions made before it started. Never extend
+        // that exception to a live gap or an unattended migration.
+        if (automatic || columns==null || columns.isEmpty() || sequence<=0
+                || !"DISTRIBUTED_CN_CSN_EXPERIMENTAL".equals(checkpoint.getPayload().get("profile"))
+                || columns.stream().anyMatch(member -> !manualAfterStartup(member.change()))) {
+            journal.requireDrained(sequence,state,"GAUSSDB_DDL");
+            return null;
+        }
+        var evidence = new ArrayList<String>();
+        journal.requireDrainedAtBaseline(sequence,state,"GAUSSDB_DDL",(key,receipt)->{
+            if (!baselineDecision(key,receipt,checkpoint)) return false;
+            evidence.add(hash(List.of(key,receipt)));
+            return true;
+        });
+        return evidence.isEmpty()?null:hash(evidence);
+    }
+
+    private static boolean manualAfterStartup(GaussDbDdlBatch.Change change) {
+        if (change.action()!=null) return switch (change.action().kind()) {
+            case TABLE_COMMENT, COLUMN_COMMENT -> true;
+            default -> false;
+        };
+        return change.dropRename()!=null || change.nullableAddition() || change.varcharTypeChange() || change.columnDefault()!=null;
     }
 
     private static Intent planHistoricalBatch(Session journal, Task config,
@@ -179,6 +229,9 @@ public final class JdbcGaussDdlReplay {
                                             long failureGeneration, SourcePosition checkpoint, GaussDbDdlBatch.HistoricalBatch batch,
                                             String request, boolean automatic) throws Exception {
         String generation = (String)state.get("generation");
+        if (automatic && batch.columns().stream().anyMatch(member -> member.change().dropRename()!=null))
+            throw rejected("APPROVAL_REQUIRED");
+        var startup = verifyDelivery(journal,state,sequence,checkpoint,batch.columns(),automatic);
         var plans = new ArrayList<ColumnPlan>();
         var relations = new java.util.HashSet<String>();
         try (var participant = journal.openParticipant(target,generation,false,RecoveryBudget.BOUNDED)) {
@@ -197,7 +250,7 @@ public final class JdbcGaussDdlReplay {
         }
         var plan = new Plan(config.pipelineId(),config.fingerprint(),generation,(long)state.get("epoch"),
                 failureGeneration,sequence,null,cursor(checkpoint),cursor(batch.position()),batch.transactionDigest(),
-                hash(checkpoint),hash(batch.position()),null,null,null,null,Map.of(),List.copyOf(plans));
+                hash(checkpoint),hash(batch.position()),null,null,null,null,Map.of(),List.copyOf(plans),startup,batch.intervalDigest());
         return new Intent(request,plan,null,null,batch.position(),automatic,batch.columns());
     }
 
@@ -250,7 +303,8 @@ public final class JdbcGaussDdlReplay {
                 "CAPTURE_CUT_CHANGED");
         var checkpoint = Codec.decode((String)state.get("captured"),SourcePosition.class);
         require(plan.checkpointBeforeDigest().equals(hash(checkpoint)),"CAPTURE_CUT_CHANGED");
-        journal.requireDrained(plan.sequence(),state,"GAUSSDB_DDL");
+        require(java.util.Objects.equals(plan.startupReceiptDigest(),
+                verifyDelivery(journal,state,plan.sequence(),checkpoint,intent.columns(),intent.automatic())),"CAPTURE_CUT_CHANGED");
         var history = journal.currentSchemas();
         if (intent.columns() != null) {
             finishHistoricalBatch(journal,config,target,checkpoint,history,intent,authorize);
@@ -297,15 +351,44 @@ public final class JdbcGaussDdlReplay {
         return receipt("APPLIED",intent);
     }
 
+    static boolean inspectReceipts(Session journal, Target target, String generation,
+                                   List<GaussDbDdlBatch.ColumnChange> members) throws Exception {
+        require(!members.isEmpty(),"INTENT_CHANGED");
+        try (var probe = journal.openParticipant(target,generation,true,RecoveryBudget.BOUNDED)) {
+            // Only separately managed journals support historical replay.
+            require(probe.connection()!=journal.connection(),"TARGET_SCOPE_INVALID");
+            Boolean applied = null;
+            for (var member : members) {
+                boolean done = probe.alreadyApplied(member.before(),member.after());
+                require(applied == null || applied == done,"TARGET_CUT_CHANGED");
+                applied = done;
+            }
+            probe.verifyDeadline();
+            probe.rollback();
+            return Boolean.TRUE.equals(applied);
+        }
+    }
+
     private static void finishHistoricalBatch(Session journal, Task config,
                                              Target target, SourcePosition checkpoint,
                                              List<TableSchema> history, Intent intent, Runnable authorize) throws Exception {
         var plan = intent.plan();
         var members = intent.columns();
         authorize.run();
+        // A CN proof may take minutes. Never hold a target transaction or its 30s
+        // repair deadline while waiting for the source. The durable intent remains fenced.
+        boolean applied = inspectReceipts(journal,target,plan.generation(),members);
+        if (!applied) {
+            var observed = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),plan.generation(),checkpoint,history,!intent.automatic(),config::reportProgress,authorize);
+            require(observed != null && plan.boundaryDigest().equals(observed.transactionDigest())
+                    && java.util.Objects.equals(plan.intervalDigest(),observed.intervalDigest())
+                    && plan.checkpointAfterDigest().equals(hash(observed.position()))
+                    && hash(members).equals(hash(observed.columns())),"SOURCE_CUT_CHANGED");
+            authorize.run();
+        }
+        config.reportProgress("APPLY_PLAN",0);
         try (var participant = journal.openParticipant(target,plan.generation(),true,RecoveryBudget.BOUNDED)) {
             var remote = participant.connection();
-            Boolean completed = null;
             var destinations = new ArrayList<DecodedDdlTarget.Cut>();
             for (int index = 0; index < members.size(); index++) {
                 var member = members.get(index);
@@ -314,18 +397,13 @@ public final class JdbcGaussDdlReplay {
                 var snapshot = snapshot(journal,target,member.before());
                 require(approved.snapshotId().equals(snapshot.snapshotId),"SNAPSHOT_INCOMPLETE");
                 boolean done = participant.alreadyApplied(member.before(),member.after());
-                require(completed == null || completed == done,"TARGET_CUT_CHANGED");
-                completed = done;
+                require(applied == done,"TARGET_CUT_CHANGED");
                 var destination = new DecodedDdlTarget(participant).review(remote,member.before(),member.after(),snapshot,plan.sequence(),
                         true,done,member.change(),approved.destination().constantRows(),approved.destination());
                 require(hash(approved.destination()).equals(hash(destination)),"TARGET_CUT_CHANGED");
                 destinations.add(destination);
             }
-            if (!Boolean.TRUE.equals(completed)) {
-                var observed = GaussDbDdlBatch.inspectHistoricalBatch(captureSettings(config),plan.generation(),checkpoint,history,config::reportProgress);
-                require(observed != null && plan.boundaryDigest().equals(observed.transactionDigest())
-                        && plan.checkpointAfterDigest().equals(hash(observed.position()))
-                        && hash(members).equals(hash(observed.columns())),"SOURCE_CUT_CHANGED");
+            if (!applied) {
                 participant.requireSafeDdlSession("GAUSSDB_DDL");
                 for (int index = 0; index < members.size(); index++) {
                     var member = members.get(index);

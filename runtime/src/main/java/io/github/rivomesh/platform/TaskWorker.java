@@ -247,6 +247,14 @@ public interface TaskWorker {
         static Map<String,String> environment(Map<String,String> parent,String yaml,Set<String> protectedNames,
                                               Map<String,List<String>> grants)throws IOException{
             Map<String,String> result=new LinkedHashMap<>();for(String key:Arrays.asList("PATH","HOME","LANG","LC_ALL","LC_CTYPE","TZ","TMPDIR","TEMP","TMP","SystemRoot","WINDIR"))if(parent.containsKey(key)&&!protectedNames.contains(key))result.put(key,parent.get(key));
+            for (var entry : io.github.rivomesh.SourceCaptureRecovery.decoderEnvironments().entrySet()) {
+                String key = entry.getValue();
+                if (!parent.containsKey(key) || protectedNames.contains(key)) continue;
+                var source = WorkerSecretReferences.taskDocument(yaml).path("source");
+                if (!entry.getKey().equals(source.path("type").asText())) continue;
+                if (!parent.get(key).matches("[2-9]|1[0-9]|20")) throw new IllegalArgumentException("CDC_DECODER_COUNT_INVALID");
+                result.put(key,parent.get(key));
+            }
             for (var profile : io.github.rivomesh.cdc.AnalyticalTargetV1.profiles()) {
                 String directory = profile.baselineEnvironment();
                 if (directory == null || !parent.containsKey(directory) || protectedNames.contains(directory)) continue;

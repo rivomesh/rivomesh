@@ -163,5 +163,13 @@ public interface TaskBackend extends MessageRecoveryBackend {
         Map<String,Object> result=new LinkedHashMap<>();result.put("code","REPAIR_PLAN_READY");result.put("id",plan.id);result.put("reportId",plan.reportId);result.put("hash",plan.hash);result.put("createdBy",plan.createdBy);result.put("createdAt",plan.createdAt);result.put("tables",plan.tables);result.put("maximumMillis",plan.maximumMillis);result.put("maximumAffectedRows",plan.maximumAffectedRows);result.put("maximumProbeBytes",plan.maximumProbeBytes);result.put("maximumRowBytes",plan.maximumRowBytes);return result;
     }
 
-    final class Database implements TaskBackend {}
+    default Map<String,Object> checkInitialized(TaskDefinition task, boolean live) throws Exception {
+        return check(task);
+    }
+
+    final class Database implements TaskBackend {
+        @Override public Map<String,Object> checkInitialized(TaskDefinition task, boolean live) throws Exception {
+            return PipelineEngine.checkInitialized(task.pipeline, live);
+        }
+    }
 }

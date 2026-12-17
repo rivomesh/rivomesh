@@ -17,6 +17,9 @@ final class AccessControl {
         final AccountGrants.Effective grants;
         final String displayName;
         final String auditDisplayName;
+        final TenantDirectory.SessionScope writeScope;
+        final TenantDirectory.SessionScope tenantScope;
+        final boolean tenantMode;
         Principal(String id,PlatformConfig.Role role){this(id,role,null);}
         Principal(String id,PlatformConfig.Role role,Collection<String> taskIds){this(id,role,taskIds,null);}
         Principal(String id,PlatformConfig.Role role,Collection<String> taskIds,String revision){this(id,role,taskIds,revision,null);}
@@ -35,6 +38,19 @@ final class AccessControl {
         Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
                   Collection<String> nodeIds, AccountGrants.Effective grants, String displayName,
                   String browserSecurityRevision, String auditDisplayName) {
+            this(id,role,taskIds,revision,nodeIds,grants,displayName,browserSecurityRevision,auditDisplayName,false);
+        }
+        Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
+                  Collection<String> nodeIds, AccountGrants.Effective grants, String displayName,
+                  String browserSecurityRevision, String auditDisplayName,boolean tenantMode) {
+            this(id,role,taskIds,revision,nodeIds,grants,displayName,browserSecurityRevision,auditDisplayName,tenantMode,null);
+        }
+        Principal(String id, PlatformConfig.Role role, Collection<String> taskIds, String revision,
+                  Collection<String> nodeIds, AccountGrants.Effective grants, String displayName,
+                  String browserSecurityRevision, String auditDisplayName,boolean tenantMode, TenantDirectory.SessionScope tenantScope) {
+            this.tenantScope = tenantScope;
+            this.tenantMode = tenantMode;
+            this.writeScope = null;
             this.auditDisplayName = auditDisplayName;
             this.browserSecurityRevision = browserSecurityRevision;
             this.id = id;
@@ -52,12 +68,15 @@ final class AccessControl {
             this.taskIds = readable.all() || !readable.available() && !managedNavigation()
                     ? null : readable.ids();
         }
-        private Principal(Principal prior, ResourceScope owned) {
+        Principal(Principal prior, ResourceScope owned, TenantDirectory.SessionScope scope, AccountGrants.Effective effective) {
+            writeScope = scope;
+            tenantScope = prior.tenantScope;
+            tenantMode = prior.tenantMode;
             id = prior.id;
             authorizationRevision = prior.authorizationRevision;
             browserSecurityRevision = prior.browserSecurityRevision;
             role = prior.role;
-            grants = prior.grants;
+            grants = effective;
             readableConnections = prior.readableConnections;
             displayName = prior.displayName;
             auditDisplayName = prior.auditDisplayName;
@@ -66,9 +85,41 @@ final class AccessControl {
             readable = prior.readable.union(owned);
             taskIds = readable.all() ? null : readable.ids();
         }
-        Principal withOwnedTasks(Collection<String> ids) {
-            return ids.isEmpty() ? this : new Principal(this, ResourceScope.selected(ids));
+        Principal tenantMember() {
+            return tenantMode && (administers() || auditOnly()) ? withoutPlatformGrants() : this;
         }
+
+        Principal withoutPlatformGrants() {
+            return new Principal(id,PlatformConfig.Role.MEMBER,null,authorizationRevision,nodeIds,
+                    new AccountGrants.Effective(List.of()),displayName,browserSecurityRevision,auditDisplayName,true);
+        }
+
+        Principal withOwnedTasks(Collection<String> ids) {
+            return ids.isEmpty() ? this : new Principal(this, ResourceScope.selected(ids),writeScope,grants);
+        }
+        // Project only task access, never carry platform role flags into a tenant.
+        TenantTasks tenantTasks(TenantOwnership owners, String tenant) {
+            return new TenantTasks(owners.restrict(tenant,TenantOwnership.Kind.TASK,readable),
+                    owners.restrict(tenant,TenantOwnership.Kind.TASK,control));
+        }
+        record TenantTasks(ResourceScope read, ResourceScope control) {
+            boolean canRead(Principal actor, String id, boolean creator) {
+                return actor.task(id) && (creator || read.contains(id));
+            }
+
+            boolean canControl(Principal actor, String id, boolean creator) {
+                return actor.operatesTask(id) && (creator || control.contains(id));
+            }
+        }
+
+        ResourceScope platformScope(AccountGrants.Permission permission) {
+            return switch (permission) {
+                case TASK_READ -> readable;
+                case TASK_CONTROL -> control;
+                default -> grants.scope(permission);
+            };
+        }
+
         private static ResourceScope scope(Collection<String> ids, boolean defaultAll) {
             if (ids != null) return ResourceScope.selected(ids);
             return defaultAll ? ResourceScope.ALL : ResourceScope.EMPTY;

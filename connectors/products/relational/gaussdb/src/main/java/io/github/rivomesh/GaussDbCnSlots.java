@@ -44,6 +44,7 @@ public final class GaussDbCnSlots {
             Pattern.CASE_INSENSITIVE);
     private static final String IPV4_OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
     private static final Pattern IPV4 = Pattern.compile(IPV4_OCTET + "(?:\\." + IPV4_OCTET + "){3}");
+    static final String DECODERS = "RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM";
     private final String slot;
     private final long initial;
     private final List<String> dataNodes;
@@ -68,6 +69,20 @@ public final class GaussDbCnSlots {
 
     /** Returns false when the authorized task proceeds after the DN query is denied. */
     boolean check(Connection db, long durable, boolean starting, boolean acceptPermissionRisk) throws SQLException {
+        return !checkedPositions(db,durable,starting,acceptPermissionRisk).isEmpty();
+    }
+
+    Set<Long> checkedPositions(Connection db, long durable, boolean starting, boolean acceptPermissionRisk) throws SQLException {
+        return inspectPositions(db, durable, starting, acceptPermissionRisk, false);
+    }
+
+    void inspectLive(Connection db, long durable, boolean acceptPermissionRisk) throws SQLException {
+        inspectPositions(db, durable, false, acceptPermissionRisk, true);
+    }
+
+    private Set<Long> inspectPositions(Connection db, long durable, boolean starting, boolean acceptPermissionRisk,
+                                       boolean live) throws SQLException {
+        var positions = new HashSet<Long>();
         // A CN slot is a placeholder. Check it for identity, then verify the real slots on all primary DNs.
         try (var query = db.prepareStatement("""
                 SELECT confirmed_csn::text, active
@@ -81,11 +96,12 @@ public final class GaussDbCnSlots {
                 if (!rows.next()) throw invalid("GAUSSDB_CDC_CN_SLOT_MISSING");
                 String confirmed = rows.getString(1);
                 if (confirmed != null && csn(confirmed) != initial) throw invalid("GAUSSDB_CDC_START_SLOT_MISMATCH");
-                if (rows.getBoolean(2)) throw busy();
+                if (rows.getBoolean(2) && !live) throw busy();
                 if (rows.wasNull() || rows.next()) throw invalid("GAUSSDB_CDC_CN_SLOT_INVALID");
             }
         }
         var observed = new HashSet<String>();
+        boolean dnActive = false;
         try (var query = db.createStatement()) {
             query.setQueryTimeout(10);
             try (var rows = query.executeQuery(primarySlotsSql(List.of(slot)))) {
@@ -94,6 +110,7 @@ public final class GaussDbCnSlots {
                     if (!dataNodes.contains(node) || !observed.add(node))
                         throw invalid("GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED");
                     long confirmed = csn(rows.getString(3));
+                    positions.add(confirmed);
                     if (Long.compareUnsigned(confirmed, durable) > 0)
                         throw new SlotAhead(slot, node, durable, confirmed, starting);
                     // A consistent full snapshot covers earlier commits. A DN may retain an older CSN
@@ -101,14 +118,14 @@ public final class GaussDbCnSlots {
                     if (!snapshotAndIncremental && (starting && confirmed != initial
                             || Long.compareUnsigned(confirmed, initial) < 0))
                         throw invalid("GAUSSDB_CDC_START_SLOT_MISMATCH");
-                    if (rows.getBoolean(4)) throw busy();
+                    if (rows.getBoolean(4) && !live) dnActive = true;
                     if (rows.wasNull() || !validRestartLsn(rows.getString(5)))
                         throw invalid("GAUSSDB_CDC_CN_SLOT_INVALID");
                 }
             }
         } catch (SQLException failure) {
             if ("42501".equals(failure.getSQLState())) {
-                if (acceptPermissionRisk && observed.isEmpty()) return false;
+                if (acceptPermissionRisk && observed.isEmpty()) return Set.of();
                 throw new SQLException(DN_CHECK_DENIED, failure.getSQLState(), failure);
             }
             if ("0A000".equals(failure.getSQLState()))
@@ -116,7 +133,8 @@ public final class GaussDbCnSlots {
             throw failure;
         }
         if (observed.size() != dataNodes.size()) throw invalid("GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED");
-        return true;
+        if (dnActive) throw new DnBusy();
+        return Set.copyOf(positions);
     }
 
     record PositionEvidence(String slot, String node, String requiredCsn, String confirmedCsn, boolean configuredStart) {}
@@ -159,10 +177,16 @@ public final class GaussDbCnSlots {
     // A single inactive DN is not proof of a broken CN stream. Other DNs may
     // still be decoding history. Require a complete, stationary set of slots.
     static final class StreamHealth {
+        private Map<String,Long> previousReaders = Map.of();
         private PrimarySlotReview previous;
         private int unchanged;
+        private Map<String,Long> decoded = Map.of();
 
-        boolean stalled(PrimarySlotReview current) {
+        boolean stalled(PrimarySlotReview current, Map<String,Long> times) {
+            return stalled(current,times,Map.of());
+        }
+
+        boolean stalled(PrimarySlotReview current, Map<String,Long> times, Map<String,Long> positions) {
             if (current.code()!=null || current.nodes().size()!=current.expectedNodes()
                     || current.nodes().stream().anyMatch(n -> n.ahead() || n.active()==null
                             || n.confirmedCsn()==null || n.restartLsn()==null)
@@ -170,12 +194,60 @@ public final class GaussDbCnSlots {
                 reset();
                 return false;
             }
-            unchanged = current.equals(previous) ? unchanged+1 : 0;
+            // restart_lsn can stay fixed during a long scan. WAL time is evidence of
+            // activity on the same node only, never a commit or an ordering boundary.
+            // After a DN reconnects it can scan below its old high-water mark.
+            // Require adjacent stationary observations, including reader availability.
+            unchanged = current.equals(previous) && decoded.equals(times)
+                    && previousReaders.equals(positions) ? unchanged+1 : 0;
+            previousReaders = Map.copyOf(positions);
+            decoded = Map.copyOf(times);
             previous = current;
             return unchanged >= 2;
         }
 
-        void reset() { previous = null; unchanged = 0; }
+        void reset() { previous = null; previousReaders = Map.of(); decoded = Map.of(); unchanged = 0; }
+    }
+
+    private static final String DECODED_TIME =
+            ", extract(epoch from pg_catalog.gs_get_slot_decoded_wal_time(slot_name))::bigint";
+
+    boolean stalled(Connection db, long required, StreamHealth health) {
+        var review = inspectPrimaries(db,required);
+        if (review.code()!=null || review.nodes().stream().noneMatch(n -> Boolean.FALSE.equals(n.active()))
+                || review.nodes().stream().noneMatch(n -> Boolean.TRUE.equals(n.active())))
+            return health.stalled(review,Map.of());
+        var times = new TreeMap<String,Long>();
+        try (var query = db.createStatement()) {
+            query.setQueryTimeout(3);
+            try (var rows = query.executeQuery(primarySlotsSql(List.of(slot), DECODED_TIME))) {
+                while (rows.next()) {
+                    long seconds = rows.getLong(6);
+                    if (!rows.wasNull()) times.put(rows.getString(1),seconds);
+                }
+            }
+        } catch (SQLException unavailable) {
+            // A failed observation cannot establish inactivity.
+            health.reset();
+            return false;
+        }
+        // A quiet DN can read a large span of WAL with a constant decoded timestamp.
+        return health.stalled(review,times,readerPositions(db));
+    }
+
+    Map<String,Long> readerPositions(Connection db) {
+        var positions = new HashMap<String,Long>();
+        try (var query = db.createStatement()) {
+            query.setQueryTimeout(3);
+            decoderStats(query,slot,new HashSet<>(dataNodes)).forEach((node,stats) -> {
+                String lsn = stats.get("readerLsn");
+                if (lsn != null) positions.put(node,PostgresSourcePosition.parse(lsn));
+            });
+        } catch (SQLException unavailable) {
+            // Optional observation. Keep the original deadline without evidence of progress.
+            return Map.of();
+        }
+        return positions;
     }
 
     PrimarySlotReview inspectPrimaries(Connection db, long required) {
@@ -306,7 +378,7 @@ public final class GaussDbCnSlots {
 
     static Map<String,Object> decodeProgress(GaussDbCaptureSettings settings) throws SQLException {
         String name = settings.slot().slot();
-        String nodes = primarySlotsSql(List.of(name), ", extract(epoch from pg_catalog.gs_get_slot_decoded_wal_time(slot_name))::bigint");
+        String nodes = primarySlotsSql(List.of(name), DECODED_TIME);
         var login = settings.login();
         var progress = new java.util.LinkedHashMap<String,Object>();
         record Slice(int slice, int queued, int connections, String received) {}
@@ -323,7 +395,7 @@ public final class GaussDbCnSlots {
             query.setQueryTimeout(3);
             // Slot name validated by primarySlotsSql. Slice IDs do not identify DN names.
             try (var rows = query.executeQuery("""
-                    SELECT d.slice_id,d.queue_len,d.connect_times,d.received_csn,s.last_sent_csn,s.last_confirmed_csn
+                    SELECT d.slice_id,d.queue_len,d.connect_times,d.received_csn,s.last_sent_csn,s.last_confirmed_csn,s.logical_receiver_num
                     FROM pg_catalog.gs_get_distribute_decode_status_detail() d
                     JOIN pg_catalog.gs_get_distribute_decode_status() s USING(slot_name)
                     WHERE d.slot_name='%s' ORDER BY 1
@@ -332,22 +404,76 @@ public final class GaussDbCnSlots {
                     slices.add(new Slice(rows.getInt(1),rows.getInt(2),rows.getInt(3),rows.getString(4)));
                     progress.put("sent",rows.getString(5));
                     progress.put("confirmed",rows.getString(6));
+                    progress.put("receivers",rows.getInt(7));
                 }
             }
             try (var rows = query.executeQuery(nodes)) {
                 while (rows.next()) {
                     long seconds = rows.getLong(6);
                     String time = rows.wasNull() ? "" : java.time.Instant.ofEpochSecond(seconds).toString();
-                    times.put(rows.getString(1),Map.of("active",rows.getBoolean(4),"walTime",time));
+                    String confirmed = rows.getString(3), restart = rows.getString(5);
+                    times.put(rows.getString(1),Map.of("active",rows.getBoolean(4),"walTime",time,
+                            "confirmedCsn",confirmed != null && confirmed.matches("[0-9]{1,20}") ? confirmed : "",
+                            "restartLsn",validRestartLsn(restart) ? restart : ""));
                 }
             } catch (SQLException unavailable) {
                 progress.put("nodeStatusUnavailable",true);
+            }
+            if (!slices.isEmpty() && !times.isEmpty()) {
+                try {
+                    progress.put("decoders", decoderStats(query,name,times.keySet()));
+                } catch (SQLException unavailable) {
+                    // Parallel decoding statistics are optional on older clusters and restricted logins.
+                    progress.put("decoderStatusUnavailable",true);
+                }
             }
         }
         progress.put("observedAt",java.time.Instant.now().toString());
         progress.put("slices",slices);
         progress.put("nodes",times);
         return progress;
+    }
+
+    private static Map<String,Map<String,String>> decoderStats(java.sql.Statement query, String slot,
+                                                               java.util.Set<String> nodes) throws SQLException {
+        if (!slot.matches(SLOT_NAME)) throw invalid("GAUSSDB_CDC_CN_SLOT_INVALID");
+        String sql = """
+                SELECT pg_catalog.current_setting('pgxc_node_name'),stat_name,value,pg_catalog.pg_current_xlog_location()::text
+                FROM pg_catalog.gs_logical_parallel_decode_status('%s')
+                WHERE stat_name IN ('reader_lsn','input_queue_full_count','output_queue_full_count',
+                                   'transaction_count','sent_transaction_count','net_wait_total_time','spill_disk_bytes')
+                """.formatted(slot);
+        var result = new TreeMap<String,Map<String,String>>();
+        try (var rows = query.executeQuery("EXECUTE DIRECT ON DATANODES '"+sql.replace("'","''")+"'")) {
+            while (rows.next()) {
+                String node = rows.getString(1), key = rows.getString(2), value = rows.getString(3);
+                if (node == null || !nodes.contains(node) || value == null) continue;
+                if ("reader_lsn".equals(key) && validRestartLsn(value)) {
+                    var stats = result.computeIfAbsent(node,k -> new TreeMap<>());
+                    stats.put("readerLsn",value);
+                    String distance = walDistance(value,rows.getString(4));
+                    if (distance != null) stats.put("remainingBytes",distance);
+                } else if (value.matches("[0-9]{1,20}") && key != null) {
+                    String metric = switch (key) {
+                        case "input_queue_full_count" -> "inputFull";
+                        case "output_queue_full_count" -> "outputFull";
+                        case "transaction_count" -> "transactions";
+                        case "sent_transaction_count" -> "sentTransactions";
+                        case "net_wait_total_time" -> "networkWait";
+                        case "spill_disk_bytes" -> "spillBytes";
+                        default -> null;
+                    };
+                    if (metric != null) result.computeIfAbsent(node,k -> new TreeMap<>()).put(metric,value);
+                }
+            }
+        }
+        return result;
+    }
+
+    static String walDistance(String reader, String end) {
+        if (!validRestartLsn(reader) || !validRestartLsn(end)) return null;
+        long from = PostgresSourcePosition.parse(reader), to = PostgresSourcePosition.parse(end);
+        return Long.compareUnsigned(to,from) < 0 ? null : Long.toUnsignedString(to-from);
     }
 
     private static String primarySlotsSql(List<String> slots) {
@@ -366,6 +492,11 @@ public final class GaussDbCnSlots {
                   AND datoid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database())
                 """.formatted(extraColumns, String.join("','", slots));
         return "EXECUTE DIRECT ON DATANODES '" + read.replace("'", "''") + "'";
+    }
+
+    // Only after checking the idle CN, all expected primary DNs and the durable cut.
+    static final class DnBusy extends SQLTransientException {
+        DnBusy() { super("GAUSSDB_CDC_SLOT_IN_USE", "55P03"); }
     }
 
     private static SQLException busy() {
@@ -506,12 +637,26 @@ public final class GaussDbCnSlots {
         return fallback;
     }
 
-    PGReplicationStream stream(Connection wire, long durable, String selectedRelations, boolean ddl, boolean skipEmpty) throws SQLException {
-        return wire.unwrap(PGConnection.class).getReplicationAPI().replicationStream().logical()
+    static int receiverCount(int primaries) {
+        if (primaries < 1) throw new IllegalArgumentException("GAUSSDB_CDC_CN_DN_SLOTS_UNVERIFIED");
+        return Math.min(20,primaries);
+    }
+
+    static int decoderCount(String configured) {
+        if (configured == null) return 2;
+        // Serial decoding cannot use our parallel stream options.
+        if (!configured.matches("[2-9]|1[0-9]|20"))
+            throw new IllegalArgumentException("GAUSSDB_CDC_DECODER_COUNT_INVALID");
+        return Integer.parseInt(configured);
+    }
+
+    PGReplicationStream stream(Connection wire, long durable, String selectedRelations, boolean ddl) throws SQLException {
+        var builder = wire.unwrap(PGConnection.class).getReplicationAPI().replicationStream().logical();
+        return builder.withSlotOption("logical-receiver-num", receiverCount(dataNodes.size()))
                 .withSlotName(slot).withStartPosition(LogSequenceNumber.valueOf(durable))
                 .withSlotOption("include-xids", true).withSlotOption("include-user", false)
-                .withSlotOption("include-timestamp", false).withSlotOption("skip-empty-xacts", skipEmpty)
-                .withSlotOption("parallel-decode-num", 2).withSlotOption("decode-style", "j")
+                .withSlotOption("include-timestamp", false).withSlotOption("skip-empty-xacts", false)
+                .withSlotOption("parallel-decode-num", decoderCount(System.getenv(DECODERS))).withSlotOption("decode-style", "j")
                 .withSlotOption("sending-batch", 0).withSlotOption("enable-heartbeat", true)
                 .withSlotOption("auto-advance", false).withSlotOption("enable-ddl-decoding", ddl)
                 .withSlotOption("enable-ddl-json-format", false)

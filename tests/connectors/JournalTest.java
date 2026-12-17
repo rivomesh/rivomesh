@@ -2,6 +2,10 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.Main;
+import io.github.rivomesh.api.SourceSchemaMigrationProvider.Participant;
+import io.github.rivomesh.api.SourceSchemaMigrationProvider.Session;
+import io.github.rivomesh.GaussDbDdlBatch.ColumnChange;
+import java.lang.reflect.Proxy;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.recovery.GaussCnGapPlan;
@@ -27,6 +31,63 @@ class JournalTest {
     }
     void initialize(JdbcJournal journal)throws Exception{journal.initialize(Codec.sha256("config"),"generation",Arrays.asList("fast","slow"));}
     TableSchema schema(){TableSchema schema=new TableSchema();schema.id="table";schema.database="db";schema.name="items";TableSchema.Column column=new TableSchema.Column();column.name="value";column.type=TableSchema.Type.STRING;schema.columns.add(column);return schema;}
+
+    @Test void historicalReceiptProbeClosesBeforeReplayAndRejectsPartialBatches() throws Exception {
+        var member = new ColumnChange(null,schema(),schema());
+        var receipts = new ArrayDeque<Boolean>();
+        var calls = new ArrayList<String>();
+        try (var remote = DriverManager.getConnection("jdbc:h2:mem:")) {
+            var participant = (Participant) Proxy.newProxyInstance(Participant.class.getClassLoader(),
+                    new Class<?>[]{Participant.class}, (proxy,method,args) -> {
+                calls.add(method.getName());
+                return switch (method.getName()) {
+                    case "connection" -> remote;
+                    case "alreadyApplied" -> receipts.remove();
+                    case "verifyDeadline", "rollback", "close" -> null;
+                    default -> throw new AssertionError(method);
+                };
+            });
+            var journal = (Session) Proxy.newProxyInstance(Session.class.getClassLoader(),
+                    new Class<?>[]{Session.class}, (proxy,method,args) -> switch (method.getName()) {
+                case "openParticipant" -> participant;
+                case "connection" -> null;
+                default -> throw new AssertionError(method);
+            });
+            for (boolean done : List.of(false,true)) {
+                receipts.addAll(List.of(done,done));
+                assertEquals(done,JdbcGaussDdlReplay.inspectReceipts(journal,null,"generation",List.of(member,member)));
+                assertEquals(List.of("connection","alreadyApplied","alreadyApplied","verifyDeadline","rollback","close"),calls);
+                calls.clear();
+            }
+            receipts.addAll(List.of(true,false));
+            var failure = assertThrows(IllegalStateException.class,() ->
+                    JdbcGaussDdlReplay.inspectReceipts(journal,null,"generation",List.of(member,member)));
+            assertEquals("GAUSSDB_DDL_TARGET_CUT_CHANGED",failure.getMessage());
+            assertEquals("close",calls.get(calls.size()-1));
+        }
+    }
+
+    @Test void emptyCoordinatorCheckpointSurvivesRestartBeforeNextDataCommit()throws Exception{
+        var checkpoint=transaction(1);
+        checkpoint.changes.clear();
+        checkpoint.position=new SourcePosition(1,"GAUSSDB","source",Map.of("csn","31107745111"));
+        try(var journal=new JdbcJournal(settings())){
+            initialize(journal);
+            var lease=journal.claim("owner",30000);
+            assertEquals(1,journal.append(lease,checkpoint));
+            assertEquals(checkpoint.position,journal.captured());
+            journal.release(lease);
+        }
+        try(var journal=new JdbcJournal(settings())){
+            initialize(journal);
+            assertEquals(checkpoint.position,journal.captured());
+            var lease=journal.claim("owner",30000);
+            var next=transaction(2);
+            next.position=new SourcePosition(1,"GAUSSDB","source",Map.of("csn","31107745158"));
+            assertEquals(2,journal.append(lease,next));
+            assertEquals(next.position,journal.captured());
+        }
+    }
 
     @Test void unsupportedPositionVersionCannotAdvanceAnExistingJournal()throws Exception{
         try(var journal=new JdbcJournal(settings())){
@@ -619,6 +680,62 @@ class JournalTest {
             assertNull(journal.captured());
             assertEquals(second, GaussRecoveryJournal.initialPosition(JdbcSourceExclusion.ledger(journal)));
             assertEquals(0L, journal.status().get("lastSequence"));
+        }
+    }
+
+    @Test void ddlBaselineRequiresAllReceiptsToBeVerifiedStartupDecisions() throws Exception {
+        try (var journal = new JdbcJournal(settings())) {
+            initialize(journal);
+            var owner=journal.claim("initial",30000);
+            journal.failPipeline(owner,GaussCnGapPlan.SLOT_AHEAD,PipelineFailure.Phase.SOURCE_CONNECT);
+            var plan=gaussGap(journal,gaussCsn("30"),gaussCsn("31"));
+            GaussRecoveryJournal.commitGaussGap(JdbcSourceExclusion.ledger(journal),plan,"test-startup",
+                    "b".repeat(64),"admin","startup",()->null);
+            try (var db=journal.connect()) {
+                assertTrue(JdbcSourceExclusion.onlyBaseline(journal,db,"fast",
+                        (key,r)->JdbcGaussDdlReplay.baselineDecision(key,r,gaussCsn("35"))));
+                assertFalse(JdbcSourceExclusion.onlyBaseline(journal,db,"fast",
+                        (key,r)->JdbcGaussDdlReplay.baselineDecision(key,r,gaussCsn("29"))));
+                db.setAutoCommit(false);
+                try (var change=db.createStatement()) {
+                    change.executeUpdate("UPDATE "+journal.table("source_gap")+" SET after_seq=5");
+                    assertFalse(JdbcSourceExclusion.onlyBaseline(journal,db,"fast",(key,r)->true));
+                    db.rollback();
+                    change.executeUpdate("UPDATE "+journal.table("source_gap")+" SET receipt_hash='unknown'");
+                    assertFalse(JdbcSourceExclusion.onlyBaseline(journal,db,"fast",(key,r)->true));
+                    db.rollback();
+                }
+            }
+        }
+    }
+
+    @Test void gaussDdlDistinguishesAnExcludedIntervalFromPendingDelivery() throws Exception {
+        try (var journal = new JdbcJournal(settings())) {
+            initialize(journal);
+            var owner = journal.claim("original", 30000);
+            var start = gaussCsn("31106988763");
+            var tx = transaction(1);
+            tx.changes.clear();
+            tx.position = start;
+            journal.append(owner, tx);
+            journal.normalize(owner,journal.read("slow",1).getFirst(),Map.of(),Map.of(),(position,id)->false);
+            for (String id : List.of("fast","slow")) journal.acknowledge(owner,id,1);
+            journal.failPipeline(owner, GaussCnGapPlan.SLOT_AHEAD, PipelineFailure.Phase.SOURCE_CONNECT);
+            var plan = gaussGap(journal,start,gaussCsn("31106990000"));
+            GaussRecoveryJournal.commitGaussGap(JdbcSourceExclusion.ledger(journal),plan,"ddl-cut","a".repeat(64),
+                    "admin","verified cut",()->null);
+            try (var db = journal.connect()) {
+                db.setAutoCommit(false);
+                var targets = List.of("fast","slow").stream().map(id -> {
+                    var target = new PipelineConfig.Target();
+                    target.id = id;
+                    return target;
+                }).toList();
+                var state = journal.locked(db);
+                assertEquals("GAUSSDB_DDL_SOURCE_EXCLUSION",assertThrows(IllegalStateException.class,
+                        ()->JdbcSchemaRecovery.requireDrained(db,journal,targets,1,state,"GAUSSDB_DDL")).getMessage());
+                db.rollback();
+            }
         }
     }
 

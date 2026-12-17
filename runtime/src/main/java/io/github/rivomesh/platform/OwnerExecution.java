@@ -107,7 +107,8 @@ final class OwnerExecution {
             finish(dispatch,"UNKNOWN",MessageRecoveryV1.RECOVERY_OBSERVATION_REQUIRED,lease);
             return;
         }
-        commands.complete(dispatch,receipt.phase,safe(receipt.code,"OWNER_OPERATION_RESULT"),receipt.messageReceiptReview,agents,lease,directory);
+        var slotAction = TenantTaskSlots.settlement(tasks,dispatch.command.tenantExecution,dispatch.command.request.action,receipt.phase);
+        commands.complete(dispatch,receipt.phase,safe(receipt.code,"OWNER_OPERATION_RESULT"),receipt.messageReceiptReview,agents,lease,directory,slotAction);
         releaseCompleted(dispatch,receipt.phase);
     }
     private void releaseCompleted(DurableCommands.Dispatch dispatch,String phase){

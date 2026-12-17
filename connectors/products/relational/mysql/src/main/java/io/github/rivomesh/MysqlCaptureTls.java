@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.BrokerCa;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -14,15 +15,30 @@ public final class MysqlCaptureTls {
         if (options == null) return null;
         Set<String> modes = Set.of("sslmode", "usessl", "requiressl", "verifyservercertificate");
         var tls = new HashMap<String, String>();
+        boolean managed = false;
         for (String pair : options.split("&")) {
             String[] item = pair.split("=", 2);
             String key = URLDecoder.decode(item[0], StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+            // Only version-pinned managed certificates are provisioned to both JDBC and binlog clients.
+            if (key.equals("trustcertificatekeystoreurl") || key.equals("rivomeshca")) {
+                String value = item.length == 2 ? URLDecoder.decode(item[1], StandardCharsets.UTF_8) : "";
+                if (key.equals("rivomeshca")) value = BrokerCa.PREFIX + value;
+                if (managed || !value.startsWith(BrokerCa.PREFIX) || !BrokerCa.valid(value))
+                    throw new IllegalArgumentException("CONNECTION_MYSQL_CAPTURE_TLS_PROFILE_REQUIRED");
+                managed = true;
+                continue;
+            }
             if (key.startsWith("trustcertificatekeystore") || key.startsWith("clientcertificatekeystore")
                     || Set.of("fallbacktosystemtruststore", "fallbacktosystemkeystore", "fipscompliantjsse").contains(key))
                 throw new IllegalArgumentException("CONNECTION_MYSQL_CAPTURE_TLS_PROFILE_REQUIRED");
             if (!modes.contains(key)) continue;
             if (item.length != 2 || tls.putIfAbsent(key, URLDecoder.decode(item[1], StandardCharsets.UTF_8)) != null)
                 throw new IllegalArgumentException("CONNECTION_MYSQL_CAPTURE_TLS_INVALID");
+        }
+        if (managed) {
+            if (!tls.isEmpty() && !(tls.size() == 1 && "VERIFY_IDENTITY".equalsIgnoreCase(tls.get("sslmode"))))
+                throw new IllegalArgumentException("CONNECTION_MYSQL_CAPTURE_TLS_INVALID");
+            return "VERIFY_IDENTITY";
         }
         if (tls.isEmpty()) return null;
         if (tls.containsKey("sslmode")) {

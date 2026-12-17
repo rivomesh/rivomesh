@@ -11,7 +11,9 @@ case "${1:-}" in
     ;;
   -h|--help)
     usage 'Without an argument, build the developer image from source.' \
-      'With --artifact alone, use the packaged Maven runtime JAR.'
+      'With --artifact alone, use the packaged Maven runtime JAR.' \
+      'Default tenant checks reuse RIVOMESH_TOKEN unless RIVOMESH_DEV_TENANT_TOKEN_FILE is set.' \
+      'Set RIVOMESH_DEV_BROWSER_ORIGIN for a configured public browser URL including any prefix.'
     exit 0
     ;;
   --artifact)

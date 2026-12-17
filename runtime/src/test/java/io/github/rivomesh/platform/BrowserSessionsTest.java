@@ -31,12 +31,33 @@ class BrowserSessionsTest {
             for(int i=0;i<fields.length;i+=2)if(fields[i+1]!=null)wire.append(fields[i]).append(": ").append(fields[i+1]).append("\r\n");
             if (payload != null) wire.append("Content-Type: application/json\r\n");
             wire.append("Content-Length: ").append(encoded.length).append("\r\n\r\n");
-            socket.getOutputStream().write(wire.toString().getBytes(StandardCharsets.US_ASCII));
-            socket.getOutputStream().write(encoded);
-            BufferedReader reader=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.UTF_8));Reply reply=new Reply();reply.status=Integer.parseInt(reader.readLine().split(" ")[1]);
-            String line;while(!(line=reader.readLine()).isEmpty()){int split=line.indexOf(':');reply.headers.put(line.substring(0,split).toLowerCase(Locale.ROOT),line.substring(split+1).trim());}
-            StringBuilder body=new StringBuilder();char[] bytes=new char[4096];int n;while((n=reader.read(bytes))!=-1)body.append(bytes,0,n);reply.text=body.toString();return reply;
+            var out = new BufferedOutputStream(socket.getOutputStream());
+            out.write(wire.toString().getBytes(StandardCharsets.US_ASCII));
+            out.write(encoded);
+            out.flush();
+            var in = new BufferedInputStream(socket.getInputStream());
+            Reply reply = new Reply();
+            reply.status = Integer.parseInt(headerLine(in).split(" ")[1]);
+            for (String line; !(line = headerLine(in)).isEmpty();) {
+                int split = line.indexOf(':');
+                reply.headers.put(line.substring(0,split).toLowerCase(Locale.ROOT),line.substring(split+1).trim());
+            }
+            // A rejection can close the socket before draining the request. Stop at the declared byte count.
+            String length = reply.headers.get("content-length");
+            byte[] body = length == null ? in.readAllBytes() : in.readNBytes(Integer.parseInt(length));
+            if (length != null) assertEquals(Integer.parseInt(length),body.length);
+            reply.text = new String(body,StandardCharsets.UTF_8);
+            return reply;
         }
+    }
+
+    private static String headerLine(InputStream in) throws IOException {
+        StringBuilder line = new StringBuilder();
+        for (int b; (b = in.read()) != -1;) {
+            if (b == 10) return line.toString();
+            if (b != 13) line.append((char)b);
+        }
+        throw new EOFException("Incomplete HTTP header");
     }
     static Reply login(ConsoleServer server,String token)throws Exception{return request(server,"POST","/api/session","Authorization","Bearer "+token,"Origin","http://127.0.0.1:"+server.port());}
     @Test @Timeout(20) void readFromAnotherBrowserUpdatesOpenStreamWithoutReturningSql() throws Exception {

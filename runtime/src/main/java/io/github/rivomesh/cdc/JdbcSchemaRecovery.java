@@ -43,6 +43,12 @@ final class JdbcSchemaRecovery {
 
     static void requireDrained(Connection c, JdbcJournal journal, List<PipelineConfig.Target> targets,
                                        long sequence, Map<String,Object> state,String prefix)throws Exception {
+        requireDrained(c,journal,targets,sequence,state,prefix,null);
+    }
+
+    static void requireDrained(Connection c, JdbcJournal journal, List<PipelineConfig.Target> targets,
+                               long sequence, Map<String,Object> state, String prefix,
+                               java.util.function.BiPredicate<String,Map<String,Object>> baseline) throws Exception {
         if (sequence != (long)state.get("normalized")) throw new IllegalStateException(prefix+"_DELIVERY_NOT_DRAINED");
         Object all = journal.deliveryProgress(c).get("subscriptions");
         if (!(all instanceof Map<?, ?> subscriptions) || subscriptions.size()!=targets.size())
@@ -52,8 +58,11 @@ final class JdbcSchemaRecovery {
             if (subscription.acknowledged != sequence || !"RUNNING".equals(subscription.state)
                     || !(subscriptions.get(target.id) instanceof Map<?, ?> progress)
                     || !Long.toString(sequence).equals(progress.get("safeCoveredSequence"))
-                    || progress.get("firstSkippedSequence") != null || progress.get("firstSourceExclusionAfterSequence") != null)
+                    || progress.get("firstSkippedSequence") != null)
                 throw new IllegalStateException(prefix+"_DELIVERY_NOT_DRAINED");
+            if (progress.get("firstSourceExclusionAfterSequence") != null
+                    && (baseline == null || !JdbcSourceExclusion.onlyBaseline(journal,c,target.id,baseline)))
+                throw new IllegalStateException(prefix+"_SOURCE_EXCLUSION");
         }
         if (JdbcJournal.hasTargetGaps((int)state.get("format"))) JdbcSkipJournal.requireNoPending(journal,c,null);
     }

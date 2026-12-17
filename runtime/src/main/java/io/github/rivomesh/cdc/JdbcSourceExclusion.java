@@ -278,6 +278,29 @@ public final class JdbcSourceExclusion {
         }
     }
 
+    static boolean onlyBaseline(JdbcJournal journal, Connection c, String subscription,
+            java.util.function.BiPredicate<String,Map<String,Object>> baseline) throws SQLException {
+        // Check every exclusion, including later gaps that the earliest-gap summary cannot show.
+        try (var query = c.prepareStatement("SELECT g.after_seq,g.operation_id,g.receipt_hash,r.transaction_id,r.receipt,r.receipt_hash FROM "
+                + journal.table("source_gap")+" g LEFT JOIN "+journal.table("source_exclusion")+" r"
+                + " ON r.pipeline_id=g.pipeline_id AND r.operation_id=g.operation_id"
+                + " WHERE g.pipeline_id=? AND g.subscription_id=? ORDER BY g.operation_id")) {
+            query.setString(1,journal.settings.pipelineId);
+            query.setString(2,subscription);
+            try (var rows=query.executeQuery()) {
+                boolean found=false;
+                while (rows.next()) {
+                    if (rows.getLong(1)!=0 || !rows.getString(3).equals(rows.getString(6))) return false;
+                    var receipt=decodeReceipt(rows.getString(2),rows.getString(5),rows.getString(6));
+                    if (!(receipt.get("affectedSubscriptions") instanceof List<?> ids) || !ids.contains(subscription)
+                            || !baseline.test(rows.getString(4),receipt)) return false;
+                    found=true;
+                }
+                return found;
+            }
+        }
+    }
+
     static Long firstGap(JdbcJournal journal, Connection c, String subscription) throws SQLException {
         try (PreparedStatement p = c.prepareStatement("SELECT gap.after_seq,gap.receipt_hash,receipt.receipt_hash FROM "
                 + journal.table("source_gap") + " gap LEFT JOIN " + journal.table("source_exclusion") + " receipt"

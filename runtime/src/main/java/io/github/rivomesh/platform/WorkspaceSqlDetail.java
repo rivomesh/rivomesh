@@ -15,6 +15,9 @@ record WorkspaceSqlDetail(String statement, List<Result> results, boolean moreRe
         this(statement, results, moreResults, previewLimited, write, null);
     }
 
+    // Enclosing audit records may be logged. Only the authorized JSON view should expose evidence.
+    @Override public String toString() { return "WorkspaceSqlDetail[redacted]"; }
+
     private static final int MAX_ROWS = 10;
     private static final int MAX_TEXT = 24_576;
     private static final int MAX_CELL = 1024;

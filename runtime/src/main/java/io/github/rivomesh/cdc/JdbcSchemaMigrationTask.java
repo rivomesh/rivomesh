@@ -89,6 +89,11 @@ record JdbcSchemaMigrationTask(PipelineConfig config, java.util.function.BiConsu
             JdbcSchemaRecovery.requireDrained(connection, journal, config.targets, sequence, job, errorPrefix);
         }
 
+        @Override public void requireDrainedAtBaseline(long sequence, Map<String,Object> job, String prefix,
+                java.util.function.BiPredicate<String, Map<String,Object>> baseline) throws Exception {
+            JdbcSchemaRecovery.requireDrained(connection, journal, config.targets, sequence, job, prefix, baseline);
+        }
+
         @Override public List<TableSchema> currentSchemas() throws Exception { return journal.currentSchemas(connection); }
 
         @Override public Map<String, Object> failureEvidence(String code, long generation, SourcePosition position)

@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json');
   res.end(JSON.stringify(replies[path]));return;
  }
- const file=resolve(assets,path==='/'?'index.html':path.slice(1));
+ const file=resolve(assets,path==='/'||path==='/t/default/tasks'?'index.html':path.slice(1));
  try{
   if(!file.startsWith(assets+sep))throw new Error('unexpected asset');
   res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');
@@ -198,7 +198,144 @@ try{
   })()`);
   assert.equal(animation,expected);
  }
- process.stdout.write('PASS workspace, six dialog layouts, focus and reduced motion in Chromium\n');
+ const tenant={id:'default',name:'Default',revision:'r1',localOperations:true,auditAvailable:true,fileRoles:['FILE_MANAGER','FILE_USER']};
+ replies['/api/session']={...session,permissions:['ACCOUNT_ADMIN','ACCOUNT_MEMBERSHIP_MANAGE','SESSION_POLICY_MANAGE','SESSION_REVOKE_ALL','AUDIT_READ','NODE_READ','CONNECTORS_READ','GUIDE_READ'],managedNavigation:true,platformOnly:true,realtime:true,platformTenants:[tenant]};
+ replies['/api/accounts']={mode:'MANAGED',users:[],roles:{},tenants:{}};
+ await cdp('Page.reload');
+ await waitFor(()=>evaluate("!!document.querySelector('#tenant-select option[value=default]')&&!document.body.classList.contains('session-pending')"),'platform tenant picker');
+ replies['/api/session']={...session,role:'MEMBER',permissions:[],managedNavigation:true,canReturnToPlatform:true,
+  connectionStatusAvailable:true,realtime:true,tenantChoices:[tenant],managedTenants:[tenant]};
+ replies['/api/tenants/default/tasks']={tenantId:'default',revision:'r1',tasks:[]};
+ replies['/api/tenants/default/connections']={tenantId:'default',revision:'r1',connections:[]};
+ replies['/api/tenants/default/settings']={formatVersion:3,revision:'r1',tenantRoles:['CHANGE_APPROVER'],tenantPermissions:['WORKSPACE_WRITE_APPROVE'],
+  assignablePermissions:['WORKSPACE_WRITE_APPROVE'],tenantFilePermissions:['FILE_USER','FILE_MANAGER','FILE_DOWNLOADER'],
+  assignableFiles:['FILE_USER','FILE_MANAGER','FILE_DOWNLOADER'],resourceChoices:{WORKSPACE_WRITE_APPROVE:['reporting']},
+  tenant:{name:'Default',status:'ACTIVE',members:{'layout-admin':['TENANT_ADMIN'],reader:['TENANT_MEMBER']},loginMethods:['TOKEN']}};
+ await cdp('Emulation.setDeviceMetricsOverride',{width:1324,height:760,deviceScaleFactor:1,mobile:false});
+ await evaluate("document.querySelector('#tenant-trigger').click()");
+ assert.ok(await evaluate(`(() => {
+  const rect=id=>document.getElementById(id).getBoundingClientRect();
+  const menu=rect('tenant-menu'),trigger=rect('tenant-trigger');
+  return menu.bottom<=trigger.top&&menu.top>=0&&trigger.bottom<=innerHeight&&trigger.top>innerHeight/2&&trigger.left<30;
+ })()`),'desktop tenant picker opens above the sidebar footer');
+ assert.ok(await evaluate("document.querySelector('#tenant-menu').getClientRects().length>0 && !document.querySelector('#inbox-toggle').hidden"));
+ await evaluate("document.querySelector('#tenant-menu button:last-child').click()");
+ await waitFor(()=>evaluate("location.pathname==='/t/default/tasks'&&!!document.querySelector('#tenant-settings-nav:not(.hidden)')"),'tenant sidebar');
+ assert.ok(await evaluate("!document.querySelector('#inbox-toggle').hidden && document.querySelector('#tenant-current').textContent==='默认租户'"));
+ async function clickVisible(id){
+  const point=await evaluate(`(() => {
+   const el=document.getElementById('${id}');
+   el.scrollIntoView({block:'center'});
+   const box=el.getBoundingClientRect();
+   return {x:box.left+box.width/2,y:box.top+box.height/2};
+  })()`);
+  for(const type of ['mousePressed','mouseReleased'])
+   await cdp('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+ }
+ for(const id of ['tasks','connections','managed-files','query-workspace','adapters','operations','audit','tenant-settings']){
+  assert.ok(await evaluate(`document.querySelector('#${id}-nav:not(.hidden):enabled')?.getClientRects().length>0`),id+' tenant admin menu');
+ }
+ replies['/api/tenants/default/capabilities']=[];
+ replies['/api/tenants/default/files']={files:[]};
+ replies['/api/tenants/default/audit']={items:[],events:[]};
+ for(const id of ['managed-files','adapters','audit']){
+  await clickVisible(id+'-nav');
+  await waitFor(()=>evaluate(`document.querySelector('#${id}-view').getClientRects().length>0`),id+' page');
+  assert.ok(await evaluate("!document.querySelector('#inbox-toggle').hidden"),id+' keeps inbox');
+ }
+ await clickVisible('operations-nav');
+ assert.ok(await evaluate("document.querySelector('#operations-view [data-operator-manual]').pathname.startsWith('/api/tenants/default/operations/')"));
+ await clickVisible('query-workspace-nav');
+ assert.ok(await evaluate("document.querySelector('#notice').textContent.includes('授权')"),'workspace access requires separate grants');
+ await clickVisible('connections-nav');
+ assert.ok(await evaluate("document.querySelector('#connections-view').getClientRects().length>0"),'connections visible');
+ async function checkSettingsNavigation(){
+  await clickVisible('tenant-settings-nav');
+  await waitFor(()=>evaluate("!!document.querySelector('#tenant-settings-view:not(.hidden) #policy-id')"),'tenant settings loaded');
+  assert.ok(await evaluate("!document.querySelector('dialog[open]')"),'sidebar is not blocked');
+  for(const width of [390,1324]){
+   await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+   assert.ok(await evaluate(`(() => {
+    const panel=document.querySelector('#tenant-settings-body');
+    const options=[...panel.querySelectorAll('.account-toolbar [data-picker-value]')];
+    return panel.scrollWidth<=panel.clientWidth+1&&options.length===4&&options.every(input=>!input.disabled&&input.getBoundingClientRect().height===16);
+   })()`),'role picker fits and exposes approval and files at '+width);
+  }
+  await evaluate("document.querySelector('#tenant-settings-body .tenant-tabs button').click()");
+  assert.ok(await evaluate(`(() => {
+   const boxes=[...document.querySelectorAll('#tenant-settings-body .tenant-basic :is(input,select)')].map(e=>e.getBoundingClientRect());
+   return boxes.length===3&&boxes.every(box=>box.height===40&&box.top===boxes[0].top);
+  })()`),'tenant status and fields align');
+  await clickVisible('connections-nav');
+  assert.ok(await evaluate("document.querySelector('#connections-view').getClientRects().length>0"),'switch directly from settings');
+ }
+ await checkSettingsNavigation();
+ await clickVisible('tasks-nav');
+ assert.ok(await evaluate("document.querySelector('#tenant-view').getClientRects().length>0"),'tenant navigation after settings');
+ // An organization member has no platform permissions or return-to-platform flag.
+ replies['/api/session']={id:'org-member',displayName:'Tenant administrator',role:'MEMBER',permissions:[],
+  connectionStatusAvailable:true,tenantChoices:[{...tenant,queryAvailable:true}],managedTenants:[{id:'default',name:'Default'}]};
+ replies['/api/tenants/default/query-connections']={connections:[
+  {id:'reports',name:'Reporting',revision:'r1',product:'OPENGAUSS'}]};
+ replies['/api/tenants/default/connections/reports/query-profile']={profile:{state:'ACTIVE',usesConnectionCredential:true,
+  executor:'local',connectionRevision:'r1',profileRevision:'r1'}};
+ replies['/api/tenants/default/connections/reports/query-catalog']={database:'postgres',
+  relations:[{schema:'sales',name:'orders',columns:[]}]};
+ replies['/api/tenants/default/tasks'].canImport=true;
+ replies['/api/tenants/default/tasks'].tasks=[{...task,canDiagnose:true,actions:['CHECK','STOP','PAUSE'],
+  connectionBindings:{source:{id:'orders-source'},targets:{pg:{id:'orders-target'}}}},
+  {...task,id:'archived',desired:'ARCHIVED',workerState:'STOPPED'},
+  {...task,id:'loading',status:{...task.status,phase:'TARGET_SNAPSHOT',table_count:4,snapshot_rows:'100',
+   snapshotAcknowledgments:{pg:2},snapshotAcknowledgedRows:{pg:'50'}}}];
+ replies['/api/tenants/default/task-connection-options']={connections:[
+  {id:'orders-source',name:'Source',product:'POSTGRESQL',roles:['SOURCE'],revision:'v1'},
+  {id:'orders-target',name:'Target',product:'POSTGRESQL',roles:['SINK'],revision:'v2'}]};
+ await cdp('Page.navigate',{url:await evaluate("location.origin+'/'")});
+ await waitFor(()=>evaluate("document.querySelector('#tenant-tasks')?.textContent.includes('orders-source → orders-target')"),'direct tenant login');
+ for(const id of ['tasks','connections','managed-files','query-workspace','adapters','operations','audit','tenant-settings'])
+  assert.ok(await evaluate(`document.querySelector('#${id}-nav:not(.hidden):enabled')?.getClientRects().length>0`),id+' direct tenant menu');
+ for(const width of [390,1324]){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  assert.ok(await evaluate(`(() => {
+   const row=document.querySelector('#tenant-tasks [data-task-id=layout]');
+   const rect=selector=>row.querySelector(selector).getBoundingClientRect();
+   return row.querySelector('details').open&&row.scrollWidth<=row.clientWidth+1
+    &&row.textContent.split('orders-source → orders-target').length===2
+    &&Math.abs(rect('summary').left-rect('.task-list-identity').left)<1
+    &&Math.abs(rect('details > div').left-rect('summary').left)<1
+    &&[...row.querySelectorAll('.tenant-task-controls button')].every(button=>{
+     const box=button.getBoundingClientRect();
+     return box.left>=rect('summary').left-1&&box.right<=rect('.task-list-arrow').right+1;
+    })
+    &&(innerWidth<819
+     ?Math.abs(rect('.tenant-task-controls button').left-rect('summary').left)<1
+     :Math.abs(rect('.tenant-task-controls button:last-child').right-rect('.task-list-arrow').right)<1);
+  })()`),'tenant subscription and card alignment at '+width);
+ }
+ assert.ok(await evaluate("!!document.querySelector('#tenant-tasks [data-workspace-metrics=subscription]')"));
+ assert.ok(await evaluate("!document.querySelector('#nodes-nav:not(.hidden),#accounts-nav:not(.hidden),#system-settings-nav:not(.hidden)')"));
+ assert.ok(await evaluate("!!document.querySelector('#tenant-tasks .task-progress-track.flowing')"));
+ assert.ok(await evaluate("['tenant-new','tenant-import'].every(id=>document.querySelector('#'+id+':enabled').getClientRects().length>0)"));
+ assert.equal(await evaluate("document.querySelector('#tenant-tasks .measured .task-progress-fill').style.width"),'50%');
+ assert.equal(await evaluate("document.querySelector('#total-count').textContent"),'2');
+ await evaluate("const filter=document.querySelector('#task-filter');filter.elements.archive.value='ALL';filter.elements.q.value='ARCH';filter.requestSubmit()");
+ assert.equal(await evaluate("document.querySelector('#tenant-tasks li:only-child')?.dataset.taskId"),'archived');
+ await clickVisible('clear-task-filter');
+ assert.equal(await evaluate("document.querySelectorAll('#tenant-tasks .task-status-badge').length"),2);
+ replies['/api/tenants/default/tasks/layout']={tenantId:'default',revision:'r1',tasks:[
+  {...task,status:{...task.status,maxBytes:'4096',pendingBytes:'512',identityBytes:'128',snapshotBytes:'384'}}]};
+ await evaluate("document.querySelector('#tenant-tasks [data-task-id=layout] .task-card').click()");
+ await waitFor(()=>evaluate("document.querySelector('#tenant-detail progress[max=\"4096\"]')?.value===1024"),'journal storage');
+ await clickVisible('tenant-list-back');
+ await clickVisible('tenant-new');
+ await waitFor(()=>evaluate("document.querySelector('#delegated-task-form select')?.value==='orders-source'"),'tenant source options');
+ await key('Escape',27);
+ await waitFor(()=>evaluate("!document.querySelector('dialog[open]')"),'task form dismissed');
+ await checkSettingsNavigation();
+ await clickVisible('query-workspace-nav');
+ await waitFor(()=>evaluate("document.querySelector('#sql-object-tree').textContent.includes('sales')"),'tenant workspace catalog');
+ assert.ok(await evaluate("document.querySelector('#sql-workspace-changes').hidden"),'read access does not enable writes');
+ process.stdout.write('PASS workspace, dialog layouts, tenant navigation, focus and reduced motion in Chromium\n');
 }finally{
  await chrome?.close();
  await new Promise(done=>server.close(done));

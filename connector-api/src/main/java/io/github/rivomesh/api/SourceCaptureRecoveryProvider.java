@@ -59,6 +59,9 @@ public interface SourceCaptureRecoveryProvider {
         default SlotCaptureSource.ApprovedRecovery approvedRecovery(SourceExclusionLedger journal) { return null; }
         default void addReceiptStatus(SourceExclusionLedger.Receipts receipts, Map<String, Object> status) throws SQLException {}
 
+        /** Optional non-secret decoder concurrency for a logical decoding worker. */
+        default String decoderCountEnvironment() { return null; }
+
         default TopologyAction topologyAction() { return null; }
         default Map<String,Object> decodeProgress(Task task) throws SQLException { return Map.of(); }
         default DiagnosticReview diagnosticReview(Map<?, ?> status) { return null; }

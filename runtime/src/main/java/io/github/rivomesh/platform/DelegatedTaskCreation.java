@@ -58,6 +58,19 @@ record DelegatedTaskCreation(String id, Reference source, Reference target, Stri
                 hasMode ? readMode(input) : null);
     }
 
+    record Destination(Reference target, String targetScope) {}
+
+    static List<Destination> additionalTargets(JsonNode rows) {
+        if (rows == null) return List.of();
+        if (!rows.isArray() || rows.isEmpty()) throw invalid();
+        var additional = new ArrayList<Destination>();
+        for (var row : rows) {
+            if (!row.isObject() || row.size()!=2) throw invalid();
+            additional.add(new Destination(reference(row.path("target")), objectName(row,"targetScope")));
+        }
+        return List.copyOf(additional);
+    }
+
     private static List<String> readTables(JsonNode array) {
         if (!array.isArray() || array.isEmpty() || array.size() > MAX_TABLES) throw invalid();
         var selected = new ArrayList<String>(array.size());
@@ -146,18 +159,18 @@ record DelegatedTaskCreation(String id, Reference source, Reference target, Stri
     }
 
     String materialize(ConnectionRegistry connections, AccountGrants.ResourceScope allowed) throws IOException {
-        if (!allowed.contains(source.id) || !allowed.contains(target.id)) throw new SecurityException("FORBIDDEN");
+        return materialize(connections,allowed,List.of());
+    }
+
+    String materialize(ConnectionRegistry connections, AccountGrants.ResourceScope allowed,
+                       List<Destination> additional) throws IOException {
+        if (!allowed.contains(source.id)) throw new SecurityException("FORBIDDEN");
         var from = connections.jdbcBinding(source.id, source.revision);
-        var to = connections.jdbcBinding(target.id, target.revision);
-        if (from.archivedAt() != null || to.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        if (from.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         var level = sourceLevel(from.product());
-        var destination = JdbcTargets.find(to.product());
-        if (!ConnectionRegistry.delegatedProduct(from.product()) || !ConnectionRegistry.delegatedProduct(to.product())
-                || level == null || destination == null)
+        if (!ConnectionRegistry.delegatedProduct(from.product()) || level == null)
             throw new TaskService.Conflict("DELEGATED_TASK_PAIRING_UNAVAILABLE");
         var mode = effectiveMode();
-        if (mode != SyncMode.SNAPSHOT_ONLY && !streamingModes(from.product(), destination).contains(mode))
-            throw new TaskService.Conflict("DELEGATED_TASK_MODE_UNAVAILABLE");
         String database = from.roleSettings(SOURCE).database();
         if (database == null) {
             String path = URI.create(from.endpoint().substring("jdbc:".length())).getPath();
@@ -165,9 +178,6 @@ record DelegatedTaskCreation(String id, Reference source, Reference target, Stri
             database = path.substring(1);
         }
         if (level == ObjectLevel.CATALOG && !database.equals(sourceScope)) throw invalid();
-        String businessSchema = to.roleSettings(SINK).businessSchema();
-        if (businessSchema != null && !businessSchema.equals(targetScope)) throw invalid();
-
         var config = Model.JSON.createObjectNode().put("formatVersion", PipelineConfig.FORMAT_VERSION).put("pipelineId", id);
         long serverId = 1_000_000_000L + Long.parseLong(AuditStore.hash(id).substring(0, 8), 16) % 1_000_000_000L;
         var sourceConfig = config.putObject("source").put("type", from.product()).put("database", database)
@@ -186,12 +196,32 @@ record DelegatedTaskCreation(String id, Reference source, Reference target, Stri
         var selected = config.putObject("sourceTables").putArray(sourceScope);
         (table == null ? tables : List.of(table)).forEach(selected::add);
         config.putObject("journal").put("mode", "LOCAL");
-        var sink = config.putArray("targets").addObject().put("id", "target-1").put("product", to.product())
-                .put("syncMode", mode.name());
-        sink.putObject("mappings").put(sourceScope, targetScope);
         var bindings = Model.JSON.createObjectNode();
         bindings.set("source", Model.JSON.valueToTree(source));
-        bindings.putObject("targets").set("target-1", Model.JSON.valueToTree(target));
+        var targets = config.putArray("targets");
+        var pins = bindings.putObject("targets");
+        var destinations = new ArrayList<Destination>();
+        destinations.add(new Destination(target,targetScope));
+        destinations.addAll(additional);
+        var seen = new HashSet<String>();
+        for (var destination : destinations) {
+            var ref = destination.target();
+            if (!allowed.contains(ref.id)) throw new SecurityException("FORBIDDEN");
+            if (!seen.add(ref.id)) throw invalid();
+            var to = connections.jdbcBinding(ref.id, ref.revision);
+            if (to.archivedAt() != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+            var product = JdbcTargets.find(to.product());
+            if (!ConnectionRegistry.delegatedProduct(to.product()) || product == null)
+                throw new TaskService.Conflict("DELEGATED_TASK_PAIRING_UNAVAILABLE");
+            if (mode != SyncMode.SNAPSHOT_ONLY && !streamingModes(from.product(), product).contains(mode))
+                throw new TaskService.Conflict("DELEGATED_TASK_MODE_UNAVAILABLE");
+            String businessSchema = to.roleSettings(SINK).businessSchema();
+            if (businessSchema != null && !businessSchema.equals(destination.targetScope())) throw invalid();
+            String targetId = "target-" + (targets.size()+1);
+            var sink = targets.addObject().put("id", targetId).put("product", to.product()).put("syncMode", mode.name());
+            sink.putObject("mappings").put(sourceScope, destination.targetScope());
+            pins.set(targetId, Model.JSON.valueToTree(ref));
+        }
         return Model.JSON.writeValueAsString(ConnectionTaskBindings.materializeReferences(config, bindings, connections));
     }
 

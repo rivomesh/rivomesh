@@ -160,7 +160,8 @@
   const connectionRoute = connectionId => '/v1/connections/' + encodeURIComponent(connectionId);
   const currentActor = () => bridge.session()?.id;
   const administrator = () => bridge.can('ACCOUNT_ADMIN');
-  const available = () => bridge.session()?.workspaceWritesAvailable === true;
+  const api = bridge.resourceApi;
+  const available = () => bridge.workspaceWritesAvailable();
   const may = (connection, action) => administrator() || connection?.actions?.includes('WORKSPACE_WRITE_' + action);
   const json = (method, payload) => ({method, headers: {'Content-Type': 'application/json', 'X-Request-ID': bridge.requestId()},
     body: JSON.stringify(payload)});
@@ -196,7 +197,7 @@
     if (source.next) scope.set('after', source.next);
     if (state.history?.value && state.history.value !== 'ALL') scope.set('view', state.history.value);
     try {
-      const page = await bridge.api(connectionRoute(source.id) + '/write-intents?' + scope);
+      const page = await api(connectionRoute(source.id) + '/write-intents?' + scope);
       source.rows = page.intents.map(intent => ({...intent, connectionId: source.id}));
       source.next = page.next || '';
     } catch (error) {
@@ -208,7 +209,7 @@
   async function load(state, more = false) {
     if (state.detail) {
       const {connection, intentId} = state.detail;
-      const intent = await bridge.api(connectionRoute(connection.id) + '/write-intents/' + encodeURIComponent(intentId));
+      const intent = await api(connectionRoute(connection.id) + '/write-intents/' + encodeURIComponent(intentId));
       if (current !== state) return;
       state.intents.set(intent.id, {...intent, connectionId: connection.id});
       state.intentsDirty = true;
@@ -253,7 +254,7 @@
     const key = url + '\n' + request.body;
     if (attempt.has(key)) request.headers['X-Request-ID'] = attempt.get(key);
     else attempt.set(key, request.headers['X-Request-ID']);
-    const receipt = await bridge.api(url, request);
+    const receipt = await api(url, request);
     if (!['EXECUTING', 'OUTCOME_UNKNOWN'].includes(receipt.state)) attempt.delete(key);
     return receipt;
   }
@@ -313,7 +314,7 @@
     const base = '/v1/connections/' + encodeURIComponent(connection.id);
     const query = new URLSearchParams({revision: connection.revision});
     if (role) query.set('role', role);
-    const target = await bridge.api(base + '/write-target?' + query);
+    const target = await api(base + '/write-target?' + query);
     if (revision !== editorPreviewRevision) return;
     if (database && database !== target.database) throw new Error(t('writingSqlTargetMismatch'));
     const route = await confirmEditorPreview(connection, sql, target, {submit, direct});
@@ -329,7 +330,7 @@
     return operate(state, async () => {
       if (action === 'APPROVE' && !window.confirm(t('writingConfirmApprove'))) return;
       if (action === 'EXECUTE' && !window.confirm(t(operation(intent) === 'ADD_COLUMN' ? 'writingConfirmDdl' : 'writingConfirmExecute'))) return;
-      const receipt = await bridge.api(connectionRoute(intent.connectionId) + '/write-intents/' + encodeURIComponent(intent.id),
+      const receipt = await api(connectionRoute(intent.connectionId) + '/write-intents/' + encodeURIComponent(intent.id),
         json('POST', {expectedVersion: intent.version, action}));
       if (current === state) {
         const filter = state.history?.value;
@@ -524,7 +525,7 @@
     try {
       let cursor = '';
       do {
-        const page = await bridge.api(base + (cursor ? '&after=' + encodeURIComponent(cursor) : ''));
+        const page = await api(base + (cursor ? '&after=' + encodeURIComponent(cursor) : ''));
         if (current !== state) return;
         for (const entry of page.connections) {
           if (!state.connections.has(entry.id)) addConnectionOption(state.select, entry);

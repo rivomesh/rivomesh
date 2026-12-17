@@ -39,6 +39,15 @@ public final class SourceCaptureRecovery {
         return provider == null ? null : provider.topologyAction();
     }
 
+    public static Map<String,String> decoderEnvironments() {
+        var variables = new java.util.HashMap<String,String>();
+        INSTALLED.products().forEach((product, provider) -> {
+            String name = provider.decoderCountEnvironment();
+            if (name != null) variables.put(product,name);
+        });
+        return Map.copyOf(variables);
+    }
+
     public static Map<String,Object> decodeProgress(PipelineConfig config) throws SQLException {
         var provider = INSTALLED.products().get(config.effectiveSourceType());
         return provider == null ? Map.of() : provider.decodeProgress(new RecoveryTask(config));

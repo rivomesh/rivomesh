@@ -96,6 +96,18 @@ final class DecodedDdlTarget {
             varcharBeforeHash = completed ? approved.varcharBeforeHash() : evidence;
         } else if (change.columnRemoval()) {
             dropBeforeHash = completed ? approved.dropBeforeHash() : gaussDdlDropEvidence(c,before,change.column());
+            var pair = change.dropRename();
+            if (pair!=null) {
+                if (completed) verifyDropRename(c,after,pair);
+                else {
+                    var ddl = sink.nativeSchemaChanges();
+                    var relation = sink.maintenanceRelation(before);
+                    dropBeforeHash = Codec.sha256(Codec.encode(Arrays.asList(dropBeforeHash,
+                            gaussDdlDropEvidence(c,before,pair.from()),
+                            ddl.comment(c,relation,null,"GAUSSDB_DDL_TARGET_CUT_CHANGED"),
+                            ddl.comment(c,relation,pair.from(),"GAUSSDB_DDL_TARGET_CUT_CHANGED"))));
+                }
+            }
         } else {
             if (!change.nullableAddition() && !change.constantAddition())
                 projection = reviewGaussDdlIndex(c,before,after,change,completed);
@@ -209,8 +221,9 @@ final class DecodedDdlTarget {
 
     private void verifyGaussDdlColumn(Connection c, TableSchema after,
                                       GaussDbDdlBatch.Change change) throws Exception {
-        sink.nativeSchemaChanges().verifyColumnAddition(c, sink.maintenanceRelation(after), change.column(),
-                change.nullableAddition(), change.comment(), change.defaultInteger(), "GAUSSDB_DDL_TARGET_CUT_CHANGED");
+        for (var column:change.additions())
+            sink.nativeSchemaChanges().verifyColumnAddition(c, sink.maintenanceRelation(after), column.column(),
+                    change.nullableAddition(), column.comment(), change.defaultInteger(), "GAUSSDB_DDL_TARGET_CUT_CHANGED");
     }
 
     private String gaussDdlColumnDefault(Connection c, TableSchema table, String column) throws SQLException {
@@ -240,6 +253,15 @@ final class DecodedDdlTarget {
                 "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
     }
 
+    private void verifyDropRename(Connection c, TableSchema after, GaussDbDdlBatch.DropRename pair) throws SQLException {
+        var ddl = sink.nativeSchemaChanges();
+        var relation = sink.maintenanceRelation(after);
+        String code = "GAUSSDB_DDL_TARGET_CUT_CHANGED";
+        if (!Objects.equals(pair.tableComment(),ddl.comment(c,relation,null,code))
+                || !Objects.equals(pair.columnComment(),ddl.comment(c,relation,pair.to(),code)))
+            throw new IllegalStateException(code);
+    }
+
     void apply(Connection c, TableSchema before, TableSchema after, Cut destination,
                        GaussDbDdlBatch.Change change) throws Exception {
         sink.verifySchemaDependencies(c,before);
@@ -266,6 +288,13 @@ final class DecodedDdlTarget {
         var changes = sink.nativeSchemaChanges();
         if (change.columnRemoval()) {
             changes.dropColumn(c, relation, change.column());
+            var pair = change.dropRename();
+            if (pair!=null) {
+                changes.alter(c,relation,Alteration.COLUMN_RENAME,pair.from(),pair.to());
+                changes.alter(c,relation,Alteration.COMMENT,null,pair.tableComment());
+                changes.alter(c,relation,Alteration.COMMENT,pair.to(),pair.columnComment());
+                verifyDropRename(c,after,pair);
+            }
             sink.validateShape(c,after);
             sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
             return;
@@ -292,8 +321,9 @@ final class DecodedDdlTarget {
             return;
         }
         String backfill = !change.nullableAddition() && !change.constantAddition() ? change.baseColumn() : null;
-        changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(change.column(),
-                sink.type(after.columns.getLast()), change.defaultInteger(), backfill, change.comment(), true));
+        for (var column:change.additions())
+            changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(column.column(),
+                    sink.type(after.columns.get(after.column(column.column()))), change.defaultInteger(), backfill, column.comment(), true));
         if (destination.index() != null) {
             sink.createIndexes(c,after,List.of(destination.index()));
             sink.verifyReviewedIndex(c,after,destination.index(),true);

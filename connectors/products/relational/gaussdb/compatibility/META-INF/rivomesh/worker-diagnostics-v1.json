@@ -17,6 +17,8 @@
     "GAUSSDB_CDC_CN_SLOT_MISSING",
     "GAUSSDB_CDC_CN_TEXT_FORMAT_UNSUPPORTED",
     "GAUSSDB_CDC_COLUMN_TYPE_UNSUPPORTED",
+    "GAUSSDB_CDC_CSN_ORDER_INVALID",
+    "GAUSSDB_CDC_COMMIT_CSN_MISMATCH",
     "GAUSSDB_CDC_DEVELOPER_UNAVAILABLE",
     "GAUSSDB_CDC_DURABLE_BOUNDARY_MISSING",
     "GAUSSDB_CDC_EMPTY_SOURCE_BASELINE_REQUIRED",
@@ -62,6 +64,20 @@
     "GAUSSDB_SQL_DECODING"
   ],
   "evidence": {
+    "GAUSSDB_CDC_CSN_ORDER_INVALID": {
+      "key": "gaussCnOrder",
+      "optional": ["openRows", "openDdlFrames", "replayFailure"],
+      "fields": {
+        "kind": "NESTED_BEGIN|REPEATED_CSN|REGRESSED_CSN",
+        "wirePosition": "[0-9]{1,20}",
+        "lastCsn": "[0-9]{1,20}",
+        "currentCsn": "[0-9]{1,20}",
+        "openRows": "[0-9]{1,10}",
+        "openDdlFrames": "[0-9]{1,10}",
+        "replayFailure": "SLOT_BUSY|REOPEN|READ|TIMEOUT|FRAME|MISMATCH",
+        "nextCsn": "[1-9][0-9]{0,19}"
+      }
+    },
     "GAUSSDB_CDC_TRANSACTION_INVALID": {
       "key": "gaussCnFrame",
       "fields": {
@@ -94,6 +110,7 @@
     "GAUSSDB_DDL_APPROVED_PLAN_CHANGED",
     "GAUSSDB_DDL_MIGRATION_PENDING",
     "GAUSSDB_DDL_DELIVERY_NOT_DRAINED",
+    "GAUSSDB_DDL_SOURCE_EXCLUSION",
     "GAUSSDB_DDL_BACKFILL_UNVERIFIED",
     "GAUSSDB_DDL_SNAPSHOT_INCOMPLETE",
     "GAUSSDB_DDL_TARGET_SCOPE_INVALID",
