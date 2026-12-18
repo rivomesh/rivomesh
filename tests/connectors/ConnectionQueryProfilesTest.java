@@ -102,11 +102,49 @@ final class ConnectionQueryProfilesTest {
         }
     }
 
+    @Test void scopedReaderCanResolveGaussWizardConnection() throws Exception {
+        try (var registry = registry()) {
+            var input = Model.JSON.createObjectNode().put("id","gauss").put("name","Gauss")
+                    .put("product","GAUSSDB").put("endpoint","jdbc:postgresql://a:8001,b:8002,c:8003/Reports-1"
+                            + "?currentSchema=reporting&autoBalance=true&characterEncoding=utf8&allowEncodingChanges=true"
+                            + "&prepareThreshold=0&connectTimeout=10&socketTimeout=30")
+                    .put("username","1.User-admin").put("credential","local-fixture");
+            input.putObject("roles");
+            String revision = registry.save(null,input).get("revision").toString();
+            var profiles = profiles(registry,NODE,null);
+            var resource = new TenantOwnership.Resource(TenantOwnership.Kind.CONNECTION,"gauss");
+            var owners = new TenantOwnership(List.of(new TenantOwnership.Assignment(resource,"default")));
+            var empty = new AccountGrants.Effective(List.of());
+            var tenant = new TenantDirectory.ConnectionAccess("default",owners,"viewer",empty,empty,
+                    java.util.Set.of(),java.util.Set.of());
+            var reader = new ConnectionQueryProfiles.ReaderAccess("viewer",null,
+                    AccountGrants.ResourceScope.selected(List.of("gauss")),AccountGrants.ResourceScope.EMPTY,tenant);
+            assertEquals(1,profiles.readerPage("",20,reader,true,false).connections().size());
+            var view = profiles.readerView("gauss",revision,reader);
+            assertTrue(view.usesConnectionCredential());
+            assertNotNull(profiles.resolve(new ConnectionQuery.Scope("viewer",PlatformConfig.Role.VIEWER,
+                    "gauss",revision,NODE,view.profileRevision())));
+            registry.save("gauss",Model.JSON.createObjectNode().put("expectedRevision",revision)
+                    .put("name","Gauss").put("username","1.User-admin").put("credential","local-fixture")
+                    .put("endpoint","jdbc:postgresql://a:8001/Reports-1?options=unsupported"));
+            var page = profiles.readerPage("",20,reader,true,false);
+            assertTrue(page.connections().isEmpty());
+            assertEquals("ENDPOINT",page.unavailable().getFirst().reason());
+        }
+    }
+
     @Test void gaussFailoverKeepsAllPeersAndRejectsInvalidAuthorities() {
         var provider = NativeQueryProfile.provider("GAUSSDB");
-        var address = provider.address("jdbc:postgresql://a:8001,b:8002,c/db?sslmode=verify-full");
+        var address = provider.address("jdbc:postgresql://a:8001,b:8002,c/db?connectTimeout=10&sslmode=verify-full&loginTimeout=5");
         assertEquals("a:8001,b:8002,c:5432",address.host()+":"+address.port());
         assertEquals("verify-full",address.transport());
+        var saved = provider.address("jdbc:postgresql://a:8001,b:8002,c:8003/db"
+                + "?currentSchema=reporting&autoBalance=true&characterEncoding=utf8&allowEncodingChanges=true");
+        assertEquals(provider.address("jdbc:postgresql://a:8001,b:8002,c:8003/db"),saved);
+        for (String option : List.of("currentSchema=public%26options=test","autoBalance=1","characterEncoding=other",
+                "allowEncodingChanges=yes","currentSchema=a&currentSchema=b","sslmode=disable&sslmode=require","connectTimeout=1&connectTimeout=2",
+                "socketTimeout=-1","prepareThreshold=x","options=test","sslmode=verify-full&user=other"))
+            assertThrows(IllegalArgumentException.class,()->provider.address("jdbc:postgresql://a/db?" + option));
         for (String invalid : List.of("a,,b","a,b:0","a,b:65536","a,user@b","a,b%2fc"))
             assertThrows(IllegalArgumentException.class,()->provider.address("jdbc:postgresql://"+invalid+"/db"));
     }

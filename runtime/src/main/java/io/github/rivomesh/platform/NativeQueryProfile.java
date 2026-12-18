@@ -39,6 +39,11 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
 
     private final RestrictedJdbcQueryProvider.Dialect dialect;
     private final RestrictedJdbcQueryProvider provider;
+    // Saved JDBC logins are driver properties, never interpolated into SQL.
+    static boolean savedLogin(String login) {
+        return login != null && login.matches("[A-Za-z0-9_][A-Za-z0-9_.@-]{0,255}");
+    }
+
     private final String database;
     private final String login;
     private final java.util.function.Function<BoundedSelect.Table, Map<String, BoundedSelect.Column>> lookup;
@@ -61,7 +66,10 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
                        Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables,
                        Connector connector, boolean savedCredential,
                        java.util.function.Function<BoundedSelect.Table, Map<String, BoundedSelect.Column>> lookup) {
-        if (!BoundedSelect.identifier(database) || !BoundedSelect.identifier(login)
+        boolean validIdentity = savedCredential
+                ? database != null && database.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}") && savedLogin(login)
+                : BoundedSelect.identifier(database) && BoundedSelect.identifier(login);
+        if (!validIdentity
                 || tables.isEmpty() && (!savedCredential || lookup == null)) {
             throw new IllegalArgumentException("Invalid native query profile");
         }

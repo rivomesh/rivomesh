@@ -336,8 +336,10 @@ final class ConnectionQueryProfiles {
                     reason = "STALE";
                 } catch (SecurityException | IllegalArgumentException missing) {
                     var provider = NativeQueryProfile.provider(entry.product());
-                    reason = provider.supportsSavedQueries()
-                            ? "SETTINGS" : "PROFILE";
+                    if (!provider.supportsSavedQueries() || read(entry.id()) != null) reason = "PROFILE";
+                    else if (!NativeQueryProfile.savedLogin(entry.username())) reason = "LOGIN";
+                    else if (!credential(entry.credential())) reason = "CREDENTIAL";
+                    else reason = "ENDPOINT";
                 }
             }
             unavailable.add(new Unavailable(entry.id(), entry.name(), entry.product(), reason));
@@ -589,7 +591,7 @@ final class ConnectionQueryProfiles {
     private Active savedConnection(ConnectionRegistry.Definition definition) {
         if (definition.archivedAt() != null || !supports(definition)
                 || !NativeQueryProfile.provider(definition.product()).supportsSavedQueries()
-                || !BoundedSelect.identifier(definition.username()) || !credential(definition.credential())) return null;
+                || !NativeQueryProfile.savedLogin(definition.username()) || !credential(definition.credential())) return null;
         try {
             var address = address(definition);
             var stored = new Stored(definition.id(), definition.revision(), definition.revision(), executor,

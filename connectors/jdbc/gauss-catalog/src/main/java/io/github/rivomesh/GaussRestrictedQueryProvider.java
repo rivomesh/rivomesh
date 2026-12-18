@@ -77,7 +77,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
         URI endpoint = URI.create(jdbcUrl.substring("jdbc:".length()));
         String path = endpoint.getRawPath();
         if (endpoint.getRawAuthority() == null || endpoint.getRawFragment() != null
-                || path == null || !path.matches("/[a-z_][a-z0-9_]{0,62}")) throw unsupported();
+                || path == null || !path.matches("/[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}")) throw unsupported();
         // Keep the complete JDBC failover order. The SPI carries the final port separately.
         String[] peers = endpoint.getRawAuthority().split(",", -1);
         var hosts = new StringBuilder();
@@ -93,10 +93,37 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
         String transport = "prefer";
         String query = endpoint.getRawQuery();
         if (query != null) {
-            if (!query.startsWith("sslmode=")) throw unsupported();
-            transport = query.substring("sslmode=".length());
-            if (!Set.of("disable", "allow", "prefer", "require", "verify-ca", "verify-full").contains(transport))
-                throw unsupported();
+            var seen = new java.util.HashSet<String>();
+            for (String option : query.split("&", -1)) {
+                int separator = option.indexOf('=');
+                if (separator <= 0) throw unsupported();
+                String key = option.substring(0, separator);
+                String value = option.substring(separator + 1);
+                if (!seen.add(key)) throw unsupported();
+                switch (key) {
+                    case "sslmode" -> {
+                        if (!Set.of("disable", "allow", "prefer", "require", "verify-ca", "verify-full").contains(value))
+                            throw unsupported();
+                        transport = value;
+                    }
+                    // Rebuild the connection from vetted fields only. Queries qualify every table
+                    // and prepare() pins search_path, so the saved default schema is never applied.
+                    case "currentSchema" -> {
+                        if (!value.matches("[A-Za-z_][A-Za-z0-9_]{0,62}")) throw unsupported();
+                    }
+                    case "autoBalance", "allowEncodingChanges" -> {
+                        if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) throw unsupported();
+                    }
+                    case "characterEncoding" -> {
+                        if (!"utf8".equalsIgnoreCase(value) && !"utf-8".equalsIgnoreCase(value)) throw unsupported();
+                    }
+                    // Accept wizard tuning options, but open() enforces the workspace's own limits.
+                    case "prepareThreshold", "connectTimeout", "socketTimeout", "loginTimeout" -> {
+                        if (!value.matches("[0-9]{1,9}")) throw unsupported();
+                    }
+                    default -> throw unsupported();
+                }
+            }
         }
         return new Address(hosts.toString(), port, path.substring(1), transport);
     }
