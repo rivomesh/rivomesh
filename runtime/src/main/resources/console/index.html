@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>RivoMesh</title>
   <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
-  <script src="/theme.js"></script>
+  <script src="/theme.js" data-console-start></script>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/connector-styles.css">
   <link rel="stylesheet" href="/connection-metrics.css">
@@ -13,16 +13,16 @@
   <script src="/analytical-profiles.js" defer></script>
   <script src="/jdbc-profiles.js" defer></script>
   <script src="/app.js" defer></script>
-  <script src="/configuration-editor.js" defer></script>
+  <link rel="rivomesh-module" id="module-configuration-editor" href="/configuration-editor.js">
   <script src="/connection-batch.js" defer></script>
-  <script src="/audit.js" defer></script>
-  <script src="/accounts.js" defer></script>
+  <link rel="rivomesh-module" id="module-audit" href="/audit.js">
+  <link rel="rivomesh-module" id="module-accounts" href="/accounts.js">
   <script src="/system-settings.js" defer></script>
   <script src="/connections.js" defer></script>
   <script src="/managed-files.js" defer></script>
   <script src="/connection-readiness.js" defer></script>
-  <script src="/sql-editor.js" defer></script>
-  <script src="/sql-workspace.js" defer></script>
+  <link rel="rivomesh-module" id="module-sql-editor" href="/sql-editor.js">
+  <link rel="rivomesh-module" id="module-sql-workspace" href="/sql-workspace.js">
   <script src="/connection-explorer.js" defer></script>
   <script src="/workspace-writes.js" defer></script>
   <script src="/connection-metrics.js" defer></script>
@@ -70,7 +70,7 @@
   <div class="sidebar-foot"><span class="dot"></span><span data-i18n="localControl"></span></div>
 </aside>
 <main id="main-content" tabindex="-1">
-<p id="session-loading" class="subtle" role="status" data-i18n="pending"></p>
+<p id="session-loading" class="subtle" role="status" data-i18n="pending">正在加载 RivoMesh…</p>
 <header class="workspace-header">
   <div>
     <h1 id="page-title" tabindex="-1" data-i18n="tasks"></h1>
@@ -90,6 +90,7 @@
   <header class="inbox-header"><h2 id="inbox-title"></h2><button id="inbox-read" class="quiet"></button><button id="inbox-close" class="quiet"></button></header>
   <div id="inbox-items"></div>
 </dialog>
+<div id="module-status" role="status" class="subtle" hidden></div>
 <div id="notice" class="notice hidden" role="status"></div>
 <section id="tenant-view" class="hidden" aria-labelledby="page-title">
  <section class="panel task-panel">
@@ -456,7 +457,10 @@
 <div id="account-platform-roles"></div>
 <section id="account-grants"><label><span data-accounts-i18n="accountScope"></span><select id="account-scope"><option value="SELECTED" data-accounts-i18n="accountSelected"></option><option value="ALL" data-accounts-i18n="accountAll"></option></select></label><div id="account-task-options"></div><p class="subtle" data-accounts-i18n="accountScopeHelp"></p></section>
 <p id="account-node-notice" class="subtle" role="status" hidden></p>
-<section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096"></label><div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
+<section id="account-token-section"><label><span data-accounts-i18n="accountNewToken"></span><input id="account-token" type="password" autocomplete="new-password" minlength="32" maxlength="4096" aria-describedby="account-token-rules account-token-error"></label>
+<p class="subtle" id="account-token-rules" data-accounts-i18n="accountTokenRules"></p>
+<p class="error" id="account-token-error" role="alert" hidden></p>
+<div class="detail-actions"><button id="account-generate" type="button" data-accounts-i18n="accountGenerate"></button><button id="account-show-token" type="button" data-accounts-i18n="accountShowToken"></button></div><p class="subtle" data-accounts-i18n="accountTokenHelp"></p><label><input id="account-token-saved" type="checkbox"><span data-accounts-i18n="accountTokenSaved"></span></label></section>
 <section id="account-password-section" class="hidden">
 <label><span data-accounts-i18n="accountNewPassword"></span><input id="account-password" type="password" minlength="15" maxlength="1024" autocomplete="new-password"></label>
 </section>

@@ -26,8 +26,14 @@ const replies={
  '/api/nodes':{mode:'STANDALONE',nodes:[],observedAt:'2026-11-23T10:00:00Z'}
 };
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'};
+let failNextAuditScript=false,holdAccounts;
 const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
+ if(path==='/audit.js'&&failNextAuditScript){
+  failNextAuditScript=false;
+  res.writeHead(503).end();return;
+ }
+ if(path==='/api/accounts'&&holdAccounts)await holdAccounts;
  if(Object.hasOwn(replies,path)){
   res.setHeader('Content-Type','application/json');
   res.end(JSON.stringify(replies[path]));return;
@@ -46,6 +52,10 @@ try{
  const {cdp,evaluate,key}=chrome;
  await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port});
  await waitFor(()=>evaluate("!!document.querySelector('.task-card.selected')"),'authenticated task list');
+ assert.deepEqual(await evaluate(`performance.getEntriesByType('resource')
+  .map(r=>new URL(r.name).pathname).filter(p=>/^\\/(accounts|audit|configuration-editor|sql-editor|sql-workspace)\\.js$/.test(p))`),[]);
+ assert.ok(await evaluate(`performance.getEntriesByType('resource').find(r=>r.name.endsWith('/api/session')).startTime <
+  performance.getEntriesByType('navigation')[0].domContentLoadedEventStart`),'session starts before deferred scripts finish');
  for(const width of [1280,1208,1100,390]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
   const geometry=await evaluate(`(() => {
@@ -201,10 +211,17 @@ try{
  const tenant={id:'default',name:'Default',revision:'r1',localOperations:true,auditAvailable:true,fileRoles:['FILE_MANAGER','FILE_USER']};
  replies['/api/session']={...session,permissions:['ACCOUNT_ADMIN','ACCOUNT_MEMBERSHIP_MANAGE','SESSION_POLICY_MANAGE','SESSION_REVOKE_ALL','AUDIT_READ','NODE_READ','CONNECTORS_READ','GUIDE_READ'],managedNavigation:true,platformOnly:true,realtime:true,platformTenants:[tenant]};
  replies['/api/accounts']={mode:'MANAGED',users:[],roles:{},tenants:{}};
+ // Hold the request so polling cannot hide a missed transition after lazy script loading.
+ let releaseAccounts;
+ holdAccounts=new Promise(resolve=>{releaseAccounts=resolve;});
  await cdp('Page.reload');
- await waitFor(()=>evaluate("!!document.querySelector('#tenant-select option[value=default]')&&!document.body.classList.contains('session-pending')"),'platform tenant picker');
+ try{
+  await waitFor(()=>evaluate("document.querySelector('#accounts-view')?.getAttribute('aria-busy')==='true'"),'platform account request');
+  assert.ok(await evaluate("!!document.querySelector('#tenant-select option[value=default]') && document.querySelector('#accounts-view').getClientRects().length>0 && !document.body.classList.contains('session-pending')"),'platform shell visible before account response');
+ }finally{releaseAccounts();holdAccounts=null;}
+ await waitFor(()=>evaluate("document.querySelector('#accounts-view')?.getAttribute('aria-busy')==='false'"),'platform account directory');
  replies['/api/session']={...session,role:'MEMBER',permissions:[],managedNavigation:true,canReturnToPlatform:true,
-  connectionStatusAvailable:true,realtime:true,tenantChoices:[tenant],managedTenants:[tenant]};
+  connectionStatusAvailable:true,realtime:true,tenantChoices:[{...tenant,tenantAdministrator:true}],managedTenants:[tenant]};
  replies['/api/tenants/default/tasks']={tenantId:'default',revision:'r1',tasks:[]};
  replies['/api/tenants/default/connections']={tenantId:'default',revision:'r1',connections:[]};
  replies['/api/tenants/default/settings']={formatVersion:3,revision:'r1',tenantRoles:['CHANGE_APPROVER'],tenantPermissions:['WORKSPACE_WRITE_APPROVE'],
@@ -238,15 +255,20 @@ try{
  replies['/api/tenants/default/capabilities']=[];
  replies['/api/tenants/default/files']={files:[]};
  replies['/api/tenants/default/audit']={items:[],events:[]};
+ failNextAuditScript=true;
  for(const id of ['managed-files','adapters','audit']){
   await clickVisible(id+'-nav');
+  if(id==='audit'){
+   await waitFor(()=>evaluate("!!document.querySelector('#module-status:not([hidden]) button')"),'module retry');
+   await evaluate("document.querySelector('#module-status button').click()");
+  }
   await waitFor(()=>evaluate(`document.querySelector('#${id}-view').getClientRects().length>0`),id+' page');
   assert.ok(await evaluate("!document.querySelector('#inbox-toggle').hidden"),id+' keeps inbox');
  }
  await clickVisible('operations-nav');
  assert.ok(await evaluate("document.querySelector('#operations-view [data-operator-manual]').pathname.startsWith('/api/tenants/default/operations/')"));
  await clickVisible('query-workspace-nav');
- assert.ok(await evaluate("document.querySelector('#notice').textContent.includes('授权')"),'workspace access requires separate grants');
+ await waitFor(()=>evaluate("!!document.querySelector('#query-workspace-view:not(.hidden)') && !!window.RivomeshSqlEditor"),'administrator workspace');
  await clickVisible('connections-nav');
  assert.ok(await evaluate("document.querySelector('#connections-view').getClientRects().length>0"),'connections visible');
  async function checkSettingsNavigation(){

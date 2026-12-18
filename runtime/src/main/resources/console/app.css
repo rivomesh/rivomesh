@@ -2671,7 +2671,8 @@ body.operations-manual { display: block; }
 .session-pending .workspace-nav,
 .session-pending #tenant-switcher,
 .session-pending .sidebar-foot,
-.session-pending #main-content > :not(#notice, #session-loading, dialog),
+.session-pending #main-content > :not(#notice, #session-loading, #module-status, dialog),
+body:has(#module-status:not([hidden])) #session-loading,
 body:not(.session-pending) #session-loading,
 body:has(#login-dialog[open]) #session-loading { display: none; }
 

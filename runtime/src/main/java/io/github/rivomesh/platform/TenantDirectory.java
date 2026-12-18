@@ -163,11 +163,8 @@ final class TenantDirectory {
         }
 
         Set<Permission> assignablePermissions(String actor,int formatVersion) {
-            var allowed = EnumSet.noneOf(Permission.class);
-            allowed.addAll(permissions(actor));
-            if (formatVersion == AccountDirectory.TENANT_FORMAT && members.getOrDefault(actor,Set.of()).contains("TENANT_ADMIN"))
-                allowed.add(WORKSPACE_WRITE_APPROVE);
-            return allowed;
+            return formatVersion == AccountDirectory.TENANT_FORMAT && members.getOrDefault(actor,Set.of()).contains(Role.TENANT_ADMIN.name())
+                    ? ASSIGNABLE : permissions(actor);
         }
 
         Set<String> assignableFiles(String actor,int formatVersion) {
@@ -176,12 +173,10 @@ final class TenantDirectory {
         }
 
         boolean delegable(String role, Set<Permission> allowed, int formatVersion) {
-            // Delegate whole business templates only. Their permissions cannot be repackaged in custom roles.
-            if (formatVersion == AccountDirectory.TENANT_FORMAT && switch (role) {
-                case "TENANT_VIEWER", "TASK_OPERATOR", "DATA_DEVELOPER", "TENANT_AUDITOR" -> true;
-                default -> false;
-            }) return true;
-            if (formatVersion == AccountDirectory.TENANT_FORMAT && FILE_ROLES.contains(role)) return true;
+            if (formatVersion == AccountDirectory.TENANT_FORMAT && !customRoles.containsKey(role)) {
+                if (FILE_ROLES.contains(role)) return true;
+                if (!BUSINESS_ROLES.contains(Role.valueOf(role))) return false;
+            }
             return (!rolePermissions(role).isEmpty() || roleScopes.containsKey(role)) && allowed.containsAll(rolePermissions(role));
         }
 
@@ -241,25 +236,17 @@ final class TenantDirectory {
         return state.tenants.get(id);
     }
 
-    // A tenant administrator's operational privileges are not blanket delegation rights.
-    private static final Set<Permission> RESOURCE_DEFAULTS = EnumSet.of(
-            TASK_READ,TASK_CONTROL,CONNECTION_READ,WORKSPACE_READ,WORKSPACE_WRITE_SUBMIT);
-
     static Map<Permission,Set<String>> resourceChoices(AccountDirectory.State state, String id, String actor) {
         if (state.formatVersion != AccountDirectory.TENANT_FORMAT) return Map.of();
         var tenant = state.tenants.get(id);
-        var explicit = tenant.assignablePermissions(actor,state.formatVersion);
-        var selected = new AccountGrants.Effective(tenant.grantsFor(actor));
+        if (tenant == null || !tenant.members.getOrDefault(actor,Set.of()).contains(Role.TENANT_ADMIN.name())) return Map.of();
         var owners = new TenantOwnership(state.tenantOwners);
         var choices = new EnumMap<Permission,Set<String>>(Permission.class);
         for (var permission : ASSIGNABLE) {
             if (!permission.scoped()) continue;
             var kind = permission==TASK_READ || permission==TASK_CONTROL
                     ? TenantOwnership.Kind.TASK : TenantOwnership.Kind.CONNECTION;
-            var scope = RESOURCE_DEFAULTS.contains(permission) || explicit.contains(permission)
-                    ? AccountGrants.ResourceScope.ALL : selected.scope(permission);
-            if (!scope.available()) continue;
-            var ids = owners.restrict(id,kind,scope).ids();
+            var ids = owners.restrict(id,kind,AccountGrants.ResourceScope.ALL).ids();
             if (!ids.isEmpty()) choices.put(permission,new TreeSet<>(ids));
         }
         return choices;
@@ -507,12 +494,8 @@ final class TenantDirectory {
         var effectiveRoles = new TreeSet<>(roles);
         effectiveRoles.addAll(tenant.filesFor(userId));
         if (state.formatVersion == AccountDirectory.TENANT_FORMAT && roles.contains(Role.TENANT_ADMIN.name())) {
-            // Management rights apply only to this membership. They do not become explicit grants.
-            var effective = EnumSet.of(TASK_READ,TASK_CONTROL,TASK_CREATE,CONNECTION_USE,AUDIT_READ,WORKSPACE_READ,
-                    WORKSPACE_WRITE_SUBMIT,WORKSPACE_WRITE_DIRECT,WORKSPACE_WRITE_APPROVE);
-            effective.addAll(Role.CONNECTION_ADMIN.permissions);
-            effective.addAll(permissions);
-            permissions = Collections.unmodifiableSet(effective);
+            // Only tenant business permissions. Never copy platform or node permissions into a membership.
+            permissions = ASSIGNABLE;
             effectiveRoles.addAll(FILE_ROLES);
         }
         return new Membership(id,tenant.name,Collections.unmodifiableSet(effectiveRoles),permissions,tenant.grantsFor(userId));

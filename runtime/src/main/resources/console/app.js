@@ -512,7 +512,7 @@ userMenu.onkeydown=e=>{
  }
 };
 document.addEventListener('pointerdown',e=>{if(!$('user-actions').hidden&&!userMenu.contains(e.target))showUserActions(false);});
-function forgetSession(){showUserActions(false);document.body.classList.add('session-pending');resetTenant();stopRealtime();closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
+function forgetSession(){cancelModuleRequest();showUserActions(false);document.body.classList.add('session-pending');resetTenant();stopRealtime();closeAdapterDetails();if(activeView!=='tasks')view('tasks');window.RivomeshConnections?.clear();window.RivomeshSqlWorkspace?.clear();closeTaskDialogs();taskDetailOpen=false;taskListScroll=0;selected='';selectedDestination='';remoteTask=null;clearTaskFilters();window.RivomeshAccounts?.close();window.RivomeshAudit?.close();window.RivomeshWorkspaceWrites?.reset();sessionGeneration++;session=null;busy=null;clearTaskPages();clearOwners();clearNodes();clearDraft();$('create-dialog').close();capabilities=[];nativeSnapshotText.clear();latest={tasks:[],invalidConfigs:[]};render();renderAdapters();}
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
 const catalogObjectPaths = {
   DATABASE:'M3 5c0-4 14-4 14 0s-14 4-14 0Zm0 0v10c0 4 14 4 14 0V5M3 10c0 4 14 4 14 0',
@@ -653,7 +653,7 @@ function suggestedResourceId(prefix, qualifier=''){
 }
 const browserBasePath=document.querySelector('meta[name=rivomesh-base-path]')?.content||'';
 const publicPath=path=>browserBasePath+path;
-async function api(path,options={}){
+async function api(path,options={},initialRead=null){
  const generation=sessionGeneration;
  const sessionRead=path==='/session'&&(!options.method||options.method==='GET');
  const readOptions={...options,credentials:'same-origin',headers:{
@@ -664,7 +664,8 @@ async function api(path,options={}){
  for(const delay of [0,120,350,700]){
   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
   if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
-  const r=await fetch(publicPath('/api'+path),readOptions);
+  const early=sessionRead&&!delay&&initialRead?.tenant===selectedTenant()?await initialRead.response:null;
+  const r=early??await fetch(publicPath('/api'+path),readOptions);
   const data=await r.json();
   if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
   if(r.ok)return data;
@@ -1434,7 +1435,9 @@ function restoreSession(){
  queueAuth(async()=>{
   if(generation!==sessionGeneration)return;
   try{
-   session=await api('/session');
+   const initial=window.rivomeshInitialSession;
+   delete window.rivomeshInitialSession;
+   session=await api('/session',{},generation===0?initial:null);
    $('login-dialog').close();
    await refresh(true);
   }catch(error){
@@ -2165,7 +2168,7 @@ function render(){
  $('operations-nav').disabled=!session;
  $('system-settings-nav').classList.toggle('hidden',!can('ACCOUNT_ADMIN')&&!can('SESSION_POLICY_MANAGE')&&!can('SESSION_REVOKE_ALL'));
  window.RivomeshSystemSettings?.render();
- document.body.classList.toggle('session-pending',!session||(session.platformOnly===true&&activeView==='tasks'));
+ syncSessionVisibility();
  $('nodes-nav').disabled=!can('ACCOUNT_ADMIN')&&!can('NODE_READ');$('new-task').disabled=!can('TASK_CREATE')&&!session?.delegatedTaskCreateAvailable;$('import-task').disabled=!can('TASK_CREATE');$('session-info').textContent=session?(session.displayName??session.id)+' · '+t('ROLE_'+session.role)+(Array.isArray(session.taskScope)?' · '+t('taskScope')+' '+session.taskScope.length:'')+(Array.isArray(session.nodeScope)?' · '+t('nodeScope')+' '+session.nodeScope.length:''):'';$('session-info').title=[Array.isArray(session?.taskScope)?session.taskScope.join(', '):'',Array.isArray(session?.nodeScope)?t('nodeScope')+': '+session.nodeScope.join(', '):''].filter(Boolean).join(' | ');
  renderTaskCounts(latest.tasks,latest.total);
  if(!latest.tasks.some(task=>task.id===selected)){
@@ -5573,7 +5576,12 @@ $('login-form').addEventListener('submit',e=>{
 });
 $('login-dialog').addEventListener('cancel',e=>e.preventDefault());$('logout').onclick=()=>{if(selectedTenant())history.replaceState(null,'',tenantPath(''));forgetSession();showLogin();sessionChannel?.postMessage({type:'signed-out'});queueAuth(revokeBrowserSession).catch(error=>notify(error.message));};$('language').onclick=()=>{lang=lang==='zh'?'en':'zh';localStorage.setItem('rivomesh-language',lang);translate();renderAccessSetup();};
 function viewTitle(name){return t(name==='access-welcome'?'accessWelcomeTitle':viewTitleKeys[name]||name);}
+// Lazy modules may select the first authorized view after the initial render.
+function syncSessionVisibility(){
+ document.body.classList.toggle('session-pending',!session||(session.platformOnly===true&&activeView==='tasks'));
+}
 function view(name){
+ cancelModuleRequest();
  const changed=name!==activeView;
  if(changed){
   clusterTaskOpenTicket++;$('cluster-task-lookup-result').textContent='';
@@ -5582,6 +5590,7 @@ function view(name){
   if(activeView==='audit')window.RivomeshAudit?.close();
  }
  activeView=name;
+ syncSessionVisibility();
  if(name==='adapters')void loadAdapterCatalog();
  updateSubscription();
  for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings','tenant-settings']){
@@ -7296,7 +7305,139 @@ Object.assign(messages.en,{safeCoveredSequence:'Safe coverage (includes explicit
 
 
 
+Object.assign(messages.zh,{
+ accountExternalIssuer:'签发方（issuer）',
+ accountsTitle:'账号与授权',
+ tenantSettings:'租户设置',
+ tenantStatus:'状态',
+ sessionEffective:'当前登录策略',
+ sessionRememberOn:'记住浏览器已开启',
+ sessionRememberOff:'记住浏览器已关闭',
+ oidcEligibility:'组织登录配置需要托管账号、浏览器会话和已配置的控制台地址。',
+ oidcDeploymentEnabled:'当前组织登录由部署配置启用。',
+ oidcMissingRequirements:'页面配置还需要',
+ auditTitle:'安全审计',
+ dataWorkspaceButton:'数据查询',
+ sqlNoMatchingConnections:'没有匹配的数据库连接。',
+ sqlSearchConnections:'搜索已保存的连接',
+ configuration:'配置和历史',
+ CONFIG_PROJECTION_PENDING:'配置已提交，任务文件投影等待修复；请检查持久目录空间与权限。',
+ configurationExport:'导出 V1 YAML',
+ configurationAddDestination:'新增目标',
+ configurationReviewRoutes:'调整表路由',
+ configurationRevisionReview:'连接修订'
+});
+Object.assign(messages.en,{
+ accountExternalIssuer:'Issuer',
+ accountsTitle:'Accounts and grants',
+ tenantSettings:'Tenant settings',
+ tenantStatus:'Status',
+ sessionEffective:'Effective sign-in policy',
+ sessionRememberOn:'Remember browser is on',
+ sessionRememberOff:'Remember browser is off',
+ oidcEligibility:'Organization sign-in settings require managed accounts, browser sessions and a configured console origin.',
+ oidcDeploymentEnabled:'Organization sign-in is enabled by deployment configuration.',
+ oidcMissingRequirements:'Required for console configuration',
+ auditTitle:'Security audit',
+ dataWorkspaceButton:'Data query',
+ sqlNoMatchingConnections:'No database connections match.',
+ sqlSearchConnections:'Search saved connections',
+ configuration:'Configuration & history',
+ CONFIG_PROJECTION_PENDING:'Configuration committed; file projections need repair. Check persistent storage space and permissions.',
+ configurationExport:'Export V1 YAML',
+ configurationAddDestination:'Add destination',
+ configurationReviewRoutes:'Change table routing',
+ configurationRevisionReview:'Connection revisions'
+});
+
+let moduleRequest=0;
+function cancelModuleRequest(){
+ moduleRequest++;
+ const status=$('module-status');
+ status.hidden=true;
+ status.replaceChildren();
+}
+function installDeferredModules(){
+ const downloads=new Map();
+ function load(name){
+  if(!downloads.has(name)){
+   const script=document.createElement('script');
+   script.src=$('module-'+name).href;
+   script.async=false;
+   const ready=new Promise((resolve,reject)=>{
+    script.onload=resolve;
+    script.onerror=()=>{downloads.delete(name);script.remove();reject(new Error(name));};
+   });
+   downloads.set(name,ready);
+   document.head.append(script);
+  }
+  return downloads.get(name);
+ }
+ const status=$('module-status');
+ async function activate(name,action){
+  const request=++moduleRequest,generation=sessionGeneration,page=tenantPage;
+  const current=()=>{
+   if(request!==moduleRequest)return false;
+   if(generation===sessionGeneration&&page===tenantPage)return true;
+   cancelModuleRequest();
+   return false;
+  };
+  status.hidden=false;
+  status.textContent=t('pending');
+  try{
+   if(name==='sql-workspace')await load('sql-editor');
+   await load(name);
+  }catch{
+   if(!current())return;
+   const retry=document.createElement('button');
+   retry.textContent=lang==='zh'?'模块加载失败，点击重试':'Module failed to load. Retry';
+   retry.onclick=()=>{if(current())activate(name,action);};
+   status.replaceChildren(retry);
+   return;
+  }
+  if(!current())return;
+  cancelModuleRequest();
+  return action();
+ }
+ const noop=()=>{};
+ if(!window.RivomeshAccounts){
+  const renderNav=()=>{
+   $('accounts-nav').textContent=t('accountsTitle');
+   $('accounts-nav').disabled=!can('ACCOUNT_ADMIN')&&!can('ACCOUNT_MEMBERSHIP_MANAGE');
+   $('tenant-settings-nav').textContent=t('tenantSettings');
+   $('tenant-settings-nav').classList.toggle('hidden',!session?.managedTenants?.some(row=>
+    !session.tenantChoices||row.id===$('tenant-select').value));
+  };
+  const open=()=>activate('accounts',()=>window.RivomeshAccounts.open());
+  $('accounts-nav').onclick=open;
+  $('tenant-settings-nav').onclick=()=>activate('accounts',()=>$('tenant-settings-nav').click());
+  window.RivomeshAccounts={render:renderNav,translate:renderNav,open,close:noop,closeTenantSettings:noop,savingTenant:()=>false};
+ }
+ if(!window.RivomeshAudit){
+  const renderNav=()=>{
+   $('audit-nav').textContent=t('auditTitle');
+   $('audit-nav').disabled=!canReadAudit();
+  };
+  const open=()=>activate('audit',()=>window.RivomeshAudit.open());
+  $('audit-nav').onclick=open;
+  window.RivomeshAudit={render:renderNav,translate:renderNav,open,close:noop,refresh:noop};
+ }
+ if(!window.RivomeshEditor){
+  const invoke=method=>(...args)=>activate('configuration-editor',()=>window.RivomeshEditor[method](...args));
+  window.RivomeshEditor={open:invoke('open'),downloadSaved:invoke('downloadSaved'),translate:noop,close:noop,refreshState:noop};
+ }
+ if(!window.RivomeshSqlWorkspace){
+  window.RivomeshSqlWorkspace={
+   open:entry=>activate('sql-workspace',()=>window.RivomeshSqlWorkspace.open(entry)),
+   setVisible:visible=>{if(visible)activate('sql-workspace',()=>window.RivomeshSqlWorkspace.setVisible(canOpenWorkspace()));},
+   render:noop,clear:noop,currentDraft:noop,restoreDraft:noop
+  };
+ }
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
+ if(window.rivomeshStartupFailed)return;
+ installDeferredModules();
  translate();
  restoreSession();
 },{once:true});

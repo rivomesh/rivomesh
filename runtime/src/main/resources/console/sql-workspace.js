@@ -118,7 +118,6 @@
   });
 
   bridge.register({
-    sqlSearchConnections:'搜索已保存的连接', sqlNoMatchingConnections:'没有匹配的数据库连接。',
     sqlFilterHint:'例如 orders、id 或索引名称', sqlNoMatches:'已加载的对象中没有匹配项。',
     sqlCopyName:'复制对象名', sqlCopied:'已复制。', sqlCopyFailed:'无法访问剪贴板，请选中文字后复制。',
     sqlCopyView:'复制视图 SQL', sqlStructureUnavailable:'当前连接未返回', sqlStructureTruncated:'部分元数据文本已截断。',
@@ -131,7 +130,6 @@
     sqlUnique:'唯一', sqlReferencedSchema:'引用 Schema', sqlReferencedTable:'引用表', sqlReferencedColumn:'引用字段',
     sqlDirection:'排序方向', sqlColumn:'字段'
   }, {
-    sqlSearchConnections:'Search saved connections', sqlNoMatchingConnections:'No database connections match.',
     sqlFilterHint:'Try orders, id or an index name', sqlNoMatches:'No matches among loaded objects.',
     sqlCopyName:'Copy object name', sqlCopied:'Copied.', sqlCopyFailed:'Clipboard unavailable. Select and copy the text.',
     sqlCopyView:'Copy view SQL', sqlStructureUnavailable:'Metadata not returned', sqlStructureTruncated:'Some metadata text was truncated.',
@@ -253,7 +251,7 @@
 
   bridge.register({
 
-                                    dataWorkspaceButton:'数据查询', dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
+                                     dataWorkspaceEditor:'原生查询', dataWorkspaceRun:'执行查询',
     dataWorkspaceReadOnly:'此工作区仅支持只读查询。',
 
     dataWorkspaceMountedFiles:'使用 {"operation":"files"} 列出挂载文件，或执行 SELECT * FROM 文件名 LIMIT 100。FROM 中省略文件扩展名。',
@@ -270,7 +268,7 @@
     DATA_WORKSPACE_OBJECT_NOT_FOUND:'未找到指定的表或行。'
   }, {
 
-                                    dataWorkspaceButton:'Data query', dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
+                                     dataWorkspaceEditor:'Native query', dataWorkspaceRun:'Run query',
     dataWorkspaceReadOnly:'This workspace accepts read-only queries.',
 
     dataWorkspaceMountedFiles:'Use the files operation to list mounted files, or run SELECT * FROM filename LIMIT 100. Omit the file extension.',

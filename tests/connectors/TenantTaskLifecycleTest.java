@@ -37,6 +37,9 @@ class TenantTaskLifecycleTest {
         assertTrue(page.json.at("/resourceChoices/WORKSPACE_WRITE_APPROVE").toString().contains("warehouse"));
         assertTrue(page.json.path("tenantRoles").toString().contains("CHANGE_APPROVER"));
         assertEquals(3,page.json.path("assignableFiles").size());
+        assertEquals(page.json.required("tenantPermissions"),page.json.required("assignablePermissions"));
+        for (var permission : List.of("CONNECTION_USE","CONNECTION_CONFIGURE","CONNECTION_ARCHIVE","WORKSPACE_WRITE_DIRECT"))
+            assertTrue(page.json.at("/resourceChoices/"+permission).toString().contains("warehouse"),permission);
         var tenant=page.json.required("tenant");
         var draft=Model.JSON.createObjectNode().put("expectedRevision",page.json.required("revision").asText());
         for (String field : List.of("name","status","loginMethods","members","selectedGrants","customRoles"))

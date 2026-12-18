@@ -41,3 +41,31 @@
     });
   }, {once: true});
 })();
+
+// Start the same read that restoreSession consumes, while deferred scripts download.
+if (document.currentScript?.hasAttribute('data-console-start')) {
+  const base = document.querySelector('meta[name=rivomesh-base-path]')?.content || '';
+  const tenant = /^\/t\/([a-z0-9][a-z0-9_-]{0,63})\/tasks$/.exec(location.pathname.slice(base.length))?.[1] || '';
+  const headers = {'X-Rivomesh-Session-Refresh': '1'};
+  if (tenant) headers['X-Rivomesh-Tenant'] = tenant;
+  window.rivomeshInitialSession = {tenant, response: fetch(base + '/api/session', {
+    credentials: 'same-origin', headers
+  }).catch(() => null)};
+
+  const failed = () => {
+    window.rivomeshStartupFailed = true;
+    const show = () => {
+      const loading = document.getElementById('session-loading');
+      if (!loading) return;
+      const retry = document.createElement('button');
+      retry.textContent = navigator.language.startsWith('zh') ? '加载失败，重新加载' : 'Loading failed. Reload';
+      retry.onclick = () => location.reload();
+      loading.replaceChildren(retry);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, {once:true});
+    else show();
+  };
+  window.addEventListener('error', event => {
+    if (event.target instanceof HTMLScriptElement && event.target.defer) failed();
+  }, true);
+}

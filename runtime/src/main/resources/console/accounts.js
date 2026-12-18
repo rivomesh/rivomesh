@@ -1,10 +1,10 @@
 (()=>{'use strict';
 const bridge=window.RivomeshConfiguration,$=id=>document.getElementById(id),t=key=>bridge.t(key);
-bridge.register({accountsRatisConfig:'集群使用配置文件中的账号。请在部署时配置 Ratis 共享账号管理。',accountsRatisLocal:'此节点使用本地账号目录。各节点的账号或会话可能不一致，请联系部署管理员核对。',accountsSharedMode:'共享账号与会话权威已启用，所有入口使用同一目录；账号变更会撤销全部共享会话。任务操作范围仍以任务控制档案为准。',accountLegacyNodes:'原有节点限制',accountNoNodes:'未授权任何节点',accountKeepNodes:'保存后保留原有节点限制。',accountGlobalRole:'管理员和审计员覆盖全部节点。保存该角色将解除原有节点限制。',ACCOUNT_NODE_SCOPE_INVALID:'节点范围无效：请填写唯一、合法的节点ID，ADMIN不能限制节点。',accountsTitle:'账号与授权',accountsReload:'刷新账号',accountsNew:'新增账号',accountsConfigMode:'当前使用部署配置。启用界面管理后，持久账号目录成为权限来源，重启不会用旧配置覆盖。',accountsManagedMode:'界面管理已启用。请协调备份控制状态与审计库；丢失全部管理员令牌时使用离线恢复命令。',accountsActivateAck:'我已核对下方账号，并了解启用后由持久目录管理权限。',accountsActivate:'启用界面管理',accountId:'账号标识',accountEnabled:'允许登录',accountScope:'任务范围',accountSelected:'指定任务',accountAll:'所有当前及未来任务',accountScopeHelp:'指定任务列表为空时没有任务权限。ADMIN 必须拥有全局范围。',accountNewToken:'新访问令牌',accountGenerate:'生成随机令牌',accountShowToken:'显示 / 隐藏令牌',accountTokenHelp:'请在提交前保存新令牌；服务端只保存摘要，之后不能取回。轮换会立即使旧令牌失效。',accountTokenSaved:'我已保存新令牌',accountEdit:'编辑角色与范围',accountRotate:'轮换令牌',accountDelete:'删除账号',accountDeleteHelp:'删除后禁止登录并保留审计身份；此 ID 不能重新分配。最后一个可用管理员不能删除。',accountSave:'提交变更',accountDeleted:'已删除',accountDisabled:'已停用',accountEmpty:'尚无账号',accountSaveTokenFirst:'请先保存新令牌并勾选确认。',accountInvalid:'请检查账号、令牌及任务范围。',accountSaved:'账号变更已持久保存。',accountLostResponse:'结果尚未确认，请保留新令牌并使用同一请求重试。若轮换自己的令牌后旧令牌失效，请用已保存的新令牌登录。',ACCOUNTS_REVISION_CHANGED:'账号目录已被其他管理员修改，请刷新后重新核对。',AUTHORIZATION_CHANGED:'权限已变化，请刷新后重试。',ACCOUNT_MANAGEMENT_NOT_ENABLED:'请先核对并启用界面账号管理。',ACCOUNT_LAST_ADMIN:'必须保留至少一个可用的全局管理员。',ACCOUNT_EXISTS:'账号 ID 已使用或保留，不能重新分配。',ACCOUNT_DELETED:'账号已删除，不能重新启用。',ACCOUNT_TOKEN_COLLISION:'此令牌已分配给其他身份，请生成新令牌。',ACCOUNT_TOKEN_INVALID:'新令牌需要至少32个可见ASCII字符。',ACCOUNT_SCOPE_INVALID:'任务范围无效；不能使用通配符或限定ADMIN范围。',ACCOUNT_NOT_FOUND:'账号不存在。',ACCOUNT_LIMIT:'账号目录已达上限（含保留身份）。'},
-{accountsRatisConfig:'Cluster accounts are configured at deployment. Configure Ratis shared access for account management.',accountsRatisLocal:'This node uses a local account directory. Accounts and sessions may differ between nodes. Contact the cluster administrator.',accountsSharedMode:'Shared identity/session authority is enabled. Every endpoint uses this directory; account changes revoke all shared sessions. Task routing still follows its control profile.',accountLegacyNodes:'Existing node restrictions',accountNoNodes:'No nodes allowed',accountKeepNodes:'Saving preserves existing node restrictions.',accountGlobalRole:'Administrator and auditor roles cover all nodes. Saving this role removes existing node restrictions.',ACCOUNT_NODE_SCOPE_INVALID:'Invalid node scope. Use unique valid IDs; ADMIN cannot be node-scoped.',accountsTitle:'Accounts and grants',accountsReload:'Reload accounts',accountsNew:'New account',accountsConfigMode:'Deployment configuration is authoritative. Activation makes the durable directory authoritative; restart will not overwrite it with old configuration.',accountsManagedMode:'Managed accounts are enabled. Coordinate controller/audit backups. If all administrator tokens are lost, use offline access recovery.',accountsActivateAck:'I reviewed these identities and understand that the durable directory will manage access.',accountsActivate:'Enable managed accounts',accountId:'Account ID',accountEnabled:'Allow sign-in',accountScope:'Task scope',accountSelected:'Selected tasks',accountAll:'All current and future tasks',accountScopeHelp:'An empty selected list grants no task access. ADMIN requires global scope.',accountNewToken:'New access token',accountGenerate:'Generate random token',accountShowToken:'Show / hide token',accountTokenHelp:'Save the token before submitting. The server stores only its digest and cannot retrieve it. Rotation immediately revokes the old token.',accountTokenSaved:'I saved the new token',accountEdit:'Edit role and grants',accountRotate:'Rotate token',accountDelete:'Delete account',accountDeleteHelp:'Sign-in is revoked and the audit identity is retained. This ID cannot be reassigned. The last enabled administrator cannot be deleted.',accountSave:'Apply change',accountDeleted:'Deleted',accountDisabled:'Disabled',accountEmpty:'No accounts',accountSaveTokenFirst:'Save the new token and acknowledge it first.',accountInvalid:'Check the account ID, token and task scope.',accountSaved:'Account change durably saved.',accountLostResponse:'Outcome is unconfirmed. Keep the new token and retry the same request. If your own rotation revoked the old token, sign in with the saved new one.',ACCOUNTS_REVISION_CHANGED:'Another administrator changed the directory. Reload and review again.',AUTHORIZATION_CHANGED:'Authorization changed. Refresh and retry.',ACCOUNT_MANAGEMENT_NOT_ENABLED:'Review and enable managed accounts first.',ACCOUNT_LAST_ADMIN:'Keep at least one enabled global administrator.',ACCOUNT_EXISTS:'This ID is used or retained and cannot be reassigned.',ACCOUNT_DELETED:'This identity was deleted and cannot be re-enabled.',ACCOUNT_TOKEN_COLLISION:'This token belongs to another identity. Generate a new one.',ACCOUNT_TOKEN_INVALID:'A new token needs at least32 visible ASCII characters.',ACCOUNT_SCOPE_INVALID:'Invalid scope. Wildcards and scoped ADMIN identities are not allowed.',ACCOUNT_NOT_FOUND:'Account not found.',ACCOUNT_LIMIT:'Account directory limit reached, including retained identities.'});
+bridge.register({accountsRatisConfig:'集群使用配置文件中的账号。请在部署时配置 Ratis 共享账号管理。',accountsRatisLocal:'此节点使用本地账号目录。各节点的账号或会话可能不一致，请联系部署管理员核对。',accountsSharedMode:'共享账号与会话权威已启用，所有入口使用同一目录；账号变更会撤销全部共享会话。任务操作范围仍以任务控制档案为准。',accountLegacyNodes:'原有节点限制',accountNoNodes:'未授权任何节点',accountKeepNodes:'保存后保留原有节点限制。',accountGlobalRole:'管理员和审计员覆盖全部节点。保存该角色将解除原有节点限制。',ACCOUNT_NODE_SCOPE_INVALID:'节点范围无效：请填写唯一、合法的节点ID，ADMIN不能限制节点。',accountsReload:'刷新账号',accountsNew:'新增账号',accountsConfigMode:'当前使用部署配置。启用界面管理后，持久账号目录成为权限来源，重启不会用旧配置覆盖。',accountsManagedMode:'界面管理已启用。请协调备份控制状态与审计库；丢失全部管理员令牌时使用离线恢复命令。',accountsActivateAck:'我已核对下方账号，并了解启用后由持久目录管理权限。',accountsActivate:'启用界面管理',accountId:'账号标识',accountEnabled:'允许登录',accountScope:'任务范围',accountSelected:'指定任务',accountAll:'所有当前及未来任务',accountScopeHelp:'指定任务列表为空时没有任务权限。ADMIN 必须拥有全局范围。',accountNewToken:'新访问令牌',accountGenerate:'生成随机令牌',accountShowToken:'显示 / 隐藏令牌',accountTokenHelp:'请在提交前保存新令牌；服务端只保存摘要，之后不能取回。轮换会立即使旧令牌失效。',accountTokenSaved:'我已保存新令牌',accountEdit:'编辑角色与范围',accountRotate:'轮换令牌',accountDelete:'删除账号',accountDeleteHelp:'删除后禁止登录并保留审计身份；此 ID 不能重新分配。最后一个可用管理员不能删除。',accountSave:'提交变更',accountDeleted:'已删除',accountDisabled:'已停用',accountEmpty:'尚无账号',accountSaveTokenFirst:'请先保存新令牌并勾选确认。',accountInvalid:'请检查账号标识及任务范围。',accountSaved:'账号变更已持久保存。',accountLostResponse:'结果尚未确认，请保留新令牌并使用同一请求重试。若轮换自己的令牌后旧令牌失效，请用已保存的新令牌登录。',ACCOUNTS_REVISION_CHANGED:'账号目录已被其他管理员修改，请刷新后重新核对。',AUTHORIZATION_CHANGED:'权限已变化，请刷新后重试。',ACCOUNT_MANAGEMENT_NOT_ENABLED:'请先核对并启用界面账号管理。',ACCOUNT_LAST_ADMIN:'必须保留至少一个可用的全局管理员。',ACCOUNT_EXISTS:'账号 ID 已使用或保留，不能重新分配。',ACCOUNT_DELETED:'账号已删除，不能重新启用。',ACCOUNT_TOKEN_COLLISION:'此令牌已分配给其他身份，请生成新令牌。',ACCOUNT_TOKEN_INVALID:'请输入 32 到 4096 个可见 ASCII 字符，不能包含空格或“${”组合。',ACCOUNT_SCOPE_INVALID:'任务范围无效；不能使用通配符或限定ADMIN范围。',ACCOUNT_NOT_FOUND:'账号不存在。',ACCOUNT_LIMIT:'账号目录已达上限（含保留身份）。'},
+{accountsRatisConfig:'Cluster accounts are configured at deployment. Configure Ratis shared access for account management.',accountsRatisLocal:'This node uses a local account directory. Accounts and sessions may differ between nodes. Contact the cluster administrator.',accountsSharedMode:'Shared identity/session authority is enabled. Every endpoint uses this directory; account changes revoke all shared sessions. Task routing still follows its control profile.',accountLegacyNodes:'Existing node restrictions',accountNoNodes:'No nodes allowed',accountKeepNodes:'Saving preserves existing node restrictions.',accountGlobalRole:'Administrator and auditor roles cover all nodes. Saving this role removes existing node restrictions.',ACCOUNT_NODE_SCOPE_INVALID:'Invalid node scope. Use unique valid IDs; ADMIN cannot be node-scoped.',accountsReload:'Reload accounts',accountsNew:'New account',accountsConfigMode:'Deployment configuration is authoritative. Activation makes the durable directory authoritative; restart will not overwrite it with old configuration.',accountsManagedMode:'Managed accounts are enabled. Coordinate controller/audit backups. If all administrator tokens are lost, use offline access recovery.',accountsActivateAck:'I reviewed these identities and understand that the durable directory will manage access.',accountsActivate:'Enable managed accounts',accountId:'Account ID',accountEnabled:'Allow sign-in',accountScope:'Task scope',accountSelected:'Selected tasks',accountAll:'All current and future tasks',accountScopeHelp:'An empty selected list grants no task access. ADMIN requires global scope.',accountNewToken:'New access token',accountGenerate:'Generate random token',accountShowToken:'Show / hide token',accountTokenHelp:'Save the token before submitting. The server stores only its digest and cannot retrieve it. Rotation immediately revokes the old token.',accountTokenSaved:'I saved the new token',accountEdit:'Edit role and grants',accountRotate:'Rotate token',accountDelete:'Delete account',accountDeleteHelp:'Sign-in is revoked and the audit identity is retained. This ID cannot be reassigned. The last enabled administrator cannot be deleted.',accountSave:'Apply change',accountDeleted:'Deleted',accountDisabled:'Disabled',accountEmpty:'No accounts',accountSaveTokenFirst:'Save the new token and acknowledge it first.',accountInvalid:'Check the account ID and task scope.',accountSaved:'Account change durably saved.',accountLostResponse:'Outcome is unconfirmed. Keep the new token and retry the same request. If your own rotation revoked the old token, sign in with the saved new one.',ACCOUNTS_REVISION_CHANGED:'Another administrator changed the directory. Reload and review again.',AUTHORIZATION_CHANGED:'Authorization changed. Refresh and retry.',ACCOUNT_MANAGEMENT_NOT_ENABLED:'Review and enable managed accounts first.',ACCOUNT_LAST_ADMIN:'Keep at least one enabled global administrator.',ACCOUNT_EXISTS:'This ID is used or retained and cannot be reassigned.',ACCOUNT_DELETED:'This identity was deleted and cannot be re-enabled.',ACCOUNT_TOKEN_COLLISION:'This token belongs to another identity. Generate a new one.',ACCOUNT_TOKEN_INVALID:'Use 32 to 4096 visible ASCII characters without spaces or the sequence “${”.',ACCOUNT_SCOPE_INVALID:'Invalid scope. Wildcards and scoped ADMIN identities are not allowed.',ACCOUNT_NOT_FOUND:'Account not found.',ACCOUNT_LIMIT:'Account directory limit reached, including retained identities.'});
 bridge.register({
  accountExternalBind:'绑定组织身份',accountExternalReplace:'替换组织身份',accountExternalRevoke:'撤销组织身份',
- accountExternalIssuer:'签发方（issuer）',accountExternalSubject:'主体标识（sub）',accountExternalDigest:'主体摘要（SHA-256）',
+ accountExternalSubject:'主体标识（sub）',accountExternalDigest:'主体摘要（SHA-256）',
  accountExternalBindHelp:'填写所属协议验证后的用户标识，区分大小写。OIDC 和 JWT 使用 sub，OAuth 2.0 及签名 TokenBased 使用 userId，CAS 使用 cas:user，SAML 使用 NameID。提交后需重新登录。',
  accountExternalRevokeHelp:'撤销后不能用这个组织身份登录。本地令牌仍可使用，现有共享会话会失效。',
  accountExternalSubjectInvalid:'请填写 1 至 255 个可见 ASCII 字符。',
@@ -13,7 +13,7 @@ bridge.register({
  ACCOUNT_EXTERNAL_IDENTITY_INVALID:'组织身份格式无效。'
 },{
  accountExternalBind:'Bind organization identity',accountExternalReplace:'Replace organization identity',accountExternalRevoke:'Revoke organization identity',
- accountExternalIssuer:'Issuer',accountExternalSubject:'Subject identifier (sub)',accountExternalDigest:'Subject digest (SHA-256)',
+ accountExternalSubject:'Subject identifier (sub)',accountExternalDigest:'Subject digest (SHA-256)',
  accountExternalBindHelp:'Enter the case-sensitive verified identity. Use sub for OIDC and JWT, userId for OAuth 2.0 and signed TokenBased, cas:user for CAS, or NameID for SAML. Applying the change requires signing in again.',
  accountExternalRevokeHelp:'Revocation blocks sign-in with this organization identity. Local tokens stay valid and existing shared sessions expire.',
  accountExternalSubjectInvalid:'Enter 1 to 255 visible ASCII characters.',
@@ -60,7 +60,29 @@ let state=null,generation=0;
 function node(tag,value){const element=document.createElement(tag);element.textContent=value==null?'':String(value);return element;}
 const canOpen=()=>bridge.can('ACCOUNT_ADMIN')||bridge.can('ACCOUNT_MEMBERSHIP_MANAGE');
 function current(ticket){return state&&state.ticket===ticket&&canOpen();}
-function erase(){const input=$('account-token');input.value='';input.type='password';$('account-token-saved').checked=false;$('account-password').value='';$('account-external-subject').value='';$('account-external-issuer').value='';}
+bridge.register({
+ accountTokenRules:'访问令牌需 32 到 4096 位，仅限英文字母、数字和半角符号，不能包含空格或“${”组合。',
+ accountTokenLength:'访问令牌至少需要 32 位，当前为 {count} 位。建议点击“生成随机令牌”。',
+ accountTokenCharacters:'请仅使用英文字母、数字和半角符号，不能包含空格或“${”组合。'
+},{
+ accountTokenRules:'Use 32 to 4096 visible ASCII characters without spaces or the sequence “${”.',
+ accountTokenLength:'The access token needs at least 32 characters. Current length: {count}. Try “Generate random token”.',
+ accountTokenCharacters:'Use visible ASCII characters without spaces or the sequence “${”.'
+});
+function validateToken(required){
+ const input=$('account-token'),value=input.value,error=$('account-token-error');
+ let message='';
+ if(required||value){
+  if(/[^!-~]/.test(value)||value.includes('${'))message=t('accountTokenCharacters');
+  else if(value.length<input.minLength)message=t('accountTokenLength').replace('{count}',value.length);
+  else if(value.length>input.maxLength)message=t('ACCOUNT_TOKEN_INVALID');
+ }
+ error.textContent=message;
+ error.hidden=!message;
+ input.setAttribute('aria-invalid',String(!!message));
+ return !message;
+}
+function erase(){const input=$('account-token');input.value='';validateToken(false);input.type='password';$('account-token-saved').checked=false;$('account-password').value='';$('account-external-subject').value='';$('account-external-issuer').value='';}
 function cancel(){
  if(state)state.draft=null;
  erase();
@@ -76,20 +98,6 @@ function close(){
  $('account-directory-filter').value='ALL';$('accounts-activation-ack').checked=false;
 }
 function button(label,handler){const b=node('button',t(label));b.type='button';b.disabled=state.busy;b.onclick=handler;return b;}
-bridge.register({
- sessionEffective:'当前登录策略',sessionRememberOn:'记住浏览器已开启',sessionRememberOff:'记住浏览器已关闭',
- oidcEligibility:'组织登录配置需要托管账号、浏览器会话和已配置的控制台地址。',
- oidcDeploymentEnabled:'当前组织登录由部署配置启用。',oidcBlocked_RATIS_MANAGED_ACCOUNTS:'启用 Ratis 托管账号',
- oidcBlocked_BROWSER_SESSIONS:'启用浏览器会话',oidcBlocked_LOCAL_MANAGED_ACCOUNTS:'启用本机账号管理',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'配置固定的 HTTPS 地址，或在内网开发集群显式启用 HTTP',
- oidcMissingRequirements:'页面配置还需要'
-},{
- sessionEffective:'Effective sign-in policy',sessionRememberOn:'Remember browser is on',sessionRememberOff:'Remember browser is off',
- oidcEligibility:'Organization sign-in settings require managed accounts, browser sessions and a configured console origin.',
- oidcDeploymentEnabled:'Organization sign-in is enabled by deployment configuration.',oidcBlocked_RATIS_MANAGED_ACCOUNTS:'enable Ratis-managed accounts',
- oidcBlocked_BROWSER_SESSIONS:'enable browser sessions',oidcBlocked_LOCAL_MANAGED_ACCOUNTS:'enable local account management',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'configure HTTPS or explicitly enable HTTP for internal cluster development',
- oidcMissingRequirements:'Required for console configuration'
-});
-
 bridge.register({
  roleNew:'新增角色',roleId:'角色标识',roleMembers:'角色成员',roleSave:'保存',roleEdit:'编辑角色',
  roleDelete:'删除角色',dialogCancel:'取消'
@@ -464,14 +472,14 @@ function roleCard(name,id,grants,type){
  return card;
 }
 bridge.register({
- tenantRoleFiles:'文件权限',tenantRoleScope:'指定资源权限',tenantWhole:'租户全部资源',tenantScopeHelp:'上方勾选的权限覆盖整个租户。仅授予部分资源时，请在下方按操作选择任务或连接。',tenantScopeLimit:'灰色选项不可转授。审批变更可授权给整个租户，也可仅限指定连接。',
+ tenantRoleFiles:'文件权限',tenantRoleScope:'指定资源权限',tenantWhole:'租户全部资源',tenantScopeHelp:'上方勾选的权限覆盖整个租户。仅授予部分资源时，请在下方按操作选择任务或连接。',tenantScopeLimit:'可为其他现有成员分配本租户的业务权限。新增直接执行 SQL 或审批变更权限需确认。',
  tenantApplyPending:'已勾选的角色或资源还未添加。请先点击“添加角色”或“指定资源授权”。',tenantAffiliations:'所属租户',tenantPickRoles:'选择租户角色',tenantGrantHint:'指定授权只作用于勾选的资源。其他角色已授予的权限仍然有效。',
  platformADMIN:'平台管理员',platformMEMBER:'平台成员',platformAUDITOR:'平台审计员',platformAssign:'分配平台角色',
  platformViewPermissions:'查看权限',platformMembers:'管理成员',platformBuiltin:'系统内置 · 权限只读',platformCustom:'平台自定义角色',
  platformBase:'未选择系统角色时，账号保留平台成员身份。平台角色不授予租户业务权限。',
  ACCOUNT_SELF_GRANT:'不能给自己增加权限，请由其他平台管理员操作。',
  tenantNoMember:'暂无其他成员，请联系平台管理员邀请成员。',tenantNoRole:'暂无可分配的角色，请联系平台管理员。',tenantAllAssigned:'已拥有全部可分配角色',tenantSaveRoles:'添加或移除角色后，点击“提交变更”生效。每位成员须保留至少一个角色。',
- tenantSaved:'租户设置已保存。',tenantSettings:'租户设置',tenantGrantsPending:'请先添加当前选择，或清空勾选后切换账号。',tenantGrantScope:'按资源授权',tenantGrantRoles:'角色授权',tenantNoAssigned:'尚未分配角色',tenantManageMember:'管理权限',tenantAssigned:'已分配权限',tenantMemberSelect:'选择账号',tenantLimits:'配额',tenantBasics:'基本信息',tenantManageConnection:'连接 · 管理（测试、配置、改名、凭据和归档）',tenantRestricted:'不可分配的角色',tenantRestrictionHelp:'管理员身份由平台管理。其他受限角色包含不可转授的权限。',tenantPolicyHelp:'仅可调整现有成员、角色和登录准入。新增成员或变更管理员请联系平台管理员。',
+ tenantSaved:'租户设置已保存。',tenantGrantsPending:'请先添加当前选择，或清空勾选后切换账号。',tenantGrantScope:'按资源授权',tenantGrantRoles:'角色授权',tenantNoAssigned:'尚未分配角色',tenantManageMember:'管理权限',tenantAssigned:'已分配权限',tenantMemberSelect:'选择账号',tenantLimits:'配额',tenantBasics:'基本信息',tenantManageConnection:'连接 · 管理（测试、配置、改名、凭据和归档）',tenantRestricted:'不可分配的角色',tenantRestrictionHelp:'管理员身份由平台管理。其他受限角色包含不可转授的权限。',tenantPolicyHelp:'仅可调整现有成员、角色和登录准入。新增成员或变更管理员请联系平台管理员。',
  platformAdminSummary:'管理平台、账号与租户。进入租户后使用该租户授予的权限。',tenantSensitive:'本次保存将增加 SQL 直接执行或审批权限。请核对账号和资源范围后确认。',tenantLoading:'正在加载账号、租户和角色…',tenantRoleLabel:'租户角色',tenantRolePending:'请先添加该角色，或清空角色标识后保存。',tenantRoleEmpty:'请为该角色至少选择一项权限。',
  tenantCustom:'自定义角色',tenantRoleKey:'角色标识（小写字母、数字、短横线或下划线）',tenantDefine:'添加自定义角色',
  tenantQuotas:'租户配额（留空表示不单独限制）',
@@ -489,7 +497,7 @@ bridge.register({
  tenantLogin:'允许的登录方式',tenantPASSWORD:'密码',tenantTOKEN:'访问令牌',tenantOIDC:'组织登录',
  tenantRemoteStop:'停用会阻止新操作并请求执行节点停止任务。恢复租户后，任务仍保持停止。',
  tenantRemotePending:'等待执行节点确认任务已停止并核对断点。请刷新查看状态。',
- tenantStatus:'状态',tenantACTIVE:'启用',tenantSUSPENDING:'已阻止新操作，正在停止任务并等待数据库操作结束',tenantStopped:'已停用',tenantSUSPENDED:'停用并停止任务',tenantARCHIVED:'已归档',
+ tenantACTIVE:'启用',tenantSUSPENDING:'已阻止新操作，正在停止任务并等待数据库操作结束',tenantStopped:'已停用',tenantSUSPENDED:'停用并停止任务',tenantARCHIVED:'已归档',
  tenantMembers:'成员与角色',tenantPickResources:'选择资源',tenantPermission:'资源权限',tenantResourceSearch:'搜索资源 ID',tenantTasks:'同步任务',tenantConnections:'连接',tenantWorkspace:'数据工作区',tenantAudit:'安全审计',tenantSelected:'指定资源授权',tenantAssign:'添加角色',tenantRemove:'移除',tenantCancel:'取消',tenantArchive:'归档（不可恢复）',
  tenantFILE_USER:'文件使用',tenantFILE_DOWNLOADER:'文件下载',tenantFILE_MANAGER:'上传文件、管理版本和归档',
  tenantTENANT_MEMBER:'租户成员（仅保留指定资源权限）',tenantTENANT_ADMIN:'租户管理员',tenantTENANT_VIEWER:'租户查看者',tenantTASK_OPERATOR:'任务运维',
@@ -504,7 +512,7 @@ bridge.register({
  TENANT_LAST_ADMIN:'请至少保留一位已启用且能以允许方式登录的租户管理员。',TENANT_ARCHIVED:'已归档的租户无法修改。'
 },{
  tenantNoMember:'No other members. Ask a platform administrator to invite members.',tenantNoRole:'No roles available. Contact a platform administrator.',tenantAllAssigned:'All available roles assigned',tenantSaveRoles:'Submit changes to apply role updates. Each member must keep at least one role.',
- tenantSaved:'Tenant settings saved.',tenantSettings:'Tenant settings',tenantGrantsPending:'Add or clear your selection before switching accounts.',tenantGrantScope:'Resources',tenantGrantRoles:'Roles',tenantNoAssigned:'No roles assigned',tenantManageMember:'Manage access',tenantAssigned:'Assigned access',tenantMemberSelect:'Account',tenantLimits:'Quotas',tenantBasics:'General',tenantManageConnection:'Connections · Manage (test, configure, rename, credentials and archive)',tenantRestricted:'Restricted roles',tenantRestrictionHelp:'The platform manages administrators. Other restricted roles include permissions you cannot delegate.',tenantPolicyHelp:'Manage current members, roles and sign-in methods. Contact a platform administrator for invitations or administrator changes.',
+ tenantSaved:'Tenant settings saved.',tenantGrantsPending:'Add or clear your selection before switching accounts.',tenantGrantScope:'Resources',tenantGrantRoles:'Roles',tenantNoAssigned:'No roles assigned',tenantManageMember:'Manage access',tenantAssigned:'Assigned access',tenantMemberSelect:'Account',tenantLimits:'Quotas',tenantBasics:'General',tenantManageConnection:'Connections · Manage (test, configure, rename, credentials and archive)',tenantRestricted:'Restricted roles',tenantRestrictionHelp:'The platform manages administrators. Other restricted roles include permissions you cannot delegate.',tenantPolicyHelp:'Manage current members, roles and sign-in methods. Contact a platform administrator for invitations or administrator changes.',
  platformAdminSummary:'Manage the platform, accounts and tenants. Tenant access follows membership grants.',tenantSensitive:'This update grants SQL execution or approval. Confirm the accounts and resource scopes before saving.',tenantLoading:'Loading accounts, tenants and roles…',tenantRoleLabel:'Tenant role',tenantRolePending:'Add this role or clear the role ID before saving.',tenantRoleEmpty:'Select at least one permission for this role.',
  tenantCustom:'Custom roles',tenantRoleKey:'Role ID (lowercase letters, digits, hyphens or underscores)',tenantDefine:'Add custom role',
  tenantQuotas:'Tenant quotas (leave blank for no tenant limit)',
@@ -517,7 +525,7 @@ bridge.register({
  quotaCONCURRENT_PROBES:'Concurrent connection tests',TENANT_QUOTA_CONCURRENT_PROBES:'Tenant connection test limit reached. Try again later.',
  quotaCONCURRENT_TASKS:'Concurrent tasks',TENANT_QUOTA_CONCURRENT_TASKS:'Concurrent tasks exceed the tenant quota.',
  tenantRoleInUse:'Unassign this role from all members before deleting it.',tenantRoleInvalid:'Enter a unique role ID starting with a lowercase letter or digit, up to 64 characters.',
- tenantRoleFiles:'File permissions',tenantRoleScope:'Selected resources',tenantWhole:'All tenant resources',tenantScopeHelp:'Permissions checked above apply tenant-wide. For limited access, select tasks or connections by action below.',tenantScopeLimit:'Disabled permissions cannot be delegated. Grant approval tenant-wide or for specific connections.',
+ tenantRoleFiles:'File permissions',tenantRoleScope:'Selected resources',tenantWhole:'All tenant resources',tenantScopeHelp:'Permissions checked above apply tenant-wide. For limited access, select tasks or connections by action below.',tenantScopeLimit:'Grant tenant permissions to other existing members. New direct SQL execution and approval grants require confirmation.',
  tenantApplyPending:'Add the selected roles or grant the selected resources before saving.',tenantAffiliations:'Tenant memberships',tenantPickRoles:'Select tenant roles',tenantGrantHint:'Selected grants apply only to the checked resources. Permissions from other roles still apply.',
  platformADMIN:'Platform administrator',platformMEMBER:'Platform member',platformAUDITOR:'Platform auditor',platformAssign:'Assign platform roles',
  platformViewPermissions:'View permissions',platformMembers:'Manage members',platformBuiltin:'Built-in · Read-only permissions',platformCustom:'Custom platform role',
@@ -528,7 +536,7 @@ bridge.register({
  tenantLogin:'Allowed sign-in methods',tenantPASSWORD:'Password',tenantTOKEN:'Access token',tenantOIDC:'Organization login',
  tenantRemoteStop:'Suspension blocks new operations and requests a stop on each worker. Reactivation leaves tasks stopped.',
  tenantRemotePending:'Waiting for workers to confirm shutdown and verify checkpoints. Refresh to check progress.',
- tenantStatus:'Status',tenantACTIVE:'Active',tenantSUSPENDING:'New operations blocked, stopping tasks and waiting for database operations',tenantStopped:'Suspended',tenantSUSPENDED:'Suspend and stop tasks',tenantARCHIVED:'Archived',
+ tenantACTIVE:'Active',tenantSUSPENDING:'New operations blocked, stopping tasks and waiting for database operations',tenantStopped:'Suspended',tenantSUSPENDED:'Suspend and stop tasks',tenantARCHIVED:'Archived',
  tenantMembers:'Members and roles',tenantPickResources:'Select resources',tenantPermission:'Resource permission',tenantResourceSearch:'Search resource IDs',tenantTasks:'Sync tasks',tenantConnections:'Connections',tenantWorkspace:'Data workspace',tenantAudit:'Security audit',tenantSelected:'Grant selected resources',tenantAssign:'Add role',tenantRemove:'Remove',tenantCancel:'Cancel',tenantArchive:'Archive permanently',
  tenantFILE_USER:'Use files',tenantFILE_DOWNLOADER:'Download files',tenantFILE_MANAGER:'Upload files, manage versions and archive',
  tenantTENANT_MEMBER:'Member (selected resources only)',tenantTENANT_ADMIN:'Tenant administrator',tenantTENANT_VIEWER:'Tenant viewer',tenantTASK_OPERATOR:'Task operator',
@@ -1340,7 +1348,7 @@ function preview(){
   const global=(safe.systemRoles??[safe.role]).some(role=>role==='ADMIN'||role==='AUDITOR');
   notice.textContent=nodeRestriction(restricted)+' · '+t(global?'accountGlobalRole':'accountKeepNodes');
  }
- if('token' in safe){safe.tokenChanged=Boolean(safe.token);delete safe.token;}
+ if('token' in safe){validateToken(false);safe.tokenChanged=Boolean(safe.token);delete safe.token;}
  if('password' in safe){safe.passwordChanged=Boolean(safe.password);delete safe.password;}
  if('subject' in safe){safe.subjectProvided=Boolean(safe.subject);delete safe.subject;}
  $('account-preview').textContent=JSON.stringify({action:state.draft.action,account:state.draft.id||safe.id,...safe},null,2);
@@ -1403,10 +1411,15 @@ async function load(){
 async function submit(event){
  event.preventDefault();if(!state?.draft||state.busy)return;const ticket=state.ticket,draft=state.draft,payload=body(),secret=payload.token,self=draft.id===bridge.session()?.id;
  if('password'in payload&&Array.from(payload.password.normalize('NFC')).length<15){$('account-error').textContent=t('ACCOUNT_PASSWORD_INVALID');return;}
+ if('token' in payload&&!validateToken(true)){
+  $('account-error').textContent='';
+  $('account-token').focus();
+  return;
+ }
  if('token'in payload&&!$('account-token-saved').checked){$('account-error').textContent=t('accountSaveTokenFirst');return;}
  if(draft.action==='RECOVER_ORGANIZATION_LOGIN')payload.confirmed=true;
  if('subject' in payload&&!/^[!-~]{1,255}$/.test(payload.subject)){$('account-error').textContent=t('accountExternalSubjectInvalid');return;}
- if(payload.id&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(payload.id)||payload.token!==undefined&&(payload.token.length<32||payload.token.length>4096||!/^[!-~]+$/.test(payload.token))||payload.taskIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id))){$('account-error').textContent=t('accountInvalid');return;}
+ if(payload.id&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(payload.id)||payload.taskIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id))){$('account-error').textContent=t('accountInvalid');return;}
  const json=JSON.stringify(payload);if(!draft.pending||draft.pending.json!==json)draft.pending={json,key:bridge.requestId()};state.busy=true;$('account-error').textContent='';render();
  const recoverOrganization=draft.action==='RECOVER_ORGANIZATION_LOGIN';
  const external=draft.action==='EXTERNAL_BIND'||draft.action==='EXTERNAL_REVOKE';
@@ -1427,6 +1440,6 @@ async function open(){
 }
 $('accounts-nav').onclick=open;$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;for(const id of ['account-cancel','account-dialog-close'])$(id).onclick=()=>{if(!state?.busy)cancel();};
 $('account-dialog').oncancel=event=>{event.preventDefault();if(!state?.busy)cancel();};
-$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};for(const id of ['account-id','account-display-name','account-enabled','account-token','account-password','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
+$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token').dispatchEvent(new Event('input'));};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};for(const id of ['account-id','account-display-name','account-enabled','account-token','account-password','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token'){$('account-token-saved').checked=false;$('account-error').textContent='';}preview();});
 window.RivomeshAccounts={open,close,savingTenant:id=>policy?.id===id&&!!policy?.restore,closeTenantSettings,render,translate:render};render();
 })();

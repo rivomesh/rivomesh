@@ -1,6 +1,14 @@
 (()=>{'use strict';
 const bridge=window.RivomeshConfiguration,$=id=>document.getElementById(id),t=key=>bridge.t(key);
 bridge.register({
+ oidcBlocked_RATIS_MANAGED_ACCOUNTS:'启用 Ratis 托管账号',
+ oidcBlocked_BROWSER_SESSIONS:'启用浏览器会话',oidcBlocked_LOCAL_MANAGED_ACCOUNTS:'启用本机账号管理',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'配置固定的 HTTPS 地址，或在内网开发集群显式启用 HTTP',
+},{
+ oidcBlocked_RATIS_MANAGED_ACCOUNTS:'enable Ratis-managed accounts',
+ oidcBlocked_BROWSER_SESSIONS:'enable browser sessions',oidcBlocked_LOCAL_MANAGED_ACCOUNTS:'enable local account management',oidcBlocked_HTTPS_PUBLIC_ORIGIN:'configure HTTPS or explicitly enable HTTP for internal cluster development',
+});
+
+bridge.register({
  oidcSettings:'组织登录设置',oidcEnabled:'允许组织登录',oidcAuthorizationEndpoint:'授权端点',oidcTokenEndpoint:'令牌端点',
  oidcClient:'客户端 ID',oidcClientSecret:'客户端密钥',oidcKeepSecret:'留空保留原密钥',oidcSigningId:'签名密钥 ID',
  oidcSigningKey:'RSA 公钥（DER Base64）',oidcBackChannelLogout:'接收组织身份提供方的退出通知',

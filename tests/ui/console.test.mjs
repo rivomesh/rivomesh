@@ -8173,6 +8173,35 @@ test('selecting the auditor role clears task and node grants in the account edit
  }finally{ui.dom.window.close();}
 });
 
+test('account token errors identify short and invalid tokens before the save acknowledgement',async()=>{
+ const ui=setupAccounts(),el=id=>ui.d.getElementById(id);
+ try{
+  await openAccounts(ui);
+  el('accounts-new').click();
+  el('account-id').value='11111';
+  const token=el('account-token'),error=el('account-token-error');
+  token.value='11111';
+  token.dispatchEvent(new ui.w.Event('input'));
+  assert.match(error.textContent,/32.*5/);
+  assert.ok(!error.textContent.includes(token.value));
+  submitAccount(ui);await flush();
+  assert.equal(ui.d.activeElement,token);
+  assert.equal(el('account-error').textContent,'');
+  for(const suffix of [' ','${','字']){
+   token.value='a'.repeat(32)+suffix;
+   el('account-token-saved').checked=true;
+   submitAccount(ui);await flush();
+   assert.equal(token.getAttribute('aria-invalid'),'true');
+   assert.equal(error.hidden,false);
+  }
+  assert.ok(!ui.calls.some(c=>c.method==='POST'&&c.path==='/api/accounts'));
+  el('account-generate').click();
+  assert.equal(error.hidden,true);
+  assert.equal(token.value.length,64);
+  assert.equal(el('account-token-saved').checked,false);
+ }finally{ui.dom.window.close();}
+});
+
 test('shared account creation does not bind the user to the current node',async()=>{
  const ui=setupAccounts(),byId=id=>ui.d.getElementById(id);
  try{
@@ -9248,6 +9277,50 @@ test('tenant custom role save retains the open role across authorization revisio
   }
   el('tasks-nav').click();
   assert.equal(settings.classList.contains('hidden'),true);
+ }finally{ui.w.close();}
+});
+
+test('tenant administrator grants a tenant-wide role and selects individual tasks and connections',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const permissions=['TASK_READ','TASK_CONTROL','TASK_CREATE','CONNECTION_CREATE','CONNECTION_USE','CONNECTION_READ',
+  'CONNECTION_CONFIGURE','CONNECTION_CONTROL','CONNECTION_ARCHIVE','CONNECTION_TEST','CONNECTION_CREDENTIAL_ROTATE',
+  'WORKSPACE_READ','WORKSPACE_WRITE_SUBMIT','WORKSPACE_WRITE_APPROVE','WORKSPACE_WRITE_DIRECT','AUDIT_READ'];
+ const resourceChoices=Object.fromEntries(permissions.filter(p=>!p.endsWith('_CREATE')&&p!=='AUDIT_READ')
+  .map(p=>[p,p.startsWith('TASK_')?['sync']:['warehouse']]));
+ let posted;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session'){
+   const reply=await fallback(path,options),session=await reply.json();
+   return {...reply,json:async()=>({...session,id:'owner',managedNavigation:true,permissions:[],managedTenants:[{id:'north',name:'North'}]})};
+  }
+  if(path!=='/api/tenants/north/settings')return fallback(path,options);
+  if(options.method==='PUT'){
+   posted=JSON.parse(options.body);
+   return {ok:true,status:200,json:async()=>({revision:'r2'})};
+  }
+  return {ok:true,status:200,json:async()=>({revision:'r1',formatVersion:3,tenantRoles:[],allTenantRoles:['TENANT_ADMIN'],
+   tenantPermissions:permissions,assignablePermissions:permissions,resourceChoices,
+   tenant:{name:'North',status:'ACTIVE',members:{owner:['TENANT_ADMIN'],reader:['ops']},customRoles:{ops:['TASK_READ']},loginMethods:['TOKEN']}})};
+ };
+ try{
+  await login(ui);
+  ui.d.getElementById('tenant-settings-nav').click();await flush();
+  const settings=ui.d.getElementById('tenant-settings-view');
+  const role=settings.querySelector('details[data-role=ops]');
+  for(const id of ['TASK_CONTROL','TASK_CREATE','CONNECTION_CREATE','CONNECTION_CONFIGURE','WORKSPACE_WRITE_DIRECT','AUDIT_READ']){
+   const input=role.querySelector('input[value='+id+']');
+   assert.equal(input.disabled,false,id);
+   input.click();
+  }
+  for(const id of ['TASK_CONTROL','CONNECTION_CONFIGURE','WORKSPACE_WRITE_DIRECT']){
+   assert.ok(settings.querySelector('.tenant-resources option[value='+id+']'),id);
+   assert.equal(role.querySelector('details[data-permission='+id+']').hidden,true);
+  }
+  ui.w.confirm=()=>true;
+  settings.querySelector('button[type=submit]').click();await flush();
+  assert.equal(posted.confirmed,true);
+  assert.deepEqual(new Set(posted.customRoles.ops),new Set(permissions.filter(p=>
+   !['CONNECTION_USE','CONNECTION_READ','WORKSPACE_READ','WORKSPACE_WRITE_SUBMIT','WORKSPACE_WRITE_APPROVE'].includes(p))));
  }finally{ui.w.close();}
 });
 

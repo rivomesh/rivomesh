@@ -36,6 +36,7 @@ public final class ConsoleServer implements AutoCloseable {
     private final GlobalControl global;
     private final PlatformConfig.Sessions sessionConfig;
     private final String publicPath;
+    private final ConsoleAssets consoleAssets = new ConsoleAssets();
     private final BrowserSessions sessions;
     private final BrowserSessionPolicy browserSessionPolicy;
     private final ConnectionRegistry connections;
@@ -283,10 +284,19 @@ public final class ConsoleServer implements AutoCloseable {
                 if (resource == null && path.matches("/brand/connections/[a-z0-9-]{1,64}\\.(?:png|svg)"))
                     resource = path.substring(1);
                 if(resource==null){error(exchange,404,"NOT_FOUND");return;}
-                try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {
-                    if(in==null){error(exchange,404,"NOT_FOUND");return;}
-                    byte[] bytes=read(in,2*1024*1024);
-                    if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, basePath, true);
+                {
+                    var asset = resource.equals("index.html") ? consoleAssets.page(basePath) : ConsoleAssets.get(resource);
+                    if(asset==null){error(exchange,404,"NOT_FOUND");return;}
+                    byte[] bytes = asset.plain();
+                    if (asset.query() != null && asset.query().equals(exchange.uri.getRawQuery()))
+                        headers.set("Cache-Control", "public, max-age=31536000, immutable");
+                    if (asset.compressed() != null) {
+                        headers.set("Vary", "Accept-Encoding");
+                        if (ConsoleAssets.acceptsGzip(exchange.getRequestHeaders().getFirst("Accept-Encoding"))) {
+                            headers.set("Content-Encoding", "gzip");
+                            bytes = asset.compressed();
+                        }
+                    }
                     String contentType=resource.endsWith(".json")?"application/json; charset=utf-8"
                             :resource.endsWith(".js")?"application/javascript; charset=utf-8"
                             :resource.endsWith(".css")?"text/css; charset=utf-8"

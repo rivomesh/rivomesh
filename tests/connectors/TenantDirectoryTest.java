@@ -61,7 +61,7 @@ class TenantDirectoryTest {
         assertThrows(IllegalArgumentException.class,()->TenantDirectory.validate(state));
     }
 
-    @Test void resourceDelegationChecksEachChangedIdAgainstPriorExplicitAuthority() {
+    @Test void resourceDelegationIsRestrictedToOwnedResourcesAndAdministrators() {
         var state = new AccountDirectory.State();
         state.formatVersion = AccountDirectory.TENANT_FORMAT;
         state.tenantOwners = java.util.List.of(
@@ -87,7 +87,12 @@ class TenantDirectoryTest {
         ids.remove(1);
         var choices = TenantDirectory.resourceChoices(state,"north","owner");
         assertEquals(java.util.Set.of("db","other"),choices.get(AccountGrants.Permission.WORKSPACE_WRITE_APPROVE));
-        assertFalse(choices.containsKey(AccountGrants.Permission.WORKSPACE_WRITE_DIRECT));
+        assertTrue(TenantDirectory.resourceChoices(state,"north","reader").isEmpty());
+        for (var permission : TenantDirectory.ASSIGNABLE) {
+            if (!permission.scoped()) assertFalse(choices.containsKey(permission));
+            else assertEquals(permission.name().startsWith("TASK_") ? java.util.Set.of("sync") : java.util.Set.of("db","other"),
+                    choices.get(permission),permission.name());
+        }
         row.put("permission","WORKSPACE_WRITE_APPROVE");
         body.remove("confirmed");
         assertThrows(TaskService.Conflict.class,()->TenantDirectory.save(state,"north",body,"owner",true));
@@ -102,7 +107,7 @@ class TenantDirectoryTest {
         assertFalse(state.tenants.get("north").selectedGrants().containsKey("reader"));
     }
 
-    @Test void tenantAdminsDelegateApprovalAndFilesOnlyToOtherMembers() {
+    @Test void tenantAdminsDelegateBusinessPermissionsAndFilesOnlyToOtherMembers() {
         var state = new AccountDirectory.State();
         state.formatVersion = AccountDirectory.TENANT_FORMAT;
         var body = Model.JSON.createObjectNode().put("name","North").put("status","ACTIVE").put("confirmed",true);
@@ -126,8 +131,20 @@ class TenantDirectoryTest {
         members.withArray("owner").add("TENANT_VIEWER");
         assertThrows(TaskService.Conflict.class,()->TenantDirectory.save(state,"north",body,"owner",true));
         members.putArray("owner").add("TENANT_ADMIN");
-        body.putObject("customRoles").putArray("custom").add("TASK_READ");
-        assertThrows(SecurityException.class,()->TenantDirectory.save(state,"north",body,"owner",true));
+        var custom = body.putObject("customRoles").putArray("custom");
+        for (var permission : TenantDirectory.ASSIGNABLE) custom.add(permission.name());
+        reader.add("custom");
+        body.remove("confirmed");
+        assertThrows(TaskService.Conflict.class,()->TenantDirectory.save(state,"north",body,"owner",true));
+        body.put("confirmed",true);
+        TenantDirectory.save(state,"north",body,"owner",true);
+        assertEquals(TenantDirectory.ASSIGNABLE,state.tenants.get("north").permissions("reader"));
+        custom.add("NODE_RUNTIME_MANAGE");
+        assertThrows(IllegalArgumentException.class,()->TenantDirectory.save(state,"north",body,"owner",true));
+        custom.remove(custom.size()-1);
+        custom.removeAll().add("AUDIT_READ");
+        TenantDirectory.save(state,"north",body,"owner",true);
+        assertEquals(java.util.Set.of(AccountGrants.Permission.AUDIT_READ),state.tenants.get("north").permissions("reader"));
     }
 
     @Test void directoryIsRevisionedAndDoesNotPromoteMembersToGlobalRoles() throws Exception {
