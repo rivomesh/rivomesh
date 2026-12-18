@@ -222,17 +222,20 @@ final class BrowserSessions implements AutoCloseable {
     static boolean csrf(Session session, String value) {
         return session != null && valid(value) && MessageDigest.isEqual(session.csrf.getBytes(StandardCharsets.US_ASCII), value.getBytes(StandardCharsets.US_ASCII));
     }
-    String cookieName() { return ConsoleAddress.cookieName("session", config.secureCookie, config.publicPath()); }
-    String clearedCookie() { return cookie(null, false, 0); }
-    String credentialCookie(Issued issued) {
-        long remaining = Math.max(0, issued.session.expiresAt - clock.millis());
-        return cookie(issued.id, issued.rememberBrowser, (remaining + 999L) / 1000L);
+    private String cookieName(String directOrigin) {
+        return directOrigin == null ? ConsoleAddress.cookieName("session", config.secureCookie, config.publicPath())
+                : ConsoleAddress.cookieName("direct-" + AccountDirectory.hash(directOrigin).substring(0, 16), config.secureCookie, "");
     }
-    private String cookie(String id, boolean rememberBrowser, long seconds) {
-        return cookieName() + "=" + (id == null ? "" : id) + "; Path=" + config.publicPath() + "/; HttpOnly; SameSite=Strict" + (config.secureCookie ? "; Secure" : "")
+    String clearedCookie(String directOrigin) { return cookie(null, false, 0, directOrigin); }
+    String credentialCookie(Issued issued, String directOrigin) {
+        long remaining = Math.max(0, issued.session.expiresAt - clock.millis());
+        return cookie(issued.id, issued.rememberBrowser, (remaining + 999L) / 1000L, directOrigin);
+    }
+    private String cookie(String id, boolean rememberBrowser, long seconds, String directOrigin) {
+        return cookieName(directOrigin) + "=" + (id == null ? "" : id) + "; Path=" + (directOrigin == null ? config.publicPath() : "") + "/; HttpOnly; SameSite=Strict" + (config.secureCookie ? "; Secure" : "")
                 + (id == null ? "; Max-Age=0" : rememberBrowser ? "; Max-Age=" + seconds : "");
     }
-    String cookieId(List<String> headers) {return readCookie(headers,cookieName());}
+    String cookieId(List<String> headers, String directOrigin) {return readCookie(headers,cookieName(directOrigin));}
     static String readCookie(List<String> headers,String name) {
         String found = null;
         if (headers != null) for (String header : headers) for (String part : header.split(";")) {

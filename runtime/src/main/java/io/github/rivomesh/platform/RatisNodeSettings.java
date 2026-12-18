@@ -32,12 +32,14 @@ final class RatisNodeSettings {
     private final RatisCommandAudit audit;
     private final RatisDeploymentProfiles profiles;
     private String reportedIncarnation;
+    private String reportedBrowser;
 
     record Release(String node, String directory, String revision, String baseRevision, String operation,
                    String actor, NodeRuntimeSettings settings) {}
     record Observation(String incarnation, String staged, String applied, NodeRuntimeSettings effective, String problem,
                        RatisDeploymentCredentials.PublicIdentity credentials, boolean validationArchiveConfigured,
-                       String deploymentDigest, NodeRuntimeSettings.BrowserEntry browserEntry) {}
+                       String deploymentDigest, NodeRuntimeSettings.BrowserEntry browserEntry,
+                       String browserStaged, String browserApplied) {}
 
     RatisNodeSettings(PlatformConfig config, TaskService tasks, RatisNodeDirectory nodes,
                       Supplier<ControlStore.Lease> lease) {
@@ -72,7 +74,7 @@ final class RatisNodeSettings {
             if (observation.problem() != null) result.put("problem", observation.problem());
         }
         if (revision != null && member.ownerDirectoryId.equals(revision.directory())) {
-            result.put("published", principal.administers() ? revision.settings() : revision.settings().withBrowserEntry(null));
+            result.put("published", revision.settings().withBrowserEntry(null));
             result.put("operation", revision.operation());
             result.put("phase", observation == null || !member.incarnation.equals(observation.incarnation()) ? "PUBLISHED"
                     : revision.revision().equals(observation.applied()) ? "APPLIED"
@@ -109,7 +111,7 @@ final class RatisNodeSettings {
                               AccessControl.Principal actor) throws IOException {
         var principal = authorize(nodeId, actor, false);
         var requested = NodeRuntimeSettings.parse(input.get("settings"), "RATIS_SETTINGS_INVALID");
-        if (!principal.administers() && requested.browserEntry() != null) throw new SecurityException("FORBIDDEN");
+        if (requested.browserEntry() != null) throw new SecurityException("FORBIDDEN");
         String expected = input.path("expectedRevision").textValue();
         if (input.size() != 2 || expected == null || !expected.isEmpty()
                 && !expected.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
@@ -139,11 +141,6 @@ final class RatisNodeSettings {
                 throw new TaskService.Conflict("RATIS_SETTINGS_OBSERVATION_REQUIRED");
             }
             var settings = requested.inheritBrowserEntry(previous == null ? null : previous.settings());
-            if (settings.browserEntry() != null) {
-                if (observed.browserEntry() == null)
-                    throw new TaskService.Conflict("RATIS_SETTINGS_OBSERVATION_REQUIRED");
-                settings.browserEntry().validate(true, config.sessions.explicitHttp() && !observed.browserEntry().secureCookie());
-            }
             if (settings.validationArchiveReclaim() && !observed.validationArchiveConfigured()) {
                 throw new TaskService.Conflict("RATIS_SETTINGS_VALIDATION_ARCHIVE_REQUIRED");
             }
@@ -190,13 +187,144 @@ final class RatisNodeSettings {
         throw new ControlStore.Unavailable();
     }
 
+    private static final String ENTRY = "browser-entry/release";
+    private static final String ENTRY_FILE = "ratis-browser-entry.json";
+    record BrowserRelease(String revision, String baseRevision, String actor, NodeRuntimeSettings.BrowserEntry entry,
+                          boolean allowInsecureHttp) {
+        void validate() {
+            if (allowInsecureHttp == entry.secureCookie())
+                throw new IllegalArgumentException("RATIS_SETTINGS_BROWSER_ENTRY_INVALID");
+            entry.validate(true, allowInsecureHttp);
+        }
+    }
+
+    Map<String,Object> browserEntry(JsonNode input, String requestId, boolean publish,
+                                    AccessControl.Principal actor) throws IOException {
+        var principal = tasks.currentPrincipal(actor);
+        if (!principal.administers() || principal.tenantScope != null) throw new SecurityException("FORBIDDEN");
+        lease.get();
+        if (input == null && !publish) return browserStatus();
+        return publishBrowser(input, requestId, publish, principal);
+    }
+
+    private Map<String,Object> browserStatus() throws IOException {
+        var release = get(state.value(ENTRY), BrowserRelease.class);
+        var result = new LinkedHashMap<String,Object>();
+        result.put("revision", release == null ? "" : release.revision());
+        var active = NodeRuntimeSettings.BrowserEntry.read(config);
+        result.put("effective", active);
+        result.put("callbackUrl", active.callbackUrl(0));
+        if (release != null) result.put("published", release.entry());
+        var rows = new ArrayList<Map<String,Object>>();
+        String after = "";
+        do {
+            var page = nodes.page(after, 50);
+            for (var item : (List<?>) page.get("nodes")) {
+                var member = (Map<?,?>) item;
+                var id = (String) member.get("id");
+                var row = new LinkedHashMap<String,Object>();
+                row.put("id", id);
+                var observed = get(state.value(observationKey(id)), Observation.class);
+                String phase = "OFFLINE";
+                if ("HEALTHY".equals(member.get("state"))) {
+                    phase = "PUBLISHED";
+                    if (observed != null && nodes.liveRecoveryNode(id).incarnation.equals(observed.incarnation())) {
+                        row.put("effective", observed.browserEntry());
+                        phase = release == null ? "DEFAULT"
+                                : release.revision().equals(observed.browserApplied()) ? "APPLIED"
+                                : release.revision().equals(observed.browserStaged()) ? "RESTART_REQUIRED" : "PUBLISHED";
+                    }
+                }
+                row.put("phase", phase);
+                rows.add(row);
+            }
+            after = (String) page.get("next");
+        } while (after != null);
+        result.put("nodes", rows);
+        return result;
+    }
+
+    private Map<String,Object> publishBrowser(JsonNode input, String requestId, boolean publish,
+                                               AccessControl.Principal principal) throws IOException {
+        if (input == null || input.size() != (input.has("allowDirectAccess") ? 5 : 4)
+                || input.has("allowDirectAccess") && !input.get("allowDirectAccess").isBoolean()
+                || !input.path("expectedRevision").isTextual()
+                || !input.path("publicOrigin").isTextual() || !input.path("secureCookie").isBoolean()
+                || !input.path("allowInsecureHttp").isBoolean() || !config.sessions.enabled
+                || publish && (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")))
+            throw new IllegalArgumentException("RATIS_SETTINGS_INVALID");
+        var entry = new NodeRuntimeSettings.BrowserEntry(input.get("publicOrigin").textValue(), input.get("secureCookie").booleanValue(),
+                input.path("allowDirectAccess").booleanValue());
+        var expected = input.get("expectedRevision").textValue();
+        var release = new BrowserRelease(UUID.randomUUID().toString(), expected, principal.id, entry, input.get("allowInsecureHttp").booleanValue());
+        release.validate();
+        String receipt = publish ? "browser-entry/operation/" + AuditStore.hash(requestId) : null;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            if (publish) {
+                var prior = get(state.value(receipt), BrowserRelease.class);
+                if (prior != null) {
+                    if (!prior.actor().equals(principal.id) || !prior.baseRevision().equals(expected) || !prior.entry().equals(entry))
+                        throw new TaskService.Conflict("RATIS_SETTINGS_REQUEST_REUSED");
+                    return Map.of("revision", prior.revision(), "phase", "PUBLISHED");
+                }
+            }
+            var before = state.value(ENTRY);
+            var previous = get(before, BrowserRelease.class);
+            if (!expected.equals(previous == null ? "" : previous.revision()))
+                throw new TaskService.Conflict("RATIS_SETTINGS_CHANGED");
+            if (!publish) return Map.of("callbackUrl", entry.callbackUrl(0), "phase", "RESTART_REQUIRED");
+            if (previous != null && previous.entry().equals(entry)) throw new TaskService.Conflict("RATIS_SETTINGS_UNCHANGED");
+            var payload = Model.JSON.writeValueAsString(release);
+            var changes = new ArrayList<Change>();
+            changes.add(new Change(ENTRY, before.revision(), payload));
+            changes.add(new Change(receipt, 0, payload));
+            changes.add(nodes.registrationGuard(lease.get()));
+            var guard = tasks.guardManagedAccess(principal);
+            if (guard != null) changes.add(guard);
+            var event = new AuditStore.Event();
+            event.kind = "COMMAND";
+            event.correlation = release.revision();
+            event.clientRequestHash = AuditStore.hash(requestId);
+            event.actorId = principal.id;
+            event.actorRole = principal.role.name();
+            event.subjectId = config.cluster.id;
+            event.action = "RATIS_BROWSER_ENTRY";
+            event.status = "PUBLISHED";
+            event.code = "RATIS_SETTINGS_PUBLISHED";
+            changes.addAll(audit.append(event));
+            if (state.mutate(new Mutation(UUID.randomUUID(), changes)).status() == Status.APPLIED)
+                return Map.of("revision", release.revision(), "phase", "PUBLISHED");
+        }
+        throw new ControlStore.Unavailable();
+    }
+
+    private static ControlCipher entryCipher(PlatformConfig config) {
+        return new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "ratis-browser-entry");
+    }
+
+    private String stagedEntry;
+    private String stageEntry(ControlStore.Lease current, String directory) throws IOException {
+        var release = get(state.value(ENTRY), BrowserRelease.class);
+        if (release == null || release.revision().equals(config.ratisBrowserRevision)) return null;
+        if (!release.revision().equals(stagedEntry)) {
+            release.validate();
+            nodes.registrationGuard(current);
+            String sealed = entryCipher(config).seal(directory + "/" + current.nodeId, Model.JSON.writeValueAsString(release));
+            PrivateFiles.write(Path.of(config.dataDirectory).resolve(ENTRY_FILE), sealed.getBytes(StandardCharsets.US_ASCII));
+            stagedEntry = release.revision();
+        }
+        return stagedEntry;
+    }
+
     void stage() throws IOException {
         var current = lease.get();
         String node = current.nodeId;
         String directory = tasks.ownerDirectoryIdentity();
         String applied = config.ratisSettingsRevision;
         var published = get(state.value(releaseKey(node)), Release.class);
-        if (published == null && current.incarnation.equals(reportedIncarnation)) return;
+        String browserStaged = stageEntry(current, directory);
+        if (published == null && current.incarnation.equals(reportedIncarnation)
+                && java.util.Objects.equals(browserStaged, reportedBrowser)) return;
         String staged = null, problem = null;
         if (published != null && published.directory().equals(directory) && !published.revision().equals(applied)) {
             if (published.settings().maxTasks() < tasks.nodeObservations().size()) {
@@ -218,20 +346,27 @@ final class RatisNodeSettings {
         }
         var observed = new Observation(current.incarnation, staged, applied, NodeRuntimeSettings.read(config), problem,
                 config.cluster.ratis.runtimeCredentials.identity(), config.validationArchiveDirectory != null, config.deploymentDigest,
-                NodeRuntimeSettings.BrowserEntry.read(config));
+                NodeRuntimeSettings.BrowserEntry.read(config), browserStaged, config.ratisBrowserRevision);
         String key = observationKey(node);
         var before = state.value(key);
         if (observed.equals(get(before, Observation.class))) return;
         var result = state.mutate(new Mutation(UUID.randomUUID(), List.of(nodes.registrationGuard(current),
                 new Change(key, before.revision(), Model.JSON.writeValueAsString(observed)))));
-        if (result.status() == Status.APPLIED) reportedIncarnation = current.incarnation;
+        if (result.status() == Status.APPLIED) {
+            reportedIncarnation = current.incarnation;
+            reportedBrowser = browserStaged;
+        }
     }
 
     static void load(PlatformConfig config) throws IOException {
         Path volume = Path.of(config.dataDirectory), file = volume.resolve(FILE);
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) return;
+        Path browser = volume.resolve(ENTRY_FILE);
+        boolean hasBrowser = Files.exists(browser, LinkOption.NOFOLLOW_LINKS);
+        boolean hasNode = Files.exists(file, LinkOption.NOFOLLOW_LINKS);
+        if (!hasBrowser && !hasNode) return;
         if (config.cluster == null || config.cluster.ratis == null || config.cluster.ratis.commandKey == null
-                || Files.isSymbolicLink(file) || !Files.isRegularFile(file)) {
+                || hasNode && !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                || hasBrowser && !Files.isRegularFile(browser, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("RATIS_SETTINGS_STATE_INVALID");
         }
         var idFile = volume.resolve("owner-directory-id");
@@ -239,14 +374,24 @@ final class RatisNodeSettings {
             throw new IOException("RATIS_SETTINGS_STATE_INVALID");
         }
         String directory = new String(PrivateFiles.read(idFile, 100), StandardCharsets.US_ASCII).trim();
+        if (hasBrowser) {
+            var ciphertext = new String(PrivateFiles.read(browser, 16 * 1024), StandardCharsets.US_ASCII);
+            var global = Model.JSON.readValue(entryCipher(config).open(directory + "/" + config.cluster.nodeId, ciphertext), BrowserRelease.class);
+            global.validate();
+            global.entry().apply(config.sessions);
+            config.sessions.allowInsecureHttp = global.allowInsecureHttp();
+            config.ratisBrowserRevision = global.revision();
+        }
+        if (!hasNode) return;
         String sealed = new String(PrivateFiles.read(file, 16 * 1024), StandardCharsets.US_ASCII);
         var release = Model.JSON.readValue(cipher(config).open(directory, sealed), Release.class);
         if (!directory.equals(release.directory()) || !config.cluster.nodeId.equals(release.node())) {
             throw new IOException("RATIS_SETTINGS_STATE_INVALID");
         }
         release.settings().validate("RATIS_SETTINGS_INVALID");
-        if (release.settings().browserEntry() != null) release.settings().browserEntry().validate(true, config.sessions.explicitHttp());
-        release.settings().apply(config);
+        var settings = hasBrowser ? release.settings().withBrowserEntry(null) : release.settings();
+        if (settings.browserEntry() != null) settings.browserEntry().validate(true, config.sessions.explicitHttp());
+        settings.apply(config);
         config.ratisSettingsRevision = release.revision();
     }
 

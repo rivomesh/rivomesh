@@ -5,7 +5,7 @@ const dialog=$('node-settings-dialog'),frame=$('node-settings-frame'),fields=$('
 const limits={maxTasks:[1,200],maxRunningTasks:[1,200],workerHeapMiB:[64,65536],controlThreads:[1,32],
  pollMillis:[100,Number.MAX_SAFE_INTEGER],validationRetentionMinimumDays:[0,3650],auditMaxEvents:[1000,10000000],
  autoStart:null,validationArchiveReclaim:null};
-let selected=null,ticket=0,model=null,approved=null,pending=false,timer=null;
+let dirty=false,selected=null,ticket=0,model=null,approved=null,pending=false,timer=null;
 let credentialTicket=0,credentialBusy=false,credentialResult=null;
 let deploymentTicket=0,deploymentBusy=false,deploymentApproval=null;
 
@@ -143,12 +143,9 @@ bridge.register({
 
 bridge.register({
  nodeBrowserEntryTitle:'对外访问与浏览器会话',
- nodeBrowserEntryHelp:'发布后重启节点生效。域名解析和 HTTPS 反向代理由部署环境配置。集群统一配置对外地址，域名改变后更新 MaxKey 中已登记的回调地址。',
  nodePublicOrigin:'对外访问地址（publicOrigin）',
  nodePublicOriginHelp:'填写协议、域名或 IP、外部端口和可选路径，例如 https://mesh.example.com/rivo。使用组织登录或关闭 Secure Cookie 时必填。',
  nodeSecureCookie:'启用 Secure Cookie（secureCookie）',
- nodeSecureCookieHelp:'HTTPS 必须开启。单节点本地开发可填写明确的 HTTP 地址，例如 http://rivomesh.test:8080，并关闭此项。',
- nodeSecureCookieCluster:'集群默认启用 Secure Cookie。内网 HTTP 须在所有节点的部署配置中显式启用，浏览器流量不会加密。',
  nodeActiveBrowserEntry:'当前对外地址与 Cookie',
  nodeActiveCallback:'当前登录回调',
  nodePreviewCallback:'重启后登录回调',
@@ -156,15 +153,12 @@ bridge.register({
  nodeOriginPreviewNotice:'切换访问地址或 Cookie 策略后，请通过新地址重新登录。更新组织身份提供方登记的回调地址。',
  NODE_SETTINGS_BROWSER_ENTRY_INVALID:'请输入 HTTPS 对外地址，或在单节点本地开发时关闭 Secure Cookie 并填写 HTTP 地址。允许路径前缀，地址不能包含查询参数或片段。',
  NODE_SETTINGS_BROWSER_ENTRY_REQUIRED:'已配置组织登录，请填写对外访问地址。',
- RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'请填写与集群部署协议一致的对外地址，可含端口和路径。HTTP 需在各节点显式启用。'
+ RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'请核对地址与 Secure Cookie 设置。使用 HTTP 需要明确确认。'
 },{
  nodeBrowserEntryTitle:'Public address and browser sessions',
- nodeBrowserEntryHelp:'Restart the node after publishing. Configure DNS and the HTTPS reverse proxy in your deployment environment. Give cluster nodes the same public address and update the callbacks registered with MaxKey when the domain changes.',
  nodePublicOrigin:'Public origin (publicOrigin)',
  nodePublicOriginHelp:'Enter a scheme, domain or IP, external port and optional path, such as https://mesh.example.com/rivo. Required for organization sign-in or when Secure Cookie is off.',
  nodeSecureCookie:'Enable Secure Cookie (secureCookie)',
- nodeSecureCookieHelp:'Enable for HTTPS. For standalone development, enter an exact HTTP origin, such as http://rivomesh.test:8080, and turn this setting off.',
- nodeSecureCookieCluster:'Clusters default to HTTPS. Internal HTTP requires explicit deployment configuration on every peer and leaves browser traffic unencrypted.',
  nodeActiveBrowserEntry:'Active public address and cookie',
  nodeActiveCallback:'Active sign-in callback',
  nodePreviewCallback:'Sign-in callback after restart',
@@ -172,7 +166,7 @@ bridge.register({
  nodeOriginPreviewNotice:'Sign in again at the public address after changing the address or cookie policy. Update the callback registered with your organization identity provider.',
  NODE_SETTINGS_BROWSER_ENTRY_INVALID:'Enter an HTTPS origin, or turn off Secure Cookie and enter an HTTP origin for standalone development. Path prefixes are supported. Omit query parameters and fragments.',
  NODE_SETTINGS_BROWSER_ENTRY_REQUIRED:'Enter a public origin for the configured organization sign-in.',
- RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'Use the deployed scheme and an external host, optional port and path. HTTP requires explicit opt-in on every peer.'
+ RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'Check the address and Secure Cookie setting. Confirm HTTP explicitly.'
 });
 
 // The main script translates the page before this module registers the dialog labels.
@@ -209,34 +203,18 @@ function renderRuntime(){
   field.className='node-field';name.textContent=t(label);entry.textContent=value;field.append(name,entry);list.append(field);
  }
 }
-const originInput=$('node-public-origin'),secureInput=$('node-secure-cookie');
-function renderBrowserEntry(){
- const entry=model?.browserEntry;
- $('node-browser-entry').classList.toggle('hidden',!model?.active||!entry);
- if(!entry)return;
- originInput.disabled=pending;
- const pendingEntry=model.published?.browserEntry;
- const editing=!!pendingEntry||originInput.value.trim()!==(entry.publicOrigin??'')||model.standalone&&secureInput.checked!==entry.secureCookie;
- const originRequired=!model.standalone||!secureInput.checked;
- originInput.required=editing&&originRequired;
- $('node-public-origin-required').textContent=t(originRequired?'nodeSettingRequired':'nodeSettingOptional');
- secureInput.disabled=pending||!model.standalone;
- $('node-secure-cookie-help').textContent=t(model.standalone?'nodeSecureCookieHelp':'nodeSecureCookieCluster');
- $('node-active-browser-entry').textContent=[t('nodeActiveBrowserEntry'),entry.publicOrigin??t('nodeBrowserEntryUnset'),
-  'Secure Cookie '+t(entry.secureCookie?'nodeSettingsOn':'nodeSettingsOff')].join(' · ');
- $('node-active-callback').textContent=t('nodeActiveCallback')+' · '+(model.callbackUrl??t('nodeBrowserEntryUnset'));
-}
 function changedSettings(){
+ dirty=true;
  approved=null;$('node-settings-preview').textContent='';render();
 }
-originInput.oninput=secureInput.oninput=changedSettings;
 function render(){
  if(!selected)return;
  $('node-settings-title').textContent=t('nodeSettingsTitle');
  $('node-settings-node').textContent=selected;
  $('node-settings-help').textContent=t(model?.standalone?'nodeSettingsLocalHelp':'nodeSettingsHelp');
  renderRuntime();
- renderBrowserEntry();
+ if(frame.parentElement===$('system-settings-runtime')&&!model?.standalone)
+  $('runtime-node').disabled=pending||deploymentBusy||credentialBusy;
  const phase=model?.active?t(status[model.phase]??'nodeSettingsDefault'):t('nodeSettingsWaiting');
  $('node-settings-phase').textContent=phase;
  const problem=$('node-settings-problem');
@@ -273,6 +251,7 @@ function render(){
  ].filter(Boolean).join(' · '):'';
 }
 function fill(){
+ dirty=false;
  fields.replaceChildren();
  if(!model?.active)return;
  const values=model.published??model.effective,options=document.createElement('div');
@@ -296,15 +275,10 @@ function fill(){
   else options.append(label);
  }
  fields.append(options);
- const entry=model.published?.browserEntry??model.browserEntry;
- if(entry){
-  originInput.value=entry.publicOrigin??'';
-  secureInput.checked=entry.secureCookie===true;
- }
 }
 function close(){
+ dirty=false;
  ticket++;selected=null;model=null;approved=null;pending=false;clearTimeout(timer);
- $('node-browser-entry').classList.add('hidden');
  fields.replaceChildren();$('node-settings-preview').textContent='';$('node-settings-error').textContent='';
  $('node-settings-version').open=false;
  credentialTicket++;credentialBusy=false;credentialResult=null;$('node-credentials-form').reset();
@@ -313,7 +287,7 @@ function close(){
  deploymentTicket++;deploymentBusy=false;deploymentApproval=null;$('node-deployment-form').reset();
  $('node-deployment-review').textContent='';$('node-deployment-error').textContent='';$('node-deployment').open=false;
  if(dialog.open)dialog.close();
- if(frame.parentElement!==dialog)dialog.append(frame);
+ if(frame.parentElement!==dialog){dialog.append(frame);}
  $('node-settings-close').classList.remove('hidden');
 }
 async function load(preserve=false){
@@ -358,14 +332,6 @@ async function review(){
   const input=fields.querySelector('[name='+name+']');
   settings[name]=bounds?Number(input.value):input.checked;
  }
- const browser=model.browserEntry;
- if(browser){
-  const publicOrigin=originInput.value.trim()||null;
-  const changed=publicOrigin!==(browser.publicOrigin??null)||model.standalone&&secureInput.checked!==browser.secureCookie;
-  if(model.published?.browserEntry||changed){
-   settings.browserEntry={publicOrigin,secureCookie:model.standalone?secureInput.checked:browser.secureCookie};
-  }
- }
  const current=++ticket,body={settings,expectedRevision:model.revision};
  approved=null;pending=true;render();
  $('node-settings-error').textContent='';
@@ -376,10 +342,7 @@ async function review(){
   const reviewed=t(result.requiresRestart?'nodeSettingsRestart':'nodeSettingsReviewed');
   const retention=settings.auditMaxEvents<model.effective.auditMaxEvents?t('nodeSettingsAuditRetention'):'';
   const capacity=model.standalone&&settings.maxTasks<model.effective.maxTasks?t('nodeSettingsLowerAdmission'):'';
-  const callback=Object.hasOwn(result,'callbackUrl')
-   ? t('nodePreviewCallback')+' · '+(result.callbackUrl??t('nodeBrowserEntryUnset')) : '';
-  const signInNotice=settings.browserEntry&&result.requiresRestart?t('nodeOriginPreviewNotice'):'';
-  $('node-settings-preview').textContent=[reviewed,retention,capacity,callback,signInNotice].filter(Boolean).join(' ');
+  $('node-settings-preview').textContent=[reviewed,retention,capacity].filter(Boolean).join(' ');
  }catch(error){if(current===ticket)$('node-settings-error').textContent=error.message;}
  finally{if(current===ticket){pending=false;render();}}
 }
@@ -464,5 +427,5 @@ $('node-settings-check').onclick=review;
 $('node-settings-reload').onclick=()=>load();
 $('node-settings-close').onclick=close;
 dialog.addEventListener('cancel',close);
-window.RivomeshNodeSettings={canOpen,open,openInline,close,closeInline,render};
+window.RivomeshNodeSettings={canOpen,open,openInline,close,closeInline,render,dirty:()=>dirty};
 })();

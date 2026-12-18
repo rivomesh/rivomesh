@@ -183,6 +183,7 @@ public final class TaskService implements AutoCloseable {
     }
     private static final class Entry {
         final Path path,configurationFile; final TaskDefinition config;
+        final DecodeProgressSample progressSample = new DecodeProgressSample();
         volatile boolean projectionPending; final AtomicBoolean busy=new AtomicBoolean();
         volatile TaskWorker worker;
         WorkerRuntime workerRuntime;
@@ -269,6 +270,8 @@ public final class TaskService implements AutoCloseable {
     // Leave excess work with the scheduler so an operator can still pause a waiting task.
     private final ExecutorService automaticReplays = new ThreadPoolExecutor(0,2,30,TimeUnit.SECONDS,
             new SynchronousQueue<>(),daemon("rivomesh-automatic-ddl"));
+    private final ExecutorService progressChecks = new ThreadPoolExecutor(0, 2, 15, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), daemon("rivomesh-decode-progress"));
     private final ExecutorService projectionChecks = new ThreadPoolExecutor(0, 2, 15, TimeUnit.SECONDS,
             new SynchronousQueue<>(), daemon("rivomesh-mapping-preview"));
     private final Semaphore slots;
@@ -6204,7 +6207,7 @@ public final class TaskService implements AutoCloseable {
 
     private Map<String,Object> decodeProgress(String id, AccessControl.Principal actor,
                                              TenantDirectory.ConnectionAccess access, ConnectionRegistry connections) throws Exception {
-        TaskDefinition definition;
+        Entry entry;
         synchronized (this) {
             ensureOpen();
             currentActor(actor);
@@ -6212,18 +6215,14 @@ public final class TaskService implements AutoCloseable {
             else if (!actor.administers()) throw new SecurityException("FORBIDDEN");
             if (!actor.task(id) || !nodeAllowed(actor)) throw new NoSuchElementException("TASK_NOT_FOUND");
             if (!diagnosticReads.take(System.nanoTime())) throw new Conflict("DIAGNOSTICS_RATE_LIMITED");
-            definition = require(id).config;
+            entry = require(id);
         }
-        Map<String,Object> result;
-        try {
-            result = SourceCaptureRecovery.decodeProgress(definition.pipeline);
-        } catch (java.sql.SQLException unavailable) {
-            result = Map.of("unavailable",true);
-        }
+        var result = entry.progressSample.read(progressChecks, () ->
+                WorkerJdbcTrust.withFiles(managedFiles, () -> SourceCaptureRecovery.decodeProgress(entry.config.pipeline)));
         synchronized (this) {
             ensureOpen();
             currentActor(actor);
-            if (definition != require(id).config || !nodeAllowed(actor)) throw new Conflict("SOURCE_REVIEW_STALE");
+            if (entry != require(id) || !nodeAllowed(actor)) throw new Conflict("SOURCE_REVIEW_STALE");
             return result;
         }
     }
@@ -7054,7 +7053,7 @@ public final class TaskService implements AutoCloseable {
             recoveryCancellations.values().forEach(cancellation->cancellation.set(true));
         }
         for(Entry e:entries.values())synchronized(e){if(e.worker!=null)e.worker.requestStop();}
-        scheduler.shutdownNow();automaticReplays.shutdownNow();controls.shutdown();projectionChecks.shutdownNow();reviewThreads.shutdownNow();
+        scheduler.shutdownNow();automaticReplays.shutdownNow();controls.shutdown();progressChecks.shutdownNow();projectionChecks.shutdownNow();reviewThreads.shutdownNow();
         // The recovery thread holds a journal fence, possibly on an embedded store FileChannel.
         if(recovering)validations.shutdown();else validations.shutdownNow();
         boolean terminated=controls.awaitTermination(20,TimeUnit.SECONDS);

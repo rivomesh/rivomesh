@@ -9345,6 +9345,60 @@ test('workspace readers only see their authorized connection picker',async()=>{
  }finally{ui.dom.window.close();}
 });
 
+test('cluster system settings publish the public address once regardless of the runtime node',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch,byId=id=>ui.d.getElementById(id);
+ const effective={maxTasks:20,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
+  validationRetentionMinimumDays:0,auditMaxEvents:1000000,autoStart:false,validationArchiveReclaim:false};
+ const reply=value=>({ok:true,status:200,json:async()=>value});
+ const writes=[];
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session')return reply({...await (await fallback(path,options)).json(),clusterBrowserEntry:true});
+  if(path.startsWith('/api/session/browser-entry')){
+   if(options.body)writes.push([path,JSON.parse(options.body)]);
+   if(path.endsWith('/validate'))return reply({callbackUrl:'https://mesh.example.org/rivo/auth/oidc/callback'});
+   return reply({effective:{publicOrigin:'https://mesh.example.org',secureCookie:true},revision:'cluster',
+    nodes:[{id:'a',phase:'RESTART_REQUIRED'},{id:'b',phase:'APPLIED'}]});
+  }
+  if(path==='/api/nodes?limit=20')return reply({nodes:[{id:'a',state:'HEALTHY',runtimeSettings:true},
+   {id:'off',state:'OFFLINE',runtimeSettings:true}],next:'off'});
+  if(path==='/api/nodes?limit=20&after=off')return reply({nodes:[{id:'b',state:'HEALTHY',runtimeSettings:true}]});
+  if(path.startsWith('/api/nodes/')){
+   if(options.body)writes.push([path,JSON.parse(options.body)]);
+   if(path.endsWith('/validate'))return reply({requiresRestart:true,callbackUrl:'https://mesh.example.org/rivo/auth/oidc/callback'});
+   return reply({active:true,effective,revision:path.split('/')[3],
+    browserEntry:{publicOrigin:'https://mesh.example.org',secureCookie:true}});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  byId('system-settings-nav').click();await flush();
+  const picker=byId('runtime-node');
+  assert.deepEqual([...picker.options].map(o=>o.value),['a','b']);
+  assert.equal(byId('node-settings-node').textContent,'a');
+  picker.value='b';picker.dispatchEvent(new ui.w.Event('change'));await flush();
+  assert.equal(byId('node-settings-node').textContent,'b');
+  byId('settings-tab-access').click();await flush();
+  assert.equal(byId('settings-panel-runtime').hidden,true);
+  assert.equal(byId('access-rows').children.length,2);
+  const field=byId('node-public-origin');
+  byId('node-secure-cookie').click();
+  assert.equal(byId('access-check').disabled,true);
+  byId('node-secure-cookie').click();
+  field.value='https://mesh.example.org/rivo';field.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  byId('access-check').click();await flush();
+  assert.match(byId('access-preview').textContent,/rivo\/auth\/oidc/);
+  assert.equal(byId('access-direct').checked,false);
+  byId('access-direct').click();
+  assert.equal(byId('access-publish').disabled,true);
+  byId('access-check').click();await flush();
+  byId('access-publish').click();await flush();
+  assert.deepEqual(writes.map(w=>w[0]),['/api/session/browser-entry/validate','/api/session/browser-entry/validate','/api/session/browser-entry']);
+  assert.equal(writes[1][1].expectedRevision,'cluster');
+  assert.deepEqual(writes[2][1],{expectedRevision:'cluster',allowDirectAccess:true,allowInsecureHttp:false,publicOrigin:'https://mesh.example.org/rivo',secureCookie:true});
+ }finally{ui.w.close();}
+});
+
 test('standalone system settings show effective limits and a separate pending revision',async()=>{
  const ui=setup([]),fallback=ui.w.fetch;
  const settings={maxTasks:20,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,
@@ -9393,16 +9447,21 @@ test('standalone system settings show effective limits and a separate pending re
   assert.match(byId('node-settings-runtime-values').textContent,/Worker 堆内存（MiB）256/);
   const input=ui.d.querySelector('#node-settings-fields [name=workerHeapMiB]');
   input.value='512';input.dispatchEvent(new ui.w.Event('input'));
+  byId('node-settings-check').click();await flush();
+  assert.equal(reviewed.settings.workerHeapMiB,512);
+  assert.equal(reviewed.settings.browserEntry,undefined);
+  byId('node-settings-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  byId('settings-tab-access').click();await flush();
   assert.match(byId('node-browser-entry').querySelector('h4').textContent,/对外访问/);
   const origin=byId('node-public-origin'),secure=byId('node-secure-cookie');
   assert.equal(origin.value,'http://127.0.0.1:8080');
   assert.equal(secure.checked,false);
   origin.value='https://mesh.example.com';origin.dispatchEvent(new ui.w.Event('input'));
-  secure.click();
-  byId('node-settings-check').click();await flush();
-  assert.deepEqual(reviewed.settings.browserEntry,{publicOrigin:'https://mesh.example.com',secureCookie:true});
-  assert.match(byId('node-settings-preview').textContent,/https:\/\/mesh.example.com\/auth\/oidc\/callback/);
-  byId('node-settings-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  secure.click();byId('access-direct').click();
+  byId('access-check').click();await flush();
+  assert.deepEqual(reviewed.settings.browserEntry,{publicOrigin:'https://mesh.example.com',secureCookie:true,allowDirectAccess:true});
+  assert.match(byId('access-preview').textContent,/https:\/\/mesh.example.com\/auth\/oidc\/callback/);
+  byId('access-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.equal(byId('node-settings-phase').textContent,'已保存，等待重启');
   assert.equal(byId('node-settings-version').hidden,false);
   assert.match(byId('node-active-callback').textContent,/http:\/\/127\.0\.0\.1:8080/);

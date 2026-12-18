@@ -101,7 +101,9 @@ public final class ConsoleServer implements AutoCloseable {
                 ? java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(4))
                     .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build() : oidcTransport;
 
-        executor=new ThreadPoolExecutor(2,8,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{Thread t=new Thread(r,"rivomesh-http");t.setDaemon(true);return t;},new ThreadPoolExecutor.CallerRunsPolicy());
+        // A queued pool starts only core workers until the queue fills. Let ordinary reads
+        // run alongside blocking source diagnostics without increasing the existing maximum.
+        executor=new ThreadPoolExecutor(8,8,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{Thread t=new Thread(r,"rivomesh-http");t.setDaemon(true);return t;},new ThreadPoolExecutor.CallerRunsPolicy());
         server=Undertow.builder().addHttpListener(config.port, config.bind).setIoThreads(2).setWorkerThreads(8)
                 .setServerOption(io.undertow.UndertowOptions.NO_REQUEST_TIMEOUT, 30000)
                 .setHandler(raw -> raw.dispatch(executor, request -> {
@@ -184,6 +186,7 @@ public final class ConsoleServer implements AutoCloseable {
         final HttpServerExchange raw;
         final URI uri;
         final Headers headers = new Headers();
+        String directOrigin;
         HttpExchange(HttpServerExchange raw) {
             this.raw = raw;
             uri = URI.create(raw.getRequestURI() + (raw.getQueryString().isEmpty() ? "" : "?" + raw.getQueryString()));
@@ -213,7 +216,9 @@ public final class ConsoleServer implements AutoCloseable {
             headers.set("Cache-Control","no-store");headers.set("Referrer-Policy","no-referrer");
             headers.set("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
             String method=exchange.getRequestMethod();
-            if (!publicPath.isEmpty() && publicPath.equals(exchange.getRequestURI().getRawPath()) && method.equals("GET")) {
+            exchange.directOrigin = ConsoleAddress.directOrigin(sessionConfig, singleHeader(exchange, "Host"));
+            String basePath = exchange.directOrigin == null ? publicPath : "";
+            if (!basePath.isEmpty() && basePath.equals(exchange.getRequestURI().getRawPath()) && method.equals("GET")) {
                 headers.set("Location", publicPath + "/");
                 exchange.sendResponseHeaders(308, -1);
                 return;
@@ -281,7 +286,7 @@ public final class ConsoleServer implements AutoCloseable {
                 try(InputStream in=getClass().getResourceAsStream("/console/"+resource)) {
                     if(in==null){error(exchange,404,"NOT_FOUND");return;}
                     byte[] bytes=read(in,2*1024*1024);
-                    if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, publicPath, true);
+                    if (resource.equals("index.html")) bytes = ConsoleAddress.rewriteHtml(bytes, basePath, true);
                     String contentType=resource.endsWith(".json")?"application/json; charset=utf-8"
                             :resource.endsWith(".js")?"application/javascript; charset=utf-8"
                             :resource.endsWith(".css")?"text/css; charset=utf-8"
@@ -296,7 +301,7 @@ public final class ConsoleServer implements AutoCloseable {
                 accessSetup(exchange, path, method);
                 return;
             }
-            String authorization=singleHeader(exchange,"Authorization"),cookieId=sessions.cookieId(exchange.getRequestHeaders().get("Cookie"));
+            String authorization=singleHeader(exchange,"Authorization"),cookieId=sessions.cookieId(exchange.getRequestHeaders().get("Cookie"), exchange.directOrigin);
             BrowserSessions.Session browser=sessionConfig.enabled?sessions.find(cookieId):null;
             AccessControl.Principal browserActor = browser == null ? null : tasks.browserSessionPrincipal(
                     browser.principal.id, browser.principal.browserSecurityRevision);
@@ -342,19 +347,19 @@ public final class ConsoleServer implements AutoCloseable {
                 if(origin!=null&&!sessionOrigin(exchange,origin)){error(exchange,403,"ORIGIN_REJECTED");return;}
                 if(!tasks.sessionCurrent(authenticated)){error(exchange,401,"UNAUTHORIZED");return;}
                 BrowserSessions.Issued issued=sessions.create(authenticated);sessions.revoke(cookieId);
-                headers.set("Set-Cookie",sessions.credentialCookie(issued));json(exchange,200,consoleIdentity(issued.session.view(), issued.session.principal, BrowserSessions.loginMethod(issued.id)));return;
+                headers.set("Set-Cookie",sessions.credentialCookie(issued, exchange.directOrigin));json(exchange,200,consoleIdentity(issued.session.view(), issued.session.principal, BrowserSessions.loginMethod(issued.id)));return;
             }
             if(path.equals("/api/session/logout")&&method.equals("POST")){
                 // A Bearer token never authorizes revoking a different browser's session.
                 if(!cookieAuth){error(exchange,403,"SESSION_COOKIE_REQUIRED");return;}
-                sessions.revoke(cookieId);headers.set("Set-Cookie",sessions.clearedCookie());json(exchange,200,Collections.singletonMap("status","SIGNED_OUT"));return;
+                sessions.revoke(cookieId);headers.set("Set-Cookie",sessions.clearedCookie(exchange.directOrigin));json(exchange,200,Collections.singletonMap("status","SIGNED_OUT"));return;
             }
             boolean sessionView = path.equals("/api/session") && method.equals("GET");
             if (cookieAuth && sessionView && "1".equals(singleHeader(exchange, "X-Rivomesh-Session-Refresh"))
                     && sessions.permissionsNeedRenewal(cookieId, authenticated) && nodes.browserPermissionRolloutReady()) {
                 var renewed = sessions.refreshPermissions(cookieId, browser, authenticated);
                 if (renewed != null) {
-                    headers.set("Set-Cookie", sessions.credentialCookie(renewed));
+                    headers.set("Set-Cookie", sessions.credentialCookie(renewed, exchange.directOrigin));
                     browser = renewed.session;
                     cookieId = renewed.id;
                 }
@@ -454,6 +459,19 @@ public final class ConsoleServer implements AutoCloseable {
                 sendManual(exchange,manual,"/api");
                 return;
             }
+            if (browserEntryRoute(path, method)) {
+                if (!principal.administers() || principal.tenantScope != null) throw new SecurityException("FORBIDDEN");
+                boolean publish = method.equals("PUT");
+                try {
+                    json(exchange, publish ? 202 : 200, nodes.browserEntry(method.equals("GET") ? null : body(exchange),
+                            publish ? singleHeader(exchange, "X-Request-ID") : null, publish, principal));
+                } catch (NoSuchElementException absent) {
+                    error(exchange, 404, "NOT_FOUND");
+                } catch (IOException unavailable) {
+                    throw new ControlStore.Unavailable(unavailable);
+                }
+                return;
+            }
             if (path.equals("/api/session/settings") && Set.of("GET", "PUT").contains(method)) {
                 if (!principal.managesSessionPolicy()) throw new SecurityException("FORBIDDEN");
                 var settings = method.equals("GET") ? browserSessionPolicy.current()
@@ -470,7 +488,7 @@ public final class ConsoleServer implements AutoCloseable {
                 if (!principal.revokesBrowserSessions()) throw new SecurityException("FORBIDDEN");
                 var revoked = tasks.mutateAccounts("REVOKE_SESSIONS", null, body(exchange),
                         singleHeader(exchange, "X-Request-ID"), principal);
-                if (cookieAuth) headers.set("Set-Cookie", sessions.clearedCookie());
+                if (cookieAuth) headers.set("Set-Cookie", sessions.clearedCookie(exchange.directOrigin));
                 json(exchange, 200, path.equals("/api/session/revocation")
                         ? Map.of("revision", revoked.get("revision"), "status", "REVOKED") : revoked);
                 return;
@@ -2214,7 +2232,7 @@ public final class ConsoleServer implements AutoCloseable {
             error(exchange,401,"UNAUTHORIZED");
             return;
         }
-        String cookie = sessions.cookieId(exchange.getRequestHeaders().get("Cookie"));
+        String cookie = sessions.cookieId(exchange.getRequestHeaders().get("Cookie"), exchange.directOrigin);
         var existing = sessions.find(cookie);
         if (existing != null && !actor.id.equals(existing.principal.id)) {
             error(exchange,409,"AUTHENTICATION_CONFLICT");
@@ -2222,7 +2240,7 @@ public final class ConsoleServer implements AutoCloseable {
         }
         var issued = sessions.create(actor,Long.MAX_VALUE,null,TenantDirectory.Login.PASSWORD);
         sessions.revoke(cookie);
-        exchange.getResponseHeaders().set("Set-Cookie",sessions.credentialCookie(issued));
+        exchange.getResponseHeaders().set("Set-Cookie",sessions.credentialCookie(issued, exchange.directOrigin));
         json(exchange,200,consoleIdentity(issued.session.view(), issued.session.principal, BrowserSessions.loginMethod(issued.id)));
     }
 
@@ -2264,7 +2282,7 @@ public final class ConsoleServer implements AutoCloseable {
                 var renewed = tasks.administratorAfterAccountMutation(actor, result.get("revision"));
                 if (renewed != null && !Objects.equals(renewed.browserSecurityRevision, actor.browserSecurityRevision)) {
                     var issued = sessions.continueAfterAccountMutation(cookieId, browser, renewed);
-                    exchange.getResponseHeaders().set("Set-Cookie", sessions.credentialCookie(issued));
+                    exchange.getResponseHeaders().set("Set-Cookie", sessions.credentialCookie(issued, exchange.directOrigin));
                 }
             } catch (TaskService.Conflict | ControlStore.Unavailable | ControlStore.Fenced | ControlStore.Expired failure) {
                 // The mutation is committed. If a concurrent revocation won, normal sign-in is required.
@@ -2284,6 +2302,7 @@ public final class ConsoleServer implements AutoCloseable {
             if (actor.administers()) identity.put("permissions",AccountDirectory.PLATFORM_ADMIN_PERMISSIONS);
             identity.put("managedNavigation",true);
             identity.put("platformOnly",true);
+            if (actor.administers() && nodes.clusterBrowserEntry()) identity.put("clusterBrowserEntry",true);
             if (actor.administers() && nodes.standaloneSettingsNode()!=null)
                 identity.put("standaloneSettingsNode",nodes.standaloneSettingsNode());
             var navigation = new LinkedHashMap<String,Object>();
@@ -2320,6 +2339,7 @@ public final class ConsoleServer implements AutoCloseable {
         identity.put("nodeId", tasks.nodeId());
         identity.put("nodeRole", tasks.nodeRole());
         identity.put("taskControlScope", control.localOnly() ? "LOCAL" : "GLOBAL");
+        if (actor.administers() && nodes.clusterBrowserEntry()) identity.put("clusterBrowserEntry",true);
         if (nodes.ratisTaskRouting()) identity.put("ratisTaskCommands", true);
         if (nodes.workspaceWriteRouting() && (actor.administers() || canUseDelegatedWrites(actor))) {
             identity.put("workspaceWritesRouted", true);
@@ -2379,6 +2399,16 @@ public final class ConsoleServer implements AutoCloseable {
         OidcContext context = oidcContext();
         if(context==null){error(exchange,404,"NOT_FOUND");return;}
         boolean start=OidcBrowserLogin.START.equals(path);
+        if (exchange.directOrigin != null) {
+            if (!start || !method.equals("GET") || exchange.getRequestURI().getRawQuery() != null) {
+                error(exchange,403,"ORIGIN_REJECTED");
+                return;
+            }
+            // Start on the registered host so it owns both the binding and the callback cookie.
+            exchange.getResponseHeaders().set("Location", sessionConfig.publicAddress().publicUrl(OidcBrowserLogin.START));
+            exchange.sendResponseHeaders(302, -1);
+            return;
+        }
         boolean post = !start && method.equals("POST") && context.client().usesPostCallback();
         boolean get = method.equals("GET") && (start || !context.client().usesPostCallback() || context.client().nativeMaxKeyToken());
         if (!post && !get) { error(exchange,405,"METHOD_NOT_ALLOWED"); return; }
@@ -2391,7 +2421,7 @@ public final class ConsoleServer implements AutoCloseable {
         Headers response=exchange.getResponseHeaders();
         if(start){
             if(query!=null)throw new OidcBrowserLogin.Denied();
-            OidcBrowserLogin.Start login=context.client().begin(sessions.cookieId(cookies));
+            OidcBrowserLogin.Start login=context.client().begin(sessions.cookieId(cookies, null));
             requireCurrentOidc(context);
             finishAudit(302,null);
             response.set("Set-Cookie",context.client().setBinding(login.binding()));
@@ -2442,7 +2472,7 @@ public final class ConsoleServer implements AutoCloseable {
             throw denied;
         }
         response.add("Set-Cookie",context.client().setBinding(null));
-        response.add("Set-Cookie",sessions.credentialCookie(issued));
+        response.add("Set-Cookie",sessions.credentialCookie(issued, exchange.directOrigin));
         if (browserCallback) {
             sendOidcCompletion(exchange);
         } else {
@@ -2651,14 +2681,20 @@ public final class ConsoleServer implements AutoCloseable {
         try (InputStream in = getClass().getResourceAsStream("/console" + resource)) {
             if (in == null) {error(exchange,404,"NOT_FOUND");return;}
             byte[] bytes = read(in, 2 * 1024 * 1024);
-            if (!markdown) bytes = ConsoleAddress.rewriteHtml(OperationsManual.render(manual, bytes, prefix), publicPath, false);
+            if (!markdown) bytes = ConsoleAddress.rewriteHtml(OperationsManual.render(manual, bytes, prefix), exchange.directOrigin == null ? publicPath : "", false);
             exchange.getResponseHeaders().set("Content-Type", markdown ? "text/plain; charset=utf-8" : "text/html; charset=utf-8");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
         }
     }
 
+    private static boolean browserEntryRoute(String path, String method) {
+        return path.equals("/api/session/browser-entry") && Set.of("GET", "PUT").contains(method)
+                || path.equals("/api/session/browser-entry/validate") && method.equals("POST");
+    }
+
     private static boolean platformRoute(String path, String method) {
+        if (browserEntryRoute(path, method)) return true;
         if (path.startsWith("/api/nodes/")) return switch (method) {
             case "GET" -> path.matches("/api/nodes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/(settings|metrics|diagnostics)");
             case "PUT" -> path.matches("/api/nodes/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/settings(/deployment)?");
@@ -3028,6 +3064,7 @@ public final class ConsoleServer implements AutoCloseable {
     }
 
     private boolean accountRoute(AccessControl.Principal actor, String path, String method) {
+        if (browserEntryRoute(path, method)) return actor.administers() && actor.tenantScope == null;
         if (tenantAuditRoute(path,method) || tenantConnectionRoute(path,method) || tenantFileRoute(path,method) || tenantQueryRoute(path,method) || tenantWriteRoute(path,method)) return true;
         if (tenantTasksPath(path)) {
             int length = path.split("/").length;
@@ -4082,12 +4119,13 @@ public final class ConsoleServer implements AutoCloseable {
     }
     private String requestPath(HttpExchange exchange) {
         var uri = exchange.getRequestURI();
-        return !publicPath.isEmpty() && uri.getRawPath().startsWith(publicPath + "/")
+        return exchange.directOrigin == null && !publicPath.isEmpty() && uri.getRawPath().startsWith(publicPath + "/")
                 ? uri.getPath().substring(publicPath.length()) : uri.getPath();
     }
 
     private boolean sessionOrigin(HttpExchange exchange,String origin){
         if(origin==null)return false;
+        if(exchange.directOrigin!=null)return exchange.directOrigin.equals(origin);
         var address = sessionConfig.publicAddress();
         String expected=address!=null?address.origin():(sessionConfig.secureCookie?"https://":"http://")+singleHeader(exchange,"Host");
         return expected.equals(origin);
@@ -4205,6 +4243,7 @@ public final class ConsoleServer implements AutoCloseable {
         if ("POST".equals(method) && "/api/session/logout".equals(path)) return "POST_SESSION_LOGOUT";
         if ("/api/session/revocation".equals(path))
             return method.equals("POST") ? "POST_SESSION_REVOCATION" : "GET_SESSION_REVOCATION";
+        if (browserEntryRoute(path, method)) return method + "_BROWSER_ENTRY";
         if ("/api/session/settings".equals(path)) return method.equals("PUT") ? "PUT_SESSION_POLICY" : "GET_SESSION_POLICY";
         if (path.startsWith("/api/tenants/") && path.endsWith("/notifications/read")) return "NOTIFICATION_READ";
         if (path.startsWith("/api/tenants/") && path.endsWith("/realtime")) return "SESSION";

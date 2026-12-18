@@ -29,6 +29,22 @@ class LocalNodeSettingsTest {
         assertThrows(IllegalArgumentException.class,() -> ConsoleAddress.parse("https://mesh.example:/demo",true));
     }
 
+    @Test void directEntryIsOptInAndOnlyMatchesLiteralAddresses() {
+        var sessions = config().sessions;
+        sessions.publicOrigin = "http://test.com/rivomesh/";
+        assertNull(ConsoleAddress.directOrigin(sessions, "10.242.53.181:30196"));
+        sessions.allowDirectAccess = true;
+        for (var host : java.util.List.of("10.242.53.181:30196", "localhost:8080", "[::1]:8080"))
+            assertEquals("http://" + host, ConsoleAddress.directOrigin(sessions, host));
+        for (var host : java.util.List.of("test.com", "evil.test", "127.0.0.1.example", "localhost:8080/path",
+                "localhost@127.0.0.1", "127.0.0.1:65536", "127.1", "999.1.1.1", "127.0.0.1/"))
+            assertNull(ConsoleAddress.directOrigin(sessions, host));
+        sessions.publicOrigin = "https://127.0.0.1:8443/rivomesh/";
+        sessions.secureCookie = true;
+        assertNull(ConsoleAddress.directOrigin(sessions, "127.0.0.1:8443"));
+        assertEquals("https://localhost:8443", ConsoleAddress.directOrigin(sessions, "localhost:8443"));
+    }
+
     private PlatformConfig config() {
         var config = new PlatformConfig();
         config.port = 0;
@@ -69,7 +85,7 @@ class LocalNodeSettingsTest {
             browser.put("publicOrigin", "http://127.0.0.1:8080").put("secureCookie", false);
             assertEquals("http://127.0.0.1:8080/auth/oidc/callback",
                     request(server, "POST", route + "/validate", change, TOKEN, null, 200).path("callbackUrl").asText());
-            browser.put("publicOrigin", origin).put("secureCookie", secure);
+            browser.put("publicOrigin", origin).put("secureCookie", secure).put("allowDirectAccess", true);
             assertEquals(callback,
                     request(server, "POST", route + "/validate", change, TOKEN, null, 200).path("callbackUrl").asText());
             if (!secure) assertThrows(IllegalArgumentException.class,
@@ -92,6 +108,24 @@ class LocalNodeSettingsTest {
             assertEquals("APPLIED", active.path("phase").asText());
             assertEquals(origin, active.path("browserEntry").path("publicOrigin").asText());
             assertEquals(secure, next.sessions.secureCookie);
+            assertTrue(next.sessions.allowDirectAccess);
+            var home = BrowserSessionsTest.request(server, "GET", "/");
+            assertFalse(home.text.contains("rivomesh-base-path"));
+            var login = BrowserSessionsTest.login(server, TOKEN);
+            assertEquals(secure ? 403 : 200, login.status);
+            if (!secure) {
+                var cookie = login.headers.get("set-cookie");
+                assertTrue(cookie.contains("; Path=/;") && cookie.startsWith("rivomesh-dev-direct-"));
+                var value = cookie.split(";")[0];
+                assertEquals(200, BrowserSessionsTest.request(server, "GET", "/api/session", "Cookie", value).status);
+                assertEquals(403, BrowserSessionsTest.request(server, "POST", "/api/session/logout",
+                        "Origin", "http://evil.example", "Cookie", value).status);
+                var direct = "http://127.0.0.1:" + server.port();
+                assertEquals(403, BrowserSessionsTest.request(server, "POST", "/api/session/logout",
+                        "Origin", direct, "Cookie", value).status);
+                assertEquals(200, BrowserSessionsTest.request(server, "POST", "/api/session/logout",
+                        "Origin", direct, "Cookie", value, "X-CSRF-Token", Model.JSON.readTree(login.text).get("csrfToken").asText()).status);
+            }
             assertEquals(callback,
                     request(server, "GET", "/api/oidc/settings", null, TOKEN, null, 200).path("callbackUrl").asText());
         }

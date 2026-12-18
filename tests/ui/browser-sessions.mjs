@@ -61,7 +61,7 @@ async function signIn(){
  await browser.key('Enter',13);
  return waitFor(async()=>browser.evaluate(`(async()=>{
   if(document.querySelector('#login-dialog')?.open)return null;
-  const response=await fetch('/api/session');
+  const response=await fetch((document.querySelector('meta[name=rivomesh-base-path]')?.content||'')+'/api/session');
   return response.ok?(await response.json()).csrfToken:null;
  })()`),'session after sign-in');
 }
@@ -83,13 +83,12 @@ try {
    const content=panel.querySelector('.node-settings-content');
    const metrics=panel.querySelector('#node-settings-runtime-values');
    const form=panel.querySelector('#node-settings-fields');
-   const browserEntry=panel.querySelector('#node-browser-entry');
    const first=form.querySelector('label');
    const second=first.nextElementSibling;
    return {inset:parseFloat(getComputedStyle(content).paddingLeft),
     verticalGap:parseFloat(getComputedStyle(form).rowGap),
     sameRow:Math.abs(first.getBoundingClientRect().top-second.getBoundingClientRect().top)<1,
-    fits:[panel,content,metrics,form,browserEntry].every(element=>element.scrollWidth<=element.clientWidth)};
+    fits:[panel,content,metrics,form].every(element=>element.scrollWidth<=element.clientWidth)};
   })()`);
   assert(layout.inset>=16&&layout.verticalGap>=16&&layout.fits);
   assert.equal(layout.sameRow,width===1280);
@@ -180,30 +179,40 @@ try {
 
  await signIn();
  await browser.evaluate("document.querySelector('#system-settings-nav').click()");
+ await browser.evaluate("document.querySelector('#settings-tab-access').click()");
  await waitFor(()=>browser.evaluate("document.querySelector('#node-browser-entry')?.offsetWidth>0"),
   'browser entry fields in node settings');
- const nextOrigin='http://localhost:'+port;
+ const nextOrigin='http://localhost:'+port+'/rivomesh';
  const nextCallback=nextOrigin+'/auth/oidc/callback';
  await browser.evaluate(`(() => {
   const origin=document.querySelector('#node-public-origin');
   origin.value=${JSON.stringify(nextOrigin)};
   origin.dispatchEvent(new Event('input',{bubbles:true}));
-  document.querySelector('#node-settings-check').click();
+  document.querySelector('#access-direct').click();
+  document.querySelector('#access-http').click();
+  document.querySelector('#access-check').click();
  })()`);
- await waitFor(()=>browser.evaluate(`document.querySelector('#node-settings-preview').textContent.includes(${JSON.stringify(nextCallback)})`),
+ await waitFor(()=>browser.evaluate(`document.querySelector('#access-preview').textContent.includes(${JSON.stringify(nextCallback)})`),
   'preflight shows the future callback');
- await browser.evaluate("document.querySelector('#node-settings-publish').click()");
- await waitFor(()=>browser.evaluate("document.querySelector('#node-settings-version').hidden===false"),
+ await browser.evaluate("document.querySelector('#access-publish').click()");
+ await waitFor(()=>browser.evaluate("!!document.querySelector('#access-local-phase').textContent"),
   'public origin publication');
  assert(!await browser.evaluate(`document.querySelector('#node-active-callback').textContent.includes(${JSON.stringify(nextCallback)})`));
  await stop();
  await start();
  await browser.cdp('Page.navigate',{url:nextOrigin});
  await signIn();
- await browser.evaluate("document.querySelector('#system-settings-nav').click()");
+ await browser.evaluate("document.querySelector('#system-settings-nav').click();document.querySelector('#settings-tab-access').click()");
  await waitFor(()=>browser.evaluate(`document.querySelector('#node-active-callback')?.textContent.includes(${JSON.stringify(nextCallback)})`),
   'new callback is effective after restart');
  accept('Browser entry preview and publication keep the current callback until controller restart');
+ await browser.cdp('Page.navigate',{url});
+ await signIn();
+ assert.equal(await browser.evaluate("document.querySelector('meta[name=rivomesh-base-path]')?.content||''"),'');
+ await browser.cdp('Page.navigate',{url:nextOrigin+'/'});
+ await waitFor(()=>browser.evaluate("location.hostname==='localhost'&&document.querySelector('#system-settings-nav')?.getClientRects().length&&!document.querySelector('#login-dialog').open"),'primary login retained');
+ assert.equal(await browser.evaluate("document.querySelector('meta[name=rivomesh-base-path]').content"),'/rivomesh');
+ accept('The prefixed primary entry and direct IP root keep separate browser sessions');
  report.status='PASS';
 } finally {
  await close();

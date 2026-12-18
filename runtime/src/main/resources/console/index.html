@@ -610,17 +610,60 @@
 <section id="system-settings-view" class="settings-page hidden" aria-labelledby="page-title">
  <div class="settings-tabs" role="tablist">
   <button type="button" role="tab" id="settings-tab-runtime" aria-selected="true" aria-controls="settings-panel-runtime" data-settings-tab="runtime" data-accounts-i18n="settingsTabRuntime"></button>
+  <button type="button" role="tab" id="settings-tab-access" aria-selected="false" aria-controls="settings-panel-access" tabindex="-1" data-settings-tab="access" data-accounts-i18n="settingsTabAccess"></button>
   <button type="button" role="tab" id="settings-tab-session" aria-selected="false" aria-controls="settings-panel-session" tabindex="-1" data-settings-tab="session" data-accounts-i18n="settingsTabSession"></button>
   <button type="button" role="tab" id="settings-tab-organization" aria-selected="false" aria-controls="settings-panel-organization" tabindex="-1" data-settings-tab="organization" data-accounts-i18n="settingsTabOrganization"></button>
  </div>
  <p id="system-settings-error" class="error hidden" role="alert"></p>
  <section id="settings-panel-runtime" role="tabpanel" aria-labelledby="settings-tab-runtime">
- <section id="system-settings-runtime" class="panel settings-runtime" aria-labelledby="node-settings-title"></section>
- <section id="system-settings-runtime-unavailable" class="panel administration-body" hidden>
-  <h2 data-i18n="systemSettingsRuntime"></h2>
-  <p class="subtle" data-i18n="systemSettingsRuntimeHelp"></p>
-  <button id="system-settings-open-nodes" type="button" data-i18n="nodes"></button>
+ <section id="system-settings-cluster" class="panel administration-body" hidden>
+  <div class="runtime-node-picker">
+   <label><span data-accounts-i18n="runtimeNode"></span>
+    <select id="runtime-node" disabled></select>
+   </label>
+   <button id="system-settings-open-nodes" type="button" data-i18n="nodes"></button>
+  </div>
+  <p class="subtle" data-accounts-i18n="runtimeNodeHelp"></p>
+  <p id="runtime-node-status" role="status" class="subtle"></p>
  </section>
+ <section id="system-settings-runtime" class="panel settings-runtime" aria-labelledby="node-settings-title"></section>
+ </section>
+ <section id="settings-panel-access" class="panel settings-panel administration-body" role="tabpanel" aria-labelledby="settings-tab-access" hidden>
+  <header class="settings-heading"><h2 data-accounts-i18n="settingsTabAccess"></h2>
+   <button type="button" id="access-reload" data-i18n="systemSettingsReload"></button>
+  </header>
+  <p id="access-error" class="error" role="alert"></p>
+  <form id="access-form">
+      <div class="node-settings-section hidden" id="node-browser-entry">
+        <h4 data-i18n="nodeBrowserEntryTitle"></h4>
+        <p class="subtle" id="access-help"></p>
+        <div class="form-grid node-browser-entry-fields">
+          <label><span data-i18n="nodePublicOrigin"></span> <span id="node-public-origin-required" class="setting-required"></span>
+            <input id="node-public-origin" type="url" maxlength="1024" spellcheck="false" aria-describedby="node-public-origin-help">
+            <small id="node-public-origin-help" data-i18n="nodePublicOriginHelp"></small>
+          </label>
+          <label class="node-settings-toggle"><input id="node-secure-cookie" type="checkbox" aria-describedby="node-secure-cookie-help">
+            <span data-i18n="nodeSecureCookie"></span>
+            <small id="node-secure-cookie-help"></small>
+          </label>
+        </div>
+        <label class="settings-toggle"><input id="access-direct" type="checkbox" aria-describedby="access-direct-help"><span data-accounts-i18n="accessDirect"></span>
+          <small class="subtle" id="access-direct-help" data-accounts-i18n="accessDirectHelp"></small>
+        </label>
+        <div id="access-warning" hidden><label class="settings-toggle"><input type="checkbox" id="access-http"><span data-accounts-i18n="accessHttp"></span></label></div>
+        <p id="node-active-browser-entry" class="subtle"></p>
+        <p id="node-active-callback" class="subtle"></p>
+        <p id="access-local-phase"></p>
+        <p id="access-preview" role="status"></p>
+        <div class="settings-actions">
+         <button id="access-check" type="button" data-i18n="nodeSettingsValidate"></button>
+         <button id="access-publish" class="primary" type="submit" data-i18n="nodeSettingsPublish" disabled></button>
+        </div>
+        <section id="access-rollout" hidden><h3 data-accounts-i18n="accessRollout"></h3>
+         <table><thead><tr><th data-i18n="nodes"></th><th data-i18n="nodePublicOrigin"></th><th data-accounts-i18n="accessState"></th></tr></thead><tbody id="access-rows"></tbody></table>
+        </section>
+      </div>
+  </form>
  </section>
  <section id="settings-panel-session" class="panel settings-panel administration-body" role="tabpanel" aria-labelledby="settings-tab-session" hidden>
   <header class="settings-heading">
@@ -742,22 +785,6 @@
     </div>
     <form id="node-settings-form">
       <div class="form-grid" id="node-settings-fields"></div>
-      <div class="node-settings-section hidden" id="node-browser-entry">
-        <h4 data-i18n="nodeBrowserEntryTitle"></h4>
-        <p class="subtle" data-i18n="nodeBrowserEntryHelp"></p>
-        <div class="form-grid node-browser-entry-fields">
-          <label><span data-i18n="nodePublicOrigin"></span> <span id="node-public-origin-required" class="setting-required"></span>
-            <input id="node-public-origin" type="url" maxlength="1024" spellcheck="false" aria-describedby="node-public-origin-help">
-            <small id="node-public-origin-help" data-i18n="nodePublicOriginHelp"></small>
-          </label>
-          <label class="node-settings-toggle"><input id="node-secure-cookie" type="checkbox" aria-describedby="node-secure-cookie-help">
-            <span data-i18n="nodeSecureCookie"></span>
-            <small id="node-secure-cookie-help"></small>
-          </label>
-        </div>
-        <p id="node-active-browser-entry" class="subtle"></p>
-        <p id="node-active-callback" class="subtle"></p>
-      </div>
       <p id="node-settings-error" class="error" role="alert"></p>
       <p id="node-settings-preview" role="status"></p>
     </form>

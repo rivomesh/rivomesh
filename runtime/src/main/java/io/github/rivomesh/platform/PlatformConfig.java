@@ -62,6 +62,7 @@ public final class PlatformConfig {
     RatisDataArchiveCommand.WorkerProfile dataReplicaWorker;
     private Map<String,String> recoveredWorkerEnvironment=Map.of();
     String ratisSettingsRevision;
+    String ratisBrowserRevision;
     String deploymentDigest;
     public boolean publicationOwnershipEvidence;
     public List<MessageNoticeWriter> messageNoticeWriters=new ArrayList<>();
@@ -95,6 +96,8 @@ public final class PlatformConfig {
         public boolean secureCookie = true;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean allowInsecureHttp;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean allowDirectAccess;
         boolean explicitHttp() {
             return allowInsecureHttp && enabled && !secureCookie && publicOrigin != null
                     && publicAddress().origin().startsWith("http://");
@@ -114,6 +117,7 @@ public final class PlatformConfig {
         void validate() {
             if (idleSeconds < 30 || idleSeconds > 86400 || absoluteSeconds < idleSeconds || absoluteSeconds > 604800 || maximum < 1 || maximum > 10000)
                 throw new IllegalArgumentException("SESSION_LIMITS_INVALID");
+            if (allowDirectAccess && publicOrigin == null) throw new IllegalArgumentException("SESSION_ORIGIN_INVALID");
             if (publicOrigin != null) publicAddress();
             if (allowInsecureHttp && !explicitHttp()) throw new IllegalArgumentException("SESSION_ORIGIN_INVALID");
         }

@@ -69,11 +69,158 @@ bridge.register({
  oidcPublicKeyHelp:'Enter the RSA signing public key in DER Base64 format or import it from a public JWKS.',
  oidcLogoutHelp:'Optional. Standard back-channel logout requires the provider to include sid in ID tokens and send a signed logout_token to the callback. RivoMesh also recognizes and checks MaxKey online tickets.'
 });
+bridge.register({
+ runtimeNode:'配置节点',runtimeNodeHelp:'运行参数仅发布到所选节点。对外地址在「对外访问」中统一配置。',
+ runtimeNoNode:'没有可配置的在线节点，请在节点目录检查心跳和权限。',runtimeDiscard:'切换节点将丢弃未发布的修改，继续吗？'
+},{
+ runtimeNode:'Configure node',runtimeNodeHelp:'Changes apply only to the selected node. Use Public access for the shared address.',
+ runtimeNoNode:'No eligible nodes are online. Check heartbeats and permissions in the node registry.',runtimeDiscard:'Discard unpublished changes and switch nodes?'
+});
 let state=null,generation=0;
+bridge.register({
+ accessDirect:'允许通过 IP 或 localhost 直接访问',accessDirectHelp:'直连使用根路径和主地址的协议，无需填写备用端口。代理须保留原始 Host。组织登录会跳转到主地址。',
+ settingsTabAccess:'对外访问',accessHelp:'一次发布到整个集群。请等各节点保存后逐台重启，并同步更新身份提供方登记的回调地址。',
+ accessLocal:'发布后重启服务生效。请同步更新身份提供方登记的回调地址。',
+ accessHttp:'我确认允许使用明文 HTTP。登录凭据和会话可能被截获，仅限受信任的开发网络。',
+ accessSecure:'使用 HTTPS 时保持开启。仅在明确使用 HTTP 时关闭。',
+ accessState:'生效状态',accessDefault:'部署或原节点配置',accessOffline:'节点离线',accessRollout:'各节点生效状态',accessSaved:'已发布，请刷新核对状态。'
+},{
+ accessDirect:'Allow direct access via IP or localhost',accessDirectHelp:'Direct access uses the root path and the primary scheme on any reachable port. Preserve the original Host at the proxy. Organization sign-in opens the primary address.',
+ settingsTabAccess:'Public access',accessHelp:'Publish once for the cluster. Wait for staging, then restart one node at a time. Update the registered identity provider callback.',
+ accessLocal:'Restart the service after publishing and update the registered identity provider callback.',
+ accessHttp:'Allow plaintext HTTP. Credentials and sessions may be intercepted. Use only on trusted development networks.',
+ accessSecure:'Keep enabled for HTTPS. Disable only for HTTP.',
+ accessState:'Status',accessDefault:'Deployment or previous node settings',accessOffline:'Offline',accessRollout:'Node rollout',accessSaved:'Published. Refresh to check the rollout.'
+});
+const directInput=$('access-direct');
+const originInput=$('node-public-origin'),secureInput=$('node-secure-cookie'),httpInput=$('access-http');
+function renderAccess(){
+ const access=state?.access;
+ $('node-browser-entry').classList.toggle('hidden',!access?.model);
+ if(!access?.model)return;
+ const {local,busy,model}=access;
+ $('access-help').textContent=t(local?'accessLocal':'accessHelp');
+ $('node-secure-cookie-help').textContent=t('accessSecure');
+ originInput.required=!local||!secureInput.checked||directInput.checked;
+ $('node-public-origin-required').textContent=t(originInput.required?'nodeSettingRequired':'nodeSettingOptional');
+ $('access-warning').hidden=secureInput.checked;
+ httpInput.required=!secureInput.checked;
+ originInput.disabled=secureInput.disabled=httpInput.disabled=directInput.disabled=busy;
+ $('access-check').disabled=busy||(!secureInput.checked&&!httpInput.checked);
+ $('access-publish').disabled=busy||!access.approved;
+ const entry=local?model.browserEntry:model.effective;
+ $('node-active-browser-entry').textContent=[t('nodeActiveBrowserEntry'),entry.publicOrigin??t('nodeBrowserEntryUnset'),
+  'Secure Cookie '+t(entry.secureCookie?'nodeSettingsOn':'nodeSettingsOff'),
+  t('accessDirect')+' '+t(entry.allowDirectAccess?'nodeSettingsOn':'nodeSettingsOff')].join(' · ');
+ $('node-active-callback').textContent=t('nodeActiveCallback')+' · '+(model.callbackUrl??t('nodeBrowserEntryUnset'));
+ $('access-rollout').hidden=!!local;
+ const phases={BLOCKED:'nodeSettingsBlocked',DEFAULT:'accessDefault',OFFLINE:'accessOffline',APPLIED:'nodeSettingsApplied',RESTART_REQUIRED:'nodeSettingsStaged',PUBLISHED:'nodeSettingsPublished'};
+ $('access-rows').replaceChildren(...(model.nodes||[]).map(node=>{
+  const row=document.createElement('tr');
+  for(const value of [node.id,node.effective?.publicOrigin??'—',t(phases[node.phase])]){
+   const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+  }
+  return row;
+ }));
+ if(local&&model.phase)$('access-local-phase').textContent=t(phases[model.phase]);
+}
+async function loadAccess(saved=false){
+ if(!state||state.access?.busy)return;
+ const local=bridge.session().standaloneSettingsNode;
+ const access=state.access={busy:true,local,route:local?'/nodes/'+encodeURIComponent(local)+'/settings':'/session/browser-entry'};
+ $('access-error').textContent=$('access-local-phase').textContent='';
+ $('access-preview').textContent=saved?t('accessSaved'):'';
+ renderAccess();
+ try{
+  const model=await bridge.api(access.route);
+  if(state?.access!==access)return;
+  const entry=local?model.published?.browserEntry??model.browserEntry:model.published??model.effective;
+  originInput.value=entry.publicOrigin??'';
+  secureInput.checked=entry.secureCookie;
+  directInput.checked=entry.allowDirectAccess===true;
+  httpInput.checked=false;
+  access.model=model;
+ }catch(error){if(state?.access===access)$('access-error').textContent=error.message;}
+ finally{if(state?.access===access){access.busy=false;renderAccess();}}
+}
+originInput.oninput=secureInput.oninput=directInput.oninput=httpInput.oninput=event=>{
+ if(!state?.access)return;
+ if(event.target===originInput||event.target===secureInput)httpInput.checked=false;
+ state.access.dirty=true;
+ state.access.approved=null;
+ $('access-preview').textContent=$('access-error').textContent='';
+ renderAccess();
+};
+async function submitAccess(publish){
+ const access=state?.access;
+ if(!access?.model||access.busy||publish&&!access.approved||!secureInput.checked&&!httpInput.checked)return;
+ const {model,local,route}=access;
+ const entry={publicOrigin:originInput.value.trim()||null,secureCookie:secureInput.checked,allowDirectAccess:directInput.checked};
+ const desired=local?{settings:{...(model.published??model.effective),browserEntry:entry}}
+  :{...entry,allowInsecureHttp:!secureInput.checked&&httpInput.checked};
+ const body=JSON.stringify({expectedRevision:model.revision,...desired});
+ if(publish&&access.approved.body!==body)return;
+ const headers={'Content-Type':'application/json'};
+ if(publish)headers['X-Request-ID']=access.approved.requestId;
+ else access.approved=null;
+ access.busy=true;renderAccess();
+ $('access-error').textContent='';
+ try{
+  const result=await bridge.api(route+(publish?'':'/validate'),{method:publish?'PUT':'POST',headers,body});
+  if(state?.access!==access)return;
+  if(publish){
+   access.busy=false;
+   if(local&&!window.RivomeshNodeSettings.dirty())showNode(local);
+   await loadAccess(true);
+  }else{
+   access.approved={body,requestId:bridge.requestId()};
+   $('access-preview').textContent=t('nodePreviewCallback')+' · '+(result.callbackUrl??t('nodeBrowserEntryUnset'))+' · '+t('nodeOriginPreviewNotice');
+  }
+ }catch(error){if(state?.access===access)$('access-error').textContent=error.message;}
+ finally{if(state?.access===access){access.busy=false;renderAccess();}}
+}
+$('access-reload').onclick=()=>loadAccess();
+$('access-check').onclick=()=>submitAccess(false);
+$('access-form').onsubmit=event=>{event.preventDefault();void submitAccess(true);};
+const nodePicker=$('runtime-node');
+function showNode(id){
+ state.node=id;
+ window.RivomeshNodeSettings.openInline(id,$('system-settings-runtime'));
+}
+nodePicker.onchange=()=>{
+ if(!state||nodePicker.disabled||!nodePicker.value||nodePicker.value===state.node)return;
+ if(window.RivomeshNodeSettings.dirty()&&!window.confirm(t('runtimeDiscard'))){nodePicker.value=state.node;return;}
+ showNode(nodePicker.value);
+};
+async function loadRuntimeNodes(ticket){
+ const status=$('runtime-node-status');
+ nodePicker.replaceChildren();
+ nodePicker.disabled=true;
+ status.textContent=t('nodesLoading');
+ try{
+  let cursor='';
+  const seen=new Set(),options=[];
+  do{
+   const page=await bridge.api('/nodes?limit=20'+(cursor?'&after='+encodeURIComponent(cursor):''));
+   if(!current(ticket))return;
+   for(const node of page.nodes||[]){
+    if(node.state==='HEALTHY'&&(node.runtimeSettings||page.ratisTaskCommands))
+     options.push(new Option(node.id,node.id));
+   }
+   cursor=page.next;
+   if(cursor&&seen.has(cursor))throw new Error(t('runtimeNoNode'));
+   seen.add(cursor);
+  }while(cursor);
+  nodePicker.replaceChildren(...options);
+  nodePicker.disabled=!options.length;
+  status.textContent=options.length?'':t('runtimeNoNode');
+  if(options.length)showNode(nodePicker.value);
+ }catch(error){if(current(ticket))status.textContent=error.message;}
+}
 const canOpen=()=>bridge.can('ACCOUNT_ADMIN')||bridge.can('SESSION_POLICY_MANAGE')||bridge.can('SESSION_REVOKE_ALL');
 function current(ticket){return state?.ticket===ticket&&canOpen();}
 function close(){
- generation++;state=null;
+ generation++;state=null;renderAccess();$('access-form').reset();$('access-rows').replaceChildren();
  $('accounts-sessions-form').reset();$('accounts-sessions-revoke').reset();
  $('accounts-sessions-result').textContent='';$('system-settings-error').textContent='';
  $('accounts-oidc-form').reset();$('accounts-oidc-jwks').open=false;
@@ -90,6 +237,7 @@ function render(){
   tab.classList.toggle('hidden',tab.hidden);
  }
  if(!state)return;
+ renderAccess();
  if(available.length&&!available.some(tab=>tab.getAttribute('aria-selected')==='true'))selectTab(available[0]);
  const revocation=state.revocation,busy=state.busy;
  for(const id of ['system-settings-reload','system-settings-organization-reload'])
@@ -117,7 +265,7 @@ function render(){
  }
  if(state.provider){$('accounts-oidc-status').textContent=t(state.provider.enabled?'oidcActive':'oidcOff');providerInputs();}
 
- $('system-settings-runtime-unavailable').hidden=Boolean(bridge.session()?.standaloneSettingsNode);
+ $('system-settings-cluster').hidden=Boolean(bridge.session()?.standaloneSettingsNode);
 }
 async function load(refreshProvider=false){
  if(!state||state.busy||state.sessionSettingsBusy||state.providerLoading)return;
@@ -150,12 +298,16 @@ function open(){
  selectTab(availableTabs()[0]);
  const local=bridge.can('ACCOUNT_ADMIN')&&bridge.session()?.standaloneSettingsNode;
  if(local)window.RivomeshNodeSettings?.openInline(local,$('system-settings-runtime'));
+ else if(bridge.can('ACCOUNT_ADMIN'))void loadRuntimeNodes(state.ticket);
  void load();
 }
 const settingsTabs=[...document.querySelectorAll('[data-settings-tab]')];
-function availableTabs(){return bridge.can('ACCOUNT_ADMIN')?settingsTabs:settingsTabs.filter(tab=>tab.dataset.settingsTab==='session');}
+function availableTabs(){return settingsTabs.filter(tab=>bridge.can('ACCOUNT_ADMIN')
+ ?tab.dataset.settingsTab!=='access'||bridge.session()?.standaloneSettingsNode||bridge.session()?.clusterBrowserEntry
+ :tab.dataset.settingsTab==='session');}
 function selectTab(selected){
  if(!availableTabs().includes(selected))return;
+ if(selected.dataset.settingsTab==='access'&&!state?.access?.dirty)void loadAccess();
  for(const tab of settingsTabs){
   const active=tab===selected;
   tab.setAttribute('aria-selected',String(active));

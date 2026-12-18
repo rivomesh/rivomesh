@@ -39,6 +39,23 @@ record ConsoleAddress(String origin, String path) {
         }
     }
 
+    // Never resolve host names or trust forwarded headers for a direct browser entry.
+    static String directOrigin(PlatformConfig.Sessions config, String authority) {
+        if (!config.allowDirectAccess || authority == null || config.publicOrigin == null) return null;
+        var uri = webUri((config.secureCookie ? "https://" : "http://") + authority);
+        if (uri == null || !uri.getRawPath().isEmpty()) return null;
+        String host = uri.getHost();
+        if (!host.equalsIgnoreCase("localhost") && !(host.startsWith("[") && !host.contains("%"))) {
+            String[] octets = host.split("[.]", -1);
+            if (octets.length != 4) return null;
+            for (String value : octets) {
+                if (!value.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(value) > 255) return null;
+            }
+        }
+        String candidate = parse(uri.toString(), config.secureCookie).origin();
+        return candidate.equals(config.publicAddress().origin()) ? null : candidate;
+    }
+
     String publicUrl(String route) {
         return origin + path + route;
     }

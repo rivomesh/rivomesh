@@ -229,6 +229,13 @@ final class NodeDirectory implements AutoCloseable {
         }
     }
 
+    boolean clusterBrowserEntry() { return settings != null; }
+
+    Map<String,Object> browserEntry(JsonNode input, String requestId, boolean publish, AccessControl.Principal actor) throws IOException {
+        if (settings == null) throw new NoSuchElementException("NOT_FOUND");
+        return settings.browserEntry(input, requestId, publish, actor);
+    }
+
     String standaloneSettingsNode() {
         return config.cluster == null ? node.id : null;
     }

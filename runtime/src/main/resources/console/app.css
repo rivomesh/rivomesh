@@ -2539,6 +2539,16 @@ body.operations-manual { display: block; }
   color: var(--accent);
   font-weight: 650;
 }
+.runtime-node-picker { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.runtime-node-picker label { flex: 1 1 240px; min-width: 0; max-width: 440px; }
+.runtime-node-picker select { width: 100%; min-height: 40px; }
+.runtime-node-picker button { min-height: 40px; }
+#runtime-node-status:empty { display: none; }
+#access-rollout { min-width: 0; }
+#access-rollout table { width: 100%; table-layout: fixed; margin-top: 12px; }
+#access-rollout :is(th, td) { overflow-wrap: anywhere; white-space: normal; text-align: left; }
+#access-warning { color: var(--danger); }
+#node-browser-entry p:empty { display: none; }
 .settings-runtime { --dialog-inset: clamp(16px, 3vw, 28px); }
 .settings-runtime:empty { display: none; }
 .settings-runtime .dialog-frame { display: block; max-height: none; }

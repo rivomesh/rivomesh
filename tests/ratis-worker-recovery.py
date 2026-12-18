@@ -1783,17 +1783,33 @@ def publish_node_settings(config):
     revision = prior["revision"]
     capacity = prior["effective"]["maxRunningTasks"] + 1
     browser_entry = {"publicOrigin": "https://mesh.example.test", "secureCookie": True}
-    settings = dict(prior["effective"], maxRunningTasks=capacity, browserEntry=browser_entry)
+    settings = dict(prior["effective"], maxRunningTasks=capacity)
     request = "publish_node_settings"
     payload = {"expectedRevision": revision, "settings": settings}
     denied = json.loads(api("a", path+"/validate", False, payload, request, True))
     require(denied.get("code") == "UNAUTHORIZED", "Unauthenticated settings preview was allowed")
-    invalid = {**payload, "settings": {**settings, "browserEntry": {"publicOrigin": "http://127.0.0.1:8080", "secureCookie": False}}}
-    refused = json.loads(api("a", path+"/validate", True, invalid, request, True))
-    require(refused.get("code") == "RATIS_SETTINGS_BROWSER_ENTRY_INVALID", "Cluster accepted an insecure browser entry")
+    legacy = dict(payload, settings=dict(settings, browserEntry=browser_entry))
+    require(json.loads(api("a", path+"/validate", True, legacy, request, True)).get("code") == "FORBIDDEN",
+            "A node-specific change could override cluster public access")
+    access = "api/session/browser-entry"
+    browser = dict(browser_entry, expectedRevision="", allowInsecureHttp=False)
+    invalid = dict(browser, publicOrigin="http://127.0.0.1:8080", secureCookie=False)
+    refused = json.loads(api("a", access+"/validate", True, invalid, request, True))
+    require(refused.get("code") == "RATIS_SETTINGS_BROWSER_ENTRY_INVALID", "Cluster accepted HTTP without confirmation")
     callback = browser_entry["publicOrigin"] + "/auth/oidc/callback"
+    preview = json.loads(api("a", access+"/validate", True, browser, request))
+    require(preview.get("callbackUrl") == callback, "Preview did not show the future callback")
+    operation = "publish_cluster_browser"
+    publication = json.loads(api("a", access, True, browser, operation, method="PUT"))
+    require(publication == json.loads(api("c", access, True, browser, operation, method="PUT")),
+            "Browser release was not idempotent across nodes")
+    require(json.loads(api("a", access+"/validate", True, browser, request, True)).get("code") == "RATIS_SETTINGS_CHANGED",
+            "The old browser revision was accepted")
+    def staged_browser():
+        rows = json.loads(api("c", access, True))["nodes"]
+        return len(rows) == 3 and all(row["phase"] == "RESTART_REQUIRED" for row in rows)
+    until(staged_browser, "all voters stage one global browser publication")
     assessment = json.loads(api("a", path+"/validate", True, payload, request))
-    require(assessment.get("callbackUrl") == callback, "Preview did not show the future callback")
     require(assessment["phase"] == "VALIDATED" and assessment["requiresRestart"], "Settings preview skipped restart review")
     committed = json.loads(api("c", path, True, payload, request, accept_error=True, method="PUT"))
     require(committed.get("phase") == "PUBLISHED", "Settings change lacked its committed receipt: "+str(committed.get("code")))
@@ -1810,7 +1826,7 @@ def publish_node_settings(config):
     staged_state = json.loads(api("a", path, True))
     require(staged_state["effective"]["maxRunningTasks"] == capacity - 1
             and staged_state.get("browserEntry") == prior.get("browserEntry")
-            and staged_state["published"]["browserEntry"] == browser_entry,
+            and "browserEntry" not in staged_state["published"],
             "Runtime or browser settings changed before the planned restart")
     docker("exec", names["runtime"], "bash", "-c", 'kill -TERM "$(cat /tmp/b.pid)"')
     until(lambda: docker("exec", names["runtime"], "bash", "-c",

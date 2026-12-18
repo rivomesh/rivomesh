@@ -187,8 +187,8 @@ async function taskPage(direction){if(taskLoading)return;const before=taskAfter,
 }
 let activeView='tasks';
 let taskDetailOpen=false,taskListScroll=0;
-Object.assign(messages.zh,{systemSettingsTitle:'系统设置',systemSettingsRuntime:'节点运行设置',systemSettingsRuntimeHelp:'集群运行参数按节点维护，可从节点目录预检和发布。',systemSettingsReload:'刷新设置',ROLE_AUDITOR:'审计只读'});
-Object.assign(messages.en,{systemSettingsTitle:'System settings',systemSettingsRuntime:'Node runtime settings',systemSettingsRuntimeHelp:'Validate and publish runtime parameters for each cluster node in the node directory.',systemSettingsReload:'Reload settings',ROLE_AUDITOR:'Read-only auditor'});
+Object.assign(messages.zh,{systemSettingsTitle:'系统设置',systemSettingsReload:'刷新设置',ROLE_AUDITOR:'审计只读'});
+Object.assign(messages.en,{systemSettingsTitle:'System settings',systemSettingsReload:'Reload settings',ROLE_AUDITOR:'Read-only auditor'});
 Object.assign(messages.zh,{ROLE_MEMBER:'成员',accessWelcomeTitle:'欢迎使用 RivoMesh',
  accessWelcomeDescription:'在这里管理同步任务、连接并查询数据。',
  accessWelcomeHelp:'你的账号正在等待授权。联系管理员为你开通所需功能。'});

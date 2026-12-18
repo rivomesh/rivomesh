@@ -17,9 +17,12 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
             "maxTasks", "maxRunningTasks", "workerHeapMiB", "controlThreads",
             "validationRetentionMinimumDays", "auditMaxEvents");
 
-    record BrowserEntry(String publicOrigin, boolean secureCookie) {
+    record BrowserEntry(String publicOrigin, boolean secureCookie,
+                        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean allowDirectAccess) {
+        BrowserEntry(String publicOrigin, boolean secureCookie) { this(publicOrigin, secureCookie, false); }
+
         static BrowserEntry read(PlatformConfig config) {
-            return new BrowserEntry(config.sessions.publicOrigin, config.sessions.secureCookie);
+            return new BrowserEntry(config.sessions.publicOrigin, config.sessions.secureCookie, config.sessions.allowDirectAccess);
         }
 
         void validate(boolean clustered) {
@@ -31,7 +34,7 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
             sessions.allowInsecureHttp = explicitHttp;
             apply(sessions);
             if (clustered && (!secureCookie && !explicitHttp || publicOrigin == null)
-                    || !secureCookie && publicOrigin == null
+                    || (!secureCookie || allowDirectAccess) && publicOrigin == null
                     || publicOrigin != null && !OidcBrowserLogin.validBrowserOrigin(sessions, !clustered)) {
                 throw new IllegalArgumentException(clustered
                         ? "RATIS_SETTINGS_BROWSER_ENTRY_INVALID" : "NODE_SETTINGS_BROWSER_ENTRY_INVALID");
@@ -47,6 +50,8 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
         void apply(PlatformConfig.Sessions sessions) {
             sessions.publicOrigin = publicOrigin;
             sessions.secureCookie = secureCookie;
+            sessions.allowDirectAccess = allowDirectAccess;
+            if (secureCookie) sessions.allowInsecureHttp = false;
         }
     }
 
@@ -68,7 +73,8 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
                 throw new IllegalArgumentException(error);
             }
         }
-        if (browser != null && (!browser.isObject() || browser.size() != 2
+        if (browser != null && (!browser.isObject() || browser.size() != (browser.has("allowDirectAccess") ? 3 : 2)
+                || browser.has("allowDirectAccess") && !browser.get("allowDirectAccess").isBoolean()
                 || !browser.path("secureCookie").isBoolean()
                 || !(browser.path("publicOrigin").isTextual() || browser.path("publicOrigin").isNull()))) {
             throw new IllegalArgumentException(error);
