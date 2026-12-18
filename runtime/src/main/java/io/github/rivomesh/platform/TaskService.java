@@ -1649,6 +1649,10 @@ public final class TaskService implements AutoCloseable {
                 choice.put("localOperations",local);
                 choice.put("workspaceWritesAvailable",access != null && !AccountGrants.Effective.workspaceWrites(access).empty());
                 choice.put("tenantAdministrator",access != null && state.formatVersion == AccountDirectory.TENANT_FORMAT && m.administers());
+                var grants = m.grants();
+                choice.put("taskMenuAvailable",m.administers() || grants.allows(AccountGrants.Permission.TASK_READ)
+                        || grants.allows(AccountGrants.Permission.TASK_CONTROL) || grants.allows(AccountGrants.Permission.TASK_CREATE));
+                choice.put("connectionMenuAvailable",access != null && access.hasConnectionMenu());
                 choice.put("queryAvailable",access != null && access.reader(actor.id).canDiscoverConnections());
                 choice.put("revision",AccountDirectory.tenantRevision(state,m.id(),actor.id,login));
                 choice.put("fileRoles",local || shared ? m.fileRoles() : Set.of());

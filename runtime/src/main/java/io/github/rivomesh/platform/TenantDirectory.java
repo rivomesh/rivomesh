@@ -443,10 +443,18 @@ final class TenantDirectory {
             return allows(entry,CONNECTION_USE) && canUseTrust(entry);
         }
 
+        private static final Set<Permission> LIST_PERMISSIONS = Set.of(CONNECTION_READ, CONNECTION_TEST,
+                CONNECTION_ARCHIVE, CONNECTION_CREDENTIAL_ROTATE, CONNECTION_CONTROL, CONNECTION_CONFIGURE);
+
+        boolean hasConnectionMenu() {
+            if (administrator() || canCreate()) return true;
+            return LIST_PERMISSIONS.stream().anyMatch(permission -> platform.allows(permission)
+                    && (permissions.contains(permission) || selected.allows(permission)));
+        }
+
         boolean canList(ConnectionRegistry.Definition entry) {
-            return owns(entry.id()) && ownsTrust(entry) && (roles.contains(Role.TENANT_ADMIN.name())
-                    || allows(entry,CONNECTION_READ) || allows(entry,CONNECTION_TEST) || allows(entry,CONNECTION_ARCHIVE)
-                    || allows(entry,CONNECTION_CREDENTIAL_ROTATE) || allows(entry,CONNECTION_CONTROL) || allows(entry,CONNECTION_CONFIGURE));
+            return owns(entry.id()) && ownsTrust(entry) && (administrator()
+                    || LIST_PERMISSIONS.stream().anyMatch(permission -> allows(entry,permission)));
         }
 
         AccountGrants.ResourceScope queryScope(Permission permission) {

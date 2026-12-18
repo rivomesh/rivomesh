@@ -42,6 +42,21 @@ final class ConnectionQueryProfilesTest {
                 AccountGrants.ResourceScope.selected(List.of(id)),AccountGrants.ResourceScope.EMPTY);
     }
 
+    @Test void mysqlServerOnlyAddressUsesTheSavedDatabaseWithoutOverridingAnExplicitPath() throws Exception {
+        try (var registry = registry()) {
+            for (var id : List.of("server","explicit")) {
+                var input = Model.JSON.createObjectNode().put("id",id).put("name",id).put("product","MYSQL")
+                        .put("endpoint","jdbc:mysql://localhost:3306"+(id.equals("server") ? "" : "/inventory")+"?sslMode=REQUIRED")
+                        .put("username","analyst").put("credential","fixture-only");
+                input.putObject("roles").putObject("SOURCE").put("database","reports");
+                String revision = registry.save(null,input).get("revision").toString();
+                var address = ConnectionQueryProfiles.address(registry.jdbcBinding(id,revision));
+                assertEquals(id.equals("server") ? "reports" : "inventory",address.database());
+                assertEquals("REQUIRED",address.transport());
+            }
+        }
+    }
+
     @Test void scopedReadUsesOnlyTheSelectedConnectionAndNeverFallsBackFromStaleRules() throws Exception {
         try (var registry = registry()) {
             var profiles = profiles(registry,NODE,null);

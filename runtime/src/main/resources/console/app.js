@@ -804,10 +804,10 @@ function renderTenantPage(){
  const page=tenantPage,current=renderTenantPicker(session.tenantChoices,page);
  for(const nav of document.querySelectorAll('.workspace-nav .nav'))nav.classList.add('hidden');
  if(current){
-  $('tasks-nav').classList.remove('hidden');
+  $('tasks-nav').classList.toggle('hidden',current.taskMenuAvailable===false);
   $('tasks-nav').classList.toggle('active',activeView==='tenant');
   if(activeView==='tenant')$('tasks-nav').setAttribute('aria-current','page');
-  if(session.connectionStatusAvailable&&tenantResourcesAvailable(current))$('connections-nav').classList.remove('hidden');
+  if(session.connectionStatusAvailable&&tenantResourcesAvailable(current)&&current.connectionMenuAvailable!==false)$('connections-nav').classList.remove('hidden');
   if(current.auditAvailable){$('audit-nav').classList.remove('hidden');window.RivomeshAudit?.render();}
   if(current.fileRoles?.length)$('managed-files-nav').classList.remove('hidden');
   const manages=!!managedTenantPath();
@@ -1311,7 +1311,7 @@ async function openTenant(force=false){
  if(!route&&current)history.replaceState(null,'',tenantPath(current.id));
  const savingSettings=activeView==='tenant-settings'&&current&&current.id===tenantPage?.id
   &&session.managedTenants?.some(row=>row.id===current.id)&&window.RivomeshAccounts?.savingTenant(current.id);
- if(!savingSettings&&activeView!=='tenant'&&(!['connections','managed-files','query-workspace','audit','adapters','operations','tenant-settings'].includes(activeView)||!current||current.id!==tenantPage?.id
+ if(!savingSettings&&activeView!=='tenant'&&(!['connections','managed-files','query-workspace','audit','adapters','operations','tenant-settings','access-welcome'].includes(activeView)||!current||current.id!==tenantPage?.id
      ||current.revision!==tenantPage.revision))view('tenant');
  const directory=JSON.stringify(choices);
  if(!force&&tenantPage?.route===selectedTenant()&&tenantPage.directory===directory){syncRealtime();return;}
@@ -1323,13 +1323,21 @@ async function openTenant(force=false){
  if(tenantPage?.id!==current?.id||tenantPage?.revision!==current?.revision)resetTenant(!!savingSettings);
  tenantPage?.controller.abort();
  const page=tenantPage={directory,id:current?.id,revision:current?.revision,route:selectedTenant(),controller:new AbortController(),
+  taskMenuAvailable:current?.taskMenuAvailable,connectionMenuAvailable:current?.connectionMenuAvailable,
   status:current?'pending':!choices.length?'tenantWaiting':route?'tenantUnavailable':'tenantPick'};
  renderTenant();
  if(current&&!tenantResourcesAvailable(current)){
   page.status='TENANT_LOCAL_REQUIRED';renderTenant();
+ }else if(current?.taskMenuAvailable===false){
+  if(canOpenWorkspace())view('query-workspace');
+  else if(current.connectionMenuAvailable&&session.connectionStatusAvailable)view('connections');
+  else if(current.fileRoles?.length)view('managed-files');
+  else if(current.auditAvailable)window.RivomeshAudit?.open();
+  else view('access-welcome');
  }else if(current)await loadTenantTasks(page);
 }
 async function loadTenantTasks(page){
+ if(!page||page.taskMenuAvailable===false)return;
  const request=page.loading=Symbol();
  try{
   if(!page.revision)throw new Error(t('SESSION_CHANGED'));
@@ -7031,10 +7039,11 @@ $('system-settings-nav').onclick=()=>{
 };
 $('nodes-nav').onclick=()=>{if(!can('ACCOUNT_ADMIN')&&!can('NODE_READ'))return;view('nodes');loadNodes();};$('nodes-reload').onclick=()=>{loadNodes('');window.RivomeshVoters?.load();};$('nodes-next').onclick=()=>{if(nodePage?.next)loadNodes(nodePage.next);};$('tasks-nav').onclick=()=>{
  if(!session?.tenantChoices)return showTaskList();
+ if(tenantPage?.taskMenuAvailable===false)return;
  view('tenant');if(tenantPage?.detailId)closeTenantDetail();else renderTenant();
 };
 $('connections-nav').onclick=()=>{
- if(session?.tenantChoices&&!tenantPage?.id){renderInbox();return;}
+ if(session?.tenantChoices&&(!tenantPage?.id||tenantPage.connectionMenuAvailable===false)){renderInbox();return;}
  if(can('ACCOUNT_ADMIN')||session?.connectionStatusAvailable)view('connections');
 };
 $('adapters-nav').onclick=async()=>{

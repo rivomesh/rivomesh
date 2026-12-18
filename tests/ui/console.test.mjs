@@ -10806,15 +10806,22 @@ test('each single feature grant opens just the matching console menu',async()=>{
 
 test('tenant home translates workspace navigation before the SQL module loads',async()=>{
  const ui=setup([],'MEMBER'),original=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ let taskRequests=0;
  const reply=data=>({ok:true,status:200,json:async()=>data});
  try{
   ui.w.fetch=async(path,options)=>{
-   if(path==='/api/tenants/default/tasks')return reply({tenantId:'default',revision:'rev',tasks:[]});
+   if(path==='/api/tenants/default/tasks'){taskRequests++;return reply({tenantId:'default',revision:'rev',tasks:[]});}
    const result=await original(path,options);
    if(path!=='/api/session'||!result.ok)return result;
-   return reply({...await result.json(),permissions:[],tenantChoices:[{id:'default',name:'Default',revision:'rev',queryAvailable:true}]});
+   return reply({...await result.json(),permissions:[],connectionStatusAvailable:true,tenantChoices:[{id:'default',name:'Default',revision:'rev',queryAvailable:true,taskMenuAvailable:false,connectionMenuAvailable:false}]});
   };
   await login(ui);
+  assert.equal(taskRequests,0);
+  for(const id of ['tasks-nav','connections-nav']){
+   assert.ok(el(id).classList.contains('hidden'));
+   el(id).click();
+  }
+  assert.equal(el('query-workspace-view').classList.contains('hidden'),false);
   const nav=el('query-workspace-nav');
   assert.equal(nav.classList.contains('hidden'),false);
   assert.equal(nav.textContent,'数据工作区');

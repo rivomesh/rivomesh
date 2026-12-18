@@ -670,6 +670,14 @@ final class ConnectionQueryProfiles {
             throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
         var provider = NativeQueryProfile.provider(definition.product());
         String endpoint = definition.endpoint();
+        // Some MySQL connections store the database separately from the server URL.
+        if (provider.requireConnectedDatabaseScope() && definition.roleEnabled(ConnectionRegistry.Role.SOURCE)) {
+            String database = definition.roleSettings(ConnectionRegistry.Role.SOURCE).database();
+            int query = endpoint.indexOf('?');
+            String server = query < 0 ? endpoint : endpoint.substring(0,query);
+            if (BoundedSelect.identifier(database) && server.matches("jdbc:mysql://[A-Za-z0-9.-]+(:[0-9]+)?/?"))
+                endpoint = server + (server.endsWith("/") ? "" : "/") + database + endpoint.substring(server.length());
+        }
         if (JdbcConnections.hasManagedCaReference(endpoint)) {
             var trust = ManagedJdbcTrust.parse(definition.product(), endpoint);
             if (trust.requiresChannelBinding())

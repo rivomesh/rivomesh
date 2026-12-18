@@ -54,6 +54,8 @@ class TenantTaskLifecycleTest {
         assertEquals(200,granted.status,granted.json.toString());
         var choice = http(base,"GET","/api/session",NEW,null,null).json.at("/tenantChoices/0");
         assertTrue(choice.path("queryAvailable").asBoolean());
+        assertFalse(choice.required("taskMenuAvailable").asBoolean());
+        assertFalse(choice.required("connectionMenuAvailable").asBoolean());
         assertFalse(choice.path("workspaceWritesAvailable").asBoolean());
         var request = HttpRequest.newBuilder(URI.create(base+"/api/tenants/default/query-connections"))
                 .header("Authorization","Bearer "+NEW).header("X-Authorization-Revision",choice.required("revision").asText());
