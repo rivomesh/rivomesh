@@ -332,5 +332,6 @@ test('compares pinned and current revisions and reviews a newer binding without 
   const runningAction = running.document.querySelector('[data-preview-connection-revision=warehouse]');
   assert.equal(runningAction.disabled, true);
   assert.match(runningAction.title, /Stop or pause/);
+  assert.match(runningAction.parentElement.textContent, /Stop or pause/);
   assert.equal(running.calls.some(call => call.path.startsWith(bindings)), false);
 });

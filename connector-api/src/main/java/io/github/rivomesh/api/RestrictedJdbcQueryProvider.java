@@ -63,7 +63,19 @@ public interface RestrictedJdbcQueryProvider {
             throw new IllegalArgumentException("Invalid restricted JDBC identifier");
     }
 
+    static int queryTimeoutSeconds() {
+        return Math.clamp(Integer.getInteger("rivomesh.query.timeoutSeconds", 3), 1, 60);
+    }
+
     interface Dialect {
+        default boolean supportsPgSelect() { return false; }
+
+        /** Check and lock another input in the same already secured read-only transaction. */
+        default boolean secureAdditional(Connection connection, StatementUse statements, Select select,
+                                         boolean savedCredential) throws SQLException {
+            return false;
+        }
+
         /** Use placeholders for the predicates in order and place the row limit as declared by the dialect. */
         String compile(Select select);
 

@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Scoped execution of the bounded query profile. The caller supplies authenticated principals and a durable audit sink. */
 final class ConnectionQuery implements AutoCloseable {
-    private static final int REQUEST_SECONDS = 6;
-    private static final int JDBC_SECONDS = 3;
+    private static final int REQUEST_SECONDS = io.github.rivomesh.api.RestrictedJdbcQueryProvider.queryTimeoutSeconds() + 3;
+    private static final int JDBC_SECONDS = REQUEST_SECONDS - 3;
 
     enum Action { EXECUTE, CANCEL }
     enum Stage { REQUESTED, FINISHED }

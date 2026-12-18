@@ -60,7 +60,9 @@ final class ConnectionQueryTest {
                 assertCode(READ_ONLY, () -> service.execute(SCOPE, UUID.randomUUID(), sql, List.of(), 1), sql);
             }
             for (String sql : List.of(
-                    "SELECT * FROM reports.rows",
+                    "SELECT count(*) INTO reports.other FROM reports.rows",
+                    "SELECT id FROM reports.rows WHERE id IN (DELETE FROM reports.rows)",
+                    "SELECT id FROM reports.rows JOIN reports.rows b ON b.id = ? FOR UPDATE",
                     "SELECT pg_sleep(1) FROM reports.rows",
                     "SELECT nextval('other') FROM reports.rows",
                     "SELECT id INTO reports.other FROM reports.rows",
@@ -68,10 +70,8 @@ final class ConnectionQueryTest {
                     "SELECT id FROM reports.rows -- ignored",
                     "SELECT id FROM reports.rows FOR UPDATE",
                     "LOCK TABLE reports.rows IN ACCESS EXCLUSIVE MODE",
-                    "SELECT id FROM reports.rows WHERE id = 1",
                     "SELECT id FROM reports.rows WHERE id = ? OR id = ?",
                     "SELECT id FROM reports.rows UNION SELECT id FROM reports.rows",
-                    "SELECT id FROM reports.rows ORDER BY id",
                     "SELECT id FROM reports.rows LIMIT 10000",
                     "WITH changed AS (DELETE FROM reports.rows RETURNING id) SELECT id FROM changed",
                     "SELECT " + "id,".repeat(500) + "id FROM reports.rows",
@@ -95,6 +95,34 @@ final class ConnectionQueryTest {
         assertFalse(audited.toString().contains("confidential"));
         assertTrue(audited.stream().anyMatch(event -> event.stage() == FINISHED && event.code() == FORBIDDEN));
         assertTrue(audited.stream().anyMatch(event -> event.stage() == FINISHED && event.code() == READ_ONLY));
+    }
+
+    @Test void postgresFamilySupportsTheSameBoundedReadGrammar() {
+        for (String product : List.of("POSTGRESQL", "GAUSSDB", "OPENGAUSS")) {
+            var profile = new NativeQueryProfile(NativeQueryProfile.provider(product), "report_db",
+                    "cw10_reader", TABLES, () -> { throw new AssertionError(); });
+            var parsed = profile.parse("SELECT message FROM \"reports\".\"rows\" WHERE id=2 OR id=? ORDER BY id DESC LIMIT 1;",
+                    List.of(4),BoundedSelect.MAX_ROWS);
+            assertTrue(profile.sql(parsed).contains("ORDER BY \"rows\".\"id\" DESC LIMIT 1"));
+            assertEquals(2, parsed.plan.filters().size());
+            assertCode(INVALID, () -> profile.parse("SELECT id FROM reports.rows LIMIT "
+                    + (BoundedSelect.MAX_ROWS + 1),List.of(),1),product);
+        }
+    }
+
+    @Test void expandedSelectRequiresEveryInputAndNeverUsesMaskedValues() {
+        var profile = profile(() -> { throw new AssertionError(); });
+        for (String sql : List.of("SELECT a.id FROM reports.rows a JOIN reports.other b ON a.id=b.id",
+                "SELECT id FROM reports.rows WHERE id IN (SELECT id FROM reports.other)",
+                "WITH x AS (SELECT private_note AS secret FROM reports.rows) SELECT secret FROM x ORDER BY secret",
+                "SELECT count(private_note) FROM reports.rows", "SELECT id FROM reports.rows WHERE private_note IS NULL",
+                "SELECT a.id FROM reports.rows a JOIN reports.rows b ON a.message=b.private_note"))
+            assertCode(FORBIDDEN, () -> profile.parse(sql,List.of(),10),sql);
+        var plan = profile.parse("SELECT * FROM reports.rows WHERE message LIKE 'O''Connor%' LIMIT 2",List.of(),10);
+        assertFalse(profile.sql(plan).contains("Connor"));
+        assertTrue(plan.selections().stream().anyMatch(c -> c.column().redacted()));
+        assertEquals(1, profile.parse("SELECT message FROM \"reports\".\"rows\" ORDER BY id DESC LIMIT 1",List.of(),10)
+                .selections().size());
     }
 
     @Test void usesTypedBindingsAndMasksBeforeTheDatabaseReturnsResults() throws Exception {
@@ -195,6 +223,36 @@ final class ConnectionQueryTest {
         assertEquals(2, audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED).count());
         assertTrue(audited.stream().filter(event -> event.stage() == FINISHED && event.code() == CANCELLED)
                 .allMatch(event -> event.scope().actorRole() == role));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RIVOMESH_CW10_NATIVE_PORT", matches = "[0-9]+")
+    void expandedQueriesUseReadOnlyTransactionsAndValidateJoinedTables() {
+        var db = nativeProfile("cw10_reader", Map.of(TABLE,COLUMNS,
+                new BoundedSelect.Table("reports","write_rows"),COLUMNS,
+                new BoundedSelect.Table("reports","other_rows"),COLUMNS));
+        try (var service = new ConnectionQuery((scope, action) -> true, scope -> db, event -> {})) {
+            java.util.function.Function<String,List<List<String>>> rows = sql ->
+                    service.execute(SCOPE, UUID.randomUUID(),sql,List.of(),BoundedSelect.MAX_ROWS).rows();
+            assertEquals(List.of(List.of("2")),rows.apply("SELECT id FROM \"reports\".\"rows\" ORDER BY id DESC LIMIT 1"));
+            assertEquals(List.of(List.of("1")),rows.apply("SELECT id FROM reports.rows ORDER BY id DESC LIMIT 1 OFFSET 1"));
+            assertEquals(List.of(List.of("2")),rows.apply("SELECT id FROM reports.rows WHERE message LIKE 'O''Conn%'"));
+            assertEquals(List.of(List.of("2","3")),rows.apply("SELECT count(*),sum(id) FROM reports.rows WHERE id BETWEEN 1 AND 2"));
+            assertEquals(List.of(List.of("2","1")),rows.apply("WITH x AS (SELECT id FROM reports.rows WHERE id IN (1,2)) "
+                    + "SELECT a.id,COUNT(*) AS n FROM x a JOIN reports.rows b ON a.id=b.id "
+                    + "GROUP BY a.id HAVING COUNT(*) > 0 ORDER BY a.id DESC LIMIT 1"));
+            assertEquals(List.of(List.of("2")),rows.apply("SELECT id FROM reports.rows WHERE id IN "
+                    + "(SELECT id FROM reports.rows WHERE id=2)"));
+            assertEquals(List.of(List.of("2")),rows.apply("SELECT a.id FROM reports.rows a "
+                    + "JOIN reports.other_rows b ON a.id=b.id WHERE b.id > 1"));
+            var capped = service.execute(SCOPE,UUID.randomUUID(),"SELECT * FROM reports.rows ORDER BY id",List.of(),1);
+            assertTrue(capped.truncated());
+            assertEquals(1,capped.rows().size());
+            var all = rows.apply("SELECT * FROM reports.rows WHERE id=2");
+            assertEquals(3,all.getFirst().size());
+            assertNull(all.getFirst().get(2));
+            assertCode(PROFILE_REJECTED, () -> rows.apply("SELECT a.id FROM reports.rows a JOIN reports.write_rows b ON a.id=b.id"), "second table");
+        }
     }
 
     @Test

@@ -35,6 +35,9 @@ final class ConnectionQueryProfiles {
                 State state, int tableCount, List<String> readers,
                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                 boolean usesConnectionCredential) {
+        @com.fasterxml.jackson.annotation.JsonProperty("maxRows")
+        public int maxRows() { return BoundedSelect.MAX_ROWS; }
+
         View(String connectionId, String connectionRevision, String profileRevision, String executor,
              State state, int tableCount, List<String> readers) {
             this(connectionId, connectionRevision, profileRevision, executor, state, tableCount, readers, false);

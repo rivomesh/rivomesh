@@ -94,10 +94,11 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
     @Override public boolean timedOut(SQLException failure) { return provider.queryTimedOut(failure); }
 
     @Override public BoundedSelect parse(String sql, List<?> parameters, int limit) {
-        return BoundedSelect.parse(sql, parameters, limit, lookup);
+        return BoundedSelect.parse(sql, parameters, limit, lookup, dialect.supportsPgSelect());
     }
 
     @Override public String sql(BoundedSelect query) {
+        if (query.plan != null) return query.plan.sql();
         return dialect.compile(query.restrictedSelect(), query.predicateUtf16Bytes());
     }
 
@@ -117,6 +118,14 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
         boolean allowed = savedCredential
                 ? dialect.secureSavedConnection(connection, attempt::use, database, login, query.restrictedSelect(), scope)
                 : dialect.secure(connection, attempt::use, database, login, query.restrictedSelect(), allowedTables);
+        if (allowed && query.plan != null) {
+            for (var input : query.plan.inputs().subList(1, query.plan.inputs().size())) {
+                if (!dialect.secureAdditional(connection, attempt::use, input.check(), savedCredential)) {
+                    allowed = false;
+                    break;
+                }
+            }
+        }
         if (!allowed) {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_REJECTED);
         }

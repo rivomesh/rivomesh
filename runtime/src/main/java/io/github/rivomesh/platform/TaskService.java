@@ -2670,8 +2670,10 @@ public final class TaskService implements AutoCloseable {
             return Map.of("taskId",id,"action",request.action,"revision",current.revision,"desired",current.desired);
         if (!current.revision.equals(request.revision)) throw new Conflict("REVISION_CHANGED");
         if (require(id).ratisHandoff) throw new Conflict("TASK_BUSY");
-        // STOP must remain possible even if a dependency has since been archived.
-        if (!archival && !"STOP".equals(request.action)) requireTenantEndpoints(id,access,connections);
+        // PAUSE and STOP quiesce the existing worker even if a connection changed or was archived.
+        // Starting work still requires the pinned revisions. Never rebind on a control request.
+        if (!archival && !"STOP".equals(request.action) && !"PAUSE".equals(request.action))
+            requireTenantEndpoints(id,access,connections);
         if (localTenantOperations() && TenantTaskSlots.starts(request.action))
             requireTenantTaskCapacity(session.tenant(),id);
         if (archival) applyArchival(id,request.action,request.requestId,signature,actor,require(id),current);

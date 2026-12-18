@@ -322,6 +322,7 @@ const can=permission=>Boolean(session?.permissions?.includes(permission));
 const auditOnly=()=>session?.role==='AUDITOR';
 const canControlTask=id=>can('TASK_CONTROL')&&(!Array.isArray(session?.taskControlIds)||session.taskControlIds.includes(id));
 function closeTaskDialogs(){
+ $('task-confirm-cancel')?.click();$('task-feedback')?.remove();
  window.RivomeshWorkspaceMetrics?.close();taskDeleteDialog?.close();structureDialog?.close();
  for(const source of Object.values(sourceRecoveryViews))source.close?.();
  closeFailureEvidence();closeCaptureRecovery();closeWorkerDiagnostics();
@@ -682,14 +683,14 @@ async function api(path,options={},initialRead=null){
  }
 }
 Object.assign(messages.zh,{platformContext:'平台管理',tenantLabel:'租户',tenantChoose:'选择租户',tenantWorkspaceGrant:'此租户没有可用的数据工作区授权。请联系授权管理员为账号分配指定连接的查询或变更权限。',tenantWaiting:'暂无可访问的租户，请联系管理员确认邀请和登录方式。',
- tenantRevision:'配置版本',tenantWorker:'Worker 状态',tenantSource:'源连接',tenantTarget:'目标连接',tenantPick:'请在侧栏选择租户。',tenantReload:'刷新',tenantProgress:'订阅确认序号',tenantEmpty:'当前租户没有可查看的任务。',tenantTaskList:'任务操作取决于当前租户授权和任务状态。',tenantTaskConfirm:'确认对任务 {id} 执行“{action}”？',
+ tenantRevision:'配置版本',tenantWorker:'Worker 状态',tenantSource:'源连接',tenantTarget:'目标连接',tenantPick:'请在侧栏选择租户。',tenantReload:'刷新',tenantProgress:'订阅确认序号',tenantEmpty:'当前租户没有可查看的任务。',tenantTaskList:'任务操作取决于当前租户授权和任务状态。',
  tenantYamlInvalid:'请选择不超过 512 KiB 的引用式 YAML 文件。',
  tenantYamlHelp:'也可选择不超过 512 KiB 的引用式 YAML，仅使用本租户连接，不要包含凭据。',
  tenantImportHelp:'选择不超过 64 KiB 的任务 JSON。source 和 target 只填写当前租户的连接 id 和 revision，不要包含凭据。预览通过后确认导入。',
  tenantImportInvalid:'请选择 64 KiB 以内的有效任务 JSON 文件。',tenantImportConfirm:'确认导入',
  tenantDiscard:'切换租户会清空 SQL 草稿和未保存的修改，是否继续？',TENANT_LOCAL_REQUIRED:'此入口未启用当前租户的资源操作。请联系平台管理员检查共享账号和节点分配。',tenantUnavailable:'当前登录方式无法访问此租户，请重新选择。'});
 Object.assign(messages.en,{platformContext:'Platform management',tenantLabel:'Tenant',tenantChoose:'Select a tenant',tenantWorkspaceGrant:'No workspace access is available in this tenant. Ask an administrator for query or change access to a specific connection.',tenantWaiting:'No tenant is available. Ask an administrator to check your invitation and sign-in method.',
- tenantRevision:'Configuration revision',tenantWorker:'Worker status',tenantSource:'Source connection',tenantTarget:'Target connection',tenantPick:'Select a tenant in the sidebar.',tenantReload:'Refresh',tenantProgress:'Subscription acknowledgements',tenantEmpty:'No tasks are visible in this tenant.',tenantTaskList:'Available actions depend on tenant permissions and task state.',tenantTaskConfirm:'Confirm “{action}” for task {id}?',
+ tenantRevision:'Configuration revision',tenantWorker:'Worker status',tenantSource:'Source connection',tenantTarget:'Target connection',tenantPick:'Select a tenant in the sidebar.',tenantReload:'Refresh',tenantProgress:'Subscription acknowledgements',tenantEmpty:'No tasks are visible in this tenant.',tenantTaskList:'Available actions depend on tenant permissions and task state.',
  tenantYamlInvalid:'Select a reference-only YAML file up to 512 KiB.',
  tenantYamlHelp:'You can also select reference-only YAML up to 512 KiB. Use connections from this tenant and omit credentials.',
  tenantImportHelp:'Select a task JSON file up to 64 KiB. Use only connection id and revision from this tenant for source and target. Do not include credentials. Review before importing.',
@@ -794,6 +795,12 @@ function tenantResourcesAvailable(choice){
  return !!choice&&(choice.localOperations!==false||choice.sharedResources===true);
 }
 function renderTenant(){
+ const before=window.scrollY,detail=tenantPage?.detailId;
+ renderTenantPage();
+ if(activeView==='tenant'&&detail===tenantPage?.detailId&&window.scrollY!==before)
+  window.scrollTo({left:window.scrollX,top:before,behavior:'instant'});
+}
+function renderTenantPage(){
  const page=tenantPage,current=renderTenantPicker(session.tenantChoices,page);
  for(const nav of document.querySelectorAll('.workspace-nav .nav'))nav.classList.add('hidden');
  if(current){
@@ -859,7 +866,7 @@ function renderTenant(){
  rows.forEach((task,index)=>{
   const row=existing.get(task.id)||text('li');
   row.dataset.taskId=task.id;
-  const busy=page.status==='pending';
+  const busy=tenantTaskBusy(page,task);
   if(row.renderedTask===task&&row.renderedLang===lang&&row.renderedBusy===busy){
    if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
    existing.delete(task.id);
@@ -990,12 +997,12 @@ function renderTenantDetail(page,task){
  body.append(position);
  if(task.operations?.length){
   body.append(text('h2',t('history')));
-  renderTaskHistory(body,task,page.status==='pending');
+  renderTaskHistory(body,task,tenantTaskBusy(page,task));
  }
  const restoreFocus=window.RivomeshValidation?.rememberFocus?.(root,task.id);
  if(tenantAdministrator()&&task.connectionBindings&&task.desired!=='ARCHIVED'){
   const detail={...task,operations:task.operations??[]};
-  window.RivomeshValidation?.render(body,detail,page.status==='pending'||detail.operations.some(op=>op.status==='PENDING'));
+  window.RivomeshValidation?.render(body,detail,tenantTaskBusy(page,task)||detail.operations.some(op=>op.status==='PENDING'));
   window.RivomeshRecovery?.render(body,detail);
  }
  for(const {section,key} of taskDetailSections(body)){
@@ -1007,7 +1014,7 @@ function renderTenantDetail(page,task){
 Object.assign(messages.zh,{checkBusy:'正在检查连接与对象…',checkOk:'连接与对象检查通过',checkFailed:'连接与对象检查失败'});
 Object.assign(messages.en,{checkBusy:'Checking connections and objects…',checkOk:'Connection and object check passed',checkFailed:'Connection and object check failed'});
 function renderTenantControls(page,task,row,expanded){
-  const check=task.lastCheck,checking=page.checkId===task.id||check?.status==='PENDING';
+  const check=task.lastCheck,checking=page.sending?.get(task.id)==='CHECK'||check?.status==='PENDING';
   const controls=text('div','','tenant-task-controls'),stats=task.status;
   if(stats?.subscriptions?.length){
    const progress=text('details');
@@ -1020,8 +1027,8 @@ function renderTenantControls(page,task,row,expanded){
     if(history)line.append(history);
     if(tenantAdministrator()&&task.desired!=='ARCHIVED'&&sub.state==='PAUSED'&&Number.isSafeInteger(sub.errorGeneration)){
      const resume=text('button',t('resume_target'),'quiet');
-     resume.dataset.resumeTarget=sub.id;
-     resume.disabled=page.status==='pending'||task.operations?.some(op=>op.status==='PENDING');
+     resume.type='button';resume.dataset.resumeTarget=sub.id;
+     resume.disabled=tenantTaskBusy(page,task)||task.operations?.some(op=>op.status==='PENDING');
      resume.onclick=()=>runTenantAction(page,task,'RESUME_TARGET',t('resume_target')+' · '+sub.id,sub);
      if(task.connectionBindings)renderFailureActions(line,task,sub,resume.disabled);
      line.append(resume);
@@ -1049,7 +1056,7 @@ function renderTenantControls(page,task,row,expanded){
    const stage=task.status?.error_stage||task.status?.worker_error_stage||task.workerErrorStage||'';
    if(task.status?.run_state==='ERROR'&&task.desired!=='ARCHIVED'&&/^(SOURCE_|DDL$|NORMALIZE$)/.test(stage)){
     const review=add('reviewSource',()=>openCaptureRecovery(task));
-    review.disabled=page.status==='pending'||task.workerSlotOccupied||['ACTIVE','WAITING'].includes(task.schemaReplay?.state)||task.operations?.some(op=>op.status==='PENDING');
+    review.disabled=tenantTaskBusy(page,task)||task.workerSlotOccupied||['ACTIVE','WAITING'].includes(task.schemaReplay?.state)||task.operations?.some(op=>op.status==='PENDING');
     if(review.disabled)review.title=t('replayBusy');
     const fault=row.querySelector('.pipeline-failure');
     if(fault)fault.insertBefore(review,fault.querySelector('[data-worker-diagnostics]'));
@@ -1057,16 +1064,22 @@ function renderTenantControls(page,task,row,expanded){
   }
   if(task.canTune&&task.tuning){
    const tune=text('button',t('taskRuntimeTuning'),'quiet');
-   tune.dataset.taskTuning='';tune.disabled=page.status==='pending';
+   tune.dataset.taskTuning='';tune.disabled=tenantTaskBusy(page,task);
    tune.onclick=()=>openTaskTuning(task,page);controls.append(tune);
   }
+  const pendingAction=page.sending?.get(task.id)||page.waiting?.get(task.id)?.action;
   for(const [action,label] of Object.entries({CHECK:'check',START:'start',STOP:'taskStopIntent',PAUSE:'localPause',RESUME:'resume',
     ARCHIVE_TASK:'archive_task',RESTORE_ARCHIVED_TASK:'restore_archived_task'})){
-   if(!(task.checkControls??task.actions)?.includes(action))continue;
+   if(action!==pendingAction&&!(task.checkControls??task.actions)?.includes(action))continue;
    if(action==='RESUME'&&['AUTO_REPLAY','REPLAY_WAIT','RESUME_PENDING'].includes(taskStatusKey(task)))continue;
    const button=text('button',t(label),'quiet');
-   button.dataset.tenantAction=action;button.disabled=checking||page.status==='pending';
-   if(action==='CHECK'&&checking)button.setAttribute('aria-busy','true');
+   button.type='button';button.dataset.tenantAction=action;
+   if(action!=='CHECK')button.setAttribute('aria-haspopup','dialog');
+   button.disabled=checking||tenantTaskBusy(page,task);
+   if(action===pendingAction||action==='CHECK'&&checking){
+    button.setAttribute('aria-busy','true');
+    button.textContent+='…';
+   }
    button.onclick=()=>runTenantAction(page,task,action,t(label));
    controls.append(button);
   }
@@ -1152,25 +1165,144 @@ $('tenant-import').onclick=()=>{
  layoutDialog(dialog,title,close,[text('p',t('tenantImportHelp')+(tenantAdministrator()?' '+t('tenantYamlHelp'):''),'subtle'),file,feedback,preview],footer);
  document.body.append(dialog);showManagedDialog(dialog);
 };
+Object.assign(messages.zh,{
+ taskConnectionChanged:'任务绑定的连接版本已变更。请在任务详情的“连接修订”中核对并更新绑定后重试。',
+ taskCancel:'取消',taskRequestSent:'操作已提交，正在等待任务状态更新。',taskStateChanged:'任务状态已变化，请核对后重新操作。',
+ taskAwaiting:'尚未确认执行结果，请查看诊断记录。',taskActionFailed:'操作失败，请查看诊断记录。',
+ taskHint_PAUSE:'暂停整个任务的采集和写入，保留同步断点。恢复后从断点继续。',
+ taskHint_STOP:'停止运行并保留任务配置。需要时可重新启动。',
+ taskHint_START:'启动任务后，将按当前配置向目标端同步数据。',
+ taskHint_RESUME:'从当前断点继续运行，待处理的数据将写入目标端。',
+ taskHint_RESUME_TARGET:'仅恢复所选订阅，其他订阅不受影响。',
+ taskHint_ARCHIVE_TASK:'归档后，任务将移至已归档列表。',
+ taskHint_RESTORE_ARCHIVED_TASK:'恢复后，任务将重新出现在未归档列表。'
+});
+Object.assign(messages.en,{
+ taskCancel:'Cancel',taskRequestSent:'Request accepted. Waiting for the task status to update.',
+ taskConnectionChanged:'A pinned connection changed. Review and update the connection revisions in task details before retrying.',
+ taskStateChanged:'Task state changed. Review the current state before retrying.',
+ taskAwaiting:'Result not confirmed. Check task diagnostics.',taskActionFailed:'Action failed. Check task diagnostics.',
+ taskHint_PAUSE:'Pause capture and delivery for the entire task. Resume from the saved checkpoint later.',
+ taskHint_STOP:'Stop execution and keep the configuration for a later start.',
+ taskHint_START:'Start syncing data to the destinations using the current configuration.',
+ taskHint_RESUME:'Continue from the checkpoint and deliver pending data.',
+ taskHint_RESUME_TARGET:'Resume only this subscription. Other subscriptions are unaffected.',
+ taskHint_ARCHIVE_TASK:'Move this task to the archived list.',
+ taskHint_RESTORE_ARCHIVED_TASK:'Return this task to the unarchived list.'
+});
+function confirmTaskAction(label,id,description){
+ if($('task-confirm'))return Promise.resolve(false);
+ return new Promise(resolve=>{
+  const dialog=text('dialog','','task-confirm'),heading=text('h2',label),close=text('button','×','quiet');
+  const cancel=text('button',t('taskCancel'),'quiet'),apply=text('button',label,'primary'),footer=text('div');
+  const hint=text('p',description,'subtle'),content=id?[text('strong',id),hint]:[hint];
+  dialog.id='task-confirm';heading.id='task-confirm-title';hint.id='task-confirm-hint';
+  dialog.setAttribute('aria-labelledby',heading.id);dialog.setAttribute('aria-describedby',hint.id);
+  close.setAttribute('aria-label',t('close'));cancel.type=apply.type='button';cancel.autofocus=true;
+  cancel.id='task-confirm-cancel';apply.id='task-confirm-apply';
+  footer.append(cancel,apply);layoutDialog(dialog,heading,close,content,footer);
+  const generation=sessionGeneration,context=tenantPage,opener=document.activeElement;
+  function finish(accepted){
+   if(!dialog.isConnected)return;
+   const current=generation===sessionGeneration&&context===tenantPage;
+   dialog.close();dialog.remove();
+   if(current&&opener?.isConnected)opener.focus({preventScroll:true});
+   resolve(accepted&&current);
+  }
+  dialog.oncancel=event=>{event.preventDefault();finish(false);};
+  dialog.onclose=()=>finish(false);
+  cancel.onclick=close.onclick=()=>finish(false);
+  apply.onclick=()=>finish(true);
+  document.body.append(dialog);dialog.showModal();
+ });
+}
+function taskFeedback(id,message,failed=false){
+ const banner=$('task-feedback')||text('div','','task-feedback');
+ banner.id='task-feedback';banner.setAttribute('role',failed?'alert':'status');
+ banner.classList.toggle('error',failed);
+ banner.textContent=id+' · '+message;
+ if(!banner.isConnected)document.body.append(banner);
+ clearTimeout(banner.timer);banner.timer=setTimeout(()=>banner.remove(),failed?9000:4500);
+}
+function tenantTaskBusy(page,task){
+ return page.status==='pending'||page.sending?.has(task.id)||page.waiting?.has(task.id)||false;
+}
+async function refreshTaskReceipts(page){
+ const checks=[];
+ for(const [id,request] of page.waiting||[]){
+  if(!['QUEUED','ACCEPTED'].includes(request.receipt?.phase)||request.reading)continue;
+  const key=request.receipt.requestId;
+  if(!key)continue;
+  request.reading=true;
+  checks.push(resourceApi('/tasks/'+encodeURIComponent(id)+'/control-commands/'+encodeURIComponent(key))
+   .then(result=>{
+    if(result.requestId===key&&result.taskId===id&&result.action===request.action)request.receipt=result;
+   })
+   // A missed observation must not resubmit the command. Retry on the next refresh.
+   .catch(()=>{}).finally(()=>{request.reading=false;}));
+ }
+ await Promise.all(checks);
+}
+function reconcileTaskActions(page,rows){
+ for(const [id,request] of page.waiting||[]){
+  const task=rows.find(row=>row.id===id);
+  const op=task?.operations?.at(-1),receipt=request.receipt;
+  const rejected=['FAILED','REJECTED'].includes(receipt?.phase);
+  const failed=rejected||op?.action===request.action&&op.status==='FAILED'&&task.revision!==request.revision;
+  const pending=['QUEUED','ACCEPTED'].includes(receipt?.phase)||task?.operations?.some(item=>item.status==='PENDING');
+  const run=task?.status?.run_state;
+  const done=!pending&&task?.desired===request.desired&&(
+   request.desired==='PAUSED'?run==='PAUSED'||task.workerState==='PAUSED':
+   request.desired==='STOPPED'?task.workerState==='STOPPED':
+   task.workerState==='RUNNING'&&!['ERROR','PAUSED'].includes(run));
+  if(task&&!failed&&!done&&Date.now()<request.deadline)continue;
+  page.waiting.delete(id);
+  if(!task)continue;
+  if(failed)taskFeedback(id,rejected&&receipt.code?taskActionError(receipt.code):t('taskActionFailed'),true);
+  else if(!done)taskFeedback(id,t('taskAwaiting'),true);
+  else taskFeedback(id,t(task.desired));
+ }
+}
+function taskActionError(code,message){
+ return code==='CONNECTION_REVISION_CHANGED'?t('taskConnectionChanged'):message||explain(code);
+}
 async function runTenantAction(page,task,action,label,sub){
- if(page!==tenantPage||page.status==='pending'||!page.rows.includes(task)||task.revision==null)return;
- if(action!=='CHECK'&&!window.confirm(t('tenantTaskConfirm').replace('{action}',label).replace('{id}',()=>task.id)))return;
- page.checkId=action==='CHECK'?task.id:null;
- page.status='pending';page.error='';renderTenant();
+ if(page!==tenantPage||tenantTaskBusy(page,task)||!page.rows.includes(task)||task.revision==null)return;
+ if(action!=='CHECK'){
+  if(!await confirmTaskAction(label,task.id,t('taskHint_'+action))||page!==tenantPage)return;
+  const current=page.rows.find(row=>row.id===task.id);
+  const allowed=sub?current?.status?.subscriptions?.some(s=>s.id===sub.id&&s.state==='PAUSED'&&s.errorGeneration===sub.errorGeneration)
+   :current?.actions?.includes(action);
+  if(!allowed||current.revision!==task.revision||current.desired!==task.desired||tenantTaskBusy(page,current)
+   ||current.operations?.some(op=>op.status==='PENDING')||action==='RESUME'&&current.errorCount!==task.errorCount){
+   taskFeedback(task.id,t('taskStateChanged'),true);return;
+  }
+ }
+ (page.sending??=new Map()).set(task.id,action);
+ page.loading=null;
+ page.error='';renderTenant();
  try{
   const body={action,expectedRevision:task.revision};
   if(action==='RESUME')body.errorCount=task.errorCount;
   if(sub){body.subscriptionId=sub.id;body.errorCount=sub.errorGeneration;}
-  await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',
+  const receipt=await resourceApi('/tasks/'+encodeURIComponent(task.id)+'/actions',{method:'POST',
    headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});
-  page.checkId=null;
-  if(page===tenantPage)await loadTenantTasks(page);
- }catch(error){
-  page.checkId=null;
   if(page!==tenantPage)return;
-  page.status='tenantTaskList';page.error=error.message;
-  if(error.status===403||error.status===409)page.rows=[];
-  renderTenant();
+  const desired=({PAUSE:'PAUSED',STOP:'STOPPED',START:'RUNNING',RESUME:'RUNNING'})[action];
+  if(desired){
+   (page.waiting??=new Map()).set(task.id,{desired,action,receipt,revision:task.revision,deadline:Date.now()+30000});
+  }
+  if(action!=='CHECK')taskFeedback(task.id,t(desired?'taskRequestSent':'accepted'));
+ }catch(error){
+  if(page!==tenantPage)return;
+  taskFeedback(task.id,taskActionError(error.code,error.message),true);
+  if(error.status===403){page.rows=[];page.detailId=null;}
+ }finally{
+  page.sending.delete(task.id);
+  if(page===tenantPage){
+   renderTenant();
+   await loadTenantTasks(page);
+  }
  }
 }
 async function openTenant(force=false){
@@ -1201,7 +1333,7 @@ async function loadTenantTasks(page){
  const request=page.loading=Symbol();
  try{
   if(!page.revision)throw new Error(t('SESSION_CHANGED'));
-  const result=await resourceApi('/tasks');
+  const [result]=await Promise.all([resourceApi('/tasks'),refreshTaskReceipts(page)]);
   if(page!==tenantPage||page.loading!==request)return;
   page.detailError='';
   if(result.tenantId!==page.id||result.revision!==page.revision||!Array.isArray(result.tasks))throw new Error(t('SESSION_CHANGED'));
@@ -1225,8 +1357,9 @@ async function loadTenantTasks(page){
    }
    return next;
   });
-  if(!page.detailId&&page.status==='tenantTaskList'&&!page.error&&page.canImport===(result.canImport===true)
+  if(!page.waiting?.size&&!page.detailId&&page.status==='tenantTaskList'&&!page.error&&page.canImport===(result.canImport===true)
    &&page.rows?.length===rows.length&&rows.every((row,i)=>row===page.rows[i]))return;
+  reconcileTaskActions(page,rows);
   page.error='';page.canImport=result.canImport===true;page.rows=rows;page.status=rows.length?'tenantTaskList':'tenantEmpty';
  }catch(error){
   if(page!==tenantPage||page.loading!==request)return;
@@ -1510,7 +1643,9 @@ function nodeTaskControls(row,node,task){
    const button=text('button',t(action.toLowerCase()),'quiet');
    button.type='button';button.dataset.ratisNodeCommand=action;button.dataset.nodeFocus=key+'/'+action;
    button.disabled=Boolean(saved&&(!saved.ownerNodeId||saved.ownerNodeId===node.id)&&['QUEUED','ACCEPTED'].includes(saved.phase));
+   button.setAttribute('aria-haspopup','dialog');
    button.onclick=async()=>{
+    if(!await confirmTaskAction(button.textContent,task.id,t('taskHint_'+action)))return;
     button.disabled=true;
     const id=requestId(),endpoint='/tasks/'+encodeURIComponent(task.id)+'/actions';
     try{
@@ -1827,6 +1962,7 @@ function status(task){
  if(task.desired==='ARCHIVED')return 'ARCHIVED';
  if(task.status.run_state==='MAINTENANCE')return 'MAINTENANCE';
  if(task.workerState==='QUEUED'&&task.workerCapacity?.available===0)return 'WORKER_CAPACITY_WAIT';
+ if(task.desired==='PAUSED'&&task.workerState==='STOPPED'&&task.status.run_state==='PAUSED')return 'PAUSED';
  if(task.workerState!=='RUNNING')return task.workerState;
  if(sourceCaptureRetrying(task))return 'SOURCE_RETRYING';
  if(task.status.run_state==='RUNNING'&&task.status.subscriptions?.some(s=>s.state==='PAUSED'))return 'PARTIAL_FAILURE';
@@ -3048,7 +3184,8 @@ function diagnosticCleanup(dialog,route,refresh){
  submit.onclick=async()=>{
   submit.disabled=true;
   try{
-   if(session?.tenantChoices&&!window.confirm(t('diagnosticsPruneHelp')+'\n'+t('diagnosticsPruneDays')+' · '+days.value))return;
+   if(session?.tenantChoices&&(!await confirmTaskAction(t('diagnosticsPrune'),t('diagnosticsPruneDays')+' · '+days.value,
+      t('diagnosticsPruneHelp'))||workerDiagnosticsDialog!==dialog))return;
    const cleaned=await resourceApi(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
     body:JSON.stringify({days:Number(days.value)})});
    if(workerDiagnosticsDialog!==dialog)return;
@@ -3889,7 +4026,7 @@ function taskCreatorAccessAction(actions,task){
  const revoke=text('button',t('revokeTaskCreatorAccess'),'quiet');
  revoke.type='button';
  revoke.onclick=async()=>{
-  if(!window.confirm(t('revokeTaskCreatorHelp')))return;
+  if(!await confirmTaskAction(t('revokeTaskCreatorAccess'),task.id,t('revokeTaskCreatorHelp')))return;
   revoke.disabled=true;
   try{
    await api('/tasks/'+encodeURIComponent(task.id)+'/creator-access',{
@@ -3908,7 +4045,7 @@ function renderTaskArchival(actions,task,pending){
  const button=text('button',t(action.toLowerCase()),'quiet');
  button.dataset.taskArchival=action;
  button.disabled=pending||task.workerState!=='STOPPED';
- button.onclick=()=>command(task,action);
+ bindDetailAction(button,task,action);
  actions.append(button);
  if(action==='RESTORE_ARCHIVED_TASK'){
   const remove=text('button',t('delete_archived_task'),'quiet');
@@ -4354,7 +4491,8 @@ function renderDetail(task){
   button.dataset.taskAction=action;
   if(action==='RESUME'&&recovering)button.title=t(statusKey==='RESUME_PENDING'?'replayQueue':'replayBusy');
   button.disabled=Boolean(task.configurationReadOnly)||!canControlTask(task.id)||pending||Boolean(blocked[action]);
-  button.onclick=()=>command(task,action);actions.append(button);
+  bindDetailAction(button,task,action);
+  actions.append(button);
  }
  if(task.tuning&&canControlTask(task.id)&&!task.configurationReadOnly){
   const tune=text('button',t('taskRuntimeTuning'),'quiet');
@@ -4499,7 +4637,25 @@ function renderTaskHistory(body,task,pending){
  }
  body.append(history);
 }
-async function command(task,action,subscription){
+function bindDetailAction(button,task,action,subscription){
+ button.type='button';
+ if(action!=='CHECK')button.setAttribute('aria-haspopup','dialog');
+ button.onclick=async()=>{
+  const id=subscription?task.id+' · '+subscription.id:task.id;
+  if(action!=='CHECK'&&!await confirmTaskAction(button.textContent,id,t('taskHint_'+action)))return;
+  const current=latest.tasks.find(row=>row.id===task.id);
+  if(!current||selected!==task.id||current.revision!==task.revision||current.desired!==task.desired
+   ||current.operations?.some(op=>op.status==='PENDING')
+   ||action==='RESUME'&&current.status.error_count!==task.status.error_count
+   ||subscription&&!current.status.subscriptions?.some(s=>s.id===subscription.id&&s.state==='PAUSED'
+     &&s.errorGeneration===subscription.errorGeneration)){
+   taskFeedback(task.id,t('taskStateChanged'),true);return;
+  }
+  button.disabled=true;
+  try{await command(task,action,subscription,true);}finally{button.disabled=false;}
+ };
+}
+async function command(task,action,subscription,inline=false){
  try{
   const result=await api('/tasks/'+encodeURIComponent(task.id)+'/actions',{
    method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
@@ -4508,9 +4664,13 @@ async function command(task,action,subscription){
     ...(subscription?{subscriptionId:subscription.id}:{}),
     ...(task.ratisRemote&&task.ownerNodeId?{expectedOwnerNodeId:task.ownerNodeId}:{})})
   });
-  notify(t('accepted'));await refresh();
+  if(inline)taskFeedback(task.id,t('accepted'));else notify(t('accepted'));
+  await refresh();
   return result;
- }catch(error){notify(error.message);await refresh();}
+ }catch(error){
+  if(inline)taskFeedback(task.id,taskActionError(error.code,error.message),true);else notify(error.message);
+  await refresh();
+ }
 }
 Object.assign(messages.zh,{adapterRecoverySkip:'跳过事务',adapterRecoveryCompensation:'前镜像补偿',adapterRecoveryRebuild:'重建',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'需审阅的本地事务',adapterRecovery_REVIEWED_BEFORE_IMAGES:'使用已审阅的前镜像',adapterRecovery_MANUAL_NEW_BASELINE:'人工规划新基线',adapterRecovery_UNAVAILABLE:'不可用'});
 Object.assign(messages.en,{adapterRecoverySkip:'Skip transaction',adapterRecoveryCompensation:'Compensation',adapterRecoveryRebuild:'Rebuild',adapterRecovery_REVIEWED_LOCAL_TRANSACTION:'Reviewed local transaction',adapterRecovery_REVIEWED_BEFORE_IMAGES:'Reviewed before-images',adapterRecovery_MANUAL_NEW_BASELINE:'Plan a new baseline manually',adapterRecovery_UNAVAILABLE:'Unavailable'});
@@ -6781,7 +6941,7 @@ function renderSubscriptions(root,task,pending){
    }
    appendMaterializedReceipt(card,task,sub,destination,pending);
    const button=text('button',t('resume_target'));button.disabled=!canControlTask(task.id)||pending;
-   button.onclick=()=>command(task,'RESUME_TARGET',sub);card.append(button);
+   bindDetailAction(button,task,'RESUME_TARGET',sub);card.append(button);
   }
   list.append(card);
  });
@@ -7120,6 +7280,9 @@ function flushLiveTasks(){
 }
 setInterval(()=>{
  for(const clock of document.querySelectorAll('[data-replay-start]'))clock.textContent=replayElapsed(Number(clock.dataset.replayStart));
+ if(tenantPage?.waiting?.size&&activeView==='tenant'&&!document.hidden&&!tenantPage.loading){
+  taskDirty=false;void loadTenantTasks(tenantPage);
+ }
  if(!realtimeSupported()){pollConsole();return;}
  if(lastFrame&&Date.now()-lastFrame>30000)liveRequest?.abort();
  if(!lastFrame&&Date.now()>=nextRetry)pollConsole();
@@ -7308,6 +7471,7 @@ Object.assign(messages.en,{safeCoveredSequence:'Safe coverage (includes explicit
 Object.assign(messages.zh,{
  accountExternalIssuer:'签发方（issuer）',
  accountsTitle:'账号与授权',
+ 'query-workspace': '数据工作区',
  tenantSettings:'租户设置',
  tenantStatus:'状态',
  sessionEffective:'当前登录策略',
@@ -7330,6 +7494,7 @@ Object.assign(messages.zh,{
 Object.assign(messages.en,{
  accountExternalIssuer:'Issuer',
  accountsTitle:'Accounts and grants',
+ 'query-workspace': 'Data workspace',
  tenantSettings:'Tenant settings',
  tenantStatus:'Status',
  sessionEffective:'Effective sign-in policy',

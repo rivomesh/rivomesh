@@ -1163,7 +1163,7 @@ test('task archival controls confirm the exact task ID and use the observed revi
   await login(ui);
   const control=operation=>ui.d.querySelector('[data-task-archival="'+operation+'"]');
   assert.equal(control('DELETE_ARCHIVED_TASK'),null);
-  control('ARCHIVE_TASK').click();await flush();
+  control('ARCHIVE_TASK').click();ui.d.getElementById('task-confirm-apply').click();await flush();
   assert.equal(ui.d.querySelector('.task-card'),null);
   const filter=ui.d.getElementById('task-filter');
   filter.elements.archive.value='ARCHIVED';
@@ -2668,7 +2668,7 @@ test('Redis wizard saves a durable stream without leaking hidden fields from ano
 test('destination recovery carries its own generation while global source errors stay distinct',async()=>{
   const task={id:'fanout',revision:'revision',formatVersion:1,desired:'RUNNING',workerState:'RUNNING',sourceCluster:'source',sourceDatabase:'sales, inventory',targetSchema:'2 targets',targetType:'MULTIPLE',status:{run_state:'RUNNING',error_count:2,lastSequence:8,subscriptions:[{id:'gauss',state:'PAUSED',acknowledged:4,errorGeneration:9,errorCode:'SQL_23514'},{id:'pg',state:'RUNNING',acknowledged:8,errorGeneration:0}]},statusAvailable:true,problem:null,operations:[]};
   const ui=setup([task]);try{
-    await login(ui);assert.match(ui.d.getElementById('task-list').textContent,/部分目标暂停/);const button=[...ui.d.querySelectorAll('.subscription-card button')].find(b=>b.textContent==='恢复此目标');button.click();await flush();const request=ui.calls.find(c=>c.path.endsWith('/actions'));assert.deepEqual(JSON.parse(request.body),{action:'RESUME_TARGET',expectedRevision:'revision',errorCount:9,subscriptionId:'gauss'});
+    await login(ui);assert.match(ui.d.getElementById('task-list').textContent,/部分目标暂停/);const button=[...ui.d.querySelectorAll('.subscription-card button')].find(b=>b.textContent==='恢复此目标');button.click();ui.d.getElementById('task-confirm-apply').click();await flush();const request=ui.calls.find(c=>c.path.endsWith('/actions'));assert.deepEqual(JSON.parse(request.body),{action:'RESUME_TARGET',expectedRevision:'revision',errorCount:9,subscriptionId:'gauss'});
     const globalResume=[...ui.d.querySelectorAll('.detail-actions button')].find(b=>b.textContent==='修复后恢复');assert.equal(globalResume.disabled,true);
   }finally{ui.dom.window.close();}
 });
@@ -7962,13 +7962,13 @@ test('Ratis node controls submit a command to the displayed owner and read the r
   await login(ui);ui.d.getElementById('nodes-nav').click();await flush();
   assert.match(ui.d.getElementById('nodes-state').textContent,/已提交投票节点 3.*写入所需多数派 2.*双向 TLS/);
   const stop=()=>ui.d.querySelector('[data-ratis-node-command="STOP"]');
-  stop().click();await flush();
+  stop().click();ui.d.getElementById('task-confirm-apply').click();await flush();
   assert.deepEqual(JSON.parse(sent[0].body),{action:'STOP',expectedRevision:revision,expectedOwnerNodeId:'a'});
   assert.equal(sent[0].headers['X-CSRF-Token'],'test-csrf');
   assert.equal(stop().disabled,true);
   ui.d.querySelector('[data-ratis-node-receipt]').click();await flush();
   assert.equal(stop().disabled,false);
-  ui.d.querySelector('[data-ratis-node-command="PAUSE"]').click();await flush();
+  ui.d.querySelector('[data-ratis-node-command="PAUSE"]').click();ui.d.getElementById('task-confirm-apply').click();await flush();
   assert.deepEqual(JSON.parse(sent[1].body),{action:'PAUSE',expectedRevision:revision,expectedOwnerNodeId:'a'});
  }finally{ui.dom.window.close();}
 });
@@ -9410,7 +9410,7 @@ test('workspace readers only see their authorized connection picker',async()=>{
   if(path==='/api/query-connections?limit=20')
    return{ok:true,status:200,json:async()=>({connections:[{id:'reports',name:'Authorized reports',revision:'report-revision',product:'OPENGAUSS'}]})};
   if(path==='/api/connections/reports/query-profile?revision=report-revision')
-   return{ok:true,status:200,json:async()=>({profile:{state:'ACTIVE',tableCount:0,usesConnectionCredential:true,
+   return{ok:true,status:200,json:async()=>({profile:{state:'ACTIVE',maxRows:200,tableCount:0,usesConnectionCredential:true,
     executor:'local',connectionRevision:'report-revision',profileRevision:'report-revision'}})};
   if(path.startsWith('/api/connections/reports/query-catalog'))
    return{ok:true,status:200,json:async()=>({database:'postgres',relations:[{schema:'public',name:'workspace_probe',columns:[]}]})};
@@ -9442,6 +9442,8 @@ test('workspace readers only see their authorized connection picker',async()=>{
   byId('sql-parameters').value='[42]';
   byId('sql-execute').click();await flush();
   assert.equal(execution.expectedRevision,'report-revision');
+  assert.equal(execution.limit,200);
+  assert.match(byId('sql-execution-mode').textContent,/200/);
   assert.deepEqual(execution.parameters,[42]);
   assert.match(byId('sql-results').textContent,/42/);
   byId('sql-input').value='UPDATE public.workspace_probe SET id = 5';
@@ -10802,6 +10804,27 @@ test('each single feature grant opens just the matching console menu',async()=>{
  }
 });
 
+test('tenant home translates workspace navigation before the SQL module loads',async()=>{
+ const ui=setup([],'MEMBER'),original=ui.w.fetch,el=id=>ui.d.getElementById(id);
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ try{
+  ui.w.fetch=async(path,options)=>{
+   if(path==='/api/tenants/default/tasks')return reply({tenantId:'default',revision:'rev',tasks:[]});
+   const result=await original(path,options);
+   if(path!=='/api/session'||!result.ok)return result;
+   return reply({...await result.json(),permissions:[],tenantChoices:[{id:'default',name:'Default',revision:'rev',queryAvailable:true}]});
+  };
+  await login(ui);
+  const nav=el('query-workspace-nav');
+  assert.equal(nav.classList.contains('hidden'),false);
+  assert.equal(nav.textContent,'数据工作区');
+  el('language').click();
+  assert.equal(nav.textContent,'Data workspace');
+  el('language').click();
+  assert.equal(nav.textContent,'数据工作区');
+ }finally{ui.w.close();}
+});
+
 test('tenant directory replaces live subscriptions and rejects late notices from the previous tenant',async()=>{
  const ui=setup([],'MEMBER'),original=ui.w.fetch,el=id=>ui.d.getElementById(id);
  const streams=new Map(),read=[];
@@ -10959,7 +10982,7 @@ test('tenant recovery and validation use the selected tenant, subscription and g
   assert.ok(root.querySelector('.recovery-ledger'));
   root.querySelector('[data-validation-catalog=open]').click();await flush();
   assert.ok(requests.some(row=>row.path===prefix+'/orders/validations?limit=20'));
-  root.querySelector('[data-resume-target=pg]').click();await flush();
+  root.querySelector('[data-resume-target=pg]').click();ui.d.getElementById('task-confirm-apply').click();await flush();
   const call=requests.find(row=>row.path===prefix+'/orders/actions');
   assert.deepEqual(JSON.parse(call.options.body),{action:'RESUME_TARGET',expectedRevision:'r1',subscriptionId:'pg',errorCount:17});
   assert.ok(requests.every(row=>row.path.startsWith(prefix)));
@@ -11014,6 +11037,7 @@ test('tenant admin opens configuration, history and DDL approval inside the owni
   for(const id of ['task-add-destination','task-review-routes','task-connection-revisions']){
    root.querySelector('#'+id).click();await flush();
    assert.equal(requests.at(-1).path,prefix+'/orders/configuration'+(id==='task-connection-revisions'?'/connections':''));
+   assert.equal(ui.d.getElementById('configuration-check').hidden,id==='task-connection-revisions');
    if(id==='task-add-destination'){
     const input=ui.d.getElementById('configuration-document'),draft=JSON.parse(input.value);
     draft.targets.push({id:'more',product:'KAFKA'});
@@ -11200,17 +11224,17 @@ test('tenant directory scopes task controls, diagnostics and charts to the autho
   assert.equal(requests.at(-1).path,prefix+'/orders/diagnostic-bundle');
   assert.equal(download,'rivomesh-orders-diagnostics.json');
   const prune=ui.d.querySelector('.worker-diagnostics details.diagnostic-details button');
-  ui.w.confirm=()=>false;prune.click();
+  prune.click();ui.d.getElementById('task-confirm-cancel').click();await flush();
   assert.equal(requests.length,5);
-  ui.w.confirm=()=>true;prune.click();await flush();
+  prune.click();ui.d.getElementById('task-confirm-apply').click();await flush();
   assert.equal(requests[5].path,prefix+'/orders/diagnostics');
   assert.equal(requests[5].options.method,'POST');
   assert.deepEqual(JSON.parse(requests[5].options.body),{days:14});
   ui.d.querySelector('.worker-diagnostics button').click();
   const button=rows[1].querySelector('[data-tenant-action=RESUME]');
-  ui.w.confirm=()=>false;button.click();
+  button.click();ui.d.getElementById('task-confirm-cancel').click();await flush();
   assert.equal(requests.length,7);
-  ui.w.confirm=()=>true;button.click();button.click();await flush();
+  button.click();button.click();ui.d.getElementById('task-confirm-apply').click();await flush();
   assert.deepEqual(requests.slice(7).map(r=>r.path),[prefix+'/orders/actions',prefix]);
   const {options}=requests[7];
   assert.equal(options.method,'POST');
@@ -11374,7 +11398,7 @@ test('tenant directory previews a pinned import before creation and refreshes au
     filter.requestSubmit();
     assert.equal(ui.d.querySelector('#tenant-tasks .task-card').dataset.taskTone,'idle');
    }
-   ui.d.querySelector('[data-tenant-action='+action+']').click();await flush();
+   ui.d.querySelector('[data-tenant-action='+action+']').click();ui.d.getElementById('task-confirm-apply').click();await flush();
    assert.deepEqual(requests.at(-1).body,{action,expectedRevision:'r1'});
    assert.equal(requests.at(-1).headers['X-Authorization-Revision'],'n2');
   }
@@ -11712,5 +11736,93 @@ test('tenant check preserves disabled controls and displays outcomes in list and
    assert.equal(find('[data-tenant-action=PAUSE]').disabled,false);
    assert.match(find('.tenant-check-result').textContent,root==='#tenant-tasks'?/通过|passed/:/55P03/);
   }
+ }finally{ui.w.close();}
+});
+
+test('tenant pause stays on the same list or detail, rejects stale confirmations and observes the worker',async()=>{
+ for(const detail of [false,true]){
+  const ui=setup([],'MEMBER'),fallback=ui.w.fetch,el=id=>ui.d.getElementById(id);
+  const prefix='/api/tenants/north/tasks',reply=value=>({ok:true,status:200,json:async()=>structuredClone(value)});
+  const task={id:'orders',revision:'r1',desired:'RUNNING',workerState:'RUNNING',actions:['PAUSE','STOP'],
+   status:{run_state:'RUNNING',subscriptions:[{id:'sink',state:'RUNNING',acknowledged:1}]}};
+  const other={...task,id:'orders2'},calls=[];
+  let release;
+  ui.w.confirm=()=>assert.fail('unexpected browser confirmation');
+  ui.w.fetch=async(path,options={})=>{
+   if(path==='/api/session')return reply({...await (await fallback(path,options)).json(),permissions:[],
+    tenantChoices:[{id:'north',name:'North',revision:'n1'}]});
+   if(path===prefix||path===prefix+'/orders')return reply({tenantId:'north',revision:'n1',tasks:[task,other]});
+   if(path===prefix+'/orders/actions'){
+    calls.push(JSON.parse(options.body));
+    if(calls.length===1)return {ok:false,status:409,json:async()=>({code:'CONNECTION_REVISION_CHANGED'})};
+    await new Promise(done=>release=done);
+    return reply({action:'PAUSE',desired:'PAUSED'});
+   }
+   return fallback(path,options);
+  };
+  try{
+   await login(ui);
+   if(detail){ui.d.querySelector('#tenant-tasks .task-card').click();await flush();}
+   const root=el(detail?'tenant-detail':'tenant-tasks'),pause=()=>root.querySelector('[data-tenant-action=PAUSE]');
+   const neighbor=el('tenant-tasks').lastChild.querySelector('[data-tenant-action=PAUSE]');
+   const url=ui.w.location.href;
+   ui.w.scrollY=560;
+   const scroll=[];ui.w.scrollTo=(...args)=>scroll.push(args);
+   root.querySelector('details').open=false;
+   pause().click();
+   assert.match(el('task-confirm').textContent,/orders/);
+   el('task-confirm').dispatchEvent(new ui.w.Event('cancel',{cancelable:true}));await flush();
+   assert.equal(calls.length,0);
+   pause().click();task.revision='r2';el('tenant-refresh').click();await flush();
+   el('task-confirm-apply').click();await flush();
+   assert.equal(calls.length,0);
+   pause().click();el('task-confirm-apply').click();await flush();
+   assert.equal(el('tenant-tasks').children.length,2);
+   assert.match(el('task-feedback').textContent,/连接修订|connection revisions/);
+   pause().click();const apply=el('task-confirm-apply');apply.click();apply.click();await flush();
+   assert.equal(calls.length,2);assert.deepEqual(calls[1],{action:'PAUSE',expectedRevision:'r2'});
+   assert.ok(pause().disabled);assert.ok(neighbor.isConnected);assert.equal(neighbor.disabled,false);
+   release();await flush();
+   assert.ok(pause().disabled);
+   Object.assign(task,{revision:'r3',workerState:'STOPPED',desired:'PAUSED',actions:['RESUME'],errorCount:0});
+   task.status.run_state='PAUSED';el('tenant-refresh').click();await flush();
+   assert.match(root.querySelector('.task-status-badge').textContent,/已暂停/);
+   assert.equal(root.querySelector('[data-tenant-action=RESUME]').disabled,false);
+   assert.equal(root.querySelector('details').open,false);
+   assert.equal(el('tenant-detail-page').classList.contains('hidden'),!detail);
+   assert.deepEqual(scroll,[]);assert.equal(ui.w.location.href,url);
+  }finally{ui.w.close();}
+ }
+});
+
+test('tenant pause follows the cluster receipt without resubmitting or claiming success on rejection',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const prefix='/api/tenants/north/tasks',reply=value=>({ok:true,json:async()=>value});
+ const task={id:'orders',revision:'r1',desired:'RUNNING',workerState:'RUNNING',actions:['PAUSE'],status:{run_state:'RUNNING'}};
+ let posts=0,reads=0,receipt;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session')return reply({...await (await fallback(path,options)).json(),permissions:[],
+   tenantChoices:[{id:'north',name:'North',revision:'n1'}]});
+  if(path===prefix)return reply({tenantId:'north',revision:'n1',tasks:[task]});
+  if(path===prefix+'/orders/actions'){
+   posts++;receipt={requestId:options.headers['X-Request-ID'],action:'PAUSE',taskId:'orders',phase:'QUEUED'};
+   return reply(receipt);
+  }
+  if(path===prefix+'/orders/control-commands/'+receipt?.requestId){
+   reads++;
+   return reply(reads===1?{...receipt,phase:'ACCEPTED'}:{...receipt,phase:'REJECTED',code:'REVISION_CHANGED'});
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);
+  const pause=()=>ui.d.querySelector('#tenant-tasks [data-tenant-action=PAUSE]');
+  pause().click();ui.d.getElementById('task-confirm-apply').click();await flush();
+  assert.equal(pause().disabled,true);
+  ui.d.getElementById('tenant-refresh').click();await flush();
+  assert.equal(pause().disabled,false);
+  assert.equal(posts,1);assert.equal(reads,2);
+  assert.match(ui.d.querySelector('#task-feedback.error').textContent,/刷新/);
+  assert.match(ui.d.querySelector('#tenant-tasks .task-status-badge').textContent,/运行中/);
  }finally{ui.w.close();}
 });

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /** Parses the small SQL subset exposed to query users and emits SQL from typed, allowlisted tokens. */
 final class BoundedSelect {
-    static final int MAX_ROWS = 32;
+    static final int MAX_ROWS = Math.clamp(Integer.getInteger("rivomesh.query.maxRows", 200), 1, 1000);
     static final int MAX_COLUMNS = 12;
     static final int MAX_CELL_CODE_POINTS = 128;
     private static final int MAX_SQL_LENGTH = 4096;
@@ -86,17 +86,27 @@ final class BoundedSelect {
 
     record Selection(String name, Column column) {}
 
-    private record Filter(Selection selection, Object value) {}
+    record Filter(Selection selection, Object value) {}
 
+    final PgReadQuery.Plan plan;
     private final Table table;
     private final List<Selection> selections;
     private final List<Filter> filters;
     private final int limit;
 
     private BoundedSelect(Table table, List<Selection> selections, List<Filter> filters, int limit) {
+        this.plan = null;
         this.table = table;
         this.selections = List.copyOf(selections);
         this.filters = List.copyOf(filters);
+        this.limit = limit;
+    }
+
+    private BoundedSelect(PgReadQuery.Plan plan, int limit) {
+        this.plan = plan;
+        this.table = plan.inputs().getFirst().table();
+        this.selections = plan.columns();
+        this.filters = plan.filters();
         this.limit = limit;
     }
 
@@ -106,7 +116,12 @@ final class BoundedSelect {
 
     static BoundedSelect parse(String sql, List<?> parameters, int limit,
                                java.util.function.Function<Table, Map<String, Column>> lookup) {
-        if (sql == null || sql.length() > MAX_SQL_LENGTH || parameters == null || parameters.size() > MAX_PREDICATES
+        return parse(sql, parameters, limit, lookup, false);
+    }
+
+    static BoundedSelect parse(String sql, List<?> parameters, int limit,
+                               java.util.function.Function<Table, Map<String, Column>> lookup, boolean expanded) {
+        if (sql == null || sql.length() > MAX_SQL_LENGTH || parameters == null || parameters.size() > (expanded ? 16 : MAX_PREDICATES)
                 || limit < 1 || limit > MAX_ROWS) {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         }
@@ -120,6 +135,7 @@ final class BoundedSelect {
                     throw new ConnectionQuery.Failure(ConnectionQuery.Code.READ_ONLY);
                 statementStart = ";".equals(token.text());
             }
+            if (expanded) return new BoundedSelect(PgReadQuery.compile(sql, parameters, lookup), limit);
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         }
         var table = new Table(normalize(match.group(2)), normalize(match.group(3)));
@@ -162,13 +178,14 @@ final class BoundedSelect {
     int limit() { return limit; }
 
     RestrictedJdbcQueryProvider.Select restrictedSelect() {
+        if (plan != null) return plan.inputs().getFirst().check();
         return new RestrictedJdbcQueryProvider.Select(table.schema(), table.name(),
                 selections.stream().map(BoundedSelect::restrictedColumn).toList(),
                 filters.stream().map(Filter::selection).map(BoundedSelect::restrictedColumn).toList(),
                 MAX_CELL_CODE_POINTS);
     }
 
-    private static RestrictedJdbcQueryProvider.Column restrictedColumn(Selection selection) {
+    static RestrictedJdbcQueryProvider.Column restrictedColumn(Selection selection) {
         return new RestrictedJdbcQueryProvider.Column(selection.name(), selection.column().type().queryType,
                 selection.column().redacted());
     }

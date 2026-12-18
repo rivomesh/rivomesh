@@ -240,6 +240,24 @@ The object tree and database picker hide each product's known system databases, 
 
 ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified names in the selected database. The result grid uses `JSONCompact`. If a response exceeds 2 MiB, narrow the query or add `LIMIT`. Hive uses the default database from the saved binary HiveServer2 JDBC URL. For either engine, a write can succeed without a result set or an affected row count. Each engine enforces its configured authorization.
 
+### Read-only workspace queries
+
+Members with only `WORKSPACE_READ` use the restricted query endpoint. PostgreSQL, GaussDB and openGauss accept a single SELECT such as
+
+```sql
+SELECT id FROM reports.rows ORDER BY id DESC LIMIT 1;
+```
+
+Qualify business tables with their schema. Every input must pass the connection profile checks. A star projects only supported columns in the profile. Masked columns return null and cannot participate in filters, joins, ordering, grouping or aggregates. Use AS to distinguish duplicate output names. Use lowercase identifiers with letters, digits and underscores, starting with a letter or underscore.
+
+Supported constructs include literals, `?` parameters, comparisons, AND, OR, IN, BETWEEN, LIKE, IS NULL, DISTINCT, ORDER BY, LIMIT/OFFSET, JOIN ON, GROUP BY/HAVING, COUNT, SUM, AVG, MIN, MAX, nonrecursive CTEs and subqueries in FROM or IN. Other functions, locking reads and multiple statements are rejected. Prefer a dedicated read-only login. Other connectors retain their own grammars.
+
+Set the JVM options on every executor and restart. Restricted JDBC queries default to 200 rows (1–1000) and a statement timeout of 3 seconds (1–60). Driver and database limits can be shorter.
+
+```text
+-Drivomesh.query.maxRows=200 -Drivomesh.query.timeoutSeconds=5
+```
+
 ### Approved PostgreSQL data writes
 
 Writes use the saved connection’s TLS mode and pin its revision. For `verify-ca` or `verify-full`, the executor needs access to the configured CA. Use a dedicated database login with `USAGE` on the application schema and `SELECT`, `INSERT` and `UPDATE` on the approved table. Grant PostgreSQL 17 writer privileges directly.

@@ -152,10 +152,20 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
         PGProperty.LOG_SERVER_ERROR_DETAIL.set(properties, false);
         PGProperty.LOGIN_TIMEOUT.set(properties, 3);
         PGProperty.CONNECT_TIMEOUT.set(properties, 3);
-        PGProperty.SOCKET_TIMEOUT.set(properties, 4);
+        PGProperty.SOCKET_TIMEOUT.set(properties, RestrictedJdbcQueryProvider.queryTimeoutSeconds() + 1);
         PGProperty.CANCEL_SIGNAL_TIMEOUT.set(properties, 1);
         String url = "jdbc:postgresql://" + endpoint.host() + ":" + endpoint.port() + "/" + endpoint.database();
         return new Driver().connect(url, properties);
+    }
+
+    @Override public boolean supportsPgSelect() { return true; }
+
+    @Override public boolean secureAdditional(Connection connection, StatementUse statements, Select select,
+                                               boolean savedCredential) throws SQLException {
+        if (savedCredential) return lockSaved(connection, statements, select);
+        var types = new HashMap<String, Integer>();
+        for (Column column : select.columns()) types.put(column.name(), TYPES.get(column.type()).oid());
+        return lockChecked(connection, statements, select.schema(), select.table(), types);
     }
 
     @Override public Dialect dialect() { return this; }
@@ -240,6 +250,11 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
                 if (!result.next() || !result.getBoolean(1)) return false;
             }
         }
+        return lockChecked(connection, statements, schema, table, columnTypes);
+    }
+
+    private static boolean lockChecked(Connection connection, StatementUse statements, String schema,
+                                       String table, Map<String, Integer> columnTypes) throws SQLException {
         if (!checkTable(connection, statements, schema, table, columnTypes)) return false;
         // Prevent table-level DDL races while projecting rows. A plain SELECT uses the same lock mode.
         execute(connection, statements, "LOCK TABLE ONLY " + quote(schema) + "." + quote(table) + " IN ACCESS SHARE MODE NOWAIT");
@@ -262,6 +277,10 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
                 if (!rows.next() || !rows.getBoolean(1)) return false;
             }
         }
+        return lockSaved(connection, statements, select);
+    }
+
+    private static boolean lockSaved(Connection connection, StatementUse statements, Select select) throws SQLException {
         if (!checkSavedTable(connection, statements, select)) return false;
         execute(connection, statements, "LOCK TABLE ONLY " + quote(select.schema()) + "." + quote(select.table())
                 + " IN ACCESS SHARE MODE NOWAIT");
@@ -269,11 +288,11 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
     }
 
     private static void prepare(Connection connection, StatementUse statements) throws SQLException {
-        connection.setNetworkTimeout(Runnable::run, 4000);
+        connection.setNetworkTimeout(Runnable::run, (RestrictedJdbcQueryProvider.queryTimeoutSeconds() + 1) * 1000);
         connection.setAutoCommit(false);
         execute(connection, statements, "SET TRANSACTION READ ONLY");
         execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
-        execute(connection, statements, "SET LOCAL statement_timeout TO '3s'");
+        execute(connection, statements, "SET LOCAL statement_timeout TO '" + RestrictedJdbcQueryProvider.queryTimeoutSeconds() + "s'");
         execute(connection, statements, "SET LOCAL lock_timeout TO '1s'");
         execute(connection, statements, "SET LOCAL idle_in_transaction_session_timeout TO '5s'");
         execute(connection, statements, "SET LOCAL row_security TO off");

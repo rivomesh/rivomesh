@@ -51,6 +51,8 @@ CREATE INDEX idx_cw10 ON reports.indexed_rows (id);
 CREATE TABLE reports.rls_rows (LIKE reports.rows);
 ALTER TABLE reports.rls_rows ENABLE ROW LEVEL SECURITY;
 CREATE TABLE reports.wrong_type (id bigint,message text,private_note text);
+CREATE TABLE reports.other_rows (LIKE reports.rows);
+INSERT INTO reports.other_rows SELECT * FROM reports.rows;
 CREATE TABLE reports.write_rows (LIKE reports.rows);
 GRANT USAGE ON SCHEMA reports TO cw10_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA reports TO cw10_reader;

@@ -242,6 +242,24 @@ Kafka 主题浏览使用已保存的目标角色，支持无凭据的 PLAINTEXT 
 
 ClickHouse 使用已保存的 HTTP 端点，未限定库名的对象在所选数据库中解析。结果表使用 `JSONCompact`。响应超过 2 MiB 时，请缩小查询范围或添加 `LIMIT`。Hive 使用已保存的 HiveServer2 二进制 JDBC URL 中的默认数据库。两个引擎的写入成功后都可能没有结果集或受影响行数。权限由引擎配置决定。
 
+### 数据工作区只读查询
+
+仅有 `WORKSPACE_READ` 的成员使用受限查询入口。PostgreSQL、GaussDB 和 openGauss 支持在授权表中查询最近一条记录，例如
+
+```sql
+SELECT deleted FROM "bdp_hub"."config_release" ORDER BY id DESC LIMIT 1;
+```
+
+使用 `schema.table` 指定业务表。可用字段由查询档案和受支持的字段类型决定。`*` 仅展开档案可见字段，脱敏字段返回空值，不可用于筛选、关联、排序、分组或聚合。多张表有同名输出列时请用 `AS` 区分。标识符支持小写英文、数字和下划线，首字符不能是数字。
+
+支持常量和 `?` 参数、比较、`AND`、`OR`、`IN`、`BETWEEN`、`LIKE`、`IS NULL`、`DISTINCT`、`ORDER BY`、`LIMIT/OFFSET`、`JOIN ... ON`、`GROUP BY/HAVING` 和 `COUNT/SUM/AVG/MIN/MAX`。可使用非递归 CTE、FROM 子查询及 IN 子查询。只接受一条查询，其他函数、锁定读取和多语句会被拒绝。每张输入表都必须通过当前连接的档案校验。建议配置独立只读账号。其他连接器沿用各自的查询语法。
+
+通过执行节点的 JVM 参数配置受限 JDBC 查询。行数默认 200，可设为 1 到 1000。语句超时默认 3 秒，可设为 1 到 60 秒，驱动和数据库可能有更短的限制。集群各节点请使用相同的配置并重启生效。例如
+
+```text
+-Drivomesh.query.maxRows=200 -Drivomesh.query.timeoutSeconds=5
+```
+
 ### PostgreSQL 受控数据写入
 
 写入沿用已保存连接的 TLS 模式并绑定其修订。启用 `verify-ca` 或 `verify-full` 时，执行节点需要能加载连接配置的 CA。为受控写入单独创建数据库账号，授予业务 Schema 的 `USAGE` 以及批准表的 `SELECT`、`INSERT`、`UPDATE` 权限。PostgreSQL 17 写入账号使用直接授权。

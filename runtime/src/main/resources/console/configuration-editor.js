@@ -272,7 +272,7 @@ bridge.register({
  configurationRevisionChanged:'有新修订',
  configurationRevisionUnavailable:'无法核查最新修订',configurationRevisionIncompatible:'当前连接修订的产品或角色不符',
  configurationRevisionMissing:'当前连接已不可用',configurationRevisionReviewLatest:'预览改绑到新修订',
- configurationRevisionStopFirst:'请先停止或暂停任务，再预览改绑。',
+ configurationRevisionStopFirst:'请先在任务详情暂停或停止任务，等待执行节点停止后，重新打开“连接修订”并预览改绑。',
  configurationBindings:'已保存的连接',configurationBindingHelp:'选择要更换的连接。其它连接沿用当前配置。',
  configurationBindingKeep:'沿用当前配置',configurationBindingCurrent:'当前绑定',configurationBindingChange:'待更换',
  configurationBindingNoCurrent:'当前使用任务内配置',configurationBindingRevision:'修订',
@@ -294,7 +294,7 @@ bridge.register({
  configurationRevisionChanged:'New revision available',
  configurationRevisionUnavailable:'Latest revision could not be checked',configurationRevisionIncompatible:'The saved revision has an incompatible product or role',
  configurationRevisionMissing:'The saved connection is unavailable',configurationRevisionReviewLatest:'Review binding to the newer revision',
- configurationRevisionStopFirst:'Stop or pause the task before reviewing the binding change.',
+ configurationRevisionStopFirst:'Stop or pause the task in task details. Wait for the worker to stop, then reopen Connection revisions.',
  configurationBindings:'Saved connections',configurationBindingHelp:'Choose the connections to change. Other connections retain their current configuration.',
  configurationBindingKeep:'Keep current configuration',configurationBindingCurrent:'Current binding',configurationBindingChange:'Selected replacement',
  configurationBindingNoCurrent:'Uses the task configuration',configurationBindingRevision:'Revision',
@@ -867,6 +867,7 @@ function renderConnectionRevisions(){
    action.dataset.previewConnectionRevision=slot.subscription||slot.key;
    action.disabled=!mayEditBindings()||state.saving||editor.loading||hasManualDraft();
    if(!stopped())action.title=t('configurationRevisionStopFirst');
+   else if(hasManualDraft())action.title=t('configurationBindingManualPending');
    action.onclick=()=>{
     if(state?.bindingEditor!==editor||action.disabled)return;
     editor.catalog.set(entry.id,entry);
@@ -877,6 +878,7 @@ function renderConnectionRevisions(){
     bindingSection.scrollIntoView?.({block:'nearest'});
    };
    item.append(action);
+   if(action.title)item.append(element('p',action.title,'subtle'));
   }
   list.append(item);
  }
@@ -1088,6 +1090,8 @@ function clear(){
  bindingHelp.firstElementChild.dataset.configI18n='configurationBindingHelp';
  revisionPanel.after(bindingSection);
  $('configuration-check').hidden=false;
+ $('configuration-fields').hidden=false;
+ $('configuration-history-heading').hidden=false;
  if(!$('configuration-addition-guidance').hidden)$('configuration-advanced').open=false;
  $('configuration-addition-guidance').hidden=true;
  const routeGuide=$('configuration-route-guidance');
@@ -1101,7 +1105,11 @@ async function open(task,section=null,quota){
  const g=++generation;
  state={id:task.id,task,generation:g,saving:false,validated:false,section};
  $('configuration-title').textContent=t(section==='source-repair'?'editSourceCredentials':'configuration')+' · '+task.id;
- $('configuration-check').hidden=section==='source-repair';
+ const bindingsOnly=tenantEditor()&&section==='bindings';
+ $('configuration-check').hidden=section==='source-repair'||bindingsOnly;
+ $('configuration-fields').hidden=bindingsOnly;
+ $('configuration-advanced').hidden=bindingsOnly;
+ $('configuration-history-heading').hidden=bindingsOnly;
  if(section==='source-repair')dialog.dataset.sourceRepair='';
  refreshState();
  $('configuration-addition-guidance').querySelector('[data-addition-pin]')?.remove();

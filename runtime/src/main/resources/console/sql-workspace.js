@@ -51,7 +51,7 @@
     CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: '请输入独立的只读账号和新密码。',
     CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: '查询工作区需要单地址连接，地址须包含数据库名称且不能附带连接参数。',
     CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: '此连接不支持查询工作区。',
-    'query-workspace': '数据工作区', sqlScopedRead: '此连接允许查询单张授权表。请列出字段名，最多返回 32 行。', sqlConnection: '连接',
+    sqlScopedRead: '仅查询授权表，最多返回 {rows} 行。', sqlConnection: '连接',
     sqlDatabase: '数据库', sqlRefresh: '刷新目录', sqlObjects: '数据库对象', sqlFilter: '筛选已加载对象',
     sqlEditor: 'SQL 编辑器', sqlRun: '执行 SQL', sqlResults: '执行结果', sqlStructure: '对象结构',
     sqlGenerate: '生成 SELECT', sqlSchemas: 'Schema', sqlTables: '表', sqlViews: '视图', sqlFields: '字段',
@@ -95,7 +95,7 @@
     CONNECTION_QUERY_PROFILE_CREDENTIALS_INVALID: 'Enter a separate read-only login and password.',
     CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED: 'Use a single-address connection with a database name and no URL parameters.',
     CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE: 'The query workspace is unavailable for this connection.',
-    'query-workspace': 'Data workspace', sqlScopedRead: 'Select named columns from one authorized table. Up to 32 rows are returned.', sqlConnection: 'Connection',
+    sqlScopedRead: 'Read authorized tables only. Up to {rows} rows are returned.', sqlConnection: 'Connection',
     sqlDatabase: 'Database', sqlRefresh: 'Refresh catalog', sqlObjects: 'Database objects', sqlFilter: 'Filter loaded objects',
     sqlEditor: 'SQL editor', sqlRun: 'Run SQL', sqlResults: 'Results', sqlStructure: 'Object properties',
     sqlGenerate: 'Generate SELECT', sqlSchemas: 'Schemas', sqlTables: 'Tables', sqlViews: 'Views', sqlFields: 'Columns',
@@ -493,6 +493,7 @@
       ||(bridge.nativeSnapshotPeer?.(selected?.product,'SOURCE')?'dataWorkspaceReadOnly':'dataWorkspace_'+selected?.product);
     mode.textContent = write ? t(submit && direct ? 'writingBothModes' : direct ? 'writingDirectMode' : 'writingSharedMode')
       : product ? t(file ? 'sqlFileReadOnly' : readOnly ? 'sqlScopedRead' : nativeData ? product.fileConnector ? bridge.nativeLabel?.(selected.product,'workspaceHelp') || 'dataWorkspaceMountedFiles' : dataHelp : product.nativeSql ? 'sqlNativeMode' : 'sqlCatalogOnly') : '';
+    if (readOnly && !file && !write) mode.textContent = mode.textContent.replace('{rows}', queryProfile?.maxRows ?? 32);
   }
 
   function clearResult() {
@@ -1244,7 +1245,7 @@
       const hex = bridge.requestId().slice(3);
       const queryId = hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
       execution = {id: queryId, route: route('query/cancel'), revision: selected.revision, cancelling: false};
-      const query = JSON.stringify({expectedRevision: selected.revision, queryId, sql, limit: 32});
+      const query = JSON.stringify({expectedRevision: selected.revision, queryId, sql, limit: queryProfile.maxRows ?? 32});
       body = query.slice(0, -1) + ',"parameters":' + parameters + '}';
     } else if(products.get(selected.product)?.nativeSqlCancel){
       payload.executionId=bridge.requestId();

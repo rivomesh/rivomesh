@@ -481,6 +481,32 @@ class TenantTaskLifecycleTest {
                 server.start();
                 base = "http://127.0.0.1:"+server.port();
                 revision = http(base,"GET","/api/session/tenants/default",OP,null,null).json.required("revision").asText();
+                if (migrated) {
+                    var pinned = Model.JSON.valueToTree(draft.get("source")).required("revision").asText();
+                    Map<String,Object> rotated;
+                    try (var registry = new ConnectionRegistry(root.resolve("connections"),null,null,()->{})) {
+                        registry.rotateDelegatedCredential("source",Model.JSON.valueToTree(Map.of(
+                                "expectedRevision",pinned,"credential","rotated-test-only")),AccountGrants.ResourceScope.ALL,null);
+                        rotated = registry.get("source");
+                    }
+                    call("/orders_sync/actions",Map.of("expectedRevision",PlatformTest.revision(reopened,"orders_sync"),
+                            "action","PAUSE"),"pause_rotated",202);
+                    PlatformTest.await(() -> backend.pauses.get() == 2 && workers.active.get() == 0);
+                    var paused = call("/orders_sync",null,null,200).at("/tasks/0");
+                    assertEquals("PAUSED",paused.path("desired").asText());
+                    assertEquals(pinned,paused.at("/connectionBindings/source/revision").asText());
+                    var rejected = call("/orders_sync/actions",Map.of("expectedRevision",paused.required("revision").asText(),
+                            "action","RESUME","errorCount",paused.required("errorCount").longValue()),"resume_rotated",409);
+                    assertEquals("CONNECTION_REVISION_CHANGED",rejected.path("code").asText());
+                    var bindingPath = "/orders_sync/configuration/connections";
+                    var patch = Map.of("expectedRevision",paused.required("revision"),"bindings",
+                            Map.of("source",Map.of("id","source","revision",rotated.get("revision"),"role","SOURCE")));
+                    call(bindingPath+"/validate",patch,"preview_rotated",200);
+                    call(bindingPath,patch,"save_rotated",200);
+                    var updated = call("/orders_sync",null,null,200).at("/tasks/0");
+                    assertEquals(rotated.get("revision"),updated.at("/connectionBindings/source/revision").asText());
+                    assertEquals("PAUSED",updated.path("desired").asText());
+                }
                 call("/orders_sync/actions",Map.of("expectedRevision",PlatformTest.revision(reopened,"orders_sync"),
                         "action","STOP"),"stop_orders",202);
                 PlatformTest.await(() -> workers.active.get() == 0);

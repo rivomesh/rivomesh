@@ -61,6 +61,13 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
         }
     }
 
+    @Override public boolean supportsPgSelect() { return true; }
+
+    @Override public boolean secureAdditional(Connection connection, StatementUse statements, Select select,
+                                               boolean savedCredential) throws SQLException {
+        return lockChecked(connection, statements, select);
+    }
+
     @Override public Dialect dialect() { return this; }
     @Override public boolean usesSavedSourceCredential() { return true; }
     @Override public boolean queryTimedOut(SQLException failure) { return "57014".equals(failure.getSQLState()); }
@@ -106,7 +113,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
         if (endpoint.rootCertificatePath() != null) settings.setProperty("sslrootcert", endpoint.rootCertificatePath());
         settings.setProperty("ApplicationName", endpoint.application());
         settings.setProperty("connectTimeout", "3");
-        settings.setProperty("socketTimeout", "4");
+        settings.setProperty("socketTimeout", Integer.toString(RestrictedJdbcQueryProvider.queryTimeoutSeconds() + 1));
         settings.setProperty("loginTimeout", "3");
         return driver().connect("jdbc:postgresql://" + endpoint.host() + ":" + endpoint.port() + "/" + endpoint.database(), settings);
     }
@@ -177,6 +184,10 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
                         || !login.equals(rows.getString(3)) || !"on".equals(rows.getString(4))) return false;
             }
         }
+        return lockChecked(connection, statements, select);
+    }
+
+    private static boolean lockChecked(Connection connection, StatementUse statements, Select select) throws SQLException {
         if (!matches(connection, statements, select)) return false;
         execute(connection, statements, "LOCK TABLE ONLY " + qualified(select) + " IN ACCESS SHARE MODE NOWAIT");
         return matches(connection, statements, select);
@@ -216,7 +227,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
         connection.setAutoCommit(false);
         execute(connection, statements, "SET TRANSACTION READ ONLY");
         execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
-        execute(connection, statements, "SET LOCAL statement_timeout TO '3s'");
+        execute(connection, statements, "SET LOCAL statement_timeout TO '" + RestrictedJdbcQueryProvider.queryTimeoutSeconds() + "s'");
     }
 
     private static void execute(Connection connection, StatementUse statements, String sql) throws SQLException {

@@ -304,7 +304,7 @@ try{
  replies['/api/tenants/default/connections/reports/query-catalog']={database:'postgres',
   relations:[{schema:'sales',name:'orders',columns:[]}]};
  replies['/api/tenants/default/tasks'].canImport=true;
- replies['/api/tenants/default/tasks'].tasks=[{...task,canDiagnose:true,actions:['CHECK','STOP','PAUSE'],
+ replies['/api/tenants/default/tasks'].tasks=[{...task,revision:'r1',canDiagnose:true,actions:['CHECK','STOP','PAUSE'],
   connectionBindings:{source:{id:'orders-source'},targets:{pg:{id:'orders-target'}}}},
   {...task,id:'archived',desired:'ARCHIVED',workerState:'STOPPED'},
   {...task,id:'loading',status:{...task.status,phase:'TARGET_SNAPSHOT',table_count:4,snapshot_rows:'100',
@@ -344,6 +344,35 @@ try{
  assert.equal(await evaluate("document.querySelector('#tenant-tasks li:only-child')?.dataset.taskId"),'archived');
  await clickVisible('clear-task-filter');
  assert.equal(await evaluate("document.querySelectorAll('#tenant-tasks .task-status-badge').length"),2);
+ // Check native modal focus and scroll restoration on a real, scrolled tenant list.
+ const tenantRows=replies['/api/tenants/default/tasks'].tasks;
+ const running=tenantRows[0];
+ replies['/api/tenants/default/tasks/layout/actions']={taskId:'layout',action:'PAUSE',desired:'PAUSED'};
+ for(const width of [390,1324]){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:640,deviceScaleFactor:1,mobile:false});
+  const top=await evaluate(`(() => {
+   const button=document.querySelector('#tenant-tasks [data-tenant-action=PAUSE]');
+   button.scrollIntoView({block:'center'});button.focus({preventScroll:true});
+   const top=scrollY;button.click();return top;
+  })()`);
+  assert.ok(top>0);
+  assert.ok(await evaluate(`(() => {
+   const dialog=document.querySelector('#task-confirm[open]');
+   return dialog&&dialog.scrollWidth<=dialog.clientWidth+1&&dialog.contains(document.activeElement)
+    &&dialog.querySelector('#task-confirm-apply').getBoundingClientRect().right<=innerWidth;
+  })()`),'task confirmation fits at '+width);
+  if(width===390)await clickVisible('task-confirm-cancel');
+  else{
+   tenantRows[0]={...running,revision:'r2',desired:'PAUSED',workerState:'STOPPED',
+    status:{...running.status,run_state:'PAUSED'},actions:['RESUME','STOP']};
+   await clickVisible('task-confirm-apply');
+   await waitFor(()=>evaluate("!!document.querySelector('#tenant-tasks [data-tenant-action=RESUME]:enabled')"),'pause acknowledgement');
+  }
+  assert.ok(await evaluate("!document.getElementById('task-confirm')"));
+  assert.equal(await evaluate('scrollY'),top,'task action keeps scroll position at '+width);
+ }
+ tenantRows[0]=running;
+ await cdp('Emulation.setDeviceMetricsOverride',{width:1324,height:760,deviceScaleFactor:1,mobile:false});
  replies['/api/tenants/default/tasks/layout']={tenantId:'default',revision:'r1',tasks:[
   {...task,status:{...task.status,maxBytes:'4096',pendingBytes:'512',identityBytes:'128',snapshotBytes:'384'}}]};
  await evaluate("document.querySelector('#tenant-tasks [data-task-id=layout] .task-card').click()");
