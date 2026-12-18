@@ -46,6 +46,26 @@ class TenantTaskLifecycleTest {
             if (tenant.has(field)) draft.set(field,tenant.get(field).deepCopy());
         var reader=draft.withObject("/members").withArray("reader");
         if (!reader.toString().contains("TENANT_MEMBER")) reader.add("TENANT_MEMBER");
+        reader.removeAll().add("TENANT_MEMBER");
+        var selected = draft.withObject("/selectedGrants").putArray("reader");
+        selected.addObject().put("permission","WORKSPACE_READ").put("scope","SELECTED")
+                .putArray("resourceIds").add("warehouse");
+        var granted = http(base,"PUT",path,ADMIN,draft.toString(),"read_one_connection");
+        assertEquals(200,granted.status,granted.json.toString());
+        var choice = http(base,"GET","/api/session",NEW,null,null).json.at("/tenantChoices/0");
+        assertTrue(choice.path("queryAvailable").asBoolean());
+        assertFalse(choice.path("workspaceWritesAvailable").asBoolean());
+        var request = HttpRequest.newBuilder(URI.create(base+"/api/tenants/default/query-connections"))
+                .header("Authorization","Bearer "+NEW).header("X-Authorization-Revision",choice.required("revision").asText());
+        var directory = client.send(request.build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,directory.statusCode(),directory.body());
+        var results = Model.JSON.readTree(directory.body());
+        assertEquals(1,results.path("connections").size());
+        assertEquals("warehouse",results.at("/connections/0/id").asText());
+        assertTrue(results.path("unavailable").isEmpty());
+        assertFalse(directory.body().contains("test-only"));
+        draft.put("expectedRevision",granted.json.required("revision").asText());
+        selected.removeAll();
         draft.withObject("/selectedGrants").withArray("reader").addObject().put("permission","WORKSPACE_WRITE_SUBMIT")
                 .put("scope","SELECTED").putArray("resourceIds").add("warehouse");
         var saved=http(base,"PUT",path,ADMIN,draft.toString(),"delegate_to_reader");

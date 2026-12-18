@@ -47,6 +47,62 @@ public final class SqlServerRestrictedQueryProvider implements RestrictedJdbcQue
               AND is_computed = 0 AND is_hidden = 0 AND encryption_type IS NULL
             """;
 
+    @Override public boolean supportsSavedQueries() { return true; }
+
+    private static final String VISIBLE_TABLES = """
+            FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
+            WHERE t.is_ms_shipped=0 AND t.is_memory_optimized=0 AND t.temporal_type=0 AND t.ledger_type=0
+              AND t.is_external=0 AND t.is_node=0 AND t.is_edge=0
+              AND s.name NOT IN ('sys','INFORMATION_SCHEMA')
+              AND HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(t.name),'OBJECT','SELECT')=1
+              AND NOT EXISTS (SELECT 1 FROM sys.security_predicates p WHERE p.target_object_id=t.object_id)
+            """;
+
+    @Override public List<String> querySchemas(Connection connection) throws SQLException {
+        var schemas = new ArrayList<String>();
+        try (var statement = connection.prepareStatement("SELECT DISTINCT TOP (512) s.name " + VISIBLE_TABLES + " ORDER BY s.name")) {
+            statement.setQueryTimeout(RestrictedJdbcQueryProvider.queryTimeoutSeconds());
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) if (RestrictedJdbcQueryProvider.catalogIdentifier(rows.getString(1))) schemas.add(rows.getString(1));
+            }
+        }
+        return List.copyOf(schemas);
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String schema) throws SQLException {
+        return queryTables(connection, schema, null);
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String schema, String table) throws SQLException {
+        if (!RestrictedJdbcQueryProvider.catalogIdentifier(schema) || !allowedSchema(schema)) return List.of();
+        var sql = "WITH visible AS (SELECT t.object_id,t.name " + VISIBLE_TABLES
+                + " AND s.name=?" + (table == null ? "" : " AND t.name=?") + """
+                )
+                SELECT TOP (16384) v.name,c.name,c.system_type_id
+                FROM visible v JOIN sys.columns c ON v.object_id=c.object_id
+                WHERE c.user_type_id=c.system_type_id AND c.is_computed=0 AND c.is_hidden=0 AND c.encryption_type IS NULL
+                ORDER BY v.name,c.column_id
+                """;
+        var tables = new LinkedHashMap<String,List<Column>>();
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setQueryTimeout(RestrictedJdbcQueryProvider.queryTimeoutSeconds());
+            statement.setNString(1, schema);
+            if (table != null) statement.setNString(2, table);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String name = rows.getString(1), column = rows.getString(2);
+                    if (!RestrictedJdbcQueryProvider.catalogIdentifier(name) || !RestrictedJdbcQueryProvider.catalogIdentifier(column)) continue;
+                    for (var type : Type.values()) {
+                        if (nativeType(type) != rows.getInt(3)) continue;
+                        tables.computeIfAbsent(name, ignored -> new ArrayList<>()).add(new Column(column,type,false));
+                        break;
+                    }
+                }
+            }
+        }
+        return tables.entrySet().stream().map(e -> new QueryTable(schema,e.getKey(),List.copyOf(e.getValue()))).toList();
+    }
+
     @Override public boolean queryTimedOut(SQLException failure) {
         return failure.getErrorCode() == 1222;
     }
@@ -151,12 +207,41 @@ public final class SqlServerRestrictedQueryProvider implements RestrictedJdbcQue
 
     @Override public boolean secure(Connection connection, StatementUse attempt, String database, String login, Select query)
             throws SQLException {
+        return secureSelect(connection, attempt, database, login, query, false);
+    }
+
+    @Override public boolean secureSavedConnection(Connection connection, StatementUse attempt, String database,
+                                                   String login, Select query, Set<TableScope> allowedTables) throws SQLException {
+        return secureSelect(connection, attempt, database, login, query, true);
+    }
+
+    private static void verifySavedAccess(Connection connection, StatementUse attempt, String database,
+                                          String login, Select query) throws SQLException {
+        try (var statement = connection.prepareStatement("""
+                SELECT DB_NAME(),ORIGINAL_LOGIN(),SUSER_SNAME(),CONVERT(int,SERVERPROPERTY('ProductMajorVersion')),
+                       HAS_PERMS_BY_NAME(?, 'OBJECT', 'SELECT')
+                """)) {
+            statement.setNString(1, qualified(query));
+            attempt.use(statement);
+            try (var rows = statement.executeQuery()) {
+                if (!rows.next() || !database.equals(rows.getString(1)) || !login.equals(rows.getString(2))
+                        || !login.equals(rows.getString(3)) || rows.getInt(4) != 17 || rows.getInt(5) != 1) throw rejected();
+            }
+        }
+    }
+
+    private static boolean secureSelect(Connection connection, StatementUse attempt, String database, String login,
+                                        Select query, boolean saved) throws SQLException {
         try {
             connection.setNetworkTimeout(Runnable::run, 4000);
             connection.setAutoCommit(false);
             execute(connection, attempt, "SET LOCK_TIMEOUT 1000");
-            verifyIdentity(connection, attempt, database, login);
-            verifyPrivileges(connection, attempt, query);
+            if (saved) {
+                verifySavedAccess(connection, attempt, database, login, query);
+            } else {
+                verifyIdentity(connection, attempt, database, login);
+                verifyPrivileges(connection, attempt, query);
+            }
             int object = verifyTable(connection, attempt, query);
             // Retain a shared table lock until the bounded result is read and the transaction is rolled back.
             try (var statement = connection.prepareStatement("SELECT TOP (1) 1 FROM " + qualified(query)

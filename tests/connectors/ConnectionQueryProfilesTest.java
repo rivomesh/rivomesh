@@ -37,6 +37,56 @@ final class ConnectionQueryProfilesTest {
 
     @TempDir Path directory;
 
+    private static ConnectionQueryProfiles.ReaderAccess readOnly(String id) {
+        return new ConnectionQueryProfiles.ReaderAccess("viewer",null,
+                AccountGrants.ResourceScope.selected(List.of(id)),AccountGrants.ResourceScope.EMPTY);
+    }
+
+    @Test void scopedReadUsesOnlyTheSelectedConnectionAndNeverFallsBackFromStaleRules() throws Exception {
+        try (var registry = registry()) {
+            var profiles = profiles(registry,NODE,null);
+            var revision = create(registry,"reporting",ENDPOINT,"POSTGRESQL");
+            create(registry,"other",ENDPOINT,"POSTGRESQL");
+            var reader = readOnly("reporting");
+            assertEquals(List.of("reporting"),profiles.readerPage("",20,reader,true,false).connections()
+                    .stream().map(ConnectionQueryProfiles.Entry::id).toList());
+            assertTrue(profiles.readerView("reporting",revision,reader).usesConnectionCredential());
+            assertThrows(SecurityException.class,()->profiles.readerView("other",revision,reader));
+            profiles.provision("reporting",revision,null,"reader",DEDICATED_PASSWORD,RULES);
+            assertFalse(profiles.readerView("reporting",revision,reader).usesConnectionCredential());
+            var next = registry.save("reporting",Model.JSON.createObjectNode().put("name","New name")
+                    .put("endpoint",ENDPOINT).put("username","base").put("expectedRevision",revision)).get("revision").toString();
+            assertThrows(TaskService.Conflict.class,()->profiles.readerView("reporting",next,reader));
+            assertTrue(profiles.readerPage("",20,reader,true,false).connections().isEmpty());
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "RIVOMESH_CW10_PROFILES_NATIVE_PORT", matches = "[0-9]+")
+    void readOnlyGrantWithSavedWriterCanReadManagementTablesButCannotWrite() throws Exception {
+        String port = System.getenv("RIVOMESH_CW10_PROFILES_NATIVE_PORT");
+        Path ca = Path.of(System.getenv("RIVOMESH_CW10_PROFILES_NATIVE_ROOT_CERT"));
+        try (var registry = registry()) {
+            var input = Model.JSON.createObjectNode().put("id","workspace").put("name","Workspace")
+                    .put("product","POSTGRESQL").put("endpoint","jdbc:postgresql://localhost:"+port+"/reporting")
+                    .put("username","cw10_admin").put("credential","cw10-local-fixture");
+            input.putObject("roles");
+            String revision = registry.save(null,input).get("revision").toString();
+            var profiles = profiles(registry,NODE,ca);
+            var reader = readOnly("workspace");
+            var view = profiles.readerView("workspace",revision,reader);
+            var scope = new ConnectionQuery.Scope("viewer",PlatformConfig.Role.VIEWER,"workspace",revision,NODE,view.profileRevision());
+            assertTrue(profiles.catalog(scope,null).schemas().contains("sync_meta"));
+            assertTrue(profiles.catalog(scope,"sync_meta").relations().stream().anyMatch(t->t.name().equals("checkpoint")));
+            try (var query = new ConnectionQuery((requested,action)->requested.equals(scope),profiles::resolve,ignored->{})) {
+                var result = query.execute(scope,UUID.randomUUID(),"SELECT id FROM sync_meta.checkpoint",List.of(),1);
+                assertEquals("42",result.rows().getFirst().getFirst());
+                assertThrows(ConnectionQuery.Failure.class,()->query.execute(scope,UUID.randomUUID(),
+                        "DELETE FROM sync_meta.checkpoint",List.of(),1));
+            }
+        }
+    }
+
     @Test void gaussFailoverKeepsAllPeersAndRejectsInvalidAuthorities() {
         var provider = NativeQueryProfile.provider("GAUSSDB");
         var address = provider.address("jdbc:postgresql://a:8001,b:8002,c/db?sslmode=verify-full");

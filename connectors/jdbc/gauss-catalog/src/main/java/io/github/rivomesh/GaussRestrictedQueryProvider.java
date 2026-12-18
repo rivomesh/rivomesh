@@ -26,7 +26,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
                             AND (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL))
             AND (n.oid>=16384 OR n.nspname='public')
             AND n.nspname !~ '^(pg_|dbe_)'
-            AND n.nspname NOT IN ('information_schema','sys','sync_meta','rivomesh','blockchain','cstore','sqladvisor','snapshot')
+            AND n.nspname NOT IN ('information_schema','sys','blockchain','cstore','sqladvisor','snapshot')
             AND n.nspname ~ '^[a-z_][a-z0-9_]{0,62}$' AND c.relname ~ '^[a-z_][a-z0-9_]{0,62}$'
             """;
     private static final String COLUMN_FILTER = """
@@ -44,7 +44,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
             """ + TABLE_FILTER + " AND " + COLUMN_FILTER;
 
     protected abstract Driver driver();
-    @Override public boolean usesSavedDestinationCredential() { return true; }
+    @Override public boolean supportsSavedQueries() { return true; }
 
     @Override public List<String> querySchemas(Connection connection) throws SQLException {
         prepare(connection, statement -> statement.setQueryTimeout(3));
@@ -69,7 +69,7 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
     }
 
     @Override public Dialect dialect() { return this; }
-    @Override public boolean usesSavedSourceCredential() { return true; }
+    @Override public boolean supportsIndependentProfile() { return false; }
     @Override public boolean queryTimedOut(SQLException failure) { return "57014".equals(failure.getSQLState()); }
 
     @Override public Address address(String jdbcUrl) {

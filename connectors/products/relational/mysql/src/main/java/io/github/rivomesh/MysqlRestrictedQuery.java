@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +37,45 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
             FROM information_schema.COLUMNS
             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?
             """;
+
+    @Override public boolean supportsSavedQueries() { return true; }
+
+    @Override public List<String> querySchemas(Connection connection) throws SQLException {
+        return List.of(connection.getCatalog());
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String schema) throws SQLException {
+        return queryTables(connection, schema, null);
+    }
+
+    @Override public List<QueryTable> queryTables(Connection connection, String schema, String table) throws SQLException {
+        if (!schema.equals(connection.getCatalog())) return List.of();
+        var sql = """
+                SELECT c.TABLE_NAME,c.COLUMN_NAME,c.DATA_TYPE,c.COLUMN_TYPE,c.CHARACTER_SET_NAME
+                FROM information_schema.COLUMNS c JOIN information_schema.TABLES t
+                  ON t.TABLE_SCHEMA=c.TABLE_SCHEMA AND t.TABLE_NAME=c.TABLE_NAME
+                WHERE c.TABLE_SCHEMA=DATABASE() AND t.TABLE_TYPE='BASE TABLE' AND t.ENGINE='InnoDB'
+                  AND c.GENERATION_EXPRESSION='' AND FIND_IN_SET('select',c.PRIVILEGES)>0
+                """ + (table == null ? "" : " AND c.TABLE_NAME=?")
+                + " ORDER BY c.TABLE_NAME,c.ORDINAL_POSITION LIMIT 16384";
+        var tables = new LinkedHashMap<String,List<Column>>();
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setQueryTimeout(RestrictedJdbcQueryProvider.queryTimeoutSeconds());
+            if (table != null) statement.setString(1, table);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String name = rows.getString(1), column = rows.getString(2);
+                    if (!RestrictedJdbcQueryProvider.catalogIdentifier(name) || !RestrictedJdbcQueryProvider.catalogIdentifier(column)) continue;
+                    for (var type : Type.values()) {
+                        if (!validType(type, rows.getString(3), rows.getString(4), rows.getString(5))) continue;
+                        tables.computeIfAbsent(name, ignored -> new ArrayList<>()).add(new Column(column,type,false));
+                        break;
+                    }
+                }
+            }
+        }
+        return tables.entrySet().stream().map(e -> new QueryTable(schema,e.getKey(),List.copyOf(e.getValue()))).toList();
+    }
 
     @Override public boolean queryTimedOut(SQLException failure) {
         return failure.getErrorCode() == 1205 || failure.getErrorCode() == 3024;
@@ -156,6 +197,17 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
         }
     }
 
+    @Override public boolean secureSavedConnection(Connection connection, StatementUse attempt, String database,
+                                                    String login, Select query, Set<TableScope> allowedTables) throws SQLException {
+        if (!database.equals(query.schema())) return false;
+        try {
+            verify(connection, attempt, database, login, query, null);
+            return true;
+        } catch (Rejected rejected) {
+            return false;
+        }
+    }
+
     private static void verify(Connection connection, StatementUse attempt, String database, String login,
                                Select query, Set<TableScope> allowedTables) throws SQLException {
         var relation = new TableScope(query.schema(), query.table());
@@ -165,7 +217,9 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
         execute(connection, attempt, "SET SESSION lock_wait_timeout = 1");
         execute(connection, attempt, "SET SESSION max_execution_time = 3000");
         verifyAccount(connection, attempt, database, login);
-        verifyGrants(connection, attempt, database, login, allowedTables);
+        // Independent profiles require a dedicated reporting login. Saved logins use the
+        // connected database only, with the same read-only session and locked table checks.
+        if (allowedTables != null) verifyGrants(connection, attempt, database, login, allowedTables);
         verifyTable(connection, attempt, relation);
         execute(connection, attempt, "LOCK TABLES " + qualified(relation.schema(), relation.table()) + " AS q READ");
         // Recheck under the same metadata lock that protects the bounded SELECT from concurrent DDL.

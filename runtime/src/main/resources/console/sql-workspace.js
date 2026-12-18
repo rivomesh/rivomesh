@@ -30,7 +30,7 @@
   bridge.register({
     sqlReasonNATIVE:'该连接器不支持原生 SQL', sqlUnavailable:'暂不可查询的连接', sqlReasonPRODUCT:'连接器不支持受限查询', sqlReasonTRUST:'证书或信任配置不可用',
     sqlReasonSTALE:'连接或查询配置已变更，请刷新并核对版本', sqlReasonPROFILE:'需要独立的只读查询配置',
-    sqlReasonSETTINGS:'请核对连接用途、地址、账号和业务 Schema',
+    sqlReasonSETTINGS:'请核对连接地址、数据库和已保存的账号凭据',
     queryWorkspaceNoGrants: '此节点没有可查询的连接。',
     queryWorkspaceParameters: '筛选参数（JSON 数组）',
     queryWorkspaceRedacted: '已遮蔽',
@@ -74,7 +74,7 @@
   }, {
     sqlReasonNATIVE:'This connector does not support native SQL', sqlUnavailable:'Connections unavailable for queries', sqlReasonPRODUCT:'Restricted queries are unsupported', sqlReasonTRUST:'Certificate or trust configuration unavailable',
     sqlReasonSTALE:'Connection or query profile changed. Refresh and check the revision.', sqlReasonPROFILE:'A separate read-only query profile is required',
-    sqlReasonSETTINGS:'Check connection role, address, login and business schema',
+    sqlReasonSETTINGS:'Check the endpoint, database and saved credentials',
     queryWorkspaceNoGrants: 'There are no query connections granted on this node.',
     queryWorkspaceParameters: 'Filter parameters (JSON array)',
     queryWorkspaceRedacted: 'Redacted',
@@ -588,6 +588,7 @@
         } else existing.write = entry;
       }
       showUnavailable(unavailable);
+      $('sql-unavailable').open = !entries.size && unavailable.length > 0;
       directory = entries;
       controls.connection.replaceChildren(option('', t('sqlSelect')));
       for (const entry of directory.values()) {

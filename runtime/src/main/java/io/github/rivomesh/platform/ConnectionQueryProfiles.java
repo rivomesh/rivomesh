@@ -108,7 +108,6 @@ final class ConnectionQueryProfiles {
         Catalog(String database, List<CatalogTable> relations) { this(database, relations, null); }
     }
 
-    record DestinationSchemas(String uniqueBusinessSchema, Set<String> managementSchemas) {}
     record Relation(String type, String comment, List<ColumnDetail> columns, Map<String, List<String>> indexes) {}
     record ColumnDetail(String name, String nativeType, boolean nullable, String comment, boolean queryable) {}
 
@@ -137,9 +136,7 @@ final class ConnectionQueryProfiles {
         @Override public String toString() { return "Query profile " + profileRevision; }
     }
 
-    private record Active(Stored stored, Address address, String businessSchema, Set<String> managementSchemas,
-                          boolean discoversSchemas) {
-        Active(Stored stored, Address address) { this(stored, address, null, Set.of(), false); }
+    private record Active(Stored stored, Address address) {
         boolean usesConnectionCredential() { return stored.tables().isEmpty(); }
     }
 
@@ -158,7 +155,7 @@ final class ConnectionQueryProfiles {
     private final Path rootCertificate;
     private final Path certificateDirectory;
     private final Map<String, WorkspaceQueryTrust.Trust> queryTrustStores;
-    private final java.util.function.BiFunction<String, String, DestinationSchemas> destinationSchemas;
+
     private final java.util.concurrent.Semaphore catalogSlots = new java.util.concurrent.Semaphore(4);
 
     /**
@@ -177,13 +174,6 @@ final class ConnectionQueryProfiles {
 
     ConnectionQueryProfiles(Path privateDirectory, String localExecutor, ConnectionRegistry registry,
                             Path trustedRootCertificate, Path certificateDirectory, Map<String, WorkspaceQueryTrust.Trust> queryTrustStores) {
-        this(privateDirectory, localExecutor, registry, trustedRootCertificate, certificateDirectory, queryTrustStores,
-                (connection, revision) -> new DestinationSchemas(null, Set.of()));
-    }
-
-    ConnectionQueryProfiles(Path privateDirectory, String localExecutor, ConnectionRegistry registry,
-                            Path trustedRootCertificate, Path certificateDirectory, Map<String, WorkspaceQueryTrust.Trust> queryTrustStores,
-                            java.util.function.BiFunction<String, String, DestinationSchemas> destinationSchemas) {
         if (localExecutor == null || !EXECUTOR_ID.matcher(localExecutor).matches()) throw invalid();
         this.directory = Objects.requireNonNull(privateDirectory).toAbsolutePath().normalize();
         this.executor = localExecutor;
@@ -191,7 +181,6 @@ final class ConnectionQueryProfiles {
         this.rootCertificate = trustedRootCertificate == null ? null : trustedRootCertificate.toAbsolutePath().normalize();
         this.certificateDirectory = certificateDirectory;
         this.queryTrustStores = Map.copyOf(queryTrustStores);
-        this.destinationSchemas = Objects.requireNonNull(destinationSchemas);
         if (this.queryTrustStores.values().stream().anyMatch(trust -> !credential(trust.password())))
             throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_CA_REQUIRED");
     }
@@ -234,7 +223,7 @@ final class ConnectionQueryProfiles {
                                 String login, String credential,
                                 Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> tables) throws IOException {
         var definition = connection(connectionId, expectedConnectionRevision);
-        if (NativeQueryProfile.provider(definition.product()).usesSavedSourceCredential())
+        if (!NativeQueryProfile.provider(definition.product()).supportsIndependentProfile())
             throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_PRODUCT_UNAVAILABLE");
         Address address = address(definition);
         validateCredentials(definition, login, credential);
@@ -286,9 +275,8 @@ final class ConnectionQueryProfiles {
     synchronized Page readerPage(String after, int limit, ReaderAccess access, boolean jdbc, boolean files) throws IOException {
         if (after == null || !after.isEmpty() && !CONNECTION_ID.matcher(after).matches() || limit < 1 || limit > 50)
             throw invalid();
-        if (jdbc && !files && access.tenantAccess() != null
-                && access.tenantAccess().roles().contains(TenantDirectory.Role.TENANT_ADMIN.name()))
-            return administratorPage(after, limit, access);
+        if (jdbc && !files && access.tenantAccess() != null)
+            return tenantPage(after, limit, access);
         List<String> ids = List.of();
         if (jdbc && Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             try (var paths = Files.list(directory)) {
@@ -319,7 +307,7 @@ final class ConnectionQueryProfiles {
                             && (files && access.workspaceConnections().contains(candidate.id())
                                       && SnapshotFiles.supports(candidate.product())
                             || jdbc && access.permitsJdbc(candidate)
-                                      && savedConnection(candidate, access.writerConnections().contains(candidate.id())) != null))) {
+                                      && savedConnection(candidate) != null))) {
                 entries.put(definition.id(), new Entry(definition.id(), definition.name(), definition.revision(),
                         definition.product(), SnapshotFiles.supports(definition.product())));
             }
@@ -328,10 +316,10 @@ final class ConnectionQueryProfiles {
         return new Page(visible, entries.size() > limit ? visible.getLast().id() : null);
     }
 
-    // Page the owned directory once, including explanations only for administrators.
-    private Page administratorPage(String after, int limit, ReaderAccess access) throws IOException {
+    // Include unavailable reasons only within the authorized tenant connection scope.
+    private Page tenantPage(String after, int limit, ReaderAccess access) throws IOException {
         var candidates = registry.queryCandidates(after, limit, entry ->
-                access.mayRead(entry.id()) && access.tenantAccess().canList(entry));
+                access.mayRead(entry.id()) && access.tenantAccess().owns(entry.id()));
         var available = new ArrayList<Entry>();
         var unavailable = new ArrayList<Unavailable>();
         for (var entry : candidates.stream().limit(limit).toList()) {
@@ -348,7 +336,7 @@ final class ConnectionQueryProfiles {
                     reason = "STALE";
                 } catch (SecurityException | IllegalArgumentException missing) {
                     var provider = NativeQueryProfile.provider(entry.product());
-                    reason = provider.usesSavedSourceCredential() || provider.usesSavedDestinationCredential()
+                    reason = provider.supportsSavedQueries()
                             ? "SETTINGS" : "PROFILE";
                 }
             }
@@ -365,7 +353,7 @@ final class ConnectionQueryProfiles {
         if (!access.mayRead(id) && !access.isDirectReader(stored)) throw new SecurityException("FORBIDDEN");
         var definition = connection(id, revision);
         if (stored == null && access.permitsJdbc(definition)) {
-            var saved = savedConnection(definition, access.writerConnections().contains(id));
+            var saved = savedConnection(definition);
             if (saved != null) return saved.stored();
         }
         if (stored == null || !access.permits(stored, definition)) throw new SecurityException("FORBIDDEN");
@@ -404,25 +392,28 @@ final class ConnectionQueryProfiles {
         var address = current.address();
         var stored = current.stored();
         if (request.profileRevision() != null && !request.profileRevision().equals(stored.profileRevision())) return null;
-        var tables = current.discoversSchemas() ? Map.<BoundedSelect.Table, Map<String, BoundedSelect.Column>>of()
-                : current.usesConnectionCredential() ? connectionTables(current, current.businessSchema(), null) : tables(stored.tables());
-        if (tables.isEmpty() && !current.discoversSchemas()) return null;
+        var tables = tables(stored.tables());
         var provider = NativeQueryProfile.provider(address.product());
         return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
-            if (address.managedTrust() != null) return openManaged(provider, address, stored);
-            if (provider.trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE) {
-                var endpoint = new RestrictedJdbcQueryProvider.Endpoint(address.host(), address.port(), address.database(),
-                        stored.login(), stored.credential(), null, address.transport(), "rivomesh-connection-query");
-                return provider.open(endpoint, new RestrictedJdbcQueryProvider.Transport(
-                        trustStorePath(address.product()) == null ? null : trustStorePath(address.product()).toString(),
-                        trustStorePassword(address.product()),
-                        address.trustServerCertificate(), JdbcConnections::open, address.allowPublicKeyRetrieval()));
-            }
-            return NativeQueryProfile.open(provider, address.host(), address.port(), address.database(), stored.login(),
-                    stored.credential(), certificate(address), verifiedTransport(address));
-        }, current.usesConnectionCredential(), current.discoversSchemas()
+            return openConnection(provider, address, stored);
+        }, current.usesConnectionCredential(), current.usesConnectionCredential()
                 ? table -> connectionTables(current, table.schema(), table.name()).get(table) : null);
+    }
+
+    private java.sql.Connection openConnection(RestrictedJdbcQueryProvider provider, Address address, Stored stored)
+            throws SQLException {
+        if (address.managedTrust() != null) return openManaged(provider, address, stored);
+        if (provider.trustFormat() == RestrictedJdbcQueryProvider.TrustFormat.KEYSTORE) {
+            var endpoint = new RestrictedJdbcQueryProvider.Endpoint(address.host(), address.port(), address.database(),
+                    stored.login(), stored.credential(), null, address.transport(), "rivomesh-connection-query");
+            return provider.open(endpoint, new RestrictedJdbcQueryProvider.Transport(
+                    trustStorePath(address.product()) == null ? null : trustStorePath(address.product()).toString(),
+                    trustStorePassword(address.product()),
+                    address.trustServerCertificate(), JdbcConnections::open, address.allowPublicKeyRetrieval()));
+        }
+        return NativeQueryProfile.open(provider, address.host(), address.port(), address.database(), stored.login(),
+                stored.credential(), certificate(address), verifiedTransport(address));
     }
 
     private java.sql.Connection openManaged(RestrictedJdbcQueryProvider provider, Address address, Stored stored)
@@ -446,16 +437,15 @@ final class ConnectionQueryProfiles {
 
     Catalog catalog(ConnectionQuery.Scope scope, String schema) {
         var profile = catalogProfile(scope);
-        if (schema != null && (!profile.discoversSchemas() || !BoundedSelect.identifier(schema)))
+        if (schema != null && (!profile.usesConnectionCredential() || !BoundedSelect.identifier(schema)))
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
-        if (profile.discoversSchemas() && schema == null) {
-            var schemas = connectionCatalog(profile, (provider, connection) -> provider.querySchemas(connection)).stream()
-                    .filter(name -> !profile.managementSchemas().contains(name)).toList();
+        if (profile.usesConnectionCredential() && schema == null) {
+            var schemas = connectionCatalog(profile, (provider, connection) -> provider.querySchemas(connection));
             requireActive(scope, profile.stored().profileRevision());
             return new Catalog(profile.address().database(), List.of(), schemas);
         }
         if (profile.usesConnectionCredential()) {
-            var relations = connectionTables(profile, profile.discoversSchemas() ? schema : profile.businessSchema(), null)
+            var relations = connectionTables(profile, schema, null)
                     .entrySet().stream().map(entry ->
                     new CatalogTable(entry.getKey().schema(), entry.getKey().name(), entry.getValue().entrySet().stream()
                             .map(column -> new CatalogColumn(column.getKey(), column.getValue().type().name(), false)).toList()))
@@ -473,10 +463,7 @@ final class ConnectionQueryProfiles {
         var selection = new BoundedSelect.Table(schema, name);
         var access = catalogProfile(scope);
         if (access.usesConnectionCredential()) {
-            if (access.businessSchema() != null && !access.businessSchema().equals(schema))
-                throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
-            var columns = connectionTables(access, access.discoversSchemas() ? schema : access.businessSchema(),
-                    access.discoversSchemas() ? name : null).get(selection);
+            var columns = connectionTables(access, schema, name).get(selection);
             if (columns == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
             requireActive(scope, access.stored().profileRevision());
             return new Relation("TABLE", null, columns.entrySet().stream().map(column ->
@@ -588,13 +575,9 @@ final class ConnectionQueryProfiles {
             var definition = connection(request.connectionId(), request.revision());
             Stored stored = read(request.connectionId());
             if (stored == null) {
-                // Only a server-selected reader view carries the discovery revision.
-                if (request.profileRevision() != null) {
-                    var discovery = savedConnection(definition, true);
-                    if (discovery != null && request.profileRevision().equals(discovery.stored().profileRevision()))
-                        return discovery;
-                }
-                return savedConnection(definition, false);
+                // Only use the saved login for a current server-issued workspace revision.
+                if (!definition.revision().equals(request.profileRevision())) return null;
+                return savedConnection(definition);
             }
             if (!matches(stored, definition)) return null;
             return new Active(stored, address(definition));
@@ -603,34 +586,15 @@ final class ConnectionQueryProfiles {
         }
     }
 
-    private Active savedConnection(ConnectionRegistry.Definition definition, boolean writerGrant) {
-        if (definition.archivedAt() != null || !supports(definition)) return null;
-        var provider = NativeQueryProfile.provider(definition.product());
-        boolean source = provider.usesSavedSourceCredential() && definition.roleEnabled(ConnectionRegistry.Role.SOURCE);
-        boolean destination = provider.usesSavedDestinationCredential() && definition.roleEnabled(ConnectionRegistry.Role.SINK);
-        if (!source && !destination) return null;
-        var role = source ? ConnectionRegistry.Role.SOURCE : ConnectionRegistry.Role.SINK;
+    private Active savedConnection(ConnectionRegistry.Definition definition) {
+        if (definition.archivedAt() != null || !supports(definition)
+                || !NativeQueryProfile.provider(definition.product()).supportsSavedQueries()
+                || !BoundedSelect.identifier(definition.username()) || !credential(definition.credential())) return null;
         try {
             var address = address(definition);
-            var settings = definition.roleSettings(role);
-            if (!BoundedSelect.identifier(definition.username()) || !credential(definition.credential())
-                    || settings.database() != null && !address.database().equals(settings.database())) return null;
-            String schema = settings.businessSchema(), profileRevision = definition.revision();
-            var management = new java.util.TreeSet<String>();
-            if (settings.managementSchema() != null) management.add(settings.managementSchema());
-            boolean discover = role == ConnectionRegistry.Role.SINK && writerGrant && schema == null;
-            if (role == ConnectionRegistry.Role.SINK) {
-                var mapped = destinationSchemas.apply(definition.id(), definition.revision());
-                management.addAll(mapped.managementSchemas());
-                if (!discover && schema == null) schema = mapped.uniqueBusinessSchema();
-                if (!discover && (!BoundedSelect.identifier(schema) || management.contains(schema))) return null;
-                String scope = discover ? "all-schemas\n" + String.join("\n", management) : schema;
-                profileRevision = UUID.nameUUIDFromBytes((definition.revision() + "\n" + scope)
-                        .getBytes(StandardCharsets.UTF_8)).toString();
-            }
-            var stored = new Stored(definition.id(), definition.revision(), profileRevision, executor,
+            var stored = new Stored(definition.id(), definition.revision(), definition.revision(), executor,
                     address.fingerprint(), definition.username(), definition.credential(), List.of(), Map.of());
-            return new Active(stored, address, schema, Set.copyOf(management), discover);
+            return new Active(stored, address);
         } catch (TaskService.Conflict | IllegalArgumentException unavailable) {
             return null;
         }
@@ -638,13 +602,12 @@ final class ConnectionQueryProfiles {
 
     private Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> connectionTables(
             Active profile, String schema, String tableName) {
-        if (schema != null && profile.managementSchemas().contains(schema)) return Map.of();
+        if (!BoundedSelect.identifier(schema)) return Map.of();
         var rows = connectionCatalog(profile, (provider, connection) -> tableName == null
                 ? provider.queryTables(connection, schema) : provider.queryTables(connection, schema, tableName));
         var tables = new LinkedHashMap<BoundedSelect.Table, Map<String, BoundedSelect.Column>>();
         for (var table : rows) {
-            if (profile.managementSchemas().contains(table.schema())
-                    || profile.discoversSchemas() && io.github.rivomesh.TargetOwnership.reserved(table.name())) continue;
+            if (!schema.equals(table.schema()) || tableName != null && !tableName.equals(table.name())) continue;
             var columns = new LinkedHashMap<String, BoundedSelect.Column>();
             for (var column : table.columns())
                 columns.put(column.name(), new BoundedSelect.Column(BoundedSelect.Type.valueOf(column.type().name()), false));
@@ -663,9 +626,7 @@ final class ConnectionQueryProfiles {
         var address = profile.address();
         var stored = profile.stored();
         var provider = NativeQueryProfile.provider(address.product());
-        try (var connection = address.managedTrust() != null ? openManaged(provider, address, stored)
-                : NativeQueryProfile.open(provider, address.host(), address.port(), address.database(),
-                        stored.login(), stored.credential(), certificate(address), verifiedTransport(address))) {
+        try (var connection = openConnection(provider, address, stored)) {
             return read.read(provider, connection);
         } catch (SQLException failure) {
             throw new ConnectionQuery.Failure(provider.queryTimedOut(failure)

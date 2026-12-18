@@ -93,7 +93,7 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
 
     @Override public String product() { return "POSTGRESQL"; }
 
-    @Override public boolean usesSavedDestinationCredential() { return true; }
+    @Override public boolean supportsSavedQueries() { return true; }
 
     @Override public Address address(String jdbcUrl) {
         final String unsupported = "CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED";

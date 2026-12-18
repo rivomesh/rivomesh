@@ -135,8 +135,7 @@ public final class ConsoleServer implements AutoCloseable {
             connectionQuery = agentOnly || connections == null
                     ? null : new ConnectionQueryApi(new ConnectionQueryProfiles(
                     java.nio.file.Path.of(config.dataDirectory).resolve("query-profiles"), tasks.workspaceMetricsNodeId(),
-                    connections, queryCa, certificateDirectory, config.workspaceQueryTrust.stores(),
-                    tasks::managedDestinationQuerySchemas),
+                    connections, queryCa, certificateDirectory, config.workspaceQueryTrust.stores()),
                     tasks.workspaceMetricsNodeId(), tasks::recordConnectionQuery);
             browser = agentOnly ? null :
                     new BrowserSessions(sessionConfig, selected.browserSessionStore(), sessionClock, browserSessionPolicy);

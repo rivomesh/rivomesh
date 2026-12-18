@@ -1574,29 +1574,6 @@ public final class TaskService implements AutoCloseable {
         return queryReaderKey(state, actor.id);
     }
 
-    synchronized ConnectionQueryProfiles.DestinationSchemas managedDestinationQuerySchemas(String connectionId, String connectionRevision) {
-        var schemas = new HashSet<String>();
-        var metadata = new HashSet<String>();
-        for (var entry : entries.values()) {
-            var task = registry.tasks.get(entry.config.jobId);
-            var pipeline = entry.config.pipeline;
-            if (task == null || pipeline.connectionBindings == null) continue;
-            var destinations = pipeline.connectionBindings.path("targets");
-            for (var target : pipeline.targets) {
-                var binding = destinations.path(target.id);
-                if (!"POSTGRESQL".equals(target.productId())
-                        || !connectionId.equals(binding.path("id").asText())
-                        || !connectionRevision.equals(binding.path("revision").asText())
-                        || !"SINK".equals(binding.path("role").asText())) continue;
-                if (!"ARCHIVED".equals(task.desired)) schemas.addAll(target.routing().namespaces());
-                metadata.add(target.metadataSchema);
-            }
-        }
-        schemas.removeAll(metadata);
-        return new ConnectionQueryProfiles.DestinationSchemas(
-                schemas.size() == 1 ? schemas.iterator().next() : null, Set.copyOf(metadata));
-    }
-
     synchronized ConnectionQueryProfiles.ReaderAccess queryReaderAccess(AccessControl.Principal actor) {
         var state = accounts();
         AccountDirectory.current(state, actor);

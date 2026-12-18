@@ -58,8 +58,12 @@ public interface RestrictedJdbcQueryProvider {
         }
     }
 
+    static boolean catalogIdentifier(String value) {
+        return value != null && Column.IDENTIFIER.matcher(value).matches();
+    }
+
     private static void requireIdentifier(String value) {
-        if (value == null || !Column.IDENTIFIER.matcher(value).matches())
+        if (!catalogIdentifier(value))
             throw new IllegalArgumentException("Invalid restricted JDBC identifier");
     }
 
@@ -118,17 +122,17 @@ public interface RestrictedJdbcQueryProvider {
 
     default boolean available() { return true; }
 
-    /** Opts the product into role-scoped querying with the saved source login. */
-    default boolean usesSavedSourceCredential() { return false; }
+    /** Explicit opt-in for discovery and restricted SELECT using the saved connection login. */
+    default boolean supportsSavedQueries() { return false; }
 
-    default boolean usesSavedDestinationCredential() { return false; }
+    default boolean supportsIndependentProfile() { return true; }
 
     default List<QueryTable> queryTables(Connection connection, String businessSchema) throws SQLException {
-        throw new java.sql.SQLFeatureNotSupportedException("Saved source credential query is unavailable");
+        throw new java.sql.SQLFeatureNotSupportedException("Saved credential query is unavailable");
     }
 
     default List<String> querySchemas(Connection connection) throws SQLException {
-        throw new java.sql.SQLFeatureNotSupportedException("Saved destination schema discovery is unavailable");
+        throw new java.sql.SQLFeatureNotSupportedException("Saved connection schema discovery is unavailable");
     }
 
     default List<QueryTable> queryTables(Connection connection, String schema, String table) throws SQLException {
