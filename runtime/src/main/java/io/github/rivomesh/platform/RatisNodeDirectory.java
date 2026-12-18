@@ -252,9 +252,14 @@ final class RatisNodeDirectory implements ControlStore {
     }
 
     void admitTask(String taskId,String directoryId,Lease lease,ResourcePlan resources,String placement,List<Change> operationGuards) {
-        if (!config.nodeId.equals(lease.nodeId)) {
-            throw new Fenced();
-        }
+        admitTask(taskId,directoryId,lease,resources,placement,operationGuards,null);
+    }
+
+    void admitTask(String taskId,String directoryId,Lease lease,ResourcePlan resources,String placement,
+                   List<Change> operationGuards,AccessControl.Principal creator) {
+        if (!config.nodeId.equals(lease.nodeId)) throw new Fenced();
+        if (creator != null && (managedAccess == null || creator.tenantScope == null || !config.executes()
+                || !config.servesTenant(lease.nodeId,creator.tenantScope.tenant()))) throw new SecurityException("FORBIDDEN");
         final String ownerKey = ownerKey(taskId);
         final String nodeKey = PREFIX + lease.nodeId;
         final var requested = new TaskOwner(taskId, lease.nodeId, directoryId, null);
@@ -276,6 +281,7 @@ final class RatisNodeDirectory implements ControlStore {
                     throw new Fenced();
                 }
                 boolean assigned = owner.value() != null && !owner.value().isEmpty();
+                if (assigned && creator != null) throw new TaskService.Conflict("TASK_EXISTS");
                 if (assigned) {
                     var existing = Model.JSON.readValue(owner.value(), TaskOwner.class);
                     if (Boolean.TRUE.equals(existing.deleted())) throw new TaskService.Conflict("TASK_EXISTS");
@@ -312,7 +318,8 @@ final class RatisNodeDirectory implements ControlStore {
                     guards.add(new Change(planKey, plan.revision(), planDigest));
                 }
                 guards.addAll(operationGuards);
-                execution(taskId,lease.nodeId,null,guards);
+                if (creator == null) execution(taskId,lease.nodeId,null,guards);
+                else managedAccess.stageTask(creator,taskId,guards);
                 if (commit(guards, resources)) return;
                 for (var guardCheck : operationGuards) {
                     if (store.value(guardCheck.key()).revision() != guardCheck.expectedRevision())
@@ -627,7 +634,8 @@ final class RatisNodeDirectory implements ControlStore {
         return new TaskCatalogPage(rows, next);
     }
 
-    List<Map<String,Object>> creatorTasks(List<String> ids, AccessControl.Principal actor, Lease lease) throws IOException {
+    List<Map<String,Object>> taskOverviews(List<String> ids, AccessControl.Principal actor, Lease lease,
+            java.util.function.Predicate<String> tenantNode) throws IOException {
         liveRegistration(lease);
         var rows = new ArrayList<Map<String,Object>>();
         var observations = new HashMap<String, Registration>();
@@ -636,10 +644,19 @@ final class RatisNodeDirectory implements ControlStore {
             var stored = store.value(ownerKey(id));
             if (stored.value() == null || stored.value().isEmpty()) continue;
             var owner = Model.JSON.readValue(stored.value(), TaskOwner.class);
-            if (Boolean.TRUE.equals(owner.deleted()) || lease.nodeId.equals(owner.nodeId())
+            if (!id.equals(owner.taskId()) || Boolean.TRUE.equals(owner.deleted())
                     || !actor.node(owner.nodeId()) || !actor.task(id)) continue;
+            if (tenantNode == null ? lease.nodeId.equals(owner.nodeId()) : !tenantNode.test(owner.nodeId())) continue;
             var row = taskOverview(owner, observations, now);
-            row.put("ratisRemote", true);
+            if (tenantNode == null) row.put("ratisRemote", true);
+            else {
+                if (!"HEALTHY".equals(row.get("ownerState")) || Boolean.TRUE.equals(row.get("placementPending"))
+                        || Boolean.TRUE.equals(row.get("handoffPending"))) row.put("workerState","UNKNOWN");
+                row.put("actions",List.of());
+                row.put("canDiagnose",false);
+                row.put("canTune",false);
+                row.put("statusAvailable",false);
+            }
             row.put("status", Map.of());
             rows.add(row);
         }
@@ -783,7 +800,7 @@ final class RatisNodeDirectory implements ControlStore {
             page.put("mode", "SHARED_REGISTRY");
             page.put("controlBackend", "RATIS");
             boolean secure = config.ratis.peerAddresses != null;
-            var configuration = store.voterConfiguration();
+            var configuration = awaitVoters(store::voterConfiguration);
             int voters = configuration.voters().size();
             page.put("raft", Map.of("voters", voters, "requiredQuorum", voters / 2 + 1,
                     "transport", secure ? "MTLS" : "LOOPBACK"));
@@ -832,4 +849,29 @@ final class RatisNodeDirectory implements ControlStore {
             LOG.log(Level.WARNING, "CONTROL_RAFT_CLOSE_FAILED", failure);
         }
     }
+
+    @FunctionalInterface
+    interface VoterRead {
+        RatisControlStore.VoterConfiguration read() throws IOException;
+    }
+
+    // A rejoining peer can serve a quorum read before it applies the current voter configuration.
+    // Only retry the local observation, never an account mutation or a membership change.
+    static RatisControlStore.VoterConfiguration awaitVoters(VoterRead read) throws IOException {
+        long deadline = System.nanoTime() + 1_000_000_000L;
+        for (int delay = 10; ; delay = Math.min(100, delay * 2)) {
+            try {
+                return read.read();
+            } catch (RatisControlStore.VoterConfigurationPending pending) {
+                if (deadline - System.nanoTime() < delay * 1_000_000L) throw pending;
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("CONTROL_VOTER_CONFIGURATION_INTERRUPTED", interrupted);
+                }
+            }
+        }
+    }
+
 }

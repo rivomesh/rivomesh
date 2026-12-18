@@ -76,7 +76,7 @@ class TenantMigrationTest {
         var files = new ManagedFiles(dir,null,null,()->{});
         String id = java.util.UUID.randomUUID().toString();
         var csv = Model.JSON.createObjectNode().put("kind","CSV").put("name","first.csv").put("base64","YSxiCg==");
-        assertThrows(IOException.class,()->files.upload(id,csv,null,published -> {
+        assertThrows(IOException.class,()->files.upload(id,csv,null,(published,writes) -> {
             assertFalse(published);
             throw new IOException("controller unavailable");
         }));
@@ -84,11 +84,11 @@ class TenantMigrationTest {
         assertTrue(restarted.list("").files().isEmpty());
         assertThrows(java.util.NoSuchElementException.class,()->restarted.download(id,1));
         var different = csv.deepCopy().put("base64","YyxkCg==");
-        assertThrows(TaskService.Conflict.class,()->restarted.upload(id,different,null,published -> fail()));
-        var saved = restarted.upload(id,csv,null,published -> assertFalse(published));
+        assertThrows(TaskService.Conflict.class,()->restarted.upload(id,different,null,(published,writes) -> fail()));
+        var saved = restarted.upload(id,csv,null,(published,writes) -> assertFalse(published));
         assertEquals(id,saved.id());
         assertEquals("YSxiCg==",restarted.download(id,1).base64());
-        assertThrows(SecurityException.class,()->restarted.upload(id,csv,null,published -> {
+        assertThrows(SecurityException.class,()->restarted.upload(id,csv,null,(published,writes) -> {
             assertTrue(published);
             throw new SecurityException("FORBIDDEN");
         }));
@@ -224,7 +224,7 @@ class TenantMigrationTest {
         input.putObject("roles").putObject("SINK");
         String request = "tenant_pending_test";
         try (var store = new ConnectionRegistry(dir,null,null,()->{})) {
-            assertThrows(IOException.class,()->store.createDelegated(input,request,key,null,access,id->{
+            assertThrows(IOException.class,()->store.createDelegated(input,request,key,null,access,(id,writes) ->{
                 assertEquals("pending-db",id);
                 throw new IOException("interrupted");
             }));
@@ -235,10 +235,10 @@ class TenantMigrationTest {
         assertThrows(IOException.class,()->ConnectionRegistry.inspectBackup(dir,entry->fail()));
         try (var store = new ConnectionRegistry(dir,null,null,()->{})) {
             assertThrows(TaskService.Conflict.class,()->store.save(null,input));
-            assertThrows(TaskService.Conflict.class,()->store.createDelegated(input,request,key,null,other,id->fail()));
+            assertThrows(TaskService.Conflict.class,()->store.createDelegated(input,request,key,null,other,(id,writes) ->fail()));
             assertThrows(TaskService.Conflict.class,()->store.createDelegated(input.deepCopy().put("name","Replacement"),
-                    request,key,null,access,id->fail()));
-            var saved = store.createDelegated(input,request,key,null,access,id->assertEquals("pending-db",id));
+                    request,key,null,access,(id,writes) ->fail()));
+            var saved = store.createDelegated(input,request,key,null,access,(id,writes) ->assertEquals("pending-db",id));
             assertEquals("pending-db",saved.get("id"));
             assertTrue(store.creatorOwnsConnection("pending-db",key));
             assertFalse(Files.exists(pending));

@@ -70,7 +70,11 @@ public final class ConsoleServer implements AutoCloseable {
     private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-target|write-direct|write-intents(?:/[a-f0-9-]{36})?)";
     private static final String AUDIT_SQL_DETAIL_ROUTE = "/api/audit/sql-details/[a-f0-9-]{36}";
     private static final String CLUSTER_SQL_DETAIL_ROUTE = "/api/cluster/audit/sql-details/[1-9][0-9]{0,18}";
-    private record SqlExecutionKey(String actor,String connection,String executionId) {}
+    private record SqlExecutionKey(String actor,String tenant,String connection,String executionId) {
+        SqlExecutionKey(AccessControl.Principal actor,String connection,String executionId) {
+            this(actor.id,actor.tenantScope == null ? null : actor.tenantScope.tenant(),connection,executionId);
+        }
+    }
     private final java.util.concurrent.ConcurrentMap<SqlExecutionKey,NativeSqlWorkspace.Cancellation> activeSql =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<AuditScope> auditScope=new ThreadLocal<>();
@@ -394,7 +398,8 @@ public final class ConsoleServer implements AutoCloseable {
                     && !tenantTasksPath(path) && !tenantSettingsPath(path) && !tenantConnectionRoute(path,method)
                     && !tenantFileRoute(path,method) && !tenantQueryRoute(path,method) && !tenantWriteRoute(path,method) && !tenantAuditRoute(path,method))
                 throw new SecurityException("FORBIDDEN");
-            if ((tenantStream || tenantRead) && (!cookieAuth || !standaloneAuthorization || !tasks.requiresTenant(principal)))
+            if ((tenantStream || tenantRead) && (!cookieAuth || !tasks.requiresTenant(principal)
+                    || !standaloneAuthorization && (!tasks.ratisManagedAccess() || tenantRead && routedInbox == null)))
                 throw new SecurityException("FORBIDDEN");
             if (tenantRead || (standaloneAuthorization || routedInbox != null) && path.equals("/api/notifications/read") && method.equals("POST")) {
                 var actor = tasks.currentPrincipal(principal);
@@ -617,8 +622,13 @@ public final class ConsoleServer implements AutoCloseable {
                 return;
             }
             if (tenantAuditRoute(path,method) && path.contains("/sql-details/")) {
-                var detail = tasks.tenantSqlDetail(principal,singleHeader(exchange,"X-Authorization-Revision"),
-                        path.substring(path.lastIndexOf('/')+1));
+                var locator = path.substring(path.lastIndexOf('/')+1);
+                String revision = singleHeader(exchange,"X-Authorization-Revision");
+                if (principal.tenantScope == null || !principal.tenantScope.revision().equals(revision))
+                    throw new SecurityException("FORBIDDEN");
+                var detail = locator.startsWith("shared-")
+                        ? nodes.routedAuditSqlDetail(Long.parseLong(locator.substring(7)),principal)
+                        : tasks.tenantSqlDetail(principal,revision,locator);
                 if (detail.isPresent()) json(exchange,200,detail.get());
                 else error(exchange,404,"AUDIT_SQL_DETAIL_NOT_FOUND");
                 return;
@@ -709,7 +719,7 @@ public final class ConsoleServer implements AutoCloseable {
                     }
                     return;
                 }
-                var reader = tasks.tenantConnections(principal,cookieAuth ? BrowserSessions.loginMethod(cookieId)
+                var reader = tasks.tenantResourceConnections(principal,cookieAuth ? BrowserSessions.loginMethod(cookieId)
                         : TenantDirectory.Login.TOKEN,parts[3],singleHeader(exchange,"X-Authorization-Revision")).reader(principal.id);
                 if (!reader.canDiscoverConnections()) throw new SecurityException("FORBIDDEN");
                 if (parts.length == 5) {
@@ -774,17 +784,22 @@ public final class ConsoleServer implements AutoCloseable {
                         input=draft;
                     }
                     var saved = tasks.tenantTaskImport(principal,session,input,
-                            singleHeader(exchange,"X-Request-ID"),preview,connections);
+                            singleHeader(exchange,"X-Request-ID"),preview,connections,nodes);
                     var audited = auditScope.get();
                     if (audited != null && !preview) audited.begin.taskId = (String) saved.get("taskId");
                     json(exchange,preview ? 200 : 201,saved);
                 } else if (parts.length < 7) {
-                    json(exchange,200,tasks.tenantTasks(principal,login,parts[3],revision,parts.length == 6 ? parts[5] : null));
+                    json(exchange,200,tasks.tenantTaskPage(principal,login,parts[3],revision,parts.length == 6 ? parts[5] : null,nodes));
+                } else if ("control-commands".equals(parts[6])) {
+                    json(exchange,200,tasks.tenantTaskReceipt(principal,session,parts[5],parts[7],nodes));
                 } else if (TENANT_RECOVERY_READS.contains(parts[6])) {
                     var request=recoveryReadRequest(exchange,parts[5],parts[6],parts.length>7?parts[7]:null,parts.length>8?parts[8]:null);
-                    json(exchange,200,tasks.tenantRecoveryRead(principal,session,request,connections));
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantRecoveryRead(principal,session,request,connections));
                 } else if ("validations".equals(parts[6])) {
-                    json(exchange,200,tasks.tenantValidation(principal,session,tenantValidationRequest(exchange,parts),connections));
+                    var request = tenantValidationRequest(exchange,parts);
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantValidation(principal,session,request,connections));
                 } else if (parts.length>=8 && "configuration".equals(parts[6]) && "backup".equals(parts[7])) {
                     var input=body(exchange,800*1024);
                     if (input.size()!=3 || !input.path("backupKey").isTextual() || !input.path("expectedRevision").isTextual())
@@ -794,10 +809,61 @@ public final class ConsoleServer implements AutoCloseable {
                     draft.set("config",ConnectionTaskBindings.referenceTemplate(archive));
                     json(exchange,200,tasks.editTenantConfiguration(principal,session,parts[5],draft,parts.length==9,
                             singleHeader(exchange,"X-Request-ID"),connections));
+                } else if (nodes.hasSharedTenantTasks() && parts.length>=8 && "configuration".equals(parts[6])
+                        && ("connections".equals(parts[7]) || "target-addition".equals(parts[7]))) {
+                    if (!session.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                    tasks.requireSharedTaskAdmin(principal,parts[5]);
+                    boolean addition="target-addition".equals(parts[7]);
+                    boolean read=method.equals("GET");
+                    boolean preview=parts.length==9;
+                    var kind=addition?TaskRequest.Kind.TARGET_ADDITION:read?TaskRequest.Kind.CONFIGURATION:
+                            preview?TaskRequest.Kind.CONFIG_PREVIEW:TaskRequest.Kind.CONFIG_UPDATE;
+                    var request=TaskRequest.of(kind,parts[5]);
+                    if (!read) {
+                        var input=addition?tenantConfigurationInput(exchange):body(exchange);
+                        request.revision=input.path("expectedRevision").textValue();
+                        if (request.revision==null) throw new IllegalArgumentException("CONFIG_REQUEST_INVALID");
+                        if (addition) {
+                            boolean owned=input.has("expectedOwnerNodeId");
+                            if (input.size()!=(owned?5:4) || !input.path("config").isObject()
+                                    || owned && !input.path("expectedOwnerNodeId").isTextual())
+                                throw new IllegalArgumentException("TARGET_ADDITION_REQUEST_INVALID");
+                            if (!input.path("confirmOffline").isBoolean() || !input.path("confirmOffline").booleanValue())
+                                throw new TaskService.Conflict("TARGET_ADDITION_CONFIRM_OFFLINE_REQUIRED");
+                            request.document=input.get("config");
+                            request.reference=input.path("approval").textValue();
+                            request.ownerNodeId=input.path("expectedOwnerNodeId").textValue();
+                        } else {
+                            if (input.size()!=2 || !input.path("bindings").isObject() || input.path("bindings").isEmpty())
+                                throw new IllegalArgumentException("CONNECTION_BINDING_INVALID");
+                            request.document=Model.JSON.createObjectNode().set("bindings",input.get("bindings"));
+                        }
+                        if (!preview) request.requestId=singleHeader(exchange,"X-Request-ID");
+                    }
+                    request.validate();
+                    var reply=request.mutation()?nodes.routeCommand(request,principal):nodes.tenantObservation(request,principal,session);
+                    if (reply==null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+                    json(exchange,request.mutation()?202:200,reply);
                 } else if (parts.length>=8 && "configuration".equals(parts[6]) && "connections".equals(parts[7])) {
                     json(exchange,200,method.equals("GET") ? tasks.tenantBindingEditor(principal,session,parts[5])
                             : tasks.tenantRebind(principal,session,parts[5],body(exchange),parts.length==9,
                                     singleHeader(exchange,"X-Request-ID"),connections));
+                } else if (nodes.hasSharedTenantTasks() && "configuration".equals(parts[6])
+                        && (parts.length==8 && "validate".equals(parts[7]) || parts.length==7 && method.equals("PUT"))) {
+                    if (!session.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                    var input=tenantConfigurationInput(exchange);
+                    if (input.size()!=2 || !input.path("config").isObject() || !input.path("expectedRevision").isTextual())
+                        throw new IllegalArgumentException("CONFIG_REQUEST_INVALID");
+                    boolean preview=parts.length==8;
+                    var request=TaskRequest.of(preview?TaskRequest.Kind.CONFIG_PREVIEW:TaskRequest.Kind.CONFIG_UPDATE,parts[5]);
+                    request.document=input.required("config");
+                    request.revision=input.required("expectedRevision").asText();
+                    if (!preview) request.requestId=singleHeader(exchange,"X-Request-ID");
+                    request.validate();
+                    tasks.requireSharedTaskAdmin(principal,request.taskId);
+                    var reply=preview?nodes.tenantObservation(request,principal,session):nodes.routeCommand(request,principal);
+                    if (reply==null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+                    json(exchange,preview?200:202,reply);
                 } else if (parts.length==8 && "configuration".equals(parts[6])) {
                     var input=tenantConfigurationInput(exchange);
                     boolean preview="validate".equals(parts[7]);
@@ -812,33 +878,64 @@ public final class ConsoleServer implements AutoCloseable {
                     var request = ddlRequest(exchange,parts[5],parts[7],tenantDdlRoute(path));
                     var audited = auditScope.get();
                     if (audited != null) audited.begin.action = request.ddlRoute().audit(parts[7]);
-                    var result = tasks.tenantRecovery(principal,session,request,connections,
-                            request.ddlReview() && "respond-async".equals(singleHeader(exchange,"Prefer")));
+                    request.quickReview = request.ddlReview() && "respond-async".equals(singleHeader(exchange,"Prefer"));
+                    Map<String,Object> result;
+                    if (!nodes.hasSharedTenantTasks())
+                        result=tasks.tenantRecovery(principal,session,request,connections,request.quickReview);
+                    else if (request.ddlReview()) result=nodes.tenantObservation(request,principal,session);
+                    else {
+                        if (!session.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                        tasks.requireSharedTaskAdmin(principal,request.taskId);
+                        request.validate();
+                        if (!request.tenantCommand()) throw new TaskService.Conflict("RATIS_COMMAND_NOT_SUPPORTED");
+                        result=nodes.routeCommand(request,principal);
+                        if (result==null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+                    }
                     json(exchange,request.ddlReview() && !result.containsKey("reviewPending")?200:202,result);
                 } else if ("structure".equals(parts[6])) {
-                    json(exchange,200,tasks.tenantRecovery(principal,session,structureRequest(exchange,parts[5]),connections));
+                    var request = structureRequest(exchange,parts[5]);
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantRecovery(principal,session,request,connections));
                 } else if ("capture-exclusions".equals(parts[6])) {
                     var query=nodeQuery(exchange.getRequestURI().getRawQuery());
                     var request=TaskRequest.of(TaskRequest.Kind.CAPTURE_EXCLUSIONS,parts[5]);
                     request.cursor=query.getOrDefault("after","");
                     request.limit=Integer.parseInt(query.getOrDefault("limit","20"));
-                    json(exchange,200,tasks.tenantRecovery(principal,session,request,connections));
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantRecovery(principal,session,request,connections));
                 } else if ("capture-recovery".equals(parts[6])) {
                     var request = TaskRequest.of(TaskRequest.Kind.CAPTURE_RECOVERY,parts[5]);
-                    json(exchange,200,tasks.tenantRecovery(principal,session,request,connections,
-                            "return=minimal".equals(singleHeader(exchange,"Prefer"))));
+                    request.quickReview = "return=minimal".equals(singleHeader(exchange,"Prefer"));
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantRecovery(principal,session,request,connections,request.quickReview));
                 } else if ("configuration".equals(parts[6])) {
                     var query = pageQuery(exchange.getRequestURI().getRawQuery(),128,"CONFIG_HISTORY_INVALID",List.of("after"));
-                    json(exchange,200,tasks.tenantConfiguration(principal,session,parts[5],query.get("after"),connections));
+                    var request = TaskRequest.of(TaskRequest.Kind.CONFIG_HISTORY,parts[5]);
+                    request.cursor = query.get("after");
+                    json(exchange,200,nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantConfiguration(principal,session,parts[5],request.cursor,connections));
                 } else if ("tuning".equals(parts[6])) {
-                    json(exchange,200,tasks.tenantTaskTuning(principal,session,taskTuningRequest(exchange,parts[5]),connections));
+                    var request = taskTuningRequest(exchange,parts[5]);
+                    if (nodes.hasSharedTenantTasks()) {
+                        if (!session.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                        request.validate();
+                        var receipt = nodes.routeCommand(request,principal);
+                        if (receipt == null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+                        json(exchange,202,receipt);
+                    } else json(exchange,200,tasks.tenantTaskTuning(principal,session,request,connections));
                 } else if ("actions".equals(parts[6])) {
                     var input=body(exchange);
                     var request=taskActionRequest(exchange,parts[5],input);
                     var audited = auditScope.get();
                     if (audited != null && (request.routineControl() || TaskRequest.archivalAction(request.action) || TaskService.tenantReviewAction(request.action)))
                         audited.begin.action = AuditSearch.TASK_REQUEST_PREFIX + request.action;
-                    json(exchange,202,tasks.tenantTaskAction(principal,session,request,connections));
+                    if (nodes.hasSharedTenantTasks()) {
+                        if (!session.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                        if (!request.routineControl() && !request.tenantArchival() && !request.tenantValidationCommand()) throw new SecurityException("FORBIDDEN");
+                        var receipt = nodes.routeCommand(request,principal);
+                        if (receipt == null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+                        json(exchange,202,receipt);
+                    } else json(exchange,202,tasks.tenantTaskAction(principal,session,request,connections));
                 } else if (method.equals("POST") && "diagnostics".equals(parts[6])) {
                     var request = TaskRequest.of(TaskRequest.Kind.DIAGNOSTICS_CLEANUP,parts[5]);
                     request.diagnosticSince = diagnosticCleanupCutoff(exchange);
@@ -847,7 +944,8 @@ public final class ConsoleServer implements AutoCloseable {
                     boolean download = "diagnostic-bundle".equals(parts[6]);
                     var request = "metrics".equals(parts[6]) ? taskMetricsRequest(exchange,parts[5])
                             : taskDiagnosticsRequest(exchange,parts[5],download,!download);
-                    var page = tasks.tenantTaskTelemetry(principal,session,request,connections);
+                    var page = nodes.hasSharedTenantTasks() ? nodes.tenantObservation(request,principal,session)
+                            : tasks.tenantTaskTelemetry(principal,session,request,connections);
                     if (download) headers.set("Content-Disposition","attachment; filename=diagnostics.json");
                     json(exchange,200,page);
                 }
@@ -1054,7 +1152,7 @@ public final class ConsoleServer implements AutoCloseable {
                 return;
             }
             if (tenantWriteRoute(path,method)) {
-                if (!tasks.requiresTenant(principal) || !standaloneAuthorization || nodes.workspaceWriteRouting())
+                if (!tasks.requiresTenant(principal) || !standaloneAuthorization && !nodes.workspaceWriteRouting())
                     throw new SecurityException("FORBIDDEN");
                 var parts = path.split("/",5);
                 var scope = new TenantDirectory.SessionScope(parts[3],cookieAuth ? BrowserSessions.loginMethod(cookieId)
@@ -1936,7 +2034,7 @@ public final class ConsoleServer implements AutoCloseable {
             boolean subscribed = false;
             boolean platform = platformNodeAlerts(actor);
             if (actor.tenantMode && scope == null && !platform) return;
-            boolean inbox = !platform && (standaloneAuthorization || routedInbox != null) && workspaceWrites != null && (actor.administers() || canUseDelegatedWrites(actor));
+            boolean inboxEnabled = !platform && (standaloneAuthorization || routedInbox != null) && workspaceWrites != null;
             long revision = -1, expiry = Long.MAX_VALUE;
             List<WorkspaceWrites.Notice> previous = null;
             Set<String> previousReads = null;
@@ -1986,7 +2084,9 @@ public final class ConsoleServer implements AutoCloseable {
                         runningWorkers = running;
                     }
                 }
-                if (!standaloneAuthorization && (current.readsNodes() || current.readsTasks())) {
+                if (!standaloneAuthorization && tenant != null) {
+                    next = nodes.tenantAlerts(current,tenant.tasks());
+                } else if (!standaloneAuthorization && (current.readsNodes() || current.readsTasks())) {
                     next = new HashMap<>(next);
                     var states = nodes.consoleNodes(current, next);
                     if (!states.equals(nodeStates)) {
@@ -2012,12 +2112,13 @@ public final class ConsoleServer implements AutoCloseable {
                     }
                     versions = next;
                 }
-                long signal = !inbox ? -1 : routedInbox == null ? workspaceWrites.inboxRevision() : routedInbox.revision(current);
+                boolean inbox = inboxEnabled && (recipient.administers() || canUseDelegatedWrites(recipient));
+                long signal = !inbox ? -1 : routedInbox == null ? workspaceWrites.inboxRevision() : routedInbox.revision(recipient);
                 if (inbox && (revision != signal || System.currentTimeMillis() >= expiry)) {
                     revision = signal;
                     List<WorkspaceWrites.Notice> items;
                     try {
-                        items = routedInbox == null ? workspaceWrites.notifications(recipient) : routedInbox.notifications(current);
+                        items = routedInbox == null ? workspaceWrites.notifications(recipient) : routedInbox.notifications(recipient);
                     } catch (Exception unavailable) {
                         expiry = System.currentTimeMillis() + 12000;
                         unavailableInbox = true;
@@ -2028,7 +2129,7 @@ public final class ConsoleServer implements AutoCloseable {
                         expiry = items.stream().filter(n -> n.state() == WorkspaceWrites.State.PROPOSED
                                 || n.state() == WorkspaceWrites.State.APPROVED)
                                 .mapToLong(n -> java.time.Instant.parse(n.expiresAt()).toEpochMilli()).min().orElse(Long.MAX_VALUE);
-                        var seen = routedInbox == null ? workspaceWrites.readNotices(recipient, items) : routedInbox.seen(current, items);
+                        var seen = routedInbox == null ? workspaceWrites.readNotices(recipient, items) : routedInbox.seen(recipient, items);
                         if (unavailableInbox || !items.equals(previous) || !seen.equals(previousReads)) {
                             unavailableInbox = false;
                             event.put("inbox", items);
@@ -2198,14 +2299,17 @@ public final class ConsoleServer implements AutoCloseable {
         if (identity.containsKey("tenantChoices")) {
             identity.put("permissions",List.of());
             identity.keySet().retainAll(Set.of("id","role","displayName","authentication","csrfToken",
-                    "expiresAt","tenantChoices","managedTenants","permissions"));
-            identity.put("realtime",standaloneAuthorization);
-            identity.put("webSocket",standaloneAuthorization);
-            identity.put("connectionStatusAvailable",standaloneAuthorization && connections!=null);
+                    "expiresAt","tenantChoices","managedTenants","permissions","connectionStatusAvailable"));
+            boolean stream = standaloneAuthorization || tasks.ratisManagedAccess() && Boolean.TRUE.equals(identity.get("connectionStatusAvailable"));
+            identity.put("realtime",stream);
+            identity.put("webSocket",stream);
+            identity.put("connectionStatusAvailable",Boolean.TRUE.equals(identity.get("connectionStatusAvailable")) && connections!=null);
             if (standaloneAuthorization) {
                 identity.put("recoveryReview",tasks.failureReviewEnabled());
                 identity.put("recoveryCommit",tasks.commitRecoveryEnabled());
                 identity.put("recoverySkip",tasks.skipRecoveryEnabled());
+            }
+            if (standaloneAuthorization || tasks.ratisManagedAccess()) {
                 identity.put("managedCaParameters",ConnectionRegistry.managedCaParameters());
                 identity.put("managedBrokerCaSchemes",io.github.rivomesh.api.BrokerCa.BROKER_TLS);
             }
@@ -2527,7 +2631,7 @@ public final class ConsoleServer implements AutoCloseable {
 
     private Map<String,Object> invoke(TaskRequest.Kind kind,String task,AccessControl.Principal actor)throws Exception{return control.invoke(TaskRequest.of(kind,task),actor);}
     private static boolean tenantAuditRoute(String path,String method) {
-        return method.equals("GET") && path.matches("/api/tenants/[a-z0-9][a-z0-9_-]{0,63}/audit(/export|/sql-details/[a-f0-9-]{36})?");
+        return method.equals("GET") && path.matches("/api/tenants/[a-z0-9][a-z0-9_-]{0,63}/audit(/export|/sql-details/([a-f0-9-]{36}|shared-[1-9][0-9]{0,17}))?");
     }
 
     private static boolean auditSummaryRoute(String path) {
@@ -2656,10 +2760,10 @@ public final class ConsoleServer implements AutoCloseable {
         if (connections == null || !tasks.requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
         var parts = path.split("/");
         String tenant = parts[3], revision = singleHeader(exchange,"X-Authorization-Revision");
-        var access = tasks.tenantConnections(actor,login,tenant,revision);
+        var access = tasks.tenantResourceConnections(actor,login,tenant,revision);
         if (parts.length == 7 && method.equals("POST") && SavedConnectionOperations.tenantWizard(parts[6])) {
             ConnectionRegistry.ProbeGuard guard = () -> {
-                var current = tasks.tenantConnections(actor,login,tenant,revision);
+                var current = tasks.tenantResourceConnections(actor,login,tenant,revision);
                 if (!current.administrator() || !tasks.canImportTask(actor,current.permissions()))
                     throw new SecurityException("FORBIDDEN");
                 connections.requireWizardBinding(current,parts[5]);
@@ -2686,7 +2790,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (parts.length == 7 && Set.of("browse","relation").contains(parts[6])) {
             if (!access.administrator() || !access.owns(parts[5])) throw new SecurityException("FORBIDDEN");
             var result = exploreConnection(exchange,parts[5],false,actor,true,parts[6].equals("relation"));
-            tasks.tenantConnections(actor,login,tenant,revision);
+            tasks.tenantResourceConnections(actor,login,tenant,revision);
             json(exchange,200,result);
             return;
         }
@@ -2701,7 +2805,7 @@ public final class ConsoleServer implements AutoCloseable {
             connections.requireTenantAccess(access,parts[5],AccountGrants.Permission.CONNECTION_TEST);
             try (var permit = tasks.reserveTenantWork(actor,tenant,TenantDirectory.Quota.CONCURRENT_PROBES)) {
                 var report = connections.preflight(parts[5],body(exchange),tasks.nodeId()==null?"local":tasks.nodeId());
-                tasks.tenantConnections(actor,login,tenant,revision);
+                tasks.tenantResourceConnections(actor,login,tenant,revision);
                 json(exchange,200,report);
             }
             return;
@@ -2877,7 +2981,7 @@ public final class ConsoleServer implements AutoCloseable {
 
     private static boolean tenantTasksPath(String path) {
         if (!path.startsWith("/api/tenants/")) return false;
-        return path.matches("/api/tenants/[a-z0-9][a-z0-9_-]{0,63}/tasks(?:/import/preview(?:-mapping)?|/[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:/(?:actions|tuning|configuration(?:/(?:validate|preview-mapping|connections(?:/validate)?|backup(?:/validate)?|target-addition|route-cutover))?|failure-evidence/[a-f0-9-]{36}(?:/events)?|recovery-plans(?:/[A-Za-z0-9_-]{8,128}(?:/inspect)?)?|gap-verifications/[A-Za-z0-9_-]{8,128}|gaps|validations(?:/[a-f0-9-]{36}(?:/differences|/values|/repairs/[a-f0-9-]{36})?)?|structure|capture-recovery|capture-exclusions|diagnostics|diagnostic-bundle|metrics))?)?")
+        return path.matches("/api/tenants/[a-z0-9][a-z0-9_-]{0,63}/tasks(?:/import/preview(?:-mapping)?|/[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:/(?:actions|tuning|control-commands/[A-Za-z0-9_-]{8,128}|configuration(?:/(?:validate|preview-mapping|connections(?:/validate)?|backup(?:/validate)?|target-addition|route-cutover))?|failure-evidence/[a-f0-9-]{36}(?:/events)?|recovery-plans(?:/[A-Za-z0-9_-]{8,128}(?:/inspect)?)?|gap-verifications/[A-Za-z0-9_-]{8,128}|gaps|validations(?:/[a-f0-9-]{36}(?:/differences|/values|/repairs/[a-f0-9-]{36})?)?|structure|capture-recovery|capture-exclusions|diagnostics|diagnostic-bundle|metrics))?)?")
                 || tenantDdlRoute(path) != null;
     }
 
@@ -2927,6 +3031,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (tenantAuditRoute(path,method) || tenantConnectionRoute(path,method) || tenantFileRoute(path,method) || tenantQueryRoute(path,method) || tenantWriteRoute(path,method)) return true;
         if (tenantTasksPath(path)) {
             int length = path.split("/").length;
+            if (length == 8 && "control-commands".equals(path.split("/")[6])) return method.equals("GET");
             if (length>=7 && TENANT_RECOVERY_READS.contains(path.split("/")[6])) return method.equals(length==8?"GET":"POST");
             if (length>=7 && path.split("/")[6].equals("validations")) return method.equals(length==9?"POST":"GET");
             if (length == 9) return method.equals("POST");
@@ -3491,7 +3596,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (!actor.administers() && !actor.workspaceWriteScope().contains(id)) throw new SecurityException("FORBIDDEN");
         if (actor.writeScope != null) {
             var scope = actor.writeScope;
-            connections.requireWriteTrust(id,tasks.tenantConnections(actor,scope.login(),scope.tenant(),scope.revision()));
+            connections.requireWriteTrust(id,tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),scope.revision()));
         }
         if (operation.equals("write-owner")) {
             if (!actor.administers()) throw new SecurityException("FORBIDDEN");
@@ -3609,9 +3714,9 @@ public final class ConsoleServer implements AutoCloseable {
 
     private TenantDirectory.ConnectionAccess tenantSqlAccess(AccessControl.Principal actor,String revision) {
         var scope = actor.tenantScope;
-        if (scope == null || !standaloneAuthorization || agentOnly || connections == null)
+        if (scope == null || agentOnly || connections == null)
             throw new SecurityException("FORBIDDEN");
-        var access = tasks.tenantConnections(actor,scope.login(),scope.tenant(),revision);
+        var access = tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),revision);
         if (!access.roles().contains(TenantDirectory.Role.TENANT_ADMIN.name())) throw new SecurityException("FORBIDDEN");
         return access;
     }
@@ -3701,7 +3806,7 @@ public final class ConsoleServer implements AutoCloseable {
         var selected = connections.jdbcBinding(id, revision);
         if (actor.tenantScope != null && !workspace) {
             var scope = actor.tenantScope;
-            var access = tasks.tenantConnections(actor,scope.login(),scope.tenant(),singleHeader(exchange,"X-Authorization-Revision"));
+            var access = tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),singleHeader(exchange,"X-Authorization-Revision"));
             if (!access.administrator() || !access.canBind(selected)) throw new SecurityException("FORBIDDEN");
         }
         if (role != null) selected.roleSettings(role);
@@ -3771,10 +3876,13 @@ public final class ConsoleServer implements AutoCloseable {
         String historyScope=tasks.workspaceHistoryScope(actor,id,revision,role.name(),database);
         long began=System.nanoTime();
         var cancellation=new NativeSqlWorkspace.Cancellation();
-        var key=executionId==null?null:new SqlExecutionKey(actor.id,id,executionId);
+        var key=executionId==null?null:new SqlExecutionKey(actor,id,executionId);
         if (key!=null&&activeSql.putIfAbsent(key,cancellation)!=null)
             throw new TaskService.Conflict("SQL_WORKSPACE_BUSY");
+        Thread watcher = null;
         try {
+            var remote = key == null ? null : tasks.sqlCancellation(actor,id,executionId);
+            if (remote != null) watcher = remote.watch(cancellation);
             var result = sqlWorkspace.execute(selected, database, submittedSql,
                     input.path("limit").intValue(),cancellation);
             tasks.currentPrincipal(actor);
@@ -3804,6 +3912,7 @@ public final class ConsoleServer implements AutoCloseable {
             }
             json(exchange, 422, response);
         } finally {
+            if (watcher != null) watcher.interrupt();
             if (key!=null) activeSql.remove(key,cancellation);
         }
     }
@@ -3836,10 +3945,12 @@ public final class ConsoleServer implements AutoCloseable {
         var actor = requireSqlActor(supplied,id);
         var input=body(exchange);
         if (input.size()!=1) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
-        var cancellation=activeSql.get(new SqlExecutionKey(actor.id,id,sqlExecutionId(input)));
+        var execution = sqlExecutionId(input);
+        var cancellation=activeSql.get(new SqlExecutionKey(actor,id,execution));
         try {
+            var remote = tasks.sqlCancellation(actor,id,execution);
             if (cancellation!=null) cancellation.request();
-            json(exchange,200,Map.of("requested",cancellation!=null));
+            json(exchange,200,Map.of("requested",cancellation!=null || remote!=null && remote.request()));
         } catch (java.sql.SQLException unavailable) {
             error(exchange,409,"SQL_WORKSPACE_CANCEL_UNAVAILABLE");
         }
@@ -4071,8 +4182,9 @@ public final class ConsoleServer implements AutoCloseable {
                 return method+"_TENANT_TASK_VALIDATION_"+(parts.length<8?"LIST":parts.length==8?"REPORT":parts[8].toUpperCase(Locale.ROOT));
             if (parts.length >= 8 && parts[6].equals("configuration"))
                 return method+"_TENANT_TASK_CONFIG_"+parts[7].replace('-','_').toUpperCase(Locale.ROOT)+(parts.length==9?"_VALIDATE":"");
+            if (parts.length == 8 && parts[6].equals("control-commands")) return "GET_TENANT_TASK_COMMAND_RECEIPT";
             if (parts.length == 8) return tenantDdlRoute(path).audit(parts[7]);
-            if (parts.length == 7 && Set.of("configuration","capture-recovery","capture-exclusions","structure").contains(parts[6]))
+            if (parts.length == 7 && Set.of("configuration","capture-recovery","capture-exclusions","structure","tuning").contains(parts[6]))
                 return method + "_TENANT_TASK_" + parts[6].replace('-','_').toUpperCase(Locale.ROOT);
             return method + "_TENANT_TASKS";
         }

@@ -42,7 +42,7 @@ class SourceDdlRoutesTest {
             assertFalse(stored.has("sourceDdlPlans"));
             var request = TaskRequest.of(TaskRequest.Kind.ACTION, "task-1");
             request.action = entry.getKey();
-            assertEquals(!"GAUSS_DDL_APPLY".equals(request.action), RecoveryReceipts.supports(request));
+            assertTrue(RecoveryReceipts.supports(request));
         }
     }
 }

@@ -127,7 +127,7 @@ final class NodeDirectory implements AutoCloseable {
                             commands.messageRecovery().publicationGrant(task, projection, currentLease()));
                 }
                 ownerQueries = new RatisOwnerQueries(tasks, ratis, commands, directory, this::currentLease, connectionProbe, connectionBrowse, draftPreflight,
-                        filePreview, workspaceWrites, config.cluster.ratis.workspaceWriteRouting ? workspaceWriteRoutes : null);
+                        filePreview, connectionRegistry(), workspaceWrites, routeWorkspaceWrites() ? workspaceWriteRoutes : null);
                 tasks.bindRatisTargetAdditionAdmission(commands::admitTargetAddition);
                 if (config.cluster.leaseMillis > config.cluster.heartbeatMillis + 6000)
                     tasks.bindRatisCrossDatabaseRouteAdmission(commands::admitCrossDatabaseRoute,commands::crossDatabaseRouteCoordinator);
@@ -434,6 +434,26 @@ final class NodeDirectory implements AutoCloseable {
     // Share a single directory scan across streams. Never hold the heartbeat lock during I/O.
     private final Object sampleLock = new Object();
     Map<String, String> consoleNodes(AccessControl.Principal actor, Map<String, TaskService.ConsoleTask> visible) throws Exception {
+        return visibleNodeStates(actor,visible,node.id,sampleNodes());
+    }
+
+    Map<String,TaskService.ConsoleTask> tenantAlerts(AccessControl.Principal actor,AccountGrants.ResourceScope scope)
+            throws Exception {
+        if (actor.tenantScope == null || scope.all()) throw new SecurityException("FORBIDDEN");
+        var visible = new HashMap<String,TaskService.ConsoleTask>();
+        if (!scope.available()) return visible;
+        for (var entry : sampleNodes().entrySet()) {
+            String id = entry.getKey();
+            if (!actor.node(id) || !config.cluster.servesTenant(id,actor.tenantScope.tenant())) continue;
+            for (var task : entry.getValue().tasks) {
+                if (scope.contains(task.id) && actor.task(task.id))
+                    visible.put(task.id,observation(id,entry.getValue(),task));
+            }
+        }
+        return visible;
+    }
+
+    private Map<String,LiveNode> sampleNodes() throws Exception {
         synchronized (sampleLock) {
             if (System.nanoTime() - nextSample >= 0) {
                 var snapshot = new TreeMap<String, LiveNode>();
@@ -453,7 +473,7 @@ final class NodeDirectory implements AutoCloseable {
                 nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
             }
         }
-        return visibleNodeStates(actor,visible,node.id,liveNodes);
+        return liveNodes;
     }
 
     static Map<String,String> visibleNodeStates(AccessControl.Principal actor, Map<String,TaskService.ConsoleTask> visible,
@@ -464,13 +484,16 @@ final class NodeDirectory implements AutoCloseable {
             if (actor.readsNode(id)) states.put(id, row.state);
             if (actor.tenantMode || !actor.readsTasks() || !actor.node(id) || localId.equals(id)) return;
             for (var task : row.tasks) if (actor.task(task.id)) {
-                boolean failed = "ERROR".equals(task.workerState) || "CRASH_LOOP".equals(task.workerState)
-                        || "START_BLOCKED".equals(task.workerState);
-                visible.put(task.id, new TaskService.ConsoleTask(failed,
-                        Arrays.asList(id, row.state, task.revision, task.desired, task.workerState)));
+                visible.put(task.id,observation(id,row,task));
             }
         });
         return states;
+    }
+
+    private static TaskService.ConsoleTask observation(String id,LiveNode row,ControlStore.Task task) {
+        boolean failed = "ERROR".equals(task.workerState) || "CRASH_LOOP".equals(task.workerState)
+                || "START_BLOCKED".equals(task.workerState);
+        return new TaskService.ConsoleTask(failed,Arrays.asList(id,row.state,task.revision,task.desired,task.workerState));
     }
 
     RatisInbox inbox(ConnectionRegistry connections) {
@@ -480,7 +503,11 @@ final class NodeDirectory implements AutoCloseable {
     }
 
     boolean workspaceWriteRouting() {
-        return workspaceWriteRoutes != null && ownerQueries != null && config.cluster.ratis.workspaceWriteRouting;
+        return workspaceWriteRoutes != null && ownerQueries != null && routeWorkspaceWrites();
+    }
+
+    private boolean routeWorkspaceWrites() {
+        return config.cluster.ratis.workspaceWriteRouting || config.cluster.ratis.bootstrapTenant;
     }
 
     void requireUnroutedWorkspaceWrite(String connection) throws IOException {
@@ -522,7 +549,8 @@ final class NodeDirectory implements AutoCloseable {
     boolean workspaceWriteVisible(String connection, AccessControl.Principal actor) {
         try {
             var owner = workspaceWriteOwner(connection);
-            return owner == null ? actor.nodeIds == null || !actor.nodeIds.isEmpty() : actor.node(owner.nodeId());
+            return owner == null ? actor.nodeIds == null || !actor.nodeIds.isEmpty() : actor.node(owner.nodeId())
+                    && (actor.writeScope == null || config.cluster.servesTenant(owner.nodeId(),actor.writeScope.tenant()));
         } catch (IOException unavailable) {
             throw new ControlStore.Unavailable(unavailable);
         }
@@ -662,7 +690,7 @@ final class NodeDirectory implements AutoCloseable {
     List<Map<String,Object>> remoteCreatorTasks(AccessControl.Principal actor) throws IOException {
         if (!supportsDelegatedTaskPlacement() || actor.administers()) return List.of();
         var ids = taskCreators.tasks(tasks.queryReaderKey(actor));
-        return ids.isEmpty() ? List.of() : ((RatisNodeDirectory) store).creatorTasks(ids, actor, currentLease());
+        return ids.isEmpty() ? List.of() : ((RatisNodeDirectory) store).taskOverviews(ids, actor, currentLease(), null);
     }
 
     List<Map<String, Object>> delegatedTaskExecutors(AccessControl.Principal actor) throws Exception {
@@ -681,6 +709,46 @@ final class NodeDirectory implements AutoCloseable {
             cursor = (String) page.get("next");
         } while (cursor != null);
         return executors;
+    }
+
+    void admitTenantTask(TaskDefinition task,AccessControl.Principal actor,ConnectionRegistry connections) {
+        if (!(store instanceof RatisNodeDirectory ratis) || commands == null) throw new SecurityException("FORBIDDEN");
+        var guards = new java.util.LinkedHashMap<String,RatisControlStore.Change>();
+        var refs = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        task.pipeline.connectionBindings.fields().forEachRemaining(field -> {
+            if (field.getKey().equals("targets")) field.getValue().forEach(refs::add);
+            else refs.add(field.getValue());
+        });
+        try {
+            for (var pin : refs) {
+                var ref = new DelegatedTaskCreation.Reference(pin.required("id").asText(),pin.required("revision").asText());
+                var guard = connections.delegatedBindingGuard(ref);
+                guards.put(guard.key(),guard);
+            }
+            ratis.admitTask(task.jobId,tasks.ownerDirectoryIdentity(),currentLease(),commands.resources(task),
+                    null,List.copyOf(guards.values()),actor);
+        } catch (IOException unavailable) {
+            throw new ControlStore.Unavailable(unavailable);
+        }
+    }
+
+    boolean hasSharedTenantTasks() { return config.ratisManagedAccess(); }
+
+    Map<String,Object> tenantObservation(TaskRequest request,AccessControl.Principal actor,
+                                         TenantDirectory.SessionScope session) throws Exception {
+        if (ownerQueries == null || session == null || !session.equals(actor.tenantScope))
+            throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+        var result = ownerQueries.query(request,actor);
+        if (result == null) throw new TaskService.Conflict("OWNER_QUERY_UNAVAILABLE");
+        tasks.currentPrincipal(actor);
+        return result;
+    }
+
+    List<Map<String,Object>> tenantTaskOverviews(List<String> ids, AccessControl.Principal actor,String tenant)
+            throws IOException {
+        if (!(store instanceof RatisNodeDirectory ratis)) throw new SecurityException("FORBIDDEN");
+        return ids.isEmpty() ? List.of() : ratis.taskOverviews(ids,actor,currentLease(),
+                node -> config.cluster.servesTenant(node,tenant));
     }
 
     RatisTaskCreatorAccess.Grant ratisTaskCreator(String taskId) throws IOException {
@@ -759,7 +827,7 @@ final class NodeDirectory implements AutoCloseable {
         return commands == null ? null : commands.recoveryReceipt(task, request, actor);
     }
 
-    Map<String, Object> commandReceipt(String task, String request, AccessControl.Principal actor) {
+    Map<String, Object> commandReceipt(String task, String request, AccessControl.Principal actor) throws Exception {
         if (commands == null) throw new NoSuchElementException("TASK_NOT_FOUND");
         return commands.receipt(task, request, actor);
     }

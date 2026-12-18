@@ -1174,9 +1174,10 @@ public final class TaskService implements AutoCloseable {
     Optional<WorkspaceSqlDetail> workspaceSqlDetail(WorkspaceSqlDetail.Origin origin, AccessControl.Principal actor)
             throws AuditStore.Unavailable {
         var principal = currentPrincipal(actor);
-        if (!principal.readsAuditDetails() || !principal.node(origin.nodeId())) throw new SecurityException("FORBIDDEN");
+        var scope = sqlDetailScope(principal);
+        if (!principal.node(origin.nodeId())) throw new SecurityException("FORBIDDEN");
         if (!workspaceMetricsNodeId().equals(origin.nodeId())) return Optional.empty();
-        return audit.workspaceSqlDetail(origin.eventId(), origin);
+        return audit.workspaceSqlDetail(origin.eventId(), origin, scope);
     }
 
     void recordConnectionQuery(ConnectionQuery.AuditEvent observation) {
@@ -1401,14 +1402,24 @@ public final class TaskService implements AutoCloseable {
 
     synchronized Optional<WorkspaceSqlDetail> tenantSqlDetail(AccessControl.Principal actor,String revision,String id)
             throws AuditStore.Unavailable {
+        if (actor.tenantScope == null || !actor.tenantScope.revision().equals(revision)) throw new SecurityException("FORBIDDEN");
+        return audit.workspaceSqlDetail(id,null,sqlDetailScope(actor));
+    }
+
+    // A null projection is reserved for platform audit readers. Both peers rebuild scoped access.
+    synchronized AuditProjection sqlDetailScope(AccessControl.Principal actor) {
         var current = currentPrincipal(actor);
         var context = current.tenantScope;
-        if (context == null || !localTenantOperations() || !nodeAllowed(current)) throw new SecurityException("FORBIDDEN");
+        if (context == null) {
+            if (!current.readsAuditDetails()) throw new SecurityException("FORBIDDEN");
+            return null;
+        }
+        String revision = context.revision();
+        if (!nodeAllowed(current)) throw new SecurityException("FORBIDDEN");
         var state = accounts();
-        var member = requireLocalMembership(state,current,context.login(),context.tenant(),revision);
+        var member = resourceMembership(state,current,context.login(),context.tenant(),revision);
         if (!member.administers()) throw new SecurityException("FORBIDDEN");
-        var scope = AuditProjection.authorize(state,current,context.login(),context.tenant(),revision);
-        return audit.workspaceSqlDetail(id,null,scope);
+        return AuditProjection.authorize(state,current,context.login(),context.tenant(),revision);
     }
 
     synchronized Map<String,Object> scopedAudit(AccessControl.Principal actor, TenantDirectory.Login login,
@@ -1426,8 +1437,7 @@ public final class TaskService implements AutoCloseable {
     private boolean auditNodeAssigned(String tenant) {
         if (config.cluster == null) return registry.version == 2;
         if (ratisAccess == null && sharedAccess == null) return false;
-        var allowed = config.cluster.tenantNodes.get(nodeId());
-        return allowed != null && (allowed.contains("*") || allowed.contains(tenant));
+        return config.cluster.servesTenant(nodeId(),tenant);
     }
 
     String auditActorName(String id) {
@@ -1457,6 +1467,11 @@ public final class TaskService implements AutoCloseable {
     Map<String, Object> localAuditPage(long after, int limit) throws AuditStore.Unavailable {
         return audit.page(after, 0, limit);
     }
+    RatisSqlCancellation sqlCancellation(AccessControl.Principal actor,String connection,String execution) {
+        if (ratisAccess == null || actor.tenantScope == null) return null;
+        return ratisAccess.sqlCancellation(queryReaderKey(actor),actor.tenantScope.tenant(),connection,execution);
+    }
+
     String workspaceHistoryScope(AccessControl.Principal actor, String id, String revision, String role, String database) {
         // Bind the derived history index to the authenticated account and exact workspace without storing database names.
         String scope = AuditStore.hash(Codec.encode(
@@ -1474,7 +1489,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     List<AuditStore.WorkspaceEntry> workspaceHistory(String scope) throws AuditStore.Unavailable {
-        return audit.workspaceHistory(scope);
+        return ratisAccess == null ? audit.workspaceHistory(scope) : ratisAccess.workspaceHistory(scope,audit);
     }
     private AccountDirectory.State accounts() {
         if (config.ratisManagedAccess()) {
@@ -1642,17 +1657,23 @@ public final class TaskService implements AutoCloseable {
             var owners = new TenantOwnership(state.tenantOwners);
             boolean local = localTenantOperations();
             boolean onNode = local && actor.node(workspaceMetricsNodeId());
+            identity.put("connectionStatusAvailable",local || choices.stream().anyMatch(m -> sharedTenantResources(actor,m.id())));
             identity.put("tenantChoices",choices.stream().map(m -> {
-                var access = onNode ? connectionAccess(state,actor,m,owners) : null;
-                return Map.of("id",m.id(),"name",m.name(),
-                        "auditAvailable",auditNodeAssigned(m.id()) && m.permissions().contains(AccountGrants.Permission.AUDIT_READ),
-                        "localOperations",local,
-                        "workspaceWritesAvailable",onNode && !AccountGrants.Effective.workspaceWrites(access).empty(),
-                        "tenantAdministrator",onNode && state.formatVersion == AccountDirectory.TENANT_FORMAT && m.administers(),
-                        "queryAvailable",onNode && access.reader(actor.id).canDiscoverConnections(),
-                        "revision",AccountDirectory.tenantRevision(state,m.id(),actor.id,login),
-                        "fileRoles",local ? m.fileRoles() : Set.of(),
-                        "connectionCreateAvailable",onNode && access.canCreate());
+                boolean shared = sharedTenantResources(actor,m.id());
+                var access = onNode || shared ? connectionAccess(state,actor,m,owners) : null;
+                var choice = new LinkedHashMap<String,Object>();
+                choice.put("id",m.id());
+                choice.put("name",m.name());
+                choice.put("sharedResources",shared);
+                choice.put("auditAvailable",auditNodeAssigned(m.id()) && m.permissions().contains(AccountGrants.Permission.AUDIT_READ));
+                choice.put("localOperations",local);
+                choice.put("workspaceWritesAvailable",access != null && !AccountGrants.Effective.workspaceWrites(access).empty());
+                choice.put("tenantAdministrator",access != null && state.formatVersion == AccountDirectory.TENANT_FORMAT && m.administers());
+                choice.put("queryAvailable",access != null && access.reader(actor.id).canDiscoverConnections());
+                choice.put("revision",AccountDirectory.tenantRevision(state,m.id(),actor.id,login));
+                choice.put("fileRoles",local || shared ? m.fileRoles() : Set.of());
+                choice.put("connectionCreateAvailable",access != null && access.canCreate());
+                return choice;
             }).toList());
         }
         var managed = choices.stream().filter(TenantDirectory.Membership::administers)
@@ -1673,10 +1694,10 @@ public final class TaskService implements AutoCloseable {
 
     synchronized Map<String,Object> updateTenantConnection(AccessControl.Principal actor,TenantDirectory.Login login,
             String tenant,String revision,String id,JsonNode input,ConnectionRegistry connections) throws IOException {
-        if (!requiresTenant(actor) || sharedAccess != null || ratisAccess != null) throw new SecurityException("FORBIDDEN");
-        var access = tenantConnections(actor,login,tenant,revision);
+        if (!requiresTenant(actor) || sharedAccess != null) throw new SecurityException("FORBIDDEN");
+        var access = tenantResourceConnections(actor,login,tenant,revision);
         flushAudit();
-        return connections.updateTenant(access,id,input);
+        return connections.updateTenant(access,id,input,guardManagedAccess(actor));
     }
 
     synchronized Map<String,Object> tenantSettings(AccessControl.Principal actor, TenantDirectory.Login login, String id) {
@@ -1698,7 +1719,7 @@ public final class TaskService implements AutoCloseable {
                                                           String tenant,String revision,TenantDirectory.Role required) {
         if (!requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
         var state = accounts();
-        var member = requireLocalMembership(state,actor,login,tenant,revision);
+        var member = resourceMembership(state,actor,login,tenant,revision);
         var roles = member.fileRoles();
         if (roles.isEmpty() || required != null && !roles.contains(required.name())) throw new SecurityException("FORBIDDEN");
         return new TenantOwnership(state.tenantOwners).restrict(tenant,TenantOwnership.Kind.FILE,AccountGrants.ResourceScope.ALL);
@@ -1707,44 +1728,47 @@ public final class TaskService implements AutoCloseable {
     synchronized ManagedFiles.Entry createTenantFile(AccessControl.Principal actor, TenantDirectory.Login login,
                                                        String tenant, String revision, String request, JsonNode input) throws IOException {
         var owned = tenantFiles(actor,login,tenant,revision,TenantDirectory.Role.FILE_MANAGER);
-        if (sharedAccess != null || ratisAccess != null)
-            throw new SecurityException("FORBIDDEN");
+        if (sharedAccess != null) throw new SecurityException("FORBIDDEN");
         if (!AccountDirectory.requestId(request)) throw new IllegalArgumentException("MANAGED_FILE_INVALID");
         String key = AuditStore.hash("tenant-file-v1\n"+tenant+"\n"+actor.id+"\n"+request);
         String id = new UUID(Long.parseUnsignedLong(key.substring(0,16),16),
                 Long.parseUnsignedLong(key.substring(16,32),16)).toString();
         flushAudit();
-        var limits = registry.accounts.tenants.get(tenant).quotas();
+        var limits = accounts().tenants.get(tenant).quotas();
         if (!owned.contains(id)) TenantDirectory.Quota.FILES.check(limits.get(TenantDirectory.Quota.FILES),owned.ids().size()+1L);
-        return managedFiles.upload(id,input,null,published ->
-                bindTenantResource(actor,tenant,TenantOwnership.Kind.FILE,id,published),owned,limits.get(TenantDirectory.Quota.FILE_BYTES));
+        return managedFiles.upload(id,input,null,(published,writes) ->
+                bindTenantResource(actor,tenant,TenantOwnership.Kind.FILE,id,published,writes),owned,limits.get(TenantDirectory.Quota.FILE_BYTES));
     }
 
     synchronized ManagedFiles.Entry uploadTenantVersion(AccessControl.Principal actor, TenantDirectory.Login login,
             String tenant, String revision, String id, JsonNode input) throws IOException {
         var owned = tenantFiles(actor,login,tenant,revision,TenantDirectory.Role.FILE_MANAGER);
         if (!owned.contains(id)) throw new SecurityException("FORBIDDEN");
-        var limit = registry.accounts.tenants.get(tenant).quotas().get(TenantDirectory.Quota.FILE_BYTES);
+        var limit = accounts().tenants.get(tenant).quotas().get(TenantDirectory.Quota.FILE_BYTES);
         return managedFiles.upload(id,input,guardManagedAccess(actor),null,owned,limit);
     }
 
     synchronized Map<String,Object> createTenantConnection(AccessControl.Principal actor, TenantDirectory.Login login,
             String tenant, String revision, String request, JsonNode input, ConnectionRegistry connections) throws IOException {
-        var access = tenantConnections(actor,login,tenant,revision);
-        if (!requiresTenant(actor) || sharedAccess != null || ratisAccess != null || !access.canCreate())
+        var access = tenantResourceConnections(actor,login,tenant,revision);
+        if (!requiresTenant(actor) || sharedAccess != null || !access.canCreate())
             throw new SecurityException("FORBIDDEN");
         flushAudit();
-        var limit = registry.accounts.tenants.get(tenant).quotas().get(TenantDirectory.Quota.CONNECTIONS);
+        var limit = accounts().tenants.get(tenant).quotas().get(TenantDirectory.Quota.CONNECTIONS);
         if (limit != null && !access.owns(input.path("id").asText()))
             TenantDirectory.Quota.CONNECTIONS.check(limit,
                     access.owners().restrict(tenant,TenantOwnership.Kind.CONNECTION,AccountGrants.ResourceScope.ALL).ids().size()+1L);
-        return connections.createDelegated(input,request,access.accountKey(),null,access,
-                id -> bindTenantResource(actor,tenant,TenantOwnership.Kind.CONNECTION,id,false));
+        return connections.createDelegated(input,request,access.accountKey(),guardManagedAccess(actor),access,
+                (id,writes) -> bindTenantResource(actor,tenant,TenantOwnership.Kind.CONNECTION,id,false,writes));
     }
 
     private void bindTenantResource(AccessControl.Principal actor,String tenant,TenantOwnership.Kind kind,
-                                    String id,boolean published) throws IOException {
+                                    String id,boolean published,List<RatisControlStore.Change> writes) throws IOException {
         var resource = new TenantOwnership.Resource(kind,id);
+        if (ratisAccess != null) {
+            ratisAccess.bindResource(actor,tenant,resource,published,writes);
+            return;
+        }
         for (var existing : registry.accounts.tenantOwners) {
             if (!existing.resource().equals(resource)) continue;
             if (!tenant.equals(existing.tenant())) throw new SecurityException("FORBIDDEN");
@@ -1758,14 +1782,18 @@ public final class TaskService implements AutoCloseable {
 
     private static void bindTenantResource(Registry next,AccessControl.Principal actor,String tenant,
                                            TenantOwnership.Resource resource) {
-        var state = next.accounts;
+        next.auditOutbox.add(assignTenantResource(next.accounts,actor,tenant,resource));
+    }
+
+    static AuditStore.Event assignTenantResource(AccountDirectory.State state,AccessControl.Principal actor,
+                                                  String tenant,TenantOwnership.Resource resource) {
         state.tenantOwners = new ArrayList<>(state.tenantOwners);
         state.tenantOwners.add(new TenantOwnership.Assignment(resource,tenant));
         state.browserSecurityRevision = state.browserRevision();
         state.version = Math.incrementExact(state.version);
         state.revision = UUID.randomUUID().toString();
         AccountDirectory.validate(state);
-        next.auditOutbox.add(AccountDirectory.event(state,"BIND_"+resource.kind(),resource.id(),actor));
+        return AccountDirectory.event(state,"BIND_"+resource.kind(),resource.id(),actor);
     }
 
     AccessControl.Principal workspaceActor(AccessControl.Principal actor, TenantDirectory.SessionScope scope) {
@@ -1773,8 +1801,10 @@ public final class TaskService implements AutoCloseable {
             if (requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
             return actor;
         }
-        if (!requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
-        var access = tenantConnections(actor,scope.login(),scope.tenant(),scope.revision());
+        if (actor.tenantScope == null && actor.tenantMode) actor = tenantActor(actor,scope.tenant(),scope.login());
+        if (!requiresTenant(actor) || actor.tenantScope != null && !scope.equals(actor.tenantScope))
+            throw new SecurityException("FORBIDDEN");
+        var access = tenantResourceConnections(actor,scope.login(),scope.tenant(),scope.revision());
         return new AccessControl.Principal(actor, AccountGrants.ResourceScope.EMPTY, scope,
                 AccountGrants.Effective.workspaceWrites(access));
     }
@@ -1785,12 +1815,17 @@ public final class TaskService implements AutoCloseable {
     synchronized TenantStream tenantStream(AccessControl.Principal actor, TenantDirectory.SessionScope scope) {
         if (!requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
         var state = accounts();
-        var member = requireLocalMembership(state,actor,scope.login(),scope.tenant(),scope.revision());
+        var member = resourceMembership(state,actor,scope.login(),scope.tenant(),scope.revision());
         var owners = new TenantOwnership(state.tenantOwners);
         var files = member.fileRoles().isEmpty() ? AccountGrants.ResourceScope.EMPTY :
                 owners.restrict(scope.tenant(),TenantOwnership.Kind.FILE,AccountGrants.ResourceScope.ALL);
         var grants = AccountGrants.Effective.workspaceWrites(connectionAccess(state,actor,member,owners));
         var allowed = member.tasks(owners);
+        if (ratisAccess != null) {
+            var readable = allowed.read().ids().stream().filter(id -> allowed.canRead(actor,id,false)).toList();
+            return new TenantStream(new AccessControl.Principal(actor,AccountGrants.ResourceScope.EMPTY,scope,grants),
+                    AccountGrants.ResourceScope.selected(readable),files);
+        }
         boolean creator = canImportTask(actor,member.permissions());
         var visible = nodeAllowed(actor) ? registry.tasks.entrySet().stream()
                 .filter(entry -> entry.getValue().deletedAt == null)
@@ -1816,28 +1851,85 @@ public final class TaskService implements AutoCloseable {
                 new AccountGrants.Effective(member.selectedGrants()),member.permissions(),member.roles());
     }
 
+    private boolean sharedTenantResources(AccessControl.Principal actor,String tenant) {
+        return ratisAccess != null && config.cluster.ratis.bootstrapTenant && actor.node(nodeId()) && config.cluster.servesTenant(nodeId(),tenant);
+    }
+
+    synchronized TenantDirectory.ConnectionAccess tenantResourceConnections(AccessControl.Principal actor,
+            TenantDirectory.Login login,String tenant,String revision) {
+        if (localTenantOperations()) return tenantConnections(actor,login,tenant,revision);
+        var state = accounts();
+        var member = resourceMembership(state,actor,login,tenant,revision);
+        return connectionAccess(state,actor,member,new TenantOwnership(state.tenantOwners));
+    }
+
+    private TenantDirectory.Membership resourceMembership(AccountDirectory.State state, AccessControl.Principal actor,
+            TenantDirectory.Login login,String tenant,String revision) {
+        var membership = requireMembership(state,actor,login,tenant,revision);
+        if (!localTenantOperations() && (!sharedTenantResources(actor,tenant)
+                || !new TenantDirectory.SessionScope(tenant,login,revision).equals(actor.tenantScope)))
+            throw new Conflict("TENANT_LOCAL_REQUIRED");
+        return membership;
+    }
+
     private boolean localTenantOperations() {
         return config.cluster == null && registry.version == 2;
     }
 
     private TenantDirectory.Membership requireLocalMembership(AccountDirectory.State state, AccessControl.Principal actor,
                                                               TenantDirectory.Login login,String tenant,String revision) {
+        var member = requireMembership(state,actor,login,tenant,revision);
+        if (!localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
+        return member;
+    }
+
+    private TenantDirectory.Membership requireMembership(AccountDirectory.State state, AccessControl.Principal actor,
+            TenantDirectory.Login login,String tenant,String revision) {
         AccountDirectory.current(state,actor);
         var member = TenantDirectory.membership(state,actor.id,login,tenant);
         if (member == null) throw new SecurityException("FORBIDDEN");
         if (!AccountDirectory.tenantRevision(state,tenant,actor.id,login).equals(revision))
             throw new Conflict("AUTHORIZATION_CHANGED");
-        if (!localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
         return member;
+    }
+
+    Map<String,Object> tenantTaskReceipt(AccessControl.Principal actor,TenantDirectory.SessionScope session,
+                                         String id,String request,NodeDirectory nodes) throws Exception {
+        if (!nodes.hasSharedTenantTasks() || !session.equals(actor.tenantScope))
+            throw new SecurityException("FORBIDDEN");
+        var state = accounts();
+        var member = resourceMembership(state,actor,session.login(),session.tenant(),session.revision());
+        if (!member.tasks(new TenantOwnership(state.tenantOwners)).canRead(actor,id,false))
+            throw new SecurityException("FORBIDDEN");
+        return nodes.commandReceipt(id,request,actor);
+    }
+
+    Map<String,Object> tenantTaskPage(AccessControl.Principal actor,TenantDirectory.Login login,String tenant,
+                                      String revision,String taskId,NodeDirectory nodes) throws Exception {
+        if (ratisAccess == null) return tenantTasks(actor,login,tenant,revision,taskId);
+        var state = accounts();
+        var member = resourceMembership(state,actor,login,tenant,revision);
+        var scope = member.tasks(new TenantOwnership(state.tenantOwners));
+        var ids = scope.read().ids().stream().filter(id -> (taskId == null || id.equals(taskId))
+                && scope.canRead(actor,id,false)).sorted().toList();
+        if (taskId != null) {
+            if (ids.isEmpty()) throw new SecurityException("FORBIDDEN");
+            return nodes.tenantObservation(TaskRequest.of(TaskRequest.Kind.VIEW,taskId),actor,actor.tenantScope);
+        }
+        var rows = nodes.tenantTaskOverviews(ids,actor,tenant);
+        currentPrincipal(actor);
+        return Map.of("tenantId",tenant,"revision",revision,"tasks",rows,"canImport",
+                config.cluster.executes() && canImportTask(actor,member.permissions()));
     }
 
     synchronized Map<String,Object> tenantTasks(AccessControl.Principal actor, TenantDirectory.Login login,
                                                  String tenant, String revision, String taskId) {
         var state = accounts();
-        var member = requireLocalMembership(state,actor,login,tenant,revision);
+        var member = taskId == null ? requireLocalMembership(state,actor,login,tenant,revision)
+                : resourceMembership(state,actor,login,tenant,revision);
         var owners = new TenantOwnership(state.tenantOwners);
         var scope = member.tasks(owners);
-        boolean canImport = canImportTask(actor,member.permissions());
+        boolean canImport = localTenantOperations() && canImportTask(actor,member.permissions());
         var rows = new ArrayList<Map<String,Object>>();
         for (var entry : registry.tasks.entrySet()) {
             String id = entry.getKey();
@@ -1871,7 +1963,7 @@ public final class TaskService implements AutoCloseable {
             row.put("connectionBindings",available ? tenantTaskBindings(local.config.pipeline,owners,tenant) : null);
             boolean controls = available && scope.canControl(actor,id,creator);
             boolean administer = controls && member.administers();
-            row.put("canCleanupDiagnostics",administer);
+            row.put("canCleanupDiagnostics",administer && localTenantOperations());
             if (controls) {
                 for (int i = task.operations.size()-1; i >= 0; i--) {
                     Operation op = task.operations.get(i);
@@ -1901,7 +1993,7 @@ public final class TaskService implements AutoCloseable {
             }
             boolean ready = controls && !local.ratisHandoff
                     && task.operations.stream().noneMatch(op -> "PENDING".equals(op.status));
-            boolean canTune = ready && local.config.pipeline.connectionBindings != null && tuningAvailable(local,task);
+            boolean canTune = (localTenantOperations() || ratisManagedAccess()) && ready && local.config.pipeline.connectionBindings != null && tuningAvailable(local,task);
             row.put("canTune",canTune);
             if (canTune) row.put("tuning",taskTuning(local.config.pipeline));
             if (ready && !"ARCHIVED".equals(task.desired)) {
@@ -1919,7 +2011,7 @@ public final class TaskService implements AutoCloseable {
                 }
                 if (!"STOPPED".equals(task.desired)) actions.add("STOP");
             }
-            if (ready && administer) {
+            if ((localTenantOperations() || ratisManagedAccess()) && ready && administer) {
                 if ("STOPPED".equals(task.desired) && local.worker == null) actions.add(TaskRequest.ARCHIVE_TASK);
                 if ("ARCHIVED".equals(task.desired)) actions.add(TaskRequest.RESTORE_ARCHIVED_TASK);
             }
@@ -2077,10 +2169,11 @@ public final class TaskService implements AutoCloseable {
     }
 
     synchronized Map<String,Object> tenantTaskImport(AccessControl.Principal actor,TenantDirectory.SessionScope session,
-            JsonNode input,String request,boolean preview,ConnectionRegistry connections) throws Exception {
+            JsonNode input,String request,boolean preview,ConnectionRegistry connections,NodeDirectory nodes) throws Exception {
         ensureOpen();
         var state = accounts();
-        var member = requireLocalMembership(state,actor,session.login(),session.tenant(),session.revision());
+        var member = resourceMembership(state,actor,session.login(),session.tenant(),session.revision());
+        if (!localTenantOperations() && !config.cluster.executes()) throw new Conflict("TENANT_NODE_NOT_ASSIGNED");
         if (!canImportTask(actor,member.permissions())) throw new SecurityException("FORBIDDEN");
         var access = connectionAccess(state,actor,member,new TenantOwnership(state.tenantOwners));
         String id, yaml, signature;
@@ -2115,8 +2208,10 @@ public final class TaskService implements AutoCloseable {
         }
         if (registry.tasks.containsKey(id) || state.tenantOwners.stream().anyMatch(a ->
                 a.resource().equals(new TenantOwnership.Resource(TenantOwnership.Kind.TASK,id)))) throw new Conflict("TASK_EXISTS");
-        requireTenantTaskCount(session.tenant(),id);
+        requireTenantTaskCount(state,session.tenant(),id);
         if (preview) validateTask(parseTask(yaml),null);
+        else if (!localTenantOperations()) createReserved(yaml,request,signature,actor,
+                task -> nodes.admitTenantTask(task,actor,connections),queryReaderKey(state,actor.id),null);
         else createReserved(yaml,request,signature,actor,null,queryReaderKey(state,actor.id),session.tenant());
         return Map.of("taskId",id,"desired","STOPPED");
     }
@@ -2138,7 +2233,7 @@ public final class TaskService implements AutoCloseable {
             TaskDefinition draft;
             synchronized (this) {
                 if (id == null) {
-                    var access = tenantConnections(actor,session.login(),session.tenant(),session.revision());
+                    var access = tenantResourceConnections(actor,session.login(),session.tenant(),session.revision());
                     if (!canImportTask(actor,access.permissions())) throw new SecurityException("FORBIDDEN");
                     draft = parseTask(wizardYaml(input,access,connections));
                 } else {
@@ -2149,7 +2244,7 @@ public final class TaskService implements AutoCloseable {
             }
             var result = PipelineEngine.previewProjection(draft.pipeline,id == null);
             synchronized (this) {
-                var access = tenantConnections(actor,session.login(),session.tenant(),session.revision());
+                var access = tenantResourceConnections(actor,session.login(),session.tenant(),session.revision());
                 if (!access.administrator()) throw new SecurityException("FORBIDDEN");
                 if (id != null && !registry.tasks.get(id).revision.equals(input.path("expectedRevision").textValue()))
                     throw new Conflict("REVISION_CHANGED");
@@ -2161,8 +2256,14 @@ public final class TaskService implements AutoCloseable {
 
     private synchronized TenantDirectory.ConnectionAccess tenantTaskAccess(AccessControl.Principal actor,
             TenantDirectory.SessionScope session, String id, boolean control) {
+        if (control && !localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
+        return ownerTaskAccess(actor,session,id,control);
+    }
+
+    private TenantDirectory.ConnectionAccess ownerTaskAccess(AccessControl.Principal actor,
+            TenantDirectory.SessionScope session, String id, boolean control) {
         var state = accounts();
-        var member = requireLocalMembership(state,actor,session.login(),session.tenant(),session.revision());
+        var member = resourceMembership(state,actor,session.login(),session.tenant(),session.revision());
         var owners = new TenantOwnership(state.tenantOwners);
         var scope = member.tasks(owners);
         boolean creator = canImportTask(actor,member.permissions()) && ownsCreatedTask(state,actor,member,owners,id);
@@ -2193,16 +2294,19 @@ public final class TaskService implements AutoCloseable {
 
     synchronized TenantInFlight.Permit reserveTenantWork(AccessControl.Principal actor,String tenant,TenantDirectory.Quota quota) {
         if (tenant == null) return null;
-        AccountDirectory.current(registry.accounts,actor);
-        var policy = registry.accounts.tenants.get(tenant);
+        var state = accounts();
+        AccountDirectory.current(state,actor);
+        var policy = state.tenants.get(tenant);
+        if (ratisAccess != null && policy != null && quota != null && policy.quotas().containsKey(quota))
+            throw new Conflict("TENANT_LOCAL_REQUIRED");
         if (policy == null || policy.status() != TenantDirectory.Status.ACTIVE) throw new SecurityException("FORBIDDEN");
         return tenantInFlight.reserve(tenant,quota,quota == null ? null : policy.quotas().get(quota));
     }
 
-    private void requireTenantTaskCount(String tenant,String id) {
-        var limit = registry.accounts.tenants.get(tenant).quotas().get(TenantDirectory.Quota.TASKS);
+    static void requireTenantTaskCount(AccountDirectory.State state,String tenant,String id) {
+        var limit = state.tenants.get(tenant).quotas().get(TenantDirectory.Quota.TASKS);
         if (limit == null) return;
-        var owned = new TenantOwnership(registry.accounts.tenantOwners)
+        var owned = new TenantOwnership(state.tenantOwners)
                 .restrict(tenant,TenantOwnership.Kind.TASK,AccountGrants.ResourceScope.ALL);
         if (!owned.contains(id)) TenantDirectory.Quota.TASKS.check(limit,owned.ids().size()+1L);
     }
@@ -2251,8 +2355,14 @@ public final class TaskService implements AutoCloseable {
 
     private void requireTenantTaskAdmin(AccessControl.Principal actor,TenantDirectory.SessionScope session,
                                         String id,ConnectionRegistry connections) throws Exception {
+        if (!localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
+        requireOwnerAdmin(actor,session,id,connections);
+    }
+
+    private void requireOwnerAdmin(AccessControl.Principal actor,TenantDirectory.SessionScope session,
+                                   String id,ConnectionRegistry connections) throws Exception {
         ensureOpen();
-        var access = tenantTaskAccess(actor,session,id,true);
+        var access = ownerTaskAccess(actor,session,id,true);
         if (!access.roles().contains(TenantDirectory.Role.TENANT_ADMIN.name())) throw new SecurityException("FORBIDDEN");
         requireTenantEndpoints(id,access,connections);
     }
@@ -2280,7 +2390,7 @@ public final class TaskService implements AutoCloseable {
     }
 
     private void requireTenantBindingEditor(AccessControl.Principal actor,TenantDirectory.SessionScope session,String id) {
-        var access = tenantTaskAccess(actor,session,id,true);
+        var access = ownerTaskAccess(actor,session,id,true);
         if (!access.administrator() || tenantTaskBindings(require(id).config.pipeline,
                 new TenantOwnership(accounts().tenantOwners),session.tenant()) == null) throw new SecurityException("FORBIDDEN");
     }
@@ -2294,13 +2404,19 @@ public final class TaskService implements AutoCloseable {
 
     synchronized Map<String,Object> tenantRebind(AccessControl.Principal actor,TenantDirectory.SessionScope session,
             String id,JsonNode body,boolean preview,String request,ConnectionRegistry connections) throws Exception {
+        if (!localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
+        return rebindAtOwner(actor,session,id,body,preview,request,connections,null);
+    }
+
+    private Map<String,Object> rebindAtOwner(AccessControl.Principal actor,TenantDirectory.SessionScope session,
+            String id,JsonNode body,boolean preview,String request,ConnectionRegistry connections,TaskRequest routed) throws Exception {
         requireTenantBindingEditor(actor,session,id);
         String revision=body.path("expectedRevision").textValue();
         var patch=body.path("bindings");
         if (body.size()!=2 || revision==null || !patch.isObject() || patch.isEmpty())
             throw new IllegalArgumentException("CONNECTION_BINDING_INVALID");
         if (!revision.equals(registry.tasks.get(id).revision)) throw new Conflict("REVISION_CHANGED");
-        var access=tenantTaskAccess(actor,session,id,true);
+        var access=ownerTaskAccess(actor,session,id,true);
         requireTenantBindings(patch,access,connections,true);
         var resolved=ConnectionTaskBindings.rebind(document(require(id).config),patch,connections);
         var template=ConnectionTaskBindings.referenceTemplate(resolved);
@@ -2308,18 +2424,38 @@ public final class TaskService implements AutoCloseable {
         ConnectionTaskBindings.requireSameEndpoints(resolved,tenantDocument(template,null,connections));
         if (preview) return comparison(require(id),candidate(id,resolved,revision));
         if ("ARCHIVED".equals(registry.tasks.get(id).desired)) throw new Conflict("CONFIG_STOP_REQUIRED");
-        updateConfiguration(id,resolved,revision,request,actor);
+        if (routed==null) updateConfiguration(id,resolved,revision,request,actor);
+        else commitConfiguration(id,candidate(id,resolved,revision),revision,request,ownerReceiptSignature(routed),actor,"EDIT_CONFIG");
         return Map.of("taskId",id,"revision",registry.tasks.get(id).revision);
     }
 
     // Only the new target may introduce another pin. Existing pins are revised separately.
     Map<String,Object> tenantTopology(AccessControl.Principal actor,TenantDirectory.SessionScope session,
             String id,JsonNode body,String action,String request,ConnectionRegistry connections) throws Exception {
+        if (!localTenantOperations()) throw new Conflict("TENANT_LOCAL_REQUIRED");
+        return topologyAtOwner(actor,session,id,body,action,request,connections,0,false);
+    }
+
+    Map<String,Object> sharedTenantTopology(AccessControl.Principal actor,TaskRequest request,
+            ConnectionRegistry connections,long deadline) throws Exception {
+        request.validate();
+        requireSharedTaskAdmin(actor,request.taskId);
+        boolean preview=request.kind==TaskRequest.Kind.CONFIG_PREVIEW;
+        if (!preview && request.kind!=TaskRequest.Kind.TARGET_ADDITION) throw new SecurityException("FORBIDDEN");
+        var body=Model.JSON.createObjectNode().put("expectedRevision",request.revision);
+        body.set("config",request.document);
+        if (!preview) body.put("approval",request.reference).put("confirmOffline",true);
+        return topologyAtOwner(actor,actor.tenantScope,request.taskId,body,preview?"validate":"target-addition",
+                request.requestId,connections,deadline,true);
+    }
+
+    private Map<String,Object> topologyAtOwner(AccessControl.Principal actor,TenantDirectory.SessionScope session,
+            String id,JsonNode body,String action,String request,ConnectionRegistry connections,long deadline,boolean clustered) throws Exception {
         String revision=body.path("expectedRevision").textValue();
         var draft=body.path("config");
         JsonNode resolved;
         synchronized(this) {
-            requireTenantTaskAdmin(actor,session,id,connections);
+            requireOwnerAdmin(actor,session,id,connections);
             if (revision==null || !draft.isObject() || body.size()!=("target-addition".equals(action)?4:2))
                 throw new IllegalArgumentException("CONFIG_REQUEST_INVALID");
             if (!revision.equals(registry.tasks.get(id).revision)) throw new Conflict("REVISION_CHANGED");
@@ -2344,19 +2480,57 @@ public final class TaskService implements AutoCloseable {
                 var existing=pins.deepCopy();
                 if (added==null || ((com.fasterxml.jackson.databind.node.ObjectNode)existing.path("targets")).remove(added)==null
                         || !existing.equals(previous)) throw new SecurityException("FORBIDDEN");
-                requireTenantBinding(pins.path("targets").path(added),tenantTaskAccess(actor,session,id,true),connections,true);
+                requireTenantBinding(pins.path("targets").path(added),ownerTaskAccess(actor,session,id,true),connections,true);
                 resolved=tenantDocument(draft,null,connections);
                 if ("target-addition".equals(action)) {
                     if (!body.path("confirmOffline").isBoolean() || !body.path("confirmOffline").booleanValue())
                         throw new Conflict("TARGET_ADDITION_CONFIRM_OFFLINE_REQUIRED");
-                    stageAuthorizedTargetAddition(id,resolved,revision,body.path("approval").textValue(),request,actor,false,session);
+                    stageAuthorizedTargetAddition(id,resolved,revision,body.path("approval").textValue(),request,actor,clustered,session,draft);
                     return Map.of("taskId",id,"revision",revision);
                 }
             }
         }
-        var result=previewConfiguration(id,resolved,revision,actor,0,session);
-        synchronized(this) { requireTenantTaskAdmin(actor,session,id,connections); }
+        var result=previewConfiguration(id,resolved,revision,actor,deadline,session);
+        synchronized(this) { requireOwnerAdmin(actor,session,id,connections); }
         return result;
+    }
+
+    synchronized void requireSharedTaskAdmin(AccessControl.Principal actor,String id) {
+        var scope=actor.tenantScope;
+        if (!ratisManagedAccess() || scope==null) throw new SecurityException("FORBIDDEN");
+        var state=accounts();
+        var member=resourceMembership(state,actor,scope.login(),scope.tenant(),scope.revision());
+        if (!member.administers() || !member.tasks(new TenantOwnership(state.tenantOwners)).canControl(actor,id,false))
+            throw new SecurityException("FORBIDDEN");
+    }
+
+    synchronized Map<String,Object> sharedTenantConfiguration(AccessControl.Principal actor,TaskRequest request,
+                                                            ConnectionRegistry connections) throws Exception {
+        String id=request.taskId;
+        requireSharedTaskAdmin(actor,id);
+        request.validate();
+        if (request.tuning() || (request.kind!=TaskRequest.Kind.CONFIG_PREVIEW && request.kind!=TaskRequest.Kind.CONFIG_UPDATE))
+            throw new SecurityException("FORBIDDEN");
+        if (request.document.size()==1 && request.document.has("bindings")) {
+            var input=Model.JSON.createObjectNode().put("expectedRevision",request.revision);
+            input.set("bindings",request.document.get("bindings"));
+            return rebindAtOwner(actor,actor.tenantScope,id,input,request.kind==TaskRequest.Kind.CONFIG_PREVIEW,
+                    request.requestId,connections,request);
+        }
+        requireOwnerAdmin(actor,actor.tenantScope,id,connections);
+        var state=registry.tasks.get(id);
+        if (!state.revision.equals(request.revision)) throw new Conflict("REVISION_CHANGED");
+        var input=Model.JSON.createObjectNode().set("config",request.document);
+        var redacted=editableDocument(id,input,request.revision,connections);
+        var proposed=candidate(id,redacted,request.revision);
+        if (request.kind==TaskRequest.Kind.CONFIG_PREVIEW) return comparison(require(id),proposed);
+        if ("ARCHIVED".equals(state.desired)) throw new Conflict("CONFIG_STOP_REQUIRED");
+        // Receipts bind the submitted references, never the owner's resolved credentials.
+        requestId(request.requestId);
+        String signature=ownerReceiptSignature(request);
+        if (replay(request.requestId,signature,actor)==null)
+            commitConfiguration(id,proposed,request.revision,request.requestId,signature,actor,"EDIT_CONFIG");
+        return Map.of("taskId",id,"revision",registry.tasks.get(id).revision);
     }
 
     synchronized Map<String,Object> editTenantConfiguration(AccessControl.Principal actor,TenantDirectory.SessionScope session,
@@ -2388,7 +2562,7 @@ public final class TaskService implements AutoCloseable {
 
     synchronized Map<String,Object> tenantConfiguration(AccessControl.Principal actor,TenantDirectory.SessionScope session,
                                                        String id,String cursor,ConnectionRegistry connections) throws Exception {
-        requireTenantTaskAdmin(actor,session,id,connections);
+        requireOwnerAdmin(actor,session,id,connections);
         var result = configurationHistory(id,cursor);
         if (cursor == null) {
             result.put("revision",registry.tasks.get(id).revision);
@@ -2408,7 +2582,11 @@ public final class TaskService implements AutoCloseable {
                                      TaskRequest request,ConnectionRegistry connections,boolean quick) throws Exception {
         String id = request.taskId;
         synchronized (this) {
-            requireTenantTaskAdmin(actor,session,id,connections);
+            if (request.ddlApproval() && !localTenantOperations()) {
+                if (!request.tenantCommand()) throw new Conflict("RATIS_COMMAND_NOT_SUPPORTED");
+                requireSharedTaskAdmin(actor,id);
+            }
+            requireOwnerAdmin(actor,session,id,connections);
             request.validate();
             if (request.ddlApproval()) {
                 if (require(id).replayBusy()) throw new Conflict("SCHEMA_REPLAY_IN_PROGRESS");
@@ -2425,15 +2603,16 @@ public final class TaskService implements AutoCloseable {
                     : reviewNativeDdl(request,actor,session,connections);
             default -> throw new SecurityException("FORBIDDEN");
         };
-        tenantTaskAccess(actor,session,id,true);
+        synchronized (this) { requireOwnerAdmin(actor,session,id,connections); }
         return result;
     }
 
     synchronized Map<String,Object> tenantTaskTuning(AccessControl.Principal actor,TenantDirectory.SessionScope session,
                                                      TaskRequest request,ConnectionRegistry connections) throws Exception {
         var id = request.taskId;
-        var access = tenantTaskAccess(actor,session,id,true);
+        var access = ownerTaskAccess(actor,session,id,true);
         request.validate();
+        if (!request.tuning()) throw new SecurityException("FORBIDDEN");
         if (!tuningAvailable(require(id),registry.tasks.get(id))) throw new Conflict("CONFIG_STOP_REQUIRED");
         requireTenantEndpoints(id,access,connections);
         tuneConfiguration(request,actor);
@@ -2452,7 +2631,7 @@ public final class TaskService implements AutoCloseable {
             TaskRequest request,ConnectionRegistry connections) throws Exception {
         String id=request.taskId;
         synchronized(this) {
-            requireTenantTaskAdmin(actor,session,id,connections);
+            requireOwnerAdmin(actor,session,id,connections);
             request.validate();
             switch(request.kind) {
                 case VALIDATION_REPORT: return validationReport(id,request.reportId,actor);
@@ -2464,20 +2643,20 @@ public final class TaskService implements AutoCloseable {
             }
         }
         var page=validationReports(id,request.cursor,request.limit,actor);
-        synchronized(this) { requireTenantTaskAdmin(actor,session,id,connections); }
+        synchronized(this) { requireOwnerAdmin(actor,session,id,connections); }
         return page;
     }
 
     synchronized Map<String,Object> tenantTaskAction(AccessControl.Principal actor, TenantDirectory.SessionScope session,
                                                      TaskRequest request, ConnectionRegistry connections) throws Exception {
         String id = request.taskId;
-        var access = tenantTaskAccess(actor,session,id,true);
-        boolean archival = TaskRequest.ARCHIVE_TASK.equals(request.action) || TaskRequest.RESTORE_ARCHIVED_TASK.equals(request.action);
+        boolean archival = request.tenantArchival();
+        if (!localTenantOperations() && !request.routineControl() && !archival && !request.tenantValidationCommand()) throw new SecurityException("FORBIDDEN");
+        var access = ownerTaskAccess(actor,session,id,true);
         if (archival) {
-            var member = requireLocalMembership(accounts(),actor,session.login(),session.tenant(),session.revision());
-            if (!member.administers()) throw new SecurityException("FORBIDDEN");
+            if (!access.administrator()) throw new SecurityException("FORBIDDEN");
         } else if (tenantReviewAction(request.action)) {
-            requireTenantTaskAdmin(actor,session,id,connections);
+            requireOwnerAdmin(actor,session,id,connections);
         } else if (!request.routineControl()) throw new SecurityException("FORBIDDEN");
         if ("RESUME_TARGET".equals(request.action) && !access.administrator())
             throw new SecurityException("FORBIDDEN");
@@ -2490,7 +2669,7 @@ public final class TaskService implements AutoCloseable {
         if (require(id).ratisHandoff) throw new Conflict("TASK_BUSY");
         // STOP must remain possible even if a dependency has since been archived.
         if (!archival && !"STOP".equals(request.action)) requireTenantEndpoints(id,access,connections);
-        if (TenantTaskSlots.starts(request.action))
+        if (localTenantOperations() && TenantTaskSlots.starts(request.action))
             requireTenantTaskCapacity(session.tenant(),id);
         if (archival) applyArchival(id,request.action,request.requestId,signature,actor,require(id),current);
         else if (request.recoveryCancel()) cancelAuthorizedRecovery(request,actor);
@@ -2585,6 +2764,8 @@ public final class TaskService implements AutoCloseable {
         Map<String,Object> view=AccountDirectory.viewFor(state, actor);
         if (!actor.administers()) return view;
         view.put("authority",sharedAccess==null&&ratisAccess==null?"LOCAL":"SHARED");
+        if (config.cluster != null && config.cluster.ratis != null && !config.ratisManagedAccess())
+            view.put("ratisLocalAccess", true);
         return accountProfile(view);
     }
     private Map<String,Object> accountProfile(Map<String,Object> view){
@@ -2795,6 +2976,9 @@ public final class TaskService implements AutoCloseable {
 
     private Map<String, Object> applyAccountMutation(String action, String id, JsonNode body, String request,
                                                      AccessControl.Principal actor, boolean scopedCredentials) throws Exception {
+        // A local activation forks the credential revision on just one load-balanced entry.
+        if ("ACTIVATE".equals(action) && config.cluster != null && config.cluster.ratis != null)
+            throw new Conflict("RATIS_SHARED_ACCOUNT_REQUIRED");
         if (AccountDirectory.RECOVER_ORGANIZATION_LOGIN.equals(action)) {
             if (!currentPrincipal(actor).administers()) throw new SecurityException("FORBIDDEN");
             var provider = oidcProvider();
@@ -3102,7 +3286,7 @@ public final class TaskService implements AutoCloseable {
         if (scope != null) {
             var refreshed = tenantActor(state,current,scope.tenant(),scope.login());
             if (!scope.equals(refreshed.tenantScope)) throw new Conflict("AUTHORIZATION_CHANGED");
-            return refreshed;
+            return supplied.writeScope == null ? refreshed : workspaceActor(refreshed,supplied.writeScope);
         }
         return taskCreatorGrants(state, supplied.administers() ? current : current.tenantMember());
     }
@@ -3735,17 +3919,17 @@ public final class TaskService implements AutoCloseable {
             String revision,String approval,String request,AccessControl.Principal actor,boolean clustered)throws Exception{
         ensureOpen();
         requireTargetAdditionAdmin(id,actor,null);
-        return stageAuthorizedTargetAddition(id,supplied,revision,approval,request,actor,clustered,null);
+        return stageAuthorizedTargetAddition(id,supplied,revision,approval,request,actor,clustered,null,supplied);
     }
 
     private Map<String,Object> stageAuthorizedTargetAddition(String id,JsonNode supplied,String revision,
-            String approval,String request,AccessControl.Principal actor,boolean clustered,TenantDirectory.SessionScope session)throws Exception{
+            String approval,String request,AccessControl.Principal actor,boolean clustered,TenantDirectory.SessionScope session,JsonNode submitted)throws Exception{
         if(clustered?(config.cluster==null||ratisTargetAdditionAdmission==null):config.cluster!=null)
             throw new Conflict("TARGET_ADDITION_CONSOLE_STANDALONE_REQUIRED");
         requestId(request);
         if(approval==null||!approval.matches((clustered?"ratis\\.":"")+"[a-f0-9]{64}\\.[a-f0-9]{64}"))
             throw new Conflict("TARGET_ADDITION_APPROVAL_INVALID");
-        String signature=targetAdditionSignature(id,revision,supplied,approval);
+        String signature=targetAdditionSignature(id,revision,clustered?submitted:supplied,approval);
         if(replay(request,signature,actor)!=null)return view(id);
         var entry=require(id);
         var current=registry.tasks.get(id);
@@ -5964,7 +6148,7 @@ public final class TaskService implements AutoCloseable {
                                                  TenantDirectory.SessionScope session,ConnectionRegistry connections) throws Exception {
         ensureOpen();
         currentActor(actor);
-        if (session != null) requireTenantTaskAdmin(actor,session,request.taskId,connections);
+        if (session != null) requireOwnerAdmin(actor,session,request.taskId,connections);
         else if (!actor.administers()) throw new SecurityException("FORBIDDEN");
         if (!actor.task(request.taskId) || !nodeAllowed(actor)) throw new NoSuchElementException("TASK_NOT_FOUND");
         Entry entry = require(request.taskId);
@@ -6186,7 +6370,7 @@ public final class TaskService implements AutoCloseable {
             TenantDirectory.SessionScope session, ConnectionRegistry connections) throws Exception {
         ensureOpen();
         currentActor(actor);
-        requireTenantTaskAdmin(actor,session,request.taskId,connections);
+        requireOwnerAdmin(actor,session,request.taskId,connections);
         requireDdlRevision(request);
         var entry=require(request.taskId);
         if(entry.replayBusy()) throw new Conflict("SCHEMA_REPLAY_IN_PROGRESS");
@@ -6237,7 +6421,7 @@ public final class TaskService implements AutoCloseable {
         TaskDefinition definition;
         synchronized(this){
             ensureOpen();currentActor(actor);
-            if(session!=null) requireTenantTaskAdmin(actor,session,request.taskId,connections);
+            if(session!=null) requireOwnerAdmin(actor,session,request.taskId,connections);
             else if(!actor.administers())throw new SecurityException("FORBIDDEN");
             if(!actor.task(request.taskId)||!nodeAllowed(actor))throw new NoSuchElementException("TASK_NOT_FOUND");
             var entry = require(request.taskId);
@@ -6278,7 +6462,7 @@ public final class TaskService implements AutoCloseable {
                                                ConnectionRegistry connections,boolean quick) throws Exception {
         TaskDefinition definition;String revision;
         synchronized(this){
-            ensureOpen();currentActor(actor);if(session!=null) requireTenantTaskAdmin(actor,session,id,connections);
+            ensureOpen();currentActor(actor);if(session!=null) requireOwnerAdmin(actor,session,id,connections);
             else if(!actor.administers())throw new SecurityException("FORBIDDEN");
             if(!actor.task(id))throw new NoSuchElementException("TASK_NOT_FOUND");
             var entry = require(id);
@@ -6289,6 +6473,8 @@ public final class TaskService implements AutoCloseable {
         try{result=quick ? CaptureRecoveryReview.summary(definition.pipeline) : CaptureRecoveryReview.inspect(definition.pipeline);}
         catch(IllegalStateException failure){
             String code=failure.getMessage();
+            // A new local task has no checkpoint until the first Worker opens its journal.
+            if ("JOURNAL_NOT_INITIALIZED".equals(code)) throw new Conflict("SOURCE_REVIEW_REQUIRES_CAPTURE_ERROR");
             if("SOURCE_REVIEW_REQUIRES_CAPTURE_ERROR".equals(code)||"SOURCE_REVIEW_STALE".equals(code))throw new Conflict(code);
             throw failure;
         }
@@ -6309,7 +6495,7 @@ public final class TaskService implements AutoCloseable {
         synchronized(this){
             ensureOpen();
             currentActor(actor);
-            if(session!=null)requireTenantTaskAdmin(actor,session,id,connections);
+            if(session!=null)requireOwnerAdmin(actor,session,id,connections);
             else if(actor==null||!actor.administers())throw new SecurityException("FORBIDDEN");
             if(!actor.task(id)||!nodeAllowed(actor))throw new NoSuchElementException("TASK_NOT_FOUND");
             definition=require(id).config;
@@ -6518,7 +6704,7 @@ public final class TaskService implements AutoCloseable {
             TaskRequest request,ConnectionRegistry connections) throws Exception {
         var id=request.taskId;
         synchronized(this) {
-            requireTenantTaskAdmin(actor,session,id,connections);
+            requireOwnerAdmin(actor,session,id,connections);
             request.validate();
             if (request.kind==TaskRequest.Kind.FAILURE_EVIDENCE_SUMMARY)
                 return readFailureEvidence(id,request.reference,null,0,1,actor);
@@ -6536,7 +6722,8 @@ public final class TaskService implements AutoCloseable {
 
     private Entry recoveryRead(String id,AccessControl.Principal actor,TenantDirectory.SessionScope session)throws Exception {
         if (session==null) return recoveryRead(id,actor);
-        requireTenantBindingEditor(actor,session,id);
+        if (!ownerTaskAccess(actor,session,id,true).administrator() || tenantTaskBindings(require(id).config.pipeline,
+                new TenantOwnership(accounts().tenantOwners),session.tenant()) == null) throw new SecurityException("FORBIDDEN");
         if (!skipRecoveryEnabled()) throw new Conflict("SKIP_DISABLED");
         return require(id);
     }
@@ -6714,7 +6901,10 @@ public final class TaskService implements AutoCloseable {
     }
     private synchronized void authorizeStoppedMaintenance(String task,Entry entry,Operation pending,String conflict){
         if (pending.tenantSession!=null) {
-            if (config.cluster!=null || !Set.of(TARGET_ADDITION,ROUTE_CUTOVER).contains(pending.action))
+            if (!Set.of(TARGET_ADDITION,ROUTE_CUTOVER).contains(pending.action)
+                    || config.cluster!=null && (!TARGET_ADDITION.equals(pending.action) || pending.targetAddition==null
+                    || !pending.targetAddition.clustered || !ratisManagedAccess()
+                    || !config.cluster.servesTenant(nodeId(),pending.tenantSession.tenant())))
                 throw new Conflict("FORBIDDEN");
             authorizePendingAdmin(task,pending);
         } else authorizeValidationMaintenance(pending);

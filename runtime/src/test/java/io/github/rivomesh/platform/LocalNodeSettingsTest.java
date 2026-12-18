@@ -19,6 +19,16 @@ class LocalNodeSettingsTest {
     private static final String TOKEN = PlatformTest.TOKEN;
     private static final String VIEWER = "standalone-settings-test-viewer-token";
 
+    @Test void externalAddressSeparatesBrowserOriginFromListenerAndApplicationPath() {
+        var entry = new NodeRuntimeSettings.BrowserEntry("http://Mesh.Example:80/tools/rivo/",false);
+        assertThrows(IllegalArgumentException.class, () -> entry.validate(true,false));
+        entry.validate(true,true);
+        assertEquals("http://mesh.example/tools/rivo/auth/oidc/callback",entry.callbackUrl(8080));
+        assertEquals("https://mesh.example",ConsoleAddress.parse("https://Mesh.Example:443/demo",true).origin());
+        assertEquals("https://mesh.example:9443",ConsoleAddress.parse("https://Mesh.Example:9443/demo",true).origin());
+        assertThrows(IllegalArgumentException.class,() -> ConsoleAddress.parse("https://mesh.example:/demo",true));
+    }
+
     private PlatformConfig config() {
         var config = new PlatformConfig();
         config.port = 0;

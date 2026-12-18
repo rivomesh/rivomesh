@@ -100,7 +100,11 @@ record AuditProjection(String tenant, TenantOwnership owners, String revision, A
         for (String key : SUMMARY) if (event.get(key) != null) row.put(key,event.get(key));
         if (tenant != null) {
             row.put("tenantId",tenant);
-            if (event.get("sql") != null) row.put("sql", event.get("sql"));
+            if (event.get("sql") != null) {
+                row.put("sql", event.get("sql"));
+                if (event.get("originNodeId") != null && event.get("originStoreId") != null)
+                    row.put("detailSequence",event.get("sequence"));
+            }
         }
         if ("ACCOUNT_COMMITTED".equals(event.get("kind")) || event.get("taskId") == null)
             row.put("subjectId",event.get("subjectId"));

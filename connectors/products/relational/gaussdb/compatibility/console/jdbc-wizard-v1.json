@@ -27,7 +27,7 @@
       "endpoint": "gauss-ddl",
       "approval": "apply",
       "action": "GAUSS_DDL_APPLY",
-      "receipt": false,
+      "receipt": true,
       "review": "gaussDdlReview",
       "apply": "gaussDdlApply",
       "confirm": "gaussDdlConfirm"

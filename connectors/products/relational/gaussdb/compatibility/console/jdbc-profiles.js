@@ -1701,6 +1701,7 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "GAUSSDB_DDL_SOURCE_EXCLUSION": "当前订阅有采集排除记录。即使待应用为零，也无法证明结构变更前的数据完整。如记录均在全量快照前已获批准，可手动审阅支持的非破坏性 DDL。请另行核对源目标数据。",
   "GAUSSDB_DDL_MIGRATION_PENDING": "目标结构迁移尚未完成。可在诊断记录查看重试结果。",
   "GAUSSDB_DDL_MIGRATION_APPLIED": "已应用 GaussDB DDL。请检查目标后恢复任务。",
+  "GAUSSDB_DDL_APPROVAL_REQUIRED": "本次结构变更需要人工审批。请审阅 DDL，核对目标和变更内容后再应用。",
   "GAUSSDB_DDL_BATCH_UNSUPPORTED": "当前日志中的 DDL 组合超出支持范围，请核对原始事务。",
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "源端和目标端的回填值无法核对一致，请检查缺失、重复和非 ASCII 的编码。",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "目标存在旧名称或旧列上的唯一约束，需要单独核对。",
@@ -2036,6 +2037,7 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   "GAUSSDB_DDL_SOURCE_EXCLUSION": "This subscription has capture exclusions. Zero pending transactions cannot prove data completeness before the schema change. If all exclusions were approved before the snapshot, review supported non-destructive DDL manually. Compare source and target data separately.",
   "GAUSSDB_DDL_MIGRATION_PENDING": "The destination migration is pending. See diagnostics for retry results.",
   "GAUSSDB_DDL_MIGRATION_APPLIED": "GaussDB DDL applied. Check the destination, then resume the task.",
+  "GAUSSDB_DDL_APPROVAL_REQUIRED": "Review the DDL and destination before approving this change.",
   "GAUSSDB_DDL_BATCH_UNSUPPORTED": "The logged DDL batch falls outside the supported profile. Inspect the original transaction.",
   "GAUSSDB_DDL_BACKFILL_UNVERIFIED": "The source and destination backfill could not be matched. Check missing rows, duplicates and non-ASCII codes.",
   "GAUSSDB_DDL_TARGET_CONSTRAINT_REVIEW_REQUIRED": "The destination has the former constraint name or a unique constraint on the old column. Review it separately.",
@@ -2326,6 +2328,14 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
   const validMember=({change,destination})=>{
    if(!change?.schema||!change.table||!destination?.relation||(!change.column&&!change.action))return false;
    if(change.dropRename&&(!change.dropColumn||!change.dropRename.from||!change.dropRename.to))return false;
+   if(change.binaryConstraint!=null&&(!/^[a-z_][a-z0-9_]{0,62}$/.test(change.binaryConstraint)
+      ||!(change.action?.kind==='COLUMN_COMMENT'||String(change.defaultInteger)==='0')))return false;
+   if(change.filteredIndex!=null){
+    const {name,columns,flag}=change.filteredIndex;
+    const identifier=value=>typeof value==='string'&&/^[a-z_][a-z0-9_]{0,62}$/.test(value);
+    if(change.nullableType!=='nvarchar2'||!identifier(name)||!identifier(flag)||!Array.isArray(columns)
+       ||columns[0]!==change.column||columns.length>32||new Set(columns).size!==columns.length||!columns.every(identifier))return false;
+   }
    if(change.additionalColumns!=null&&(!change.nullableType||!Array.isArray(change.additionalColumns)||
     !change.additionalColumns.every(c=>c?.column&&typeof c.nullableType==='string'&&c.nullableType)))return false;
    if(change.action||change.nullableType)return validHash(destination.actionBeforeHash||destination.indexAction?.nativeCutSha256);
@@ -2351,7 +2361,9 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
     if(change.nullableType){
      const columns=[change,...(change.additionalColumns||[])].map(c=>
       c.column+' '+c.nullableType.toUpperCase()+(c.width?'('+c.width+')':''));
-     return change.schema+'.'+change.table+' · '+t('gaussDdlAddColumn')+' '+columns.join(', ')+' → '+destination.relation;
+     const index=change.filteredIndex;
+     const suffix=index?' · CREATE INDEX '+index.name+' USING btree ('+index.columns.join(', ')+') WHERE '+index.flag+' = 0':'';
+     return change.schema+'.'+change.table+' · '+t('gaussDdlAddColumn')+' '+columns.join(', ')+suffix+' → '+destination.relation;
     }
     const value=change.columnDefault?.integerValue,action=change.action,operand=action?.name||change.column;
     const operation=action?t('gaussDdlAction_'+action.kind)+(action.replacement?' → '+action.replacement:'')
@@ -2359,8 +2371,9 @@ return {probe:wizardGaussSource,connectionChanged:loadWizardGaussSource,provisio
      :change.dropColumn===true?t('gaussDdlDropColumn')
      :destination.varcharBeforeHash?t('gaussDdlSetVarchar')+' VARCHAR('+change.width+')'
      :'BIGINT NOT NULL DEFAULT '+change.defaultInteger;
+    const check=change.binaryConstraint?' · '+change.binaryConstraint+' CHECK ('+change.column+' IN (0, 1))':'';
     const rows=destination.constantRows?' · '+t('gaussDdlBackfill')+' '+destination.constantRows.count:'';
-    return change.schema+'.'+change.table+' · '+(operand?operand+' ':'')+operation+' → '+destination.relation+rows;
+    return change.schema+'.'+change.table+' · '+(operand?operand+' ':'')+operation+check+' → '+destination.relation+rows;
    })
   };
  }

@@ -145,10 +145,10 @@ bridge.register({
  nodeBrowserEntryTitle:'对外访问与浏览器会话',
  nodeBrowserEntryHelp:'发布后重启节点生效。域名解析和 HTTPS 反向代理由部署环境配置。集群统一配置对外地址，域名改变后更新 MaxKey 中已登记的回调地址。',
  nodePublicOrigin:'对外访问地址（publicOrigin）',
- nodePublicOriginHelp:'填写协议、域名和可选端口与路径，例如 https://mesh.example.com/rivo。使用组织登录或关闭 Secure Cookie 时必填。',
+ nodePublicOriginHelp:'填写协议、域名或 IP、外部端口和可选路径，例如 https://mesh.example.com/rivo。使用组织登录或关闭 Secure Cookie 时必填。',
  nodeSecureCookie:'启用 Secure Cookie（secureCookie）',
  nodeSecureCookieHelp:'HTTPS 必须开启。单节点本地开发可填写明确的 HTTP 地址，例如 http://rivomesh.test:8080，并关闭此项。',
- nodeSecureCookieCluster:'集群节点要求使用 HTTPS 和 Secure Cookie。',
+ nodeSecureCookieCluster:'集群默认启用 Secure Cookie。内网 HTTP 须在所有节点的部署配置中显式启用，浏览器流量不会加密。',
  nodeActiveBrowserEntry:'当前对外地址与 Cookie',
  nodeActiveCallback:'当前登录回调',
  nodePreviewCallback:'重启后登录回调',
@@ -156,15 +156,15 @@ bridge.register({
  nodeOriginPreviewNotice:'切换访问地址或 Cookie 策略后，请通过新地址重新登录。更新组织身份提供方登记的回调地址。',
  NODE_SETTINGS_BROWSER_ENTRY_INVALID:'请输入 HTTPS 对外地址，或在单节点本地开发时关闭 Secure Cookie 并填写 HTTP 地址。允许路径前缀，地址不能包含查询参数或片段。',
  NODE_SETTINGS_BROWSER_ENTRY_REQUIRED:'已配置组织登录，请填写对外访问地址。',
- RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'集群节点必须填写有效的 HTTPS 对外访问地址并开启 Secure Cookie。'
+ RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'请填写与集群部署协议一致的对外地址，可含端口和路径。HTTP 需在各节点显式启用。'
 },{
  nodeBrowserEntryTitle:'Public address and browser sessions',
  nodeBrowserEntryHelp:'Restart the node after publishing. Configure DNS and the HTTPS reverse proxy in your deployment environment. Give cluster nodes the same public address and update the callbacks registered with MaxKey when the domain changes.',
  nodePublicOrigin:'Public origin (publicOrigin)',
- nodePublicOriginHelp:'Enter a scheme, domain, optional port and path, such as https://mesh.example.com/rivo. Required for organization sign-in or when Secure Cookie is off.',
+ nodePublicOriginHelp:'Enter a scheme, domain or IP, external port and optional path, such as https://mesh.example.com/rivo. Required for organization sign-in or when Secure Cookie is off.',
  nodeSecureCookie:'Enable Secure Cookie (secureCookie)',
  nodeSecureCookieHelp:'Enable for HTTPS. For standalone development, enter an exact HTTP origin, such as http://rivomesh.test:8080, and turn this setting off.',
- nodeSecureCookieCluster:'Cluster nodes require HTTPS and Secure Cookie.',
+ nodeSecureCookieCluster:'Clusters default to HTTPS. Internal HTTP requires explicit deployment configuration on every peer and leaves browser traffic unencrypted.',
  nodeActiveBrowserEntry:'Active public address and cookie',
  nodeActiveCallback:'Active sign-in callback',
  nodePreviewCallback:'Sign-in callback after restart',
@@ -172,7 +172,7 @@ bridge.register({
  nodeOriginPreviewNotice:'Sign in again at the public address after changing the address or cookie policy. Update the callback registered with your organization identity provider.',
  NODE_SETTINGS_BROWSER_ENTRY_INVALID:'Enter an HTTPS origin, or turn off Secure Cookie and enter an HTTP origin for standalone development. Path prefixes are supported. Omit query parameters and fragments.',
  NODE_SETTINGS_BROWSER_ENTRY_REQUIRED:'Enter a public origin for the configured organization sign-in.',
- RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'Enter a valid HTTPS public origin and enable Secure Cookie for cluster nodes.'
+ RATIS_SETTINGS_BROWSER_ENTRY_INVALID:'Use the deployed scheme and an external host, optional port and path. HTTP requires explicit opt-in on every peer.'
 });
 
 // The main script translates the page before this module registers the dialog labels.
@@ -299,7 +299,7 @@ function fill(){
  const entry=model.published?.browserEntry??model.browserEntry;
  if(entry){
   originInput.value=entry.publicOrigin??'';
-  secureInput.checked=!model.standalone||entry.secureCookie===true;
+  secureInput.checked=entry.secureCookie===true;
  }
 }
 function close(){
@@ -363,7 +363,7 @@ async function review(){
   const publicOrigin=originInput.value.trim()||null;
   const changed=publicOrigin!==(browser.publicOrigin??null)||model.standalone&&secureInput.checked!==browser.secureCookie;
   if(model.published?.browserEntry||changed){
-   settings.browserEntry={publicOrigin,secureCookie:model.standalone?secureInput.checked:true};
+   settings.browserEntry={publicOrigin,secureCookie:model.standalone?secureInput.checked:browser.secureCookie};
   }
  }
  const current=++ticket,body={settings,expectedRevision:model.revision};

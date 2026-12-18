@@ -93,6 +93,12 @@ public final class PlatformConfig {
     public static final class Sessions {
         public boolean enabled = true;
         public boolean secureCookie = true;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean allowInsecureHttp;
+        boolean explicitHttp() {
+            return allowInsecureHttp && enabled && !secureCookie && publicOrigin != null
+                    && publicAddress().origin().startsWith("http://");
+        }
         public boolean rememberBrowser = false;
         public int idleSeconds = 1800;
         public int absoluteSeconds = 28800;
@@ -109,6 +115,7 @@ public final class PlatformConfig {
             if (idleSeconds < 30 || idleSeconds > 86400 || absoluteSeconds < idleSeconds || absoluteSeconds > 604800 || maximum < 1 || maximum > 10000)
                 throw new IllegalArgumentException("SESSION_LIMITS_INVALID");
             if (publicOrigin != null) publicAddress();
+            if (allowInsecureHttp && !explicitHttp()) throw new IllegalArgumentException("SESSION_ORIGIN_INVALID");
         }
     }
 
@@ -241,7 +248,7 @@ public final class PlatformConfig {
                     || ratis.bootstrapCodeSha256 == null || !ratis.bootstrapCodeSha256.matches("[a-f0-9]{64}"))) {
                 throw new IllegalArgumentException("RATIS_ACCESS_CONFIG_INVALID");
             }
-            if (!ratis.managedAccess && (ratis.bootstrapCodeSha256 != null || ratis.recoveryCodeSha256 != null)
+            if (!ratis.managedAccess && (ratis.bootstrapTenant || ratis.bootstrapCodeSha256 != null || ratis.recoveryCodeSha256 != null)
                     || ratis.recoveryCodeSha256 != null && (!ratis.recoveryCodeSha256.matches("[a-f0-9]{64}")
                     || ratis.recoveryCodeSha256.equals(ratis.bootstrapCodeSha256))) {
                 throw new IllegalArgumentException("RATIS_ACCESS_CONFIG_INVALID");
@@ -253,7 +260,7 @@ public final class PlatformConfig {
         }
         if (bind == null || bind.isEmpty()) throw new IllegalArgumentException("BIND_REQUIRED");
         InetAddress address = InetAddress.getByName(bind);
-        if (ratisManagedAccess() && !sessions.secureCookie && !address.isLoopbackAddress()) {
+        if (ratisManagedAccess() && !sessions.secureCookie && !sessions.explicitHttp() && !address.isLoopbackAddress()) {
             throw new IllegalArgumentException("RATIS_ACCESS_SECURE_ORIGIN_REQUIRED");
         }
         if (port < 0 || port > 65535 || maxTasks < 1 || maxTasks > 200 || maxRunningTasks < 1 || maxRunningTasks > maxTasks || workerHeapMiB < 64

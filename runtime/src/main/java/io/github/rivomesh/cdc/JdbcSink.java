@@ -1309,7 +1309,17 @@ public final class JdbcSink implements SinkAdapter {
             throw new IllegalArgumentException("MPP_TARGET_UNIQUE_POLICY_UNSUPPORTED");
         String definition=reuse?null:columnDefinitions(table);
         List<IndexPolicy.Decision> indexes=reuse?List.of():IndexPolicy.plan(table,settings.product,settings.uniquePolicy);
-        for(IndexPolicy.Decision index:indexes)if("REQUIRES_PLAN".equals(index.action))throw new IllegalStateException("INDEX_CONVERSION_REQUIRES_PLAN");
+        // A replayed partial index is verified against both the registered schema hash and
+        // the native catalog. Never pass it to ordinary index creation, even on restart.
+        var partial=new ArrayList<JdbcTargetSchemaChanges.ZeroFilteredIndex>();
+        for(var it=indexes.iterator();it.hasNext();) {
+            var decision=it.next();
+            if (!"REQUIRES_PLAN".equals(decision.action)) continue;
+            var reviewed=IndexPolicy.reviewedPartial(table,decision);
+            if (reviewed==null) throw new IllegalStateException("INDEX_CONVERSION_REQUIRES_PLAN");
+            partial.add(reviewed);
+            it.remove();
+        }
         if(sqlTarget!=null)sqlTarget.validatePreparedTable(table,targetName(table),keys(table),plannedIndexes(indexes));
         try(Connection c=connect()){
             if (sessionWriter != null) sessionWriter.verifySourcePair(c, table.sourceEngine);
@@ -1317,6 +1327,11 @@ public final class JdbcSink implements SinkAdapter {
             inTransaction(c,()->{
                 locked(c,epoch);
                 boolean known=registered(c,table);
+                for (var index:partial) {
+                    if (!known) throw new IllegalStateException("INDEX_CONVERSION_REQUIRES_PLAN");
+                    nativeSchemaChanges().verifyZeroFilteredIndex(c,maintenanceRelation(table),index,true,
+                            "TARGET_INDEX_DEFINITION_MISMATCH");
+                }
                 if(reuse){
                     if(!exists(c,table))throw new IllegalStateException(known?"TARGET_TABLE_MISSING_REBUILD_REQUIRED":"TARGET_EXISTING_STRUCTURE_REQUIRED");
                     validateShape(c,table,null,settings.existingForeignKeys);

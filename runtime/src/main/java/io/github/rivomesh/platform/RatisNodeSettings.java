@@ -142,7 +142,7 @@ final class RatisNodeSettings {
             if (settings.browserEntry() != null) {
                 if (observed.browserEntry() == null)
                     throw new TaskService.Conflict("RATIS_SETTINGS_OBSERVATION_REQUIRED");
-                settings.browserEntry().validate(true);
+                settings.browserEntry().validate(true, config.sessions.explicitHttp() && !observed.browserEntry().secureCookie());
             }
             if (settings.validationArchiveReclaim() && !observed.validationArchiveConfigured()) {
                 throw new TaskService.Conflict("RATIS_SETTINGS_VALIDATION_ARCHIVE_REQUIRED");
@@ -245,7 +245,7 @@ final class RatisNodeSettings {
             throw new IOException("RATIS_SETTINGS_STATE_INVALID");
         }
         release.settings().validate("RATIS_SETTINGS_INVALID");
-        if (release.settings().browserEntry() != null) release.settings().browserEntry().validate(true);
+        if (release.settings().browserEntry() != null) release.settings().browserEntry().validate(true, config.sessions.explicitHttp());
         release.settings().apply(config);
         config.ratisSettingsRevision = release.revision();
     }

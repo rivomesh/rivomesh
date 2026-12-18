@@ -120,6 +120,7 @@ final class RatisDeploymentProfiles {
                     || !nodeId.equals(draft.cluster.nodeId) && !environmentReference(draft.cluster.nodeId)
                     || draft.cluster.ratis.dynamicVoters != cluster.ratis.dynamicVoters
                     || draft.cluster.ratis.managedAccess != cluster.ratis.managedAccess
+                    || draft.cluster.ratis.bootstrapTenant != cluster.ratis.bootstrapTenant
                     || draft.cluster.ratis.fixedMessageRoutes != cluster.ratis.fixedMessageRoutes
                     || draft.cluster.sharedTasks || draft.cluster.sharedAccess || draft.cluster.separateExecution
                     || draft.cluster.leaseMillis != cluster.leaseMillis || draft.cluster.maximumNodes != cluster.maximumNodes

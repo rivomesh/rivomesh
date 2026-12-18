@@ -26,6 +26,7 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-017 · 实时通道与通知 | [中文规格](017-realtime/spec.md) / [English](017-realtime/spec.en.md) | [任务](017-realtime/tasks.md) / [Acceptance](017-realtime/acceptance.en.md) |
 | RM-SDD-018 · 多租户 | [中文规格](018-multi-tenancy/spec.md) / [English](018-multi-tenancy/spec.en.md) | [任务](018-multi-tenancy/tasks.md) / [Acceptance](018-multi-tenancy/acceptance.en.md) |
 | RM-SDD-019 · 权限收敛 | [规格](019-role-consolidation/spec.md) | [任务](019-role-consolidation/tasks.md) |
+| RM-SDD-020 · Ratis 集群租户与登录 | [规格](020-ratis-tenants/spec.md) / [English](020-ratis-tenants/spec.en.md) | [任务](020-ratis-tenants/tasks.md) / [验收](020-ratis-tenants/acceptance.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

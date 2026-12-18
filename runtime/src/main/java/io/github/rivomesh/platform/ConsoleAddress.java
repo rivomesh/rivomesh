@@ -18,7 +18,10 @@ record ConsoleAddress(String origin, String path) {
         if (!PREFIX.matcher(path).matches() || java.util.Arrays.stream(path.split("/"))
                 .anyMatch(segment -> segment.equals(".") || segment.equals("..")))
             throw invalid();
-        return new ConsoleAddress(uri.getScheme() + "://" + uri.getRawAuthority(), path);
+        // Browser Origin headers omit default ports and lowercase hostnames.
+        int port = uri.getPort();
+        String suffix = port == -1 || port == (secureCookie ? 443 : 80) ? "" : ":" + port;
+        return new ConsoleAddress(uri.getScheme() + "://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + suffix, path);
     }
 
     static URI webUri(String value) {
@@ -28,7 +31,7 @@ record ConsoleAddress(String origin, String path) {
             var uri = URI.create(value);
             String scheme = uri.getScheme();
             int port = uri.getPort();
-            return uri.getHost() != null && ("https".equals(scheme) || "http".equals(scheme))
+            return uri.getHost() != null && !uri.getRawAuthority().endsWith(":") && ("https".equals(scheme) || "http".equals(scheme))
                     && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
                     && (port == -1 || port > 0 && port <= 65535) ? uri : null;
         } catch (IllegalArgumentException invalid) {

@@ -500,13 +500,14 @@ final class ConnectionRegistry implements AutoCloseable {
                 && access.allows(row,CONNECTION_READ);
     }
 
-    synchronized Map<String,Object> updateTenant(TenantDirectory.ConnectionAccess access,String id,JsonNode request)
+    synchronized Map<String,Object> updateTenant(TenantDirectory.ConnectionAccess access,String id,JsonNode request, RatisControlStore.Change authority)
             throws IOException {
         if (!access.administrator() || !access.owns(id) || request.toString().contains("${"))
             throw new SecurityException("FORBIDDEN");
         authorizeStore.run();
         if (!canManage(access,require(read(id)))) throw new SecurityException("FORBIDDEN");
-        return save(id,request,null,null,null,access);
+        requireDelegatedAuthority(authority);
+        return save(id,request,null,authority,null,access);
     }
 
     Page tenantStatusPage(TenantDirectory.ConnectionAccess access, String after, int limit, Filters filters)
@@ -815,7 +816,7 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     @FunctionalInterface
-    interface BindConnection { void bind(String id) throws IOException; }
+    interface BindConnection { void bind(String id, List<RatisControlStore.Change> writes) throws IOException; }
 
     private Map<String, Object> save(String id, JsonNode request, CreatorAccess creator,
                                      RatisControlStore.Change authority, BindConnection owner, TenantDirectory.ConnectionAccess access) throws IOException {
@@ -919,6 +920,10 @@ final class ConnectionRegistry implements AutoCloseable {
                     && !Objects.equals(members, prior.roleSettings(Role.SOURCE).sourceMembers()))
                 throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
         }
+        if (create && ratis != null && owner != null) {
+            owner.bind(id,List.of(new RatisControlStore.Change(PREFIX + id,current.revision,seal(changed))));
+            return changed.view();
+        }
         if (create && ratis == null) {
             Path pending = directory.resolve(id + ".pending");
             var staged = changed;
@@ -930,7 +935,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 PrivateFiles.write(pending,seal(changed).getBytes(StandardCharsets.US_ASCII));
             }
             if (owner != null) {
-                owner.bind(id);
+                owner.bind(id,List.of());
                 PrivateFiles.moveWithinDirectory(pending,path(id));
                 return staged.view();
             }
@@ -976,7 +981,7 @@ final class ConnectionRegistry implements AutoCloseable {
     synchronized Map<String,Object> createDelegated(JsonNode request, String requestId, String accountKey,
             RatisControlStore.Change authority, TenantDirectory.ConnectionAccess access, BindConnection owner) throws IOException {
         requireDelegatedAuthority(authority);
-        if ((access == null) != (owner == null) || access != null && (!access.canCreate() || ratis != null))
+        if ((access == null) != (owner == null) || access != null && !access.canCreate())
             throw new SecurityException("FORBIDDEN");
         if (!AccountDirectory.requestId(requestId))
             throw new IllegalArgumentException("REQUEST_ID_REQUIRED");

@@ -131,6 +131,7 @@ verify_extension('015-managed-connection-files')
 verify_extension('016-downstream-message-consumption')
 verify_extension('017-realtime')
 verify_extension('018-multi-tenancy')
+verify_extension('020-ratis-tenants')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]

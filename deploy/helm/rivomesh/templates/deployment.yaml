@@ -110,7 +110,7 @@ spec:
               value: -Xmx{{ .Values.controllerHeapMiB }}m
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: {{ .Values.service.targetPort }}
             {{- if .Values.ratis.enabled }}
             - name: raft
               containerPort: {{ .Values.ratis.peerPort }}

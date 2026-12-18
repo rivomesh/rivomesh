@@ -69,6 +69,9 @@ final class DecodedDdlTarget {
                 || original.rows != snapshot.rows || original.nextPart != snapshot.nextPart)
             throw new IllegalStateException("GAUSSDB_DDL_SNAPSHOT_INCOMPLETE");
         if (!dropped) sink.validateShape(c,current);
+        if (change.binaryConstraint()!=null)
+            sink.nativeSchemaChanges().verifyBinaryCheck(c,sink.maintenanceRelation(current),change.binaryConstraint(),
+                    change.column(),completed,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
         JsonNode projection = null;
         GaussDbDdlBatch.Rows constantRows = null;
         String defaultBeforeHash = null;
@@ -81,6 +84,9 @@ final class DecodedDdlTarget {
             String evidence;
             if (lifecycle == null) {
                 if (completed) verifyGaussDdlColumn(c,current,change);
+                if (change.filteredIndex()!=null)
+                    sink.nativeSchemaChanges().verifyZeroFilteredIndex(c,sink.maintenanceRelation(current),
+                            change.filteredIndex(),completed,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
                 evidence = Codec.sha256(Codec.encode(current.columns));
             } else evidence = lifecycleEvidence(c,current,lifecycle,completed,
                     "GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
@@ -280,6 +286,7 @@ final class DecodedDdlTarget {
         var lifecycle = GaussDbDdlBatch.targetLifecycle(change);
         if (change.action()!=null) {
             if (lifecycle==null) throw new IllegalStateException("GAUSSDB_DDL_BATCH_UNSUPPORTED");
+            applyBinaryCheck(c,before,change);
             applyLifecycleChange(c,before,after,lifecycle,"GAUSSDB_DDL_TARGET_CUT_CHANGED",
                     "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
             return;
@@ -324,6 +331,11 @@ final class DecodedDdlTarget {
         for (var column:change.additions())
             changes.addColumn(c, relation, new JdbcTargetSchemaChanges.AddedColumn(column.column(),
                     sink.type(after.columns.get(after.column(column.column()))), change.defaultInteger(), backfill, column.comment(), true));
+        applyBinaryCheck(c,after,change);
+        if (change.filteredIndex()!=null) {
+            changes.createZeroFilteredIndex(c,relation,change.filteredIndex());
+            changes.verifyZeroFilteredIndex(c,relation,change.filteredIndex(),true,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+        }
         if (destination.index() != null) {
             sink.createIndexes(c,after,List.of(destination.index()));
             sink.verifyReviewedIndex(c,after,destination.index(),true);
@@ -331,6 +343,14 @@ final class DecodedDdlTarget {
         verifyGaussDdlColumn(c,after,change);
         sink.validateShape(c,after);
         sink.updateMigratedSchema(c,before,after,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
+    }
+
+    private void applyBinaryCheck(Connection c,TableSchema table,GaussDbDdlBatch.Change change) throws SQLException {
+        if (change.binaryConstraint()==null) return;
+        var changes=sink.nativeSchemaChanges();
+        var relation=sink.maintenanceRelation(table);
+        changes.createBinaryCheck(c,relation,change.binaryConstraint(),change.column());
+        changes.verifyBinaryCheck(c,relation,change.binaryConstraint(),change.column(),true,"GAUSSDB_DDL_TARGET_CUT_CHANGED");
     }
 
     private void applyLifecycleChange(Connection c, TableSchema before, TableSchema after, LifecycleChange change,

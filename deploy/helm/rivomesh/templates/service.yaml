@@ -3,13 +3,17 @@ kind: Service
 metadata:
   name: {{ .Release.Name }}
 spec:
-  type: ClusterIP
+  type: {{ .Values.service.type }}
   selector:
     app.kubernetes.io/name: {{ .Release.Name }}
   ports:
     - name: http
       port: {{ .Values.service.port }}
       targetPort: http
+      {{- if .Values.service.nodePort }}
+      {{- if ne .Values.service.type "NodePort" }}{{ fail "service.nodePort requires service.type=NodePort" }}{{ end }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
 {{- if .Values.ratis.enabled }}
 ---
 apiVersion: v1

@@ -16,6 +16,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class TenantSharedLifecycleTest {
     @TempDir Path dir;
 
+    @Test void tenantValidationRequiresAdminAndRecoveryReceipts() {
+        var request = TaskRequest.of(TaskRequest.Kind.ACTION,"orders");
+        for (String action : List.of("VALIDATE","VALIDATE_RETRY","VALIDATE_CANCEL")) {
+            request.action = action;
+            assertTrue(request.tenantCommand());
+            assertTrue(request.admin());
+            assertFalse(request.routineControl());
+            assertTrue(TaskService.tenantReviewAction(action));
+            assertTrue(RecoveryReceipts.supports(request));
+        }
+        for (String action : List.of("UNKNOWN","REPAIR_EXECUTE","SKIP_TRANSACTION")) {
+            request.action = action;
+            assertFalse(request.tenantValidationCommand());
+        }
+    }
+
     private static ObjectNode edit(TaskService service,String status) {
         return edit(revision(service),"North",status);
     }

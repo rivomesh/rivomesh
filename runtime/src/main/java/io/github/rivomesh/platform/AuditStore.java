@@ -367,7 +367,7 @@ final class AuditStore implements AutoCloseable {
             if(!row.next())throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISSING");Map<String,Object> result=new LinkedHashMap<>();result.put("identity",row.getString(1));result.put("version",row.getLong(2));result.put("revision",row.getString(3));return result;
         }
     }
-    private static boolean workspaceExecution(Event value) {
+    static boolean workspaceExecution(Event value) {
         return value.operationHash != null && value.sql != null && value.sql.elapsedMillis() != null
                 && ("HTTP_END".equals(value.kind) && "EXECUTE_NATIVE_SQL".equals(value.action)
                     || "CONNECTION_QUERY_FINISHED".equals(value.kind) && "EXECUTE_CONNECTION_QUERY".equals(value.action));
@@ -381,10 +381,20 @@ final class AuditStore implements AutoCloseable {
                 || "EXECUTE_DIRECT_WORKSPACE_WRITE".equals(value.action) || "EXECUTE_DDL_WORKSPACE_WRITE".equals(value.action));
     }
 
-    synchronized List<WorkspaceEntry> workspaceHistory(String scope) throws Unavailable {
+    List<WorkspaceEntry> workspaceHistory(String scope) throws Unavailable {
+        return List.copyOf(workspaceEvents(scope).values());
+    }
+
+    static WorkspaceEntry historyEntry(Event value) {
+        var sql = value.sql;
+        return new WorkspaceEntry(value.at, sql.statement(), sql.outcome(), sql.elapsedMillis(),
+                sql.returnedRows(), sql.affectedRows(), sql.truncated(), value.code, sql.sqlState());
+    }
+
+    synchronized Map<String,WorkspaceEntry> workspaceEvents(String scope) throws Unavailable {
         try {
             if (closed) throw new IOException("AUDIT_CLOSED");
-            List<WorkspaceEntry> entries = new ArrayList<>();
+            var entries = new LinkedHashMap<String,WorkspaceEntry>();
             try (PreparedStatement query=connection.prepareStatement("""
                     SELECT e.event_seq, e.event_key, e.payload, e.previous_hash, e.event_hash
                     FROM rm_workspace_history h JOIN rm_audit_event e ON e.event_seq = h.event_seq
@@ -396,13 +406,11 @@ final class AuditStore implements AutoCloseable {
                         Event value = event(rows,rows.getLong("event_seq"),rows.getString("previous_hash"));
                         if (!workspaceExecution(value) || !scope.equals(value.operationHash))
                             throw new IOException("AUDIT_WORKSPACE_INDEX_INVALID");
-                        var sql = value.sql;
-                        entries.add(new WorkspaceEntry(value.at, sql.statement(), sql.outcome(), sql.elapsedMillis(),
-                                sql.returnedRows(), sql.affectedRows(), sql.truncated(), value.code, sql.sqlState()));
+                        entries.put(value.id,historyEntry(value));
                     }
                 }
             }
-            return List.copyOf(entries);
+            return entries;
         } catch (Exception failure) { throw new Unavailable(failure); }
     }
     synchronized Map<String,Object> page(long after,long through,int limit)throws Unavailable{

@@ -30,7 +30,7 @@ class TenantStagingRecoveryTest {
                 .put("endpoint","jdbc:postgresql://db.example:5432/app").put("username","writer").put("credential","test");
         request.putObject("roles").putObject("SINK");
         try (var store = new ConnectionRegistry(connections,null,null,()->{})) {
-            assertThrows(IOException.class,()->store.createDelegated(request,"test_request",account,null,access,id->{
+            assertThrows(IOException.class,()->store.createDelegated(request,"test_request",account,null,access,(id,writes) ->{
                 throw new IOException("interrupted");
             }));
         }
@@ -39,7 +39,7 @@ class TenantStagingRecoveryTest {
         var csv = Model.JSON.createObjectNode().put("kind","CSV").put("name","first.csv").put("base64","YSxiCg==");
         var committed = files.upload(null,csv,null);
         String id = UUID.randomUUID().toString();
-        assertThrows(IOException.class,()->files.upload(id,csv,null,published->{ throw new IOException("interrupted"); }));
+        assertThrows(IOException.class,()->files.upload(id,csv,null,(published,writes) ->{ throw new IOException("interrupted"); }));
         var unexpected = Files.createDirectory(root.resolve("managed-files/unexpected"));
         assertThrows(IOException.class,()->TenantStagingRecovery.prepare(root,output));
         try (var entries = Files.list(dir)) {
@@ -56,6 +56,6 @@ class TenantStagingRecoveryTest {
         assertEquals(files.download(committed.id(),1),cleaned.download(committed.id(),1));
         assertFalse(Files.exists(output.resolve("managed-files/content-"+id+"-1")));
         assertThrows(IOException.class,()->TenantStagingRecovery.prepare(root,output));
-        assertEquals(id,files.upload(id,csv,null,published->assertFalse(published)).id());
+        assertEquals(id,files.upload(id,csv,null,(published,writes) ->assertFalse(published)).id());
     }
 }

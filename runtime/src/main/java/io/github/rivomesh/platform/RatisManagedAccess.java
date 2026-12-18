@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,6 +51,19 @@ final class RatisManagedAccess {
         recoveryCodeSha256 = config.ratis.recoveryCodeSha256;
     }
 
+    java.util.List<AuditStore.WorkspaceEntry> workspaceHistory(String scope,AuditStore local) throws AuditStore.Unavailable {
+        try {
+            commands.confirmPolicy();
+            return audit.workspaceHistory(scope,local.workspaceEvents(scope));
+        } catch (IOException invalid) {
+            throw new AuditStore.Unavailable(invalid);
+        }
+    }
+
+    RatisSqlCancellation sqlCancellation(String identity,String tenant,String connection,String execution) {
+        return new RatisSqlCancellation(store,identity,tenant,connection,execution);
+    }
+
     AccountDirectory.State accounts() {
         try {
             commands.confirmPolicy();
@@ -91,11 +105,61 @@ final class RatisManagedAccess {
         if (state == null || actor.authorizationRevision == null) throw new SecurityException("FORBIDDEN");
         AccountDirectory.current(state, actor);
         var user = state.users.get(actor.id);
-        if (user == null || !user.enabled || user.deleted || user.role.effective() != actor.role)
+        if (user == null || !user.enabled || user.deleted) throw new SecurityException("FORBIDDEN");
+        var scope = actor.tenantScope;
+        if (scope == null) {
+            if (user.role.effective() != actor.role) throw new SecurityException("FORBIDDEN");
+        } else if (actor.administers() || TenantDirectory.membership(state,actor.id,scope.login(),scope.tenant()) == null
+                || !scope.revision().equals(AccountDirectory.tenantRevision(state,scope.tenant(),actor.id,scope.login()))) {
             throw new SecurityException("FORBIDDEN");
+        }
         // Include the existing encrypted directory in the resource CAS. An unrelated
         // resource write does not change the directory's logical authorization revision.
         return new Change(DIRECTORY, before.revision(), before.value());
+    }
+
+    // CT-04/06. A failed CAS publishes neither the resource nor its assignment.
+    void bindResource(AccessControl.Principal actor, String tenant, TenantOwnership.Resource resource,
+                      boolean published, java.util.List<Change> writes) throws IOException {
+        // Audit head and guard-only writes can race without a policy change. Never rebase resource writes.
+        for (int attempt = 0; attempt < 4; attempt++) {
+            var authority = guard(actor);
+            var before = store.value(DIRECTORY);
+            if (before.revision() != authority.expectedRevision()) continue;
+            var state = read(before);
+            if (actor.tenantScope == null || !tenant.equals(actor.tenantScope.tenant()))
+                throw new SecurityException("FORBIDDEN");
+            var owners = new TenantOwnership(state.tenantOwners);
+            if (published && owners.owns(tenant,resource.kind(),resource.id())) return;
+            if (published || writes.isEmpty() || owners.assigned(resource.kind(),resource.id()))
+                throw new SecurityException("FORBIDDEN");
+            var next = Model.JSON.treeToValue(Model.JSON.valueToTree(state),AccountDirectory.State.class);
+            var event = TaskService.assignTenantResource(next,actor,tenant,resource);
+            if (commit(before,next,event,writes.toArray(Change[]::new))) return;
+        }
+        throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+    }
+
+    private Change directoryChange(long revision,AccountDirectory.State state) throws IOException {
+        String contents = Model.JSON.writeValueAsString(state);
+        String signature = commands.payloadSignature(contents);
+        var envelope = new Envelope(signature,commands.stagePayload(DIRECTORY,signature,contents));
+        return new Change(DIRECTORY,revision,Model.JSON.writeValueAsString(envelope));
+    }
+
+    // Stage ownership and its audit event in the same transaction as the node and resource claims.
+    void stageTask(AccessControl.Principal actor,String task,List<Change> changes) throws IOException {
+        var proof = guard(actor);
+        var state = read(new Value(proof.expectedRevision(),proof.value()));
+        var scope = actor.tenantScope;
+        if (scope == null || !actor.grants.allows(AccountGrants.Permission.TASK_CREATE))
+            throw new SecurityException("FORBIDDEN");
+        TaskService.requireTenantTaskCount(state,scope.tenant(),task);
+        var next = Model.JSON.treeToValue(Model.JSON.valueToTree(state),AccountDirectory.State.class);
+        var event = TaskService.assignTenantResource(next,actor,scope.tenant(),
+                new TenantOwnership.Resource(TenantOwnership.Kind.TASK,task));
+        changes.add(directoryChange(proof.expectedRevision(),next));
+        changes.addAll(audit.append(event));
     }
 
     Change guardBrowserRotation(String id, String credentialRevision, AccessControl.Principal replacement)
@@ -114,6 +178,15 @@ final class RatisManagedAccess {
                 throw new SecurityException("RATIS_SETUP_CODE_INVALID");
             }
             var initial = AccountDirectory.initialPasswordAdmin(administrator, password);
+            // Claim the platform and its first tenant in the same revision and audit transaction.
+            if (cluster.ratis.bootstrapTenant) {
+                initial.formatVersion = AccountDirectory.TENANT_FORMAT;
+                initial.tenants.put(TenantOwnership.DEFAULT, new TenantDirectory.Tenant("Default",
+                        TenantDirectory.Status.ACTIVE, java.util.EnumSet.allOf(TenantDirectory.Login.class),
+                        Map.of(administrator, java.util.Set.of(TenantDirectory.Role.TENANT_ADMIN.name())),
+                        Map.of(), Map.of(), 1));
+                AccountDirectory.validate(initial);
+            }
             var event = AccountDirectory.event(initial, "CLAIM", administrator, null);
             for (int attempt = 0; attempt < RETRIES; attempt++) {
                 if (commit(before, initial, event)) return;
@@ -584,11 +657,8 @@ final class RatisManagedAccess {
 
     private boolean commit(Value before, AccountDirectory.State state, AuditStore.Event event,
                            Map<String,Long> checks, Change... related) throws IOException {
-        String contents = Model.JSON.writeValueAsString(state);
-        String signature = commands.payloadSignature(contents);
-        var envelope = new Envelope(signature, commands.stagePayload(DIRECTORY, signature, contents));
         var changes = new ArrayList<Change>();
-        changes.add(new Change(DIRECTORY, before.revision(), Model.JSON.writeValueAsString(envelope)));
+        changes.add(directoryChange(before.revision(),state));
         changes.addAll(java.util.List.of(related));
         changes.addAll(audit.append(event));
         var result = store.mutate(new Mutation(UUID.randomUUID(), changes,null,checks));

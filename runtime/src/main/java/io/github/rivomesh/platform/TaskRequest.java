@@ -82,6 +82,8 @@ final class TaskRequest {
     public DelegatedTaskCreation delegatedCreation;
     public TaskListFilter listFilter;
     public boolean decodeProgress;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+    public boolean quickReview;
     public String diagnosticCategory,diagnosticSince,diagnosticTaskId;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public String workspaceMetric;
@@ -160,6 +162,16 @@ final class TaskRequest {
     static TaskRequest of(Kind kind,String task){TaskRequest request=new TaskRequest();request.kind=kind;request.taskId=task;return request;}
     boolean mutation(){return kind==Kind.CREATE||kind==Kind.CONFIG_UPDATE||kind==Kind.ROUTE_CUTOVER||kind==Kind.MANAGED_REKEY||kind==Kind.TARGET_ADDITION||kind==Kind.RESTORE||kind==Kind.HANDOFF_ASSESS||kind==Kind.HANDOFF_PREPARE||kind==Kind.HANDOFF_RELEASE||kind==Kind.HANDOFF_TARGET_FENCE||kind==Kind.HANDOFF_START_WORKER||kind==Kind.HANDOFF_STAGE||kind==Kind.HANDOFF_COMMIT_OWNER||kind==Kind.HANDOFF_FREEZE_ORIGINAL||kind==Kind.HANDOFF_CANCEL_FREEZE||kind==Kind.HANDOFF_OFFLINE_OWNER_COMMIT||kind==Kind.MESSAGE_NOTICE_APPROVAL||kind==Kind.MESSAGE_NOTICE_DISPATCH||kind==Kind.ACTION;}
     private boolean rekeyRevision(){return revision!=null&&revision.matches("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");}
+    boolean tenantArchival() {
+        return kind == Kind.ACTION && (ARCHIVE_TASK.equals(action) || RESTORE_ARCHIVED_TASK.equals(action));
+    }
+    boolean tenantValidationCommand() {
+        return kind == Kind.ACTION && ("VALIDATE".equals(action) || "VALIDATE_RETRY".equals(action)
+                || "VALIDATE_CANCEL".equals(action)) && RecoveryReceipts.supports(this);
+    }
+    boolean tenantCommand() {
+        return routineControl() || tenantValidationCommand() || tenantArchival() || kind == Kind.CONFIG_UPDATE || kind == Kind.TARGET_ADDITION || ddlApproval() && RecoveryReceipts.supports(this);
+    }
     boolean routineControl() { return kind == Kind.ACTION && action != null && ROUTINE_CONTROLS.contains(action); }
     boolean admin(){return !tuning()&&kind!=Kind.LIST&&kind!=Kind.VIEW&&kind!=Kind.TASK_METRICS&&kind!=Kind.TASK_METRICS_FRAGMENT&&kind!=Kind.DIAGNOSTICS&&kind!=Kind.VALIDATION_REPORT&&kind!=Kind.VALIDATION_REPORTS&&!routineControl();}
     boolean nodeDiagnostics() {
@@ -167,6 +179,8 @@ final class TaskRequest {
     }
 
     void validate(){
+        if (quickReview && kind != Kind.CAPTURE_RECOVERY && kind != Kind.SOURCE_DDL_REVIEW)
+            throw new IllegalArgumentException("REQUEST_INVALID");
         if(version!=1)throw new IllegalArgumentException("TASK_REQUEST_VERSION_INVALID");
         if(kind==null)throw new IllegalArgumentException("TASK_REQUEST_KIND_REQUIRED");
         if(ownerNodeId!=null&&!ownerNodeId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"))throw new IllegalArgumentException("TASK_OWNER_INVALID");

@@ -8,6 +8,6 @@
     "mode": "DECODED",
     "planProperty": "gaussDdlPlanHash",
     "errorPrefix": "GAUSSDB_DDL",
-    "receipt": false
+    "receipt": true
   }
 ]

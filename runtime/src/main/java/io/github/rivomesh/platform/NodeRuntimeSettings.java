@@ -23,9 +23,14 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
         }
 
         void validate(boolean clustered) {
+            validate(clustered, false);
+        }
+
+        void validate(boolean clustered, boolean explicitHttp) {
             var sessions = new PlatformConfig.Sessions();
+            sessions.allowInsecureHttp = explicitHttp;
             apply(sessions);
-            if (clustered && (!secureCookie || publicOrigin == null)
+            if (clustered && (!secureCookie && !explicitHttp || publicOrigin == null)
                     || !secureCookie && publicOrigin == null
                     || publicOrigin != null && !OidcBrowserLogin.validBrowserOrigin(sessions, !clustered)) {
                 throw new IllegalArgumentException(clustered

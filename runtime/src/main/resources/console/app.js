@@ -669,7 +669,10 @@ async function api(path,options={}){
   if(generation!==sessionGeneration)throw new Error(t('SESSION_CHANGED'));
   if(r.ok)return data;
   const needsRefresh=data.code==='SESSION_REFRESH_REQUIRED'||data.code==='CSRF_REJECTED'||r.status===401;
-  if(sessionRead&&needsRefresh&&delay!==700&&(session||r.status===409))continue;
+  if(sessionRead&&delay!==700){
+   if(r.status===503&&data.code==='CONTROL_STORE_UNAVAILABLE')continue;
+   if(needsRefresh&&(session||r.status===409))continue;
+  }
   if(r.status===401&&(sessionRead||!session)){forgetSession();showLogin();}
   else if(needsRefresh&&session)setTimeout(()=>{if(generation===sessionGeneration)refresh();},0);
   const error=new Error(explain(data.code));error.code=data.code;error.status=r.status;
@@ -683,14 +686,14 @@ Object.assign(messages.zh,{platformContext:'平台管理',tenantLabel:'租户',t
  tenantYamlHelp:'也可选择不超过 512 KiB 的引用式 YAML，仅使用本租户连接，不要包含凭据。',
  tenantImportHelp:'选择不超过 64 KiB 的任务 JSON。source 和 target 只填写当前租户的连接 id 和 revision，不要包含凭据。预览通过后确认导入。',
  tenantImportInvalid:'请选择 64 KiB 以内的有效任务 JSON 文件。',tenantImportConfirm:'确认导入',
- tenantDiscard:'切换租户会清空 SQL 草稿和未保存的修改，是否继续？',TENANT_LOCAL_REQUIRED:'当前集群尚未开放租户业务操作。请联系平台管理员核对部署方式。',tenantUnavailable:'当前登录方式无法访问此租户，请重新选择。'});
+ tenantDiscard:'切换租户会清空 SQL 草稿和未保存的修改，是否继续？',TENANT_LOCAL_REQUIRED:'此入口未启用当前租户的资源操作。请联系平台管理员检查共享账号和节点分配。',tenantUnavailable:'当前登录方式无法访问此租户，请重新选择。'});
 Object.assign(messages.en,{platformContext:'Platform management',tenantLabel:'Tenant',tenantChoose:'Select a tenant',tenantWorkspaceGrant:'No workspace access is available in this tenant. Ask an administrator for query or change access to a specific connection.',tenantWaiting:'No tenant is available. Ask an administrator to check your invitation and sign-in method.',
  tenantRevision:'Configuration revision',tenantWorker:'Worker status',tenantSource:'Source connection',tenantTarget:'Target connection',tenantPick:'Select a tenant in the sidebar.',tenantReload:'Refresh',tenantProgress:'Subscription acknowledgements',tenantEmpty:'No tasks are visible in this tenant.',tenantTaskList:'Available actions depend on tenant permissions and task state.',tenantTaskConfirm:'Confirm “{action}” for task {id}?',
  tenantYamlInvalid:'Select a reference-only YAML file up to 512 KiB.',
  tenantYamlHelp:'You can also select reference-only YAML up to 512 KiB. Use connections from this tenant and omit credentials.',
  tenantImportHelp:'Select a task JSON file up to 64 KiB. Use only connection id and revision from this tenant for source and target. Do not include credentials. Review before importing.',
  tenantImportInvalid:'Select a valid task JSON file up to 64 KiB.',tenantImportConfirm:'Confirm import',
- tenantDiscard:'Switch tenants and discard SQL drafts and unsaved changes?',TENANT_LOCAL_REQUIRED:'Tenant operations are unavailable on this cluster. Ask the platform administrator to check the deployment.',tenantUnavailable:'This tenant is unavailable for this sign-in. Select another tenant.'});
+ tenantDiscard:'Switch tenants and discard SQL drafts and unsaved changes?',TENANT_LOCAL_REQUIRED:'Tenant operations are unavailable here. Ask the platform administrator to check shared accounts and node assignments.',tenantUnavailable:'This tenant is unavailable for this sign-in. Select another tenant.'});
 let tenantPage=null;
 function resetTenant(keepSettings=false){
  if(tenantPage){
@@ -786,6 +789,9 @@ function renderTenantPicker(choices,page){
  if(picker.disabled)closeTenantMenu();
  return current;
 }
+function tenantResourcesAvailable(choice){
+ return !!choice&&(choice.localOperations!==false||choice.sharedResources===true);
+}
 function renderTenant(){
  const page=tenantPage,current=renderTenantPicker(session.tenantChoices,page);
  for(const nav of document.querySelectorAll('.workspace-nav .nav'))nav.classList.add('hidden');
@@ -793,14 +799,14 @@ function renderTenant(){
   $('tasks-nav').classList.remove('hidden');
   $('tasks-nav').classList.toggle('active',activeView==='tenant');
   if(activeView==='tenant')$('tasks-nav').setAttribute('aria-current','page');
-  if(session.connectionStatusAvailable)$('connections-nav').classList.remove('hidden');
+  if(session.connectionStatusAvailable&&tenantResourcesAvailable(current))$('connections-nav').classList.remove('hidden');
   if(current.auditAvailable){$('audit-nav').classList.remove('hidden');window.RivomeshAudit?.render();}
   if(current.fileRoles?.length)$('managed-files-nav').classList.remove('hidden');
   const manages=!!managedTenantPath();
   if(manages)for(const id of ['adapters-nav','operations-nav']){
    $(id).classList.remove('hidden');$(id).disabled=false;
   }
-  if(current.queryAvailable||current.workspaceWritesAvailable||current.localOperations&&manages){
+  if(current.queryAvailable||current.workspaceWritesAvailable||tenantResourcesAvailable(current)&&current.tenantAdministrator){
    const nav=$('query-workspace-nav');
    nav.textContent=t('query-workspace');
    nav.classList.remove('hidden');
@@ -817,7 +823,7 @@ function renderTenant(){
  syncRealtime();
  $('tenant-heading').textContent=current?.label??t('tenantLabel');
  $('tenant-feedback').textContent=page?.error||t(page?.status??'pending');
- $('tenant-refresh').hidden=current?.localOperations===false;
+ $('tenant-refresh').hidden=!tenantResourcesAvailable(current);
  $('tenant-refresh').disabled=page?.status==='pending';
  for(const id of ['tenant-import','tenant-new']){
   $(id).classList.toggle('hidden',!page?.canImport);
@@ -838,7 +844,7 @@ function renderTenant(){
  list.closest('.task-panel').classList.toggle('hidden',!!selectedRow);
  if(selectedRow)renderTenantDetail(page,selectedRow);
  else $('tenant-detail').replaceChildren();
- const available=current&&current.localOperations!==false&&!selectedRow;
+ const available=tenantResourcesAvailable(current)&&!selectedRow;
  filter.classList.toggle('hidden',!available);
  counts.classList.toggle('hidden',!available);
  $('task-filter-owner').classList.add('hidden');
@@ -1176,7 +1182,7 @@ async function openTenant(force=false){
      ||current.revision!==tenantPage.revision))view('tenant');
  const directory=JSON.stringify(choices);
  if(!force&&tenantPage?.route===selectedTenant()&&tenantPage.directory===directory){syncRealtime();return;}
- if(current&&tenantPage?.id===current.id&&tenantPage.revision===current.revision&&current.localOperations!==false){
+ if(current&&tenantPage?.id===current.id&&tenantPage.revision===current.revision&&tenantResourcesAvailable(current)){
   tenantPage.directory=directory;
   if(force)return loadTenantTasks(tenantPage);
   renderTenant();return;
@@ -1186,7 +1192,7 @@ async function openTenant(force=false){
  const page=tenantPage={directory,id:current?.id,revision:current?.revision,route:selectedTenant(),controller:new AbortController(),
   status:current?'pending':!choices.length?'tenantWaiting':route?'tenantUnavailable':'tenantPick'};
  renderTenant();
- if(current?.localOperations===false){
+ if(current&&!tenantResourcesAvailable(current)){
   page.status='TENANT_LOCAL_REQUIRED';renderTenant();
  }else if(current)await loadTenantTasks(page);
 }
@@ -1198,6 +1204,16 @@ async function loadTenantTasks(page){
   if(page!==tenantPage||page.loading!==request)return;
   page.detailError='';
   if(result.tenantId!==page.id||result.revision!==page.revision||!Array.isArray(result.tasks))throw new Error(t('SESSION_CHANGED'));
+  // A cluster heartbeat only carries a summary. Refresh the open detail from its owner.
+  const detailId=page.detailId;
+  const index=detailId?result.tasks.findIndex(row=>row.id===detailId&&row.ownerNodeId):-1;
+  if(index>=0){
+   const detail=await resourceApi('/tasks/'+encodeURIComponent(detailId));
+   if(page!==tenantPage||page.loading!==request||page.detailId!==detailId)return;
+   if(detail.tenantId!==page.id||detail.revision!==page.revision||detail.tasks?.[0]?.id!==detailId)
+    throw new Error(t('SESSION_CHANGED'));
+   result.tasks[index]=detail.tasks[0];
+  }
   const previous=new Map((page.rows||[]).map(row=>[row.id,row]));
   const rows=result.tasks.map(task=>{
    const old=previous.get(task.id),next=tenantTaskRow(task,old);
@@ -5164,11 +5180,13 @@ function renderWizardPlan(config){
 function showStep(){updateCapturePolicies();resetWizardProjection();$('create-dialog-body').scrollTop=0;[0,1,2].forEach(i=>{$('step-'+i).classList.toggle('hidden',i!==step);$('step-label-'+i).classList.toggle('current',i===step);});$('previous-step').disabled=step===0;$('next-step').classList.toggle('hidden',step===2);$('save-task').classList.toggle('hidden',step!==2);if(step===1){mappingFields();window.RivomeshConnections?.syncWizard();}if(step===2){const config=configFromForm();renderWizardPlan(config);const plan=maskPlan({...config,...connectionBindingPreview()});$('plan-preview').textContent=JSON.stringify(taskPlacementEnabled()?{...ownerSelection(),config:plan}:plan,null,2);}}
 function notifyPlacement(task){
  if(!['CREATE','DELEGATED_CREATE','TASK_TUNING'].includes(task.action)||!task.requestId){notify(t(globalTasks()?'accepted':'created'));return;}
+ const page=tenantPage;
  const message=$('notice'),receipt=text('button',t('ratisNodeCommandReceipt'),'quiet');
  receipt.type='button';
  receipt.onclick=async()=>{
   try{
-   const latest=await api('/tasks/'+encodeURIComponent(task.taskId)+'/control-commands/'+encodeURIComponent(task.requestId));
+   if(page!==tenantPage)return;
+   const latest=await resourceApi('/tasks/'+encodeURIComponent(task.taskId)+'/control-commands/'+encodeURIComponent(task.requestId));
    notifyPlacement(latest);
    if(latest.phase==='SUCCEEDED')await refresh();
   }catch(error){notify(error.message);}
@@ -5514,7 +5532,7 @@ function tenantAdministrator(){
  return !!session?.tenantChoices?.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.tenantAdministrator;
 }
 function canOpenSqlWorkspace(){
- if(session?.tenantChoices)return !!session.tenantChoices.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.queryAvailable;
+ if(session?.tenantChoices)return tenantAdministrator()||!!session.tenantChoices.find(row=>row.id===tenantPage?.id&&row.revision===tenantPage.revision)?.queryAvailable;
  return Boolean(session?.sqlWorkspaceAvailable&&can('ACCOUNT_ADMIN')||session?.connectionQueryAvailable&&can('WORKSPACE_READ'));
 }
 function workspaceWritesAvailable(){
@@ -6991,6 +7009,7 @@ function realtimePath(){
  return publicPath(session?.tenantChoices?'/api/tenants/'+tenantPage.id+'/realtime?revision='+encodeURIComponent(tenantPage.revision):'/api/realtime');
 }
 function realtimeSupported(){
+ if(session?.tenantChoices&&!tenantResourcesAvailable(session.tenantChoices.find(row=>row.id===tenantPage?.id)))return false;
  return session?.realtime&&(window.TextDecoderStream||session.webSocket&&window.WebSocket);
 }
 function syncRealtime(){

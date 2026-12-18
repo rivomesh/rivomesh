@@ -34,6 +34,19 @@ public final class IndexPolicy {
         return result;
     }
 
+    static io.github.rivomesh.api.JdbcTargetSchemaChanges.ZeroFilteredIndex reviewedPartial(TableSchema table,Decision decision) {
+        if (!"GAUSSDB".equals(table.sourceEngine) || decision.unique || table.version<2) return null;
+        var matches=table.indexes.stream().filter(i->Objects.equals(i.name,decision.sourceName)).toList();
+        if (matches.size()!=1) return null;
+        var i=matches.getFirst();
+        if (i.primary || i.unique || !"btree".equals(i.method) || !i.prefixLengths.isEmpty() || !i.descending.isEmpty()
+                || i.expression==null || !i.expression.matches("[a-z_][a-z0-9_]{0,62} = 0")) return null;
+        String flag=i.expression.substring(0,i.expression.indexOf(' '));
+        var names=table.columns.stream().map(c->c.name).toList();
+        if (!names.contains(flag) || !names.containsAll(i.columns)) return null;
+        return new io.github.rivomesh.api.JdbcTargetSchemaChanges.ZeroFilteredIndex(i.name,i.columns,flag);
+    }
+
     private static boolean sameKeyColumns(List<String> columns,List<String> key){
         return !key.isEmpty()&&columns.size()==key.size()&&new HashSet<>(columns).equals(new HashSet<>(key));
     }

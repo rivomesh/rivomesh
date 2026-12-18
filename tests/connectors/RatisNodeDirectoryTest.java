@@ -19,6 +19,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class RatisNodeDirectoryTest {
     @TempDir Path directory;
 
+    @Test void directoryWaitsOnlyForPendingVotersAndFailsClosed() throws Exception {
+        var attempts = new AtomicInteger();
+        var applied = new RatisControlStore.VoterConfiguration(42, List.of());
+        assertSame(applied, RatisNodeDirectory.awaitVoters(() -> {
+            if (attempts.incrementAndGet() < 3) throw new RatisControlStore.VoterConfigurationPending();
+            return applied;
+        }));
+        assertEquals(3, attempts.get());
+        var failure = new java.io.IOException("offline");
+        assertSame(failure, assertThrows(java.io.IOException.class, () -> RatisNodeDirectory.awaitVoters(() -> {
+            attempts.incrementAndGet();
+            throw failure;
+        })));
+        assertEquals(4, attempts.get());
+        assertThrows(RatisControlStore.VoterConfigurationPending.class, () ->
+                RatisNodeDirectory.awaitVoters(() -> { throw new RatisControlStore.VoterConfigurationPending(); }));
+    }
+
     @Test
     void sharesNodeDirectoryAcrossTwoAuthenticatedHttpEntries() throws Exception {
         Map<String, Integer> peers;

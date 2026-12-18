@@ -1012,18 +1012,30 @@ class OidcBrowserLoginTest {
         }
     }
 
-    @Test void ratisPublishesOidcSettingsRotatesTheSecretAndRevokesProviderSessions() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings={ORIGIN,"https://10.20.30.40:30196","http://10.20.30.40:30196","https://mesh.example.test:9443/tools/rivo","http://10.20.30.40:30196/rivo"})
+    void ratisPublishesOidcSettingsRotatesTheSecretAndRevokesProviderSessions(String external) throws Exception {
+        var address = URI.create(external);
+        String origin = address.getScheme()+"://"+address.getRawAuthority();
         Map<String,Integer> peers;
         try (var first = new java.net.ServerSocket(0); var second = new java.net.ServerSocket(0)) {
             peers = Map.of("a",first.getLocalPort(),"b",second.getLocalPort());
         }
         var first = ratis("a",peers);
         var second = ratis("b",peers);
+        boolean secure=origin.startsWith("https:");
+        for (var node : List.of(first,second)) {
+            node.sessions.publicOrigin=external;
+            node.sessions.secureCookie=secure;
+            node.sessions.allowInsecureHttp=!secure;
+        }
+        String sessionName=ConsoleAddress.cookieName("session",secure,address.getRawPath());
         try (var provider = new Provider(directory);
              var firstTasks = new TaskService(first,new PlatformTest.Backend(),new PlatformTest.Workers());
              var secondTasks = new TaskService(second,new PlatformTest.Backend(),new PlatformTest.Workers());
              var one = new ConsoleServer(first,firstTasks,null,provider.client);
              var two = new ConsoleServer(second,secondTasks,null,provider.client)) {
+            provider.redirectOrigin=external;
             one.start(); two.start();
             String left = "http://127.0.0.1:" + one.port();
             String right = "http://127.0.0.1:" + two.port();
@@ -1032,10 +1044,10 @@ class OidcBrowserLoginTest {
 
             String adminPassword = "claim-oidc-admin-password";
             var claim = Model.JSON.createObjectNode().put("code","S".repeat(43)).put("id","initial-admin").put("password",adminPassword);
-            json(send(provider.client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
-            var loggedIn = send(provider.client,right+"/api/session/password","POST",Map.of("Origin",ORIGIN),
+            json(send(provider.client,left+"/api/setup","POST",Map.of("Origin",origin),claim),201);
+            var loggedIn = send(provider.client,right+"/api/session/password","POST",Map.of("Origin",origin),
                     Model.JSON.createObjectNode().put("id","initial-admin").put("password",adminPassword));
-            String initialCookie = cookie(loggedIn,"__Host-rivomesh-session");
+            String initialCookie = cookie(loggedIn,sessionName);
             String csrf = json(loggedIn,200).path("csrfToken").textValue();
             var account = json(send(provider.client,left+"/api/accounts","GET",Map.of("Cookie",initialCookie),null),200);
             assertTrue(account.path("oidcConfiguration").asBoolean());
@@ -1043,7 +1055,7 @@ class OidcBrowserLoginTest {
             assertTrue(account.path("oidcConfigurationBlockers").isEmpty());
             var delegate = Model.JSON.createObjectNode().put("id","automation").put("role","ADMIN").put("enabled",true)
                     .put("token",PlatformTest.TOKEN).put("expectedRevision",account.path("revision").textValue());
-            json(send(provider.client,right+"/api/accounts","POST",Map.of("Origin",ORIGIN,"Cookie",initialCookie,
+            json(send(provider.client,right+"/api/accounts","POST",Map.of("Origin",origin,"Cookie",initialCookie,
                     "X-CSRF-Token",csrf,"X-Request-ID","ratis_oidc_delegate"),delegate),201);
 
             var proposed = Model.JSON.createObjectNode().putNull("expectedRevision").put("enabled",true)
@@ -1053,7 +1065,16 @@ class OidcBrowserLoginTest {
             JsonNode configured = json(send(provider.client,left+"/api/oidc/settings","PUT",admin("ratis_oidc_configure"),proposed),200);
             assertFalse(configured.toString().contains(SECRET));
             assertEquals("APPLIED",configured.path("status").asText());
-            assertEquals(ORIGIN+OidcBrowserLogin.CALLBACK,configured.path("callbackUrl").asText());
+            assertEquals(external+OidcBrowserLogin.CALLBACK,configured.path("callbackUrl").asText());
+            assertEquals(external+OidcBrowserLogin.BACK_CHANNEL_LOGOUT,configured.path("backChannelLogoutUrl").asText());
+            if (!address.getRawPath().isEmpty()) {
+                for (String path : List.of("/",address.getRawPath()+"/")) {
+                    var page = send(provider.client,right+path,"GET",Map.of(),null);
+                    assertEquals(200,page.statusCode());
+                    assertTrue(page.body().contains("content=\""+address.getRawPath()+"\""));
+                    assertTrue(page.body().contains(address.getRawPath()+"/app.js"));
+                }
+            }
             assertEquals(configured,json(send(provider.client,right+"/api/oidc/settings","GET",admin(null),null),200));
 
             var viewer = Model.JSON.createObjectNode().put("id","local-viewer").put("role","VIEWER").put("enabled",true)
@@ -1064,7 +1085,7 @@ class OidcBrowserLoginTest {
             json(send(provider.client,left+ACCOUNT,"PUT",admin("ratis_oidc_bind"),bind),200);
 
             var originalAttempt = provider.begin(left,Claim.VALID,Map.of());
-            String originalCookie = cookie(provider.finish(originalAttempt,right),"__Host-rivomesh-session");
+            String originalCookie = cookie(provider.finish(originalAttempt,right),sessionName);
             assertEquals("local-viewer",json(send(provider.client,left+"/api/session","GET",
                     Map.of("Cookie",originalCookie),null),200).path("id").textValue());
             assertCode(provider.finish(originalAttempt,left),401,"OIDC_LOGIN_DENIED");
@@ -1082,11 +1103,11 @@ class OidcBrowserLoginTest {
 
             provider.clientSecret.set(newSecret);
             var firstSid = provider.begin(left,Claim.VALID,Map.of());
-            String linked = cookie(provider.finish(firstSid,right),"__Host-rivomesh-session");
+            String linked = cookie(provider.finish(firstSid,right),sessionName);
             var delayed = provider.begin(left,Claim.VALID,Map.of());
             provider.sid.set(SECOND_SID);
             String independent = cookie(provider.finish(provider.begin(right,Claim.VALID,Map.of()),left),
-                    "__Host-rivomesh-session");
+                    sessionName);
             String signed = provider.sign(provider.logoutClaims(FIRST_SID),false);
             json(provider.sendLogout(left,signed),200);
             assertCode(send(provider.client,right+"/api/session","GET",Map.of("Cookie",linked),null),401,"UNAUTHORIZED");
@@ -1110,6 +1131,372 @@ class OidcBrowserLoginTest {
             assertFalse(audit.contains(SECRET));
             assertFalse(audit.contains(newSecret));
         }
+    }
+
+    @Test void ratisConfigCannotActivateALocalAccountDirectory() throws Exception {
+        var config = ratis("a",Map.of("a",19111));
+        config.accessMode = PlatformConfig.AccessMode.CONFIG;
+        config.authToken = PlatformTest.TOKEN;
+        config.cluster.ratis.managedAccess = false;
+        config.cluster.ratis.bootstrapCodeSha256 = null;
+        config.cluster.ratis.bootstrapTenant = true;
+        assertThrows(IllegalArgumentException.class,config::validate);
+        config.cluster.ratis.bootstrapTenant = false;
+        try (var service = new TaskService(config,new PlatformTest.Backend(),new PlatformTest.Workers())) {
+            var admin = service.authenticate("Bearer "+PlatformTest.TOKEN);
+            var view = service.accountView(admin);
+            assertEquals(true,view.get("ratisLocalAccess"));
+            var body = Model.JSON.createObjectNode().put("expectedRevision",view.get("revision").toString());
+            var denied = assertThrows(TaskService.Conflict.class, () ->
+                    service.mutateAccounts("ACTIVATE",null,body,"activate_local_test",admin));
+            assertEquals("RATIS_SHARED_ACCOUNT_REQUIRED",denied.getMessage());
+            assertEquals("CONFIG",service.accountView(admin).get("mode"));
+        }
+    }
+
+    @Test void ratisTenantHttpNeedsExplicitFixedOrigin() throws Exception {
+        var config = ratis("a",Map.of("a",19111,"b",19112,"c",19113));
+        config.bind="0.0.0.0";
+        config.sessions.publicOrigin="https://10.20.30.40:30196";
+        config.validate();
+        config.sessions.secureCookie=false;
+        config.sessions.publicOrigin="http://10.20.30.40:30196";
+        assertEquals("RATIS_ACCESS_SECURE_ORIGIN_REQUIRED",
+                assertThrows(IllegalArgumentException.class,config::validate).getMessage());
+        config.sessions.allowInsecureHttp=true;
+        config.validate();
+        config.sessions.publicOrigin=null;
+        assertThrows(IllegalArgumentException.class,config::validate);
+        config.sessions.publicOrigin="http://user@10.20.30.40:30196";
+        assertThrows(IllegalArgumentException.class,config::validate);
+    }
+
+    @Test void ratisTenantClaimAndSessionReachEveryEntry() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
+            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
+        }
+        var a = ratis("a",peers);
+        var b = ratis("b",peers);
+        var c = ratis("c",peers);
+        for (var node : java.util.List.of(a,b,c)) {
+            node.cluster.ratis.bootstrapTenant = true;
+            node.cluster.tenantNodes = Map.of("a",List.of("default","other"),"b",List.of("default","other"),"c",List.of("default"));
+        }
+        var backend = new PlatformTest.Backend();
+        var workers = new PlatformTest.Workers();
+        backend.initialize("orders_sync");
+        backend.states.get("orders_sync").put("generation","generation-1");
+        backend.states.get("orders_sync").put("pending_transactions",7L);
+        try (var provider = new Provider(directory);
+             var first = new TaskService(a,backend,workers);
+             var second = new TaskService(b,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var third = new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var serverA = new ConsoleServer(a,first,null,provider.client);
+             var serverB = new ConsoleServer(b,second,null,provider.client);
+             var serverC = new ConsoleServer(c,third,null,provider.client)) {
+            serverA.start();
+            serverB.start();
+            serverC.start();
+            String left = "http://127.0.0.1:"+serverA.port();
+            String middle = "http://127.0.0.1:"+serverB.port();
+            String right = "http://127.0.0.1:"+serverC.port();
+            var client = provider.client;
+            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+            var password = "enrollment-fixture-admin-password";
+            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
+            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
+            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
+            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            String initialCookie = cookie(initial,"__Host-rivomesh-session");
+            var headers = Map.of("Cookie",initialCookie,"X-Rivomesh-Session-Refresh","1");
+            for (String entry : java.util.List.of(left,middle,right)) {
+                var identity = json(send(client,entry+"/api/session","GET",headers,null),200);
+                assertTrue(identity.path("platformOnly").asBoolean());
+                assertEquals("default", identity.at("/platformTenants/0/id").asText());
+                var scoped = Map.of("Cookie",initialCookie,"X-Rivomesh-Tenant","default");
+                var settings = json(send(client,entry+"/api/tenants/default/settings","GET",scoped,null),200);
+                assertEquals("TENANT_ADMIN",settings.at("/tenant/members/initial-admin/0").asText());
+                json(send(client,entry+"/api/tenants/unknown/settings","GET",
+                        Map.of("Cookie",initialCookie,"X-Rivomesh-Tenant","unknown"),null),403);
+            }
+            var scoped = Map.of("Cookie",initialCookie,"X-Rivomesh-Tenant","default");
+            String path = "/api/tenants/default/settings";
+            String root = "/api/tenants/default/";
+            var current = json(send(client,left+"/api/session","GET",scoped,null),200);
+            String revision = current.at("/tenantChoices/0/revision").asText();
+            var tenantHeaders = new java.util.HashMap<>(scoped);
+            tenantHeaders.put("Origin",ORIGIN);
+            tenantHeaders.put("X-Authorization-Revision",revision);
+            tenantHeaders.put("X-CSRF-Token",current.path("csrfToken").asText());
+            assertTrue(current.at("/tenantChoices/0/sharedResources").asBoolean());
+            assertTrue(current.path("realtime").asBoolean());
+            var stream = client.send(request(right+root+"realtime?revision="+revision,"GET",tenantHeaders,null),
+                    HttpResponse.BodyHandlers.ofLines());
+            try (var lines = stream.body()) {
+                assertEquals(200,stream.statusCode());
+                var firstEvent = Model.JSON.readTree(lines.findFirst().orElseThrow().substring(6));
+                assertTrue(firstEvent.path("ready").asBoolean());
+                assertFalse(firstEvent.has("offline") || firstEvent.has("nodes") || firstEvent.has("notices"));
+            }
+            var page = json(send(client,right+root+"tasks","GET",tenantHeaders,null),200);
+            assertTrue(page.path("tasks").isEmpty());
+            json(send(client,middle+root+"tasks/unowned","GET",tenantHeaders,null),403);
+            json(send(client,right+root+"query-connections","GET",tenantHeaders,null),403);
+            assertTrue(json(send(client,right+root+"v1/connections","GET",tenantHeaders,null),200)
+                    .path("connections").isEmpty());
+            tenantHeaders.put("X-Request-ID","create_connection_ct04");
+            var port = System.getenv("RIVOMESH_MT27_TEST_PORT");
+            var connection = Model.JSON.valueToTree(Map.of("id","owned","name","owned","product","POSTGRESQL",
+                    "endpoint","jdbc:postgresql://127.0.0.1:"+(port == null ? "1" : port)+"/reporting",
+                    "username","writer","credential",port == null ? "example" : System.getenv("RIVOMESH_MT27_TEST_PASSWORD"),
+                    "roles",Map.of("SINK",Map.of("businessSchema","public"))));
+            json(send(client,left+root+"connections","POST",tenantHeaders,connection),201);
+            json(send(client,right+root+"connections","POST",tenantHeaders,connection),201);
+            var listed = json(send(client,middle+root+"connections","GET",tenantHeaders,null),200);
+            assertEquals("owned",listed.at("/connections/0/id").asText());
+            assertTrue(listed.at("/connections/0/canEdit").asBoolean());
+            json(send(client,right+root+"query-connections","GET",tenantHeaders,null),200);
+            var nativePage = json(send(client,right+root+"v1/connections","GET",tenantHeaders,null),200);
+            assertEquals("owned",nativePage.at("/connections/0/id").asText());
+            assertTrue(nativePage.at("/connections/0/nativeSql").asBoolean());
+            long detailSequence = 0;
+            if (port != null) {
+                tenantHeaders.put("X-Request-ID","execute_sql_ct07");
+                var statement = Model.JSON.createObjectNode().put("revision",nativePage.at("/connections/0/revision").asText())
+                        .put("role","SINK").put("sql","SELECT 818 AS ct_probe").put("limit",10);
+                json(send(client,right+root+"v1/connections/owned/sql","POST",tenantHeaders,statement),200);
+                PlatformTest.await(() -> {
+                    var events = json(send(client,left+root+"audit?type=SQL_EXECUTION&limit=100","GET",tenantHeaders,null),200);
+                    return "EXECUTE_NATIVE_SQL".equals(events.at("/events/0/action").asText());
+                });
+                var events = json(send(client,left+root+"audit?type=SQL_EXECUTION&limit=100","GET",tenantHeaders,null),200);
+                var seq = events.at("/events/0/detailSequence").asLong();
+                assertTrue(seq > 0);
+                detailSequence = seq;
+                var detail = json(send(client,middle+root+"audit/sql-details/shared-"+seq,"GET",tenantHeaders,null),200);
+                assertTrue(detail.toString().contains("SELECT 818 AS ct_probe"));
+                for (String endpoint : List.of(left,middle,right)) {
+                    var history = json(send(client,endpoint+root+"v1/connections/owned/sql/history?role=SINK&revision="
+                            +nativePage.at("/connections/0/revision").asText(),"GET",tenantHeaders,null),200);
+                    assertEquals(1,history.required("entries").size());
+                }
+                var slow = statement.deepCopy().put("executionId","ct_cancel_818").put("sql","SELECT pg_sleep(8)");
+                tenantHeaders.put("X-Request-ID","start_slow_ct07");
+                String sqlPath = root+"v1/connections/owned/sql";
+                var running = client.sendAsync(request(right+sqlPath,"POST",tenantHeaders,slow),HttpResponse.BodyHandlers.ofString());
+                try (var db = java.sql.DriverManager.getConnection("jdbc:postgresql://127.0.0.1:"+port+"/reporting",
+                        "writer",System.getenv("RIVOMESH_MT27_TEST_PASSWORD")); var check = db.createStatement()) {
+                    PlatformTest.await(() -> {
+                        try (var rows = check.executeQuery("SELECT 1 FROM pg_stat_activity WHERE state='active' AND query LIKE 'SELECT pg_sleep(8)%'")) {
+                            return rows.next();
+                        }
+                    });
+                }
+                tenantHeaders.put("X-Request-ID","cancel_slow_ct07");
+                var cancel = Model.JSON.createObjectNode().put("executionId","ct_cancel_818");
+                assertTrue(json(send(client,left+sqlPath+"/cancel","POST",tenantHeaders,cancel),200).path("requested").asBoolean());
+                assertCode(running.get(),422,"SQL_WORKSPACE_CANCELLED");
+                tenantHeaders.put("X-Request-ID","reuse_ct07_id");
+                json(send(client,middle+sqlPath,"POST",tenantHeaders,statement.deepCopy().put("executionId","ct_cancel_818")),200);
+            }
+            tenantHeaders.put("X-Request-ID","create_file_ct06");
+            var file = Model.JSON.createObjectNode().put("kind","CSV").put("name","test.csv").put("base64","YQo=");
+            var created = json(send(client,middle+root+"managed-files","POST",tenantHeaders,file),201);
+            assertEquals(created,json(send(client,left+root+"managed-files","POST",tenantHeaders,file),201));
+            var files = json(send(client,right+root+"managed-files","GET",tenantHeaders,null),200);
+            assertEquals(created.get("id"),files.at("/files/0/id"));
+            var before = json(send(client,left+path,"GET",scoped,null),200);
+            var update = Model.JSON.createObjectNode().put("expectedRevision",before.path("revision").asText())
+                    .put("name","Development").put("status","ACTIVE");
+            update.set("members",before.at("/tenant/members"));
+            update.set("loginMethods",before.at("/tenant/loginMethods"));
+            var changed = json(send(client,middle+path,"PUT",Map.of("Cookie",initialCookie,"Origin",ORIGIN,
+                    "X-Rivomesh-Tenant","default","X-Request-ID","rename_default_test",
+                    "X-CSRF-Token",json(initial,200).path("csrfToken").asText()),update),200);
+            var after = json(send(client,right+path,"GET",scoped,null),200);
+            assertEquals("Development",after.at("/tenant/name").asText());
+            assertEquals(changed.path("revision"),after.path("revision"));
+            json(send(client,right+root+"connections","GET",tenantHeaders,null),409);
+            json(send(client,left+root+"managed-files","GET",tenantHeaders,null),409);
+            var other = update.deepCopy().put("expectedRevision",after.path("revision").asText())
+                    .put("name","Other").put("confirmed",true);
+            json(send(client,right+"/api/platform/tenants/other","PUT",Map.of("Origin",ORIGIN,"Cookie",initialCookie,
+                    "X-Request-ID","create_other_test","X-CSRF-Token",tenantHeaders.get("X-CSRF-Token")),other),200);
+            var otherContext = json(send(client,left+"/api/session/tenants/other","GET",headers,null),200);
+            var otherHeaders = Map.of("Cookie",initialCookie,"X-Rivomesh-Tenant","other",
+                    "X-Authorization-Revision",otherContext.required("revision").asText());
+            var otherRoot = middle+"/api/tenants/other/";
+            assertTrue(json(send(client,otherRoot+"v1/connections","GET",otherHeaders,null),200)
+                    .required("connections").isEmpty());
+            assertTrue(json(send(client,otherRoot+"managed-files","GET",otherHeaders,null),200)
+                    .required("files").isEmpty());
+            if (detailSequence > 0)
+                json(send(client,otherRoot+"audit/sql-details/shared-"+detailSequence,"GET",otherHeaders,null),404);
+            var adminHeaders = new java.util.HashMap<>(tenantHeaders);
+            adminHeaders.remove("X-Rivomesh-Tenant");
+            adminHeaders.remove("X-Authorization-Revision");
+            adminHeaders.put("X-Request-ID","add_review_user");
+            var directory = json(send(client,left+"/api/accounts","GET",headers,null),200);
+            var reviewer = Model.JSON.createObjectNode().put("id","reviewer").put("role","MEMBER").put("enabled",true)
+                    .put("token",VIEWER_TOKEN).put("expectedRevision",directory.required("revision").asText());
+            json(send(client,left+"/api/accounts","POST",adminHeaders,reviewer),201);
+            directory = json(send(client,middle+"/api/accounts","GET",headers,null),200);
+            var grant = update.deepCopy().put("expectedRevision",directory.required("revision").asText()).put("confirmed",true);
+            ((com.fasterxml.jackson.databind.node.ObjectNode)grant.required("members")).putArray("reviewer").add("TENANT_ADMIN");
+            grant.putObject("quotas").put("FILES",1).put("FILE_BYTES",4).put("CONNECTIONS",2).put("TASKS",1);
+            adminHeaders.put("X-Request-ID","grant_review_user");
+            json(send(client,middle+"/api/platform/tenants/default","PUT",adminHeaders,grant),200);
+            var ctx = json(send(client,left+"/api/session/tenants/default","GET",headers,null),200);
+            tenantHeaders.put("X-Authorization-Revision",ctx.required("revision").asText());
+            String versions = root+"managed-files/"+created.required("id").asText()+"/versions";
+            tenantHeaders.put("X-Request-ID","upload_version_ct06");
+            json(send(client,middle+versions,"POST",tenantHeaders,file.deepCopy().put("expectedVersion",1)),201);
+            assertEquals(2,json(send(client,right+versions,"GET",tenantHeaders,null),200).size());
+            tenantHeaders.put("X-Request-ID","overflow_version_ct06");
+            assertCode(send(client,left+versions,"POST",tenantHeaders,file.deepCopy().put("expectedVersion",2)),409,
+                    "TENANT_QUOTA_FILE_BYTES");
+            json(send(client,otherRoot+versions.substring(root.length()),"GET",otherHeaders,null),403);
+            tenantHeaders.put("X-Request-ID","submit_review_sql");
+            String intents = root+"v1/connections/owned/write-intents";
+            var submit = Model.JSON.createObjectNode().put("expectedRevision",nativePage.at("/connections/0/revision").asText())
+                    .put("sql","UPDATE public.reports SET id=818 WHERE id=818");
+            var proposal = json(send(client,left+intents,"POST",tenantHeaders,submit),201);
+            String id = proposal.required("id").asText();
+            String decision = intents+"/"+id;
+            var reviewContext = json(send(client,right+"/api/session/tenants/default","GET",
+                    Map.of("Authorization","Bearer "+VIEWER_TOKEN),null),200);
+            var approval = Model.JSON.createObjectNode().put("action","APPROVE").put("expectedVersion",1);
+            var reviewHeaders = Map.of("Authorization","Bearer "+VIEWER_TOKEN,"X-Request-ID","approve_review_sql",
+                    "X-Authorization-Revision",reviewContext.required("revision").asText());
+            assertCode(send(client,right+decision,"POST",tenantHeaders,approval),409,"WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED");
+            assertEquals("APPROVED",json(send(client,middle+decision,"POST",reviewHeaders,approval),200).required("state").asText());
+            assertEquals("APPROVED",json(send(client,right+decision,"GET",tenantHeaders,null),200).required("state").asText());
+            var read = Model.JSON.createObjectNode();
+            read.putArray("keys").add(id+"@APPROVED");
+            tenantHeaders.put("X-Request-ID","mark_review_read");
+            assertEquals(id+"@APPROVED",json(send(client,right+root+"notifications/read","POST",tenantHeaders,read),200)
+                    .at("/seen/0").asText());
+            var inbox = client.send(request(middle+root+"realtime?revision="+tenantHeaders.get("X-Authorization-Revision"),
+                    "GET",tenantHeaders,null),HttpResponse.BodyHandlers.ofLines());
+            try (var lines = inbox.body()) {
+                assertEquals(200,inbox.statusCode());
+                var event = Model.JSON.readTree(lines.findFirst().orElseThrow().substring(6));
+                assertTrue(event.path("seen").toString().contains(id+"@APPROVED"));
+            }
+            if (port != null) {
+                tenantHeaders.put("X-Request-ID","execute_review_sql");
+                var execute = Model.JSON.createObjectNode().put("action","EXECUTE").put("expectedVersion",2);
+                assertEquals("COMMITTED",json(send(client,right+decision,"POST",tenantHeaders,execute),200).required("state").asText());
+            }
+            var source = Model.JSON.valueToTree(Map.of("id","orders","name","Orders","product","MYSQL",
+                    "endpoint","jdbc:mysql://example.test:3306/orders","username","reader","credential","test-only",
+                    "roles",Map.of("SOURCE",Map.of("database","orders"))));
+            tenantHeaders.put("X-Request-ID","create_source_ct05");
+            json(send(client,left+root+"connections","POST",tenantHeaders,source),201);
+            tenantHeaders.put("X-Request-ID","overflow_connections_ct04");
+            var extra = ((com.fasterxml.jackson.databind.node.ObjectNode)source.deepCopy()).put("id","extra");
+            assertCode(send(client,right+root+"connections","POST",tenantHeaders,extra),409,"TENANT_QUOTA_CONNECTIONS");
+            var all = json(send(client,middle+root+"connections","GET",tenantHeaders,null),200);
+            assertEquals(2,all.required("connections").size());
+            var createdSource = java.util.stream.StreamSupport.stream(all.required("connections").spliterator(),false)
+                    .filter(row -> "orders".equals(row.path("id").asText())).findFirst().orElseThrow();
+            var draft = Model.JSON.valueToTree(Map.of("id","orders_sync","sourceScope","orders","table","invoice",
+                    "targetScope","public","source",Map.of("id","orders","revision",createdSource.required("revision")),
+                    "target",Map.of("id","owned","revision",listed.at("/connections/0/revision"))));
+            tenantHeaders.put("X-Request-ID","create_task_ct05");
+            json(send(client,left+root+"tasks","POST",tenantHeaders,draft),201);
+            String detail = root+"tasks/orders_sync";
+            var task = json(send(client,middle+detail,"GET",tenantHeaders,null),200).at("/tasks/0");
+            assertEquals("orders_sync",task.required("id").asText());
+            assertTrue(task.required("canDiagnose").asBoolean());
+            assertTrue(task.path("actions").toString().contains("START"));
+            var history = json(send(client,right+detail+"/configuration","GET",tenantHeaders,null),200);
+            assertEquals(task.required("revision"),history.required("revision"));
+            assertEquals("orders",history.at("/config/connectionBindings/source/id").asText());
+            var start = Model.JSON.createObjectNode().put("action","START").put("expectedRevision",task.required("revision").asText());
+            tenantHeaders.put("X-Request-ID","start_task_ct05");
+            json(send(client,right+detail+"/actions","POST",tenantHeaders,start),202);
+            PlatformTest.await(() -> "RUNNING".equals(json(send(client,middle+detail,"GET",tenantHeaders,null),200)
+                    .at("/tasks/0/desired").asText()));
+            json(send(client,otherRoot+"tasks/orders_sync","GET",otherHeaders,null),403);
+            json(send(client,right+detail+"/diagnostics","GET",tenantHeaders,null),200);
+            json(send(client,otherRoot+"tasks/orders_sync/capture-recovery","GET",otherHeaders,null),403);
+            PlatformTest.await(() -> workers.active.get()==1 && first.workspaceMetricsSubject("orders_sync",null)!=null);
+            var metrics = json(send(client,middle+detail+"/metrics?metric=pending_transactions&days=1","GET",tenantHeaders,null),200);
+            assertEquals("a",metrics.path("nodeId").asText());
+            var runningTask = json(send(client,right+detail,"GET",tenantHeaders,null),200).at("/tasks/0");
+            var stop = start.deepCopy().put("action","STOP").put("expectedRevision",runningTask.required("revision").asText());
+            tenantHeaders.put("X-Request-ID","stop_task_ct05");
+            json(send(client,middle+detail+"/actions","POST",tenantHeaders,stop),202);
+            PlatformTest.await(() -> "STOPPED".equals(json(send(client,right+detail,"GET",tenantHeaders,null),200)
+                    .at("/tasks/0/desired").asText()));
+            PlatformTest.await(() -> workers.active.get()==0);
+            assertEquals(1,workers.starts.get());
+            PlatformTest.await(() -> json(send(client,middle+detail,"GET",tenantHeaders,null),200)
+                    .at("/tasks/0/canTune").asBoolean());
+            var stopped = json(send(client,middle+detail,"GET",tenantHeaders,null),200).at("/tasks/0");
+            var patch = Model.JSON.valueToTree(Map.of("expectedRevision",stopped.required("revision").asText(),
+                    "tuning",Map.of("chunkSize",999)));
+            tenantHeaders.put("X-Request-ID","tune_task_ct05");
+            json(send(client,right+detail+"/tuning","PUT",tenantHeaders,patch),202);
+            PlatformTest.await(() -> json(send(client,middle+detail,"GET",tenantHeaders,null),200)
+                    .at("/tasks/0/tuning/chunkSize").asInt()==999);
+            json(send(client,right+detail+"/tuning","PUT",tenantHeaders,patch),202);
+            assertEquals(1,workers.starts.get());
+            String receipt = "/control-commands/tune_task_ct05";
+            PlatformTest.await(() -> "SUCCEEDED".equals(json(send(client,middle+detail+receipt,"GET",
+                    tenantHeaders,null),200).path("phase").asText()));
+            json(send(client,otherRoot+"tasks/orders_sync"+receipt,"GET",otherHeaders,null),403);
+            var saved=json(send(client,middle+detail+"/configuration","GET",tenantHeaders,null),200);
+            var config=(ObjectNode)saved.required("config");
+            config.put("chunkSize",998);
+            var edit=Model.JSON.valueToTree(Map.of("expectedRevision",saved.required("revision"),"config",config));
+            tenantHeaders.put("X-Request-ID","preview_edit_ct05");
+            var preview=json(send(client,right+detail+"/configuration/validate","POST",tenantHeaders,edit),200);
+            assertTrue(preview.path("changedPaths").toString().contains("chunkSize"));
+            tenantHeaders.put("X-Request-ID","edit_config_ct05");
+            json(send(client,right+detail+"/configuration","PUT",tenantHeaders,edit),202);
+            PlatformTest.await(() -> "SUCCEEDED".equals(json(send(client,middle+detail+"/control-commands/edit_config_ct05",
+                    "GET",tenantHeaders,null),200).path("phase").asText()));
+            json(send(client,right+detail+"/configuration","PUT",tenantHeaders,edit),202);
+            json(send(client,otherRoot+"tasks/orders_sync/configuration/validate","POST",otherHeaders,edit),403);
+            serverA.close();
+            first.close();
+            PlatformTest.await(() -> send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+            awaitSharedSession(client,middle,headers);
+            awaitSharedSession(client,right,headers);
+            try (var restarted = new TaskService(a,backend,workers);
+                 var entry = new ConsoleServer(a,restarted,null,provider.client)) {
+                entry.start();
+                String recovered = "http://127.0.0.1:"+entry.port();
+                PlatformTest.await(() -> send(client,recovered+"/readyz","GET",Map.of(),null).statusCode()==200);
+                awaitSharedSession(client,recovered,headers);
+                PlatformTest.await(() -> {
+                    var response = send(client,middle+detail,"GET",tenantHeaders,null);
+                    return response.statusCode()==200 && json(response,200).at("/tasks/0/tuning/chunkSize").asInt()==998;
+                });
+                assertEquals(1,workers.starts.get());
+                json(send(client,right+"/api/session/logout","POST",Map.of("Origin",ORIGIN,"Cookie",initialCookie,
+                        "X-CSRF-Token",json(initial,200).path("csrfToken").asText()),null),200);
+                json(send(client,recovered+"/api/session","GET",headers,null),401);
+            }
+        }
+    }
+
+    private static void awaitSharedSession(HttpClient client,String entry,Map<String,String> headers) throws Exception {
+        PlatformTest.await(() -> {
+            var response = send(client,entry+"/api/session","GET",headers,null);
+            if (response.statusCode()==503) {
+                assertEquals("CONTROL_STORE_UNAVAILABLE",json(response,503).path("code").asText());
+                return false;
+            }
+            assertTrue(json(response,200).path("platformOnly").asBoolean());
+            return true;
+        });
     }
 
     @Test void concurrentOrganizationCallbacksCreateOneMemberAcrossThreeRatisNodes() throws Exception {
@@ -1185,7 +1572,7 @@ class OidcBrowserLoginTest {
         }
     }
 
-    private PlatformConfig ratis(String member, Map<String,Integer> peers) {
+    PlatformConfig ratis(String member, Map<String,Integer> peers) {
         var config = new PlatformConfig();
         config.port = 0;
         config.tasksDirectory = directory.resolve(member).resolve("tasks").toString();
@@ -1233,17 +1620,17 @@ class OidcBrowserLoginTest {
         if(data!=null)builder.header("Content-Type","application/json");
         return builder.method(method,data==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(data.toString())).build();
     }
-    private static HttpResponse<String> send(HttpClient client,String address,String method,Map<String,String> headers,JsonNode data)throws Exception{
+    static HttpResponse<String> send(HttpClient client,String address,String method,Map<String,String> headers,JsonNode data)throws Exception{
         return client.send(request(address,method,headers,data),HttpResponse.BodyHandlers.ofString());
     }
-    private static JsonNode json(HttpResponse<String> response,int status)throws Exception{
+    static JsonNode json(HttpResponse<String> response,int status)throws Exception{
         assertEquals(status,response.statusCode(),response.body());
         return Model.JSON.readTree(response.body());
     }
     private static void assertCode(HttpResponse<String> response,int status,String code)throws Exception{
         assertEquals(code,json(response,status).path("code").textValue());
     }
-    private static String cookie(HttpResponse<String> response,String name){
+    static String cookie(HttpResponse<String> response,String name){
         return response.headers().allValues("Set-Cookie").stream().filter(h->h.startsWith(name+"=")).findFirst().orElseThrow().split(";",2)[0];
     }
     private static String encoded(String value){return URLEncoder.encode(value,StandardCharsets.UTF_8);}

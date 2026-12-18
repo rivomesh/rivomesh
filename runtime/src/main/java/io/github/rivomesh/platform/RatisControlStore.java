@@ -367,12 +367,16 @@ final class RatisControlStore implements AutoCloseable {
 
     record VoterConfiguration(long index, List<RaftPeer> voters) {}
 
+    static final class VoterConfigurationPending extends IOException {
+        VoterConfigurationPending() { super("CONTROL_VOTER_CONFIGURATION_PENDING"); }
+    }
+
     VoterConfiguration voterConfiguration() throws IOException {
         var division = server.getDivision(client.getGroupId());
         var current = division.getRaftConf();
         if (!current.getPreviousPeers().isEmpty()
                 || current.getLogEntryIndex() > division.getStateMachine().getLastAppliedTermIndex().getIndex()) {
-            throw new IOException("CONTROL_VOTER_CONFIGURATION_PENDING");
+            throw new VoterConfigurationPending();
         }
         return new VoterConfiguration(current.getLogEntryIndex(), List.copyOf(current.getCurrentPeers()));
     }

@@ -7704,6 +7704,29 @@ test('an expired startup session shows login without sending control or creation
  const ui=setup();try{await flush();assert.equal(ui.d.getElementById('login-dialog').open,true);assert.equal(ui.d.getElementById('new-task').disabled,true);assert.equal(ui.calls.length,0);assert.equal(ui.authCalls.length,1);assert.equal(ui.authCalls[0].path,'/api/session');}finally{ui.dom.window.close();}
 });
 
+test('a leader election retries session reads without resubmitting credentials or waiting for visibility changes',async()=>{
+ const ui=setup([],'ADMIN',{authenticated:true}),fetch=ui.w.fetch;
+ let failures=0;
+ ui.w.fetch=(path,options)=>{
+  if(path==='/api/session'&&failures<2){
+   assert.equal(options.method??'GET','GET');
+   failures++;
+   return Promise.resolve({ok:false,status:503,json:async()=>({code:'CONTROL_STORE_UNAVAILABLE'})});
+  }
+  return fetch(path,options);
+ };
+ try{
+  await flush();
+  assert.equal(failures,1);
+  for(let i=0;i<40&&!ui.authCalls.length;i++)await new Promise(resolve=>setTimeout(resolve,50));
+  await flush();
+  assert.equal(failures,2);
+  assert.equal(ui.d.getElementById('login-dialog').open,false);
+  assert.match(ui.d.getElementById('session-info').textContent,/管理员/);
+  assert.equal(ui.authCalls.some(c=>c.method==='POST'),false);
+ }finally{ui.dom.window.close();}
+});
+
 test('a transient session bootstrap error retries a valid browser cookie without a login prompt',async()=>{
  const ui=setup([], 'ADMIN',{authenticated:true});
  try{
@@ -7711,7 +7734,7 @@ test('a transient session bootstrap error retries a valid browser cookie without
   const fetch=ui.w.fetch;
   let available=false;
   ui.w.fetch=(path,options)=>path==='/api/session'&&!available
-   ?Promise.resolve({ok:false,status:503,json:async()=>({code:'CONTROL_STORE_UNAVAILABLE'})}):fetch(path,options);
+   ?Promise.resolve({ok:false,status:503,json:async()=>({code:'SERVICE_UNAVAILABLE'})}):fetch(path,options);
   await flush();
   assert.equal(ui.d.getElementById('login-dialog').open,false);
   assert.equal(ui.d.getElementById('new-task').disabled,true);
@@ -10805,6 +10828,11 @@ test('tenant admin opens configuration, history and DDL approval inside the owni
    columnBatch:[{change:{schema:'sales',table:'orders',column:'period_key',nullableType:'nvarchar2',width:20,
     additionalColumns:[{column:'credits',nullableType:'numeric(18,6)'},{column:'alert_time',nullableType:'timestamp'}]},
     destination:{relation:'sales.orders',actionBeforeHash:'a'.repeat(64)}},
+    {change:{schema:'sales',table:'states',column:'state',binaryConstraint:'ck_states',defaultInteger:'0'},
+     destination:{relation:'sales.states',constantRows:{count:3}}},
+    {change:{schema:'sales',table:'items',column:'tenant_no',nullableType:'nvarchar2',width:64,
+     filteredIndex:{name:'idx_tenant',columns:['tenant_no','code'],flag:'deleted'}},
+     destination:{relation:'sales.items',actionBeforeHash:'a'.repeat(64)}},
     {change:{schema:'sales',table:'quota',column:'year',dropColumn:true,dropRename:{from:'annual_limit',to:'total_limit'}},
      destination:{relation:'sales.quota',dropBeforeHash:'d'.repeat(64)}}]}});
   if(path===prefix+'/orders/gauss-ddl/apply')return reply({});
@@ -10881,6 +10909,8 @@ test('tenant admin opens configuration, history and DDL approval inside the owni
   assert.match(dialog.textContent,/全量快照前已批准/);
   assert.match(dialog.textContent,/事务 ID 不同/);
   assert.match(dialog.textContent,/永久删除/);
+  assert.ok(dialog.textContent.includes('ck_states CHECK (state IN (0, 1))'));
+  assert.ok(dialog.textContent.includes('CREATE INDEX idx_tenant USING btree (tenant_no, code) WHERE deleted = 0'));
   assert.match(dialog.textContent,/删除列 year .*annual_limit → total_limit/);
   const apply=byText(dialog,'应用已审阅 DDL');
   assert.ok(apply.disabled);
@@ -11270,7 +11300,7 @@ test('tenant directory explains unavailable cluster operations without probing l
  try{
   await login(ui);
   el('tenant-select').value='north';el('tenant-select').dispatchEvent(new ui.w.Event('change'));await flush();
-  assert.match(el('tenant-feedback').textContent,/集群尚未开放/);
+  assert.match(el('tenant-feedback').textContent,/此入口未启用当前租户的资源操作/);
   for(const id of ['connections-nav','managed-files-nav','query-workspace-nav'])assert.ok(el(id).classList.contains('hidden'));
   assert.ok(el('tenant-refresh').hidden);
   assert.deepEqual(requests,[]);

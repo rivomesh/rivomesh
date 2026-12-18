@@ -155,20 +155,20 @@ class TenantExecutionTrustTest {
         create.putObject("roles").putObject("SOURCE").put("database","orders");
         try (var connections = new ConnectionRegistry(root.resolve("connections"),null,null,()->{})) {
             assertThrows(IOException.class,()->connections.createDelegated(create,"create_db",initial.accountKey(),null,
-                    initial,ignored->{ throw new IOException("interrupted"); }));
+                    initial,(ignored,writes) ->{ throw new IOException("interrupted"); }));
         }
-        assertThrows(IOException.class,()->files.upload(id,input,null,published->{ throw new IOException("interrupted"); }));
+        assertThrows(IOException.class,()->files.upload(id,input,null,(published,writes) ->{ throw new IOException("interrupted"); }));
         state.accounts.tenantOwners = List.of(owner(FILE,id,"default"),owner(CONNECTION,"db","default"));
         Files.write(controller,Model.JSON.writeValueAsBytes(state));
         var out = home.resolve("out");
         assertThrows(IOException.class,()->TenantStagingRecovery.prepare(root,out));
         assertFalse(Files.exists(out));
-        files.upload(id,input,null,published->assertFalse(published));
+        files.upload(id,input,null,(published,writes) ->assertFalse(published));
         assertThrows(IOException.class,()->TenantStagingRecovery.prepare(root,out));
         assertFalse(Files.exists(out));
         var published = access(state.accounts,"default");
         try (var connections = new ConnectionRegistry(root.resolve("connections"),null,null,()->{})) {
-            connections.createDelegated(create,"create_db",published.accountKey(),null,published,key->assertEquals("db",key));
+            connections.createDelegated(create,"create_db",published.accountKey(),null,published,(key,writes) ->assertEquals("db",key));
         }
         var result = TenantStagingRecovery.prepare(root,out);
         assertEquals(0,result.get("excludedConnections"));

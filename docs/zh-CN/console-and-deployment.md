@@ -424,6 +424,136 @@ sudo journalctl -u rivomesh -n 100 -f
 
 在目标集群上下文核对镜像仓库、镜像架构、命名空间和可绑定的 StorageClass。控制容器和 Worker 共用 Pod 内存预算，默认控制进程堆 512 MiB，最多运行两个 256 MiB Worker，Pod 容器内存上限为 2 GiB。数据挂载在 `/app/data`，保留 PVC 中的任务、控制状态和 LOCAL 日志库。
 
+### 三节点 Ratis 测试集群（单文件粘贴）
+
+**适用范围**  这份模板使用 `accessMode: CONFIG` 和共享管理员令牌，适合验证三节点组网和任务控制。它不会初始化多租户账号目录。即使启用 [Ratis 共享账号](../sdd/003-ratis-control/plan.md#首次认领和共享账号)，当前版本的租户设置、连接创建和工作区查询仍受单机条件限制。请勿用此模板验证租户隔离，也不要把单机的 `controller.json` 复制进集群。
+
+本机生成的文件位于项目根目录下的 `deploy/kubernetes/target/rivomesh-cluster.yaml`。文件包含管理员令牌和节点私钥，已被 Git 忽略。请勿分享、提交或用于覆盖现有集群。新克隆的仓库可按 [Ratis 部署说明](../sdd/003-ratis-control/plan.md#使用-helm-或原生-statefulset) 单独准备证书和 Secret。
+
+1. 确认集群 DNS 域为 `cluster.local`，默认 StorageClass 可动态创建 3 个 10 GiB 的 ReadWriteOnce 卷。
+2. 在目标集群创建 `rivomesh` 命名空间，在其中添加名为 `ghcr-pull` 的镜像拉取凭据。镜像为 `ghcr.io/rivomesh/rivomesh:sha-226b5e14`，支持 Linux AMD64 和 ARM64。
+3. 在支持多文档的 Kubernetes 控制台中粘贴该文件并应用。若命名空间已创建且控制台仅支持新建，跳过首个 Namespace 文档。只需这一份文件，无需应用整个目录或重复执行下方单实例安装步骤。
+4. 确认三个 Pod 均为 Ready，再从本机转发控制台端口。
+
+```sh
+kubectl -n rivomesh get pods,pvc
+kubectl -n rivomesh port-forward svc/rivomesh-raft 18080:8080
+```
+
+打开 <http://localhost:18080>，使用文件中 `rivomesh-auth` 的 `stringData.token` 登录。该测试配置使用 `secureCookie: false`，仅供本地端口转发。通过 HTTPS 对外提供控制台时，请开启 `secureCookie` 并配置匹配的 `sessions.publicOrigin`。
+
+### Ratis 控制台刷新后反复登录
+
+同一入口的请求可能由任意 Pod 处理。Ratis 共享会话，每个节点仍会用自己的账号目录核验凭据版本。用同一个管理员分别访问各 Pod 的 `/api/session` 和 `/api/accounts`，核对 `nodeId`、`mode`、`authority` 和 `revision`。若部分节点是 `MANAGED / LOCAL`，其余是 `CONFIG / LOCAL`，先暂停账号变更。不要在剩余节点分别点击启用管理，每次独立激活都会产生新的目录版本。
+
+当已确认应保留的本地目录位于 `rivomesh-raft-1` 时，可在**现有控制台 HTTP Service** 的 `spec.selector` 中追加下面第二个标签，保持端口、类型、其他标签和 StatefulSet 不变。不要修改 `rivomesh-raft-peers`。这是 [StatefulSet 的 Pod 名称标签](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#pod-name-label)。
+
+```yaml
+spec:
+  selector:
+    app.kubernetes.io/name: rivomesh-raft
+    statefulset.kubernetes.io/pod-name: rivomesh-raft-1
+```
+
+确认 Service 的唯一就绪端点为目标 Pod，重新登录后刷新页面。此时该入口依赖单个 Pod，其他 Pod 如有独立对外入口也须限制访问。此操作不会合并账号目录。备份各节点的 PVC、配置、密钥和审计记录。完成账号迁移并确认所有节点可以互认会话后，移除新增的 `statefulset.kubernetes.io/pod-name` 标签，恢复多副本服务。
+
+### 新建 Ratis 租户目录（需包含 bootstrapTenant 的新版镜像）
+
+仅用于**全新控制目录**。旧版 `sha-226b5e14` 不支持此选项。按 [首次认领和共享账号](../sdd/003-ratis-control/plan.md#首次认领和共享账号) 配置 HTTPS、共享命令密钥、双向 TLS 和认领码摘要，移除静态 `authToken` 和预设账号。以下为 Helm values 片段，原生平台配置对应 `accessMode: MANAGED` 和 `cluster.ratis.bootstrapTenant: true`。
+
+```yaml
+auth:
+  mode: MANAGED
+  legacyTokenEnabled: false
+sessions:
+  enabled: true
+  secureCookie: true
+  publicOrigin: https://console.example.org
+ratis:
+  enabled: true
+  replicas: 3
+  managedAccess: true
+  bootstrapTenant: true
+  bootstrapCodeSha256: "<替换为认领码的 SHA-256 小写十六进制摘要>"
+```
+
+所有节点必须使用相同的初始化策略。首次认领时一起创建平台管理员和默认租户，并将认领人设为该租户管理员。未开启时沿用共享账号的原有行为。此开关不迁移已有账号和资源。Helm 将默认租户分配给各节点。使用原生配置时，在 cluster 下显式配置 tenantNodes，所有节点保持一致。对已有集群直接修改策略可能触发 `RATIS_COMMAND_POLICY_MISMATCH` 或 `RATIS_ACCESS_MIGRATION_REQUIRED`，请勿清空控制目录或删除 PVC。
+
+```yaml
+cluster:
+  # 其余配置沿用新集群模板
+  tenantNodes:
+    rivomesh-raft-0: ["default"]
+    rivomesh-raft-1: ["default"]
+    rivomesh-raft-2: ["default"]
+```
+
+新增租户需要规划执行节点。新集群可在 Helm 的 `ratis.tenantNodes` 下按 Pod 名设置租户列表。自定义映射会完整替换默认值，未列出的节点不接收租户资源请求。节点策略参与集群绑定，请勿单独修改一个 Pod。功能覆盖与待验项目见 [集群租户验收](../sdd/020-ratis-tenants/acceptance.md)。
+
+### 生成单机或固定成员集群清单
+
+从项目根目录运行 [部署生成器](../../deploy/kubernetes/generate.py)。需要 Python 3.9+、Helm 3 和支持 `req -addext` 的 OpenSSL。生成器离线运行，不连接 Kubernetes。先设置 `IMAGE` 为包含本版代码的完整镜像地址和标签。旧镜像 `sha-226b5e14` 没有集群租户初始化和 HTTP 入口开关。
+
+**新建三节点集群**，下面假设浏览器经 Nginx 访问 `https://mesh.example.org:9443/tools/mesh/`。
+
+```bash
+python3 deploy/kubernetes/generate.py \
+  --ns rivomesh-dev --nodes 3 --image "${IMAGE:?请指定已发布的镜像和标签}" \
+  --listen-port 8080 --service-port 80 --node-port 30196 \
+  --public-url https://mesh.example.org:9443/tools/mesh \
+  --out deploy/kubernetes/target/new-raft
+```
+
+**单机直接使用 NodePort**，下面的明文 HTTP 仅限明确接受风险的隔离测试环境。登录凭据、Cookie 和授权码可能被截获。单机与集群示例使用同一 NodePort，部署时二选一或更换端口。
+
+```bash
+python3 deploy/kubernetes/generate.py \
+  --ns rivomesh-dev --nodes 1 --image "${IMAGE:?请指定已发布的镜像和标签}" \
+  --listen-port 8080 --service-port 80 --node-port 30196 \
+  --public-url http://192.0.2.10:30196 --allow-http \
+  --out deploy/kubernetes/target/new-single
+```
+
+| 参数 | Helm 值 | 用途 |
+|---|---|---|
+| `--listen-port` | `service.targetPort` | 应用和容器监听端口，探针使用命名端口 http |
+| `--service-port` | `service.port` | 集群内 Service 端口 |
+| `--node-port` | `service.nodePort`，`service.type=NodePort` | 可选，按集群允许范围选择空闲端口。省略时生成 ClusterIP |
+| `--public-url` | `sessions.publicOrigin` | 浏览器实际使用的协议、域名或 IP、外部端口及可选路径前缀 |
+| `--allow-http` | `sessions.allowInsecureHttp` | 仅当地址为 HTTP 时生效，同时关闭 Secure Cookie |
+
+- `--nodes 1` 生成独立 Deployment 和 PVC。两个及以上副本生成固定成员 StatefulSet，每个 Pod 有独立 PVC。推荐 3 或 5 个节点。两个节点要求两者都在线才能写入。可通过 `--name`、`--cluster-domain`、`--storage-class` 和 `--pull-secret` 指定发布名、集群 DNS 后缀、存储类和已有拉取凭据。容器云不支持 PDB 时可加 `--no-pdb`，维护期间需自行保持多数派在线。
+- 在已有命名空间粘贴生成目录下的 `rivomesh.yaml`，或对该文件执行 `kubectl apply -f`。集群初次认领使用 `setup-code.txt`，单机初次登录使用 `admin-token.txt`。私有文件、清单与整个输出目录须单独保护，禁止提交到 Git。集群 `pki/` 下每个 Pod 的证书含对应的完整 DNS 名，CA 私钥仅保存在本地。节点证书仅用于 Raft 双向 TLS。浏览器 HTTPS 证书由入口代理配置。
+- 使用 Nginx 时，将 `nginx-location.conf` 放在对应域名和端口的 server 块内。默认指向集群内 Service，集群外的 Nginx 应将上游替换成可达的节点地址及 NodePort，例如 `proxy_pass http://192.0.2.10:30196/;`。保留结尾斜杠以去掉前缀。已有 rewrite 规则时仅去掉一次前缀，保留查询参数。应用也接受保留前缀的请求。代理访问日志应避免记录回调查询参数。
+- 所有入口使用同一外部地址。按 `urls.txt` 核对首页、会话 API、OIDC 回调和后通道注销地址。通过系统设置配置组织登录，在身份提供方登记完整回调地址。浏览器的 Origin 只含协议、主机和端口，回调、静态资源和 Cookie 路径包含外部前缀。不要把内部监听端口填入身份提供方。HTTP 选项不会放宽身份提供方 TLS 校验。
+- **已有集群不要重新生成替换凭据**。生成器拒绝覆盖已有目录。只变更浏览器入口时保留原 Secret、证书、节点身份、成员列表和卷，修改原配置中的 `sessions.publicOrigin` 及相关 Cookie 设置，检查系统设置中是否存在已发布的入口覆盖。统一更新各节点后逐个重启并重新登录。变更外部域名或路径不影响 Raft 证书，变更命名空间、成员数或内部 DNS 需另行规划迁移。
+
+### 组织登录的浏览器入口
+
+推荐 HTTPS 域名或证书覆盖的 HTTPS IP，启用 Secure Cookie。仅在隔离开发网且身份提供方允许 HTTP 回调时，才使用以下配置。HTTP 会明文传输浏览器会话和授权码，不能抵御链路窃听或篡改。身份提供方继续使用 HTTPS，Ratis 节点之间继续使用双向 TLS。
+
+```yaml
+sessions:
+  enabled: true
+  secureCookie: false
+  allowInsecureHttp: true
+  publicOrigin: http://192.0.2.10:30196
+```
+
+这是新版的会话配置片段，合并到已有 sessions，保留其他参数。集群所有 Pod 使用同一外部地址。在身份提供方登记精确回调地址 `http://192.0.2.10:30196/auth/oidc/callback`，有路径前缀时在回调路径前加上该前缀。使用浏览器 GET 回调，跨站 POST 可能不携带 Lax Cookie。修改后重新登录。HTTP 开关不能解决各 Pod 使用不同账号目录的问题。
+
+### 存量账号目录只读核对
+
+将从每个 Pod 单独获取的管理员 `GET /api/accounts` 响应按序号保存到受保护的临时目录，如 `0.json`、`1.json`、`2.json`。副本数应与 StatefulSet 一致。每次取样使用空目录，预检会拒绝多余的编号文件、软链接和指向同一文件的硬链接。不要通过负载均衡入口重复取样。文件含账号信息，禁止提交到仓库。
+
+```sh
+python3 tools/ratis-account-preflight.py "$PRIVATE_EXPORT_DIR" --replicas 3
+```
+
+退出码 1 表示有本地目录或快照不一致，2 表示输入缺失或无效。0 只表示导出的共享目录模式、版本、修订、格式、账号、角色、租户及导出的资源归属一致，无法证明样本来源或备份可恢复。混合目录先保留各节点 PVC 和独立备份，不要强制认领、删除目录或修改已有集群的初始化策略。
+
+### 单实例安装准备
+
 把下方镜像地址换成集群可拉取的地址，然后构建和推送。
 
 ```sh

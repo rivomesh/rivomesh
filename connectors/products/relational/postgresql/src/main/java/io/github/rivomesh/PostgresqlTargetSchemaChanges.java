@@ -250,6 +250,58 @@ final class PostgresqlTargetSchemaChanges implements JdbcTargetSchemaChanges {
     @Override public String verifyOrdinaryIndex(Connection connection, Relation relation, String index,
                                                  List<String> columns, boolean unique, boolean present,
                                                  String nameConflict, String changed) throws SQLException {
+        return verifyIndex(connection,relation,index,columns,unique,present,nameConflict,changed,null);
+    }
+
+    @Override public void verifyZeroFilteredIndex(Connection db, Relation table, ZeroFilteredIndex index,
+                                                   boolean present, String rejection) throws SQLException {
+        try (var query=db.prepareStatement("""
+                SELECT atttypid IN (20,21,23,1700) FROM pg_catalog.pg_attribute
+                WHERE attrelid=to_regclass(?) AND attname=? AND attnum>0 AND NOT attisdropped
+                """)) {
+            query.setString(1,qualified(table));
+            query.setString(2,index.flag());
+            try (var result=query.executeQuery()) {
+                if (!result.next() || !result.getBoolean(1)) throw new IllegalStateException(rejection);
+            }
+        }
+        verifyIndex(db,table,index.name(),index.columns(),false,present,rejection,rejection,index.flag());
+    }
+
+    @Override public void verifyBinaryCheck(Connection db, Relation table, String name, String column,
+                                            boolean present, String rejection) throws SQLException {
+        try (var statement=db.prepareStatement("""
+                SELECT contype='c' AND convalidated AND conislocal AND NOT connoinherit,
+                       pg_catalog.pg_get_expr(conbin,conrelid)
+                FROM pg_catalog.pg_constraint WHERE conrelid=to_regclass(?) AND conname=?
+                """)) {
+            statement.setString(1,qualified(table));
+            statement.setString(2,name);
+            try (var rows=statement.executeQuery()) {
+                if (rows.next()!=present) throw new IllegalStateException(rejection);
+                if (present && (!rows.getBoolean(1) || !("(("+column+" = 0) OR ("+column+" = 1))").equals(rows.getString(2))
+                        || rows.next())) throw new IllegalStateException(rejection);
+            }
+        }
+    }
+
+    @Override public void createBinaryCheck(Connection db, Relation table, String name, String column) throws SQLException {
+        try (var sql=db.createStatement()) {
+            sql.execute("ALTER TABLE "+qualified(table)+" ADD CONSTRAINT "+q(name)+" CHECK ("+
+                    q(column)+" OPERATOR(pg_catalog.=) 0 OR "+q(column)+" OPERATOR(pg_catalog.=) 1)");
+        }
+    }
+
+    @Override public void createZeroFilteredIndex(Connection db, Relation table, ZeroFilteredIndex index) throws SQLException {
+        String keys=String.join(", ",index.columns().stream().map(PostgresqlTargetSchemaChanges::q).toList());
+        try (var sql=db.createStatement()) {
+            sql.execute("CREATE INDEX "+q(index.name())+" ON "+qualified(table)+" USING btree ("+keys+") WHERE "
+                    +q(index.flag())+" OPERATOR(pg_catalog.=) 0");
+        }
+    }
+
+    private String verifyIndex(Connection connection, Relation relation, String index, List<String> columns,
+                               boolean unique, boolean present, String nameConflict, String changed, String flag) throws SQLException {
         var qualifiedIndex = new Relation(relation.schema(), index);
         if (!present) {
             if (relationExists(connection, qualifiedIndex)) throw new IllegalStateException(nameConflict);
@@ -257,12 +309,13 @@ final class PostgresqlTargetSchemaChanges implements JdbcTargetSchemaChanges {
         }
         try (var query = connection.prepareStatement("""
                 SELECT i.indisunique,i.indisvalid AND i.indisready AND i.indislive,i.indnkeyatts,i.indnatts,
-                       am.amname,i.indexprs IS NULL AND i.indpred IS NULL,
+                       am.amname,i.indexprs IS NULL,
                        ARRAY(SELECT a.attname::text FROM unnest(i.indkey) WITH ORDINALITY k(attnum,ord)
                              JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum ORDER BY k.ord),
                        NOT EXISTS(SELECT 1 FROM unnest(i.indoption) AS option(bits) WHERE option.bits<>0),
                        cls.oid::text,pg_relation_filenode(cls.oid)::text,
-                       NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conindid=i.indexrelid)
+                       NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conindid=i.indexrelid),
+                       pg_catalog.pg_get_expr(i.indpred,i.indrelid)
                 FROM pg_index i JOIN pg_class cls ON cls.oid=i.indexrelid JOIN pg_am am ON am.oid=cls.relam
                 WHERE i.indexrelid=to_regclass(?) AND i.indrelid=to_regclass(?)
                 """)) {
@@ -274,6 +327,9 @@ final class PostgresqlTargetSchemaChanges implements JdbcTargetSchemaChanges {
                         || !"btree".equals(rows.getString(5)) || !rows.getBoolean(6)
                         || !columns.equals(Arrays.asList((String[]) rows.getArray(7).getArray())) || !rows.getBoolean(8)
                         || rows.getString(10) == null || !rows.getBoolean(11)) throw new IllegalStateException(changed);
+                String predicate=rows.getString(12);
+                if (flag==null ? predicate!=null : !("("+flag+" = 0)").equals(predicate)
+                        && !("("+flag+" = (0)::numeric)").equals(predicate)) throw new IllegalStateException(changed);
                 return rows.getString(9) + ":" + rows.getString(10);
             }
         }

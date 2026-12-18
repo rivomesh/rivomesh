@@ -137,7 +137,7 @@ final class OidcBrowserLogin {
 
     static void validateSharedSettings(PlatformConfig.Sessions sessions, PlatformConfig.Oidc settings) {
         validateSettings(sessions, settings, false);
-        if (!sessions.secureCookie || !"https".equals(URI.create(settings.issuer).getScheme())) throw configuration();
+        if ((!sessions.secureCookie && !sessions.explicitHttp()) || !"https".equals(URI.create(settings.issuer).getScheme())) throw configuration();
     }
 
     static void validateSettings(PlatformConfig.Sessions sessions, PlatformConfig.Oidc p, boolean standalone) {
@@ -232,7 +232,7 @@ final class OidcBrowserLogin {
         if (!sessions.enabled || sessions.publicOrigin == null) return false;
         try {
             var address = sessions.publicAddress();
-            return sessions.secureCookie || standalone || localHttp(URI.create(address.origin()));
+            return sessions.secureCookie || standalone || sessions.explicitHttp() || localHttp(URI.create(address.origin()));
         } catch (IllegalArgumentException invalid) {
             return false;
         }

@@ -99,9 +99,17 @@ final class ManagedFiles {
         requireIdentity.run();
         List<Entry> page = new ArrayList<>();
         if (ratis != null) {
-            if (!scope.all()) throw new TaskService.Conflict("TENANT_LOCAL_REQUIRED");
-            for (var item : ratis.scan(HEAD, after.isEmpty() ? "" : HEAD + after, 51))
-                page.add(decode(item.key(), item.value(), Entry.class));
+            String cursor = after.isEmpty() ? "" : HEAD + after;
+            while (page.size() < 51) {
+                var batch = ratis.scan(HEAD,cursor,51);
+                for (var item : batch) {
+                    cursor = item.key();
+                    if (scope.contains(cursor.substring(HEAD.length())))
+                        page.add(decode(cursor,item.value(),Entry.class));
+                    if (page.size() == 51) break;
+                }
+                if (batch.size() < 51) break;
+            }
         } else if (Files.exists(directory)) {
             try (var entries = Files.list(directory)) {
                 for (String id : entries.map(Path::getFileName).map(Path::toString)
@@ -119,7 +127,7 @@ final class ManagedFiles {
     }
 
     @FunctionalInterface
-    interface BindOwner { void persist(boolean published) throws IOException; }
+    interface BindOwner { void persist(boolean published, List<RatisControlStore.Change> writes) throws IOException; }
 
     synchronized Entry upload(String id, JsonNode input, RatisControlStore.Change authority, BindOwner bind) throws IOException {
         return upload(id,input,authority,bind,null,null);
@@ -128,7 +136,7 @@ final class ManagedFiles {
     synchronized Entry upload(String id, JsonNode input, RatisControlStore.Change authority, BindOwner bind,
                               AccountGrants.ResourceScope owned, Long byteLimit) throws IOException {
         requireIdentity.run();
-        if (bind != null && (ratis != null || id == null)) throw new TaskService.Conflict("TENANT_LOCAL_REQUIRED");
+        if (bind != null && id == null) throw new TaskService.Conflict("TENANT_LOCAL_REQUIRED");
         boolean create = id == null || bind != null;
         if (id == null) id = UUID.randomUUID().toString();
         requireId(id);
@@ -136,7 +144,7 @@ final class ManagedFiles {
         var prior = decode(HEAD + id, saved, Entry.class);
         if (create && prior != null) {
             if (bind == null) throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
-            bind.persist(true);
+            bind.persist(true,List.of());
             if (prior.kind() != kind(text(input,"kind",4)))
                 throw new TaskService.Conflict("MANAGED_FILE_CHANGED");
             var original = content(prior,1);
@@ -166,6 +174,8 @@ final class ManagedFiles {
         if (bytes.length == 0) throw new IllegalArgumentException("MANAGED_FILE_EMPTY");
         if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("MANAGED_FILE_TOO_LARGE");
         String expiresAt = validate(kind, bytes);
+        // Capture the counter before measuring bytes so concurrent versions invalidate the CAS.
+        var count = ratis == null ? null : ratis.value(COUNT);
         if (byteLimit != null) {
             long usage = bytes.length;
             for (String file : owned.ids()) {
@@ -196,11 +206,12 @@ final class ManagedFiles {
         var content = new Content(new Version(name, version, bytes.length, digest(bytes), now, expiresAt), base64);
         String contentKey = contentKey(id, version);
         if (ratis != null) {
-            var count = ratis.value(COUNT);
             int total = count.value() == null ? 0 : Integer.parseInt(count.value());
             if (total >= MAX_TOTAL) throw new TaskService.Conflict("MANAGED_FILE_LIMIT");
-            mutate(List.of(change(HEAD + id, saved.revision(), head), change(contentKey, 0, content),
-                    new RatisControlStore.Change(COUNT, count.revision(), Integer.toString(total + 1))), authority);
+            var writes = List.of(change(HEAD + id, saved.revision(), head), change(contentKey, 0, content),
+                    new RatisControlStore.Change(COUNT, count.revision(), Integer.toString(total + 1)));
+            if (bind != null) bind.persist(false,writes);
+            else mutate(writes,authority);
         } else {
             PrivateFiles.directory(directory);
             try (var files = Files.list(directory)) {
@@ -209,7 +220,7 @@ final class ManagedFiles {
             }
             PrivateFiles.write(local(contentKey), Model.JSON.writeValueAsBytes(content));
             // The head is the visibility boundary. A retry can finish after either durable write.
-            if (bind != null) bind.persist(false);
+            if (bind != null) bind.persist(false,List.of());
             PrivateFiles.write(local(HEAD + id), Model.JSON.writeValueAsBytes(head));
         }
         nextCheck = Instant.MIN;

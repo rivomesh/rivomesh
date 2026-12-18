@@ -221,7 +221,7 @@ public final class JdbcGaussDdlReplay {
             case TABLE_COMMENT, COLUMN_COMMENT -> true;
             default -> false;
         };
-        return change.dropRename()!=null || change.nullableAddition() || change.varcharTypeChange() || change.columnDefault()!=null;
+        return change.binaryConstraint()!=null || change.dropRename()!=null || change.nullableAddition() || change.varcharTypeChange() || change.columnDefault()!=null;
     }
 
     private static Intent planHistoricalBatch(Session journal, Task config,
@@ -229,7 +229,8 @@ public final class JdbcGaussDdlReplay {
                                             long failureGeneration, SourcePosition checkpoint, GaussDbDdlBatch.HistoricalBatch batch,
                                             String request, boolean automatic) throws Exception {
         String generation = (String)state.get("generation");
-        if (automatic && batch.columns().stream().anyMatch(member -> member.change().dropRename()!=null))
+        if (automatic && batch.columns().stream().anyMatch(member -> member.change().dropRename()!=null
+                || member.change().filteredIndex()!=null || member.change().binaryConstraint()!=null))
             throw rejected("APPROVAL_REQUIRED");
         var startup = verifyDelivery(journal,state,sequence,checkpoint,batch.columns(),automatic);
         var plans = new ArrayList<ColumnPlan>();

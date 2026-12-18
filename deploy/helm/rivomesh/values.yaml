@@ -11,7 +11,10 @@ auth:
   key: token
   users: [] # Entries: {id, role: VIEWER|OPERATOR|ADMIN, secretRef: {name, key}}
 service:
+  type: ClusterIP
   port: 8080
+  nodePort: null # Optional fixed port for NodePort. Omit for allocation by Kubernetes.
+  targetPort: 8080 # Application HTTP listener inside the container.
 persistence:
   existingClaim: ""
   storageClass: ""
@@ -31,6 +34,7 @@ platform:
 sessions:
   enabled: true
   secureCookie: true
+  allowInsecureHttp: false
   rememberBrowser: false
   idleSeconds: 1800
   absoluteSeconds: 28800
@@ -83,6 +87,8 @@ ratis:
   voterOnlyOrdinals: [] # Pods that serve the control plane and never run Workers.
   joiningNodes: {} # Candidate ordinal -> codeSha256 and seedOrdinals.
   managedAccess: false
+  bootstrapTenant: false
+  tenantNodes: {} # Optional Pod name to tenant ID lists. Empty maps assign default on each bootstrapTenant peer.
   fixedKafkaRoutes: false # Require broker-assigned topic IDs for all Kafka business routes.
   bootstrapCodeSha256: ""
   recoveryCodeSha256: ""

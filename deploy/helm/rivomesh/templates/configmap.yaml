@@ -16,13 +16,17 @@
 {{- end }}
 {{- end }}
 {{- else if .Values.ratis.joiningNodes }}{{ fail "ratis.joiningNodes requires ratis.dynamicVoters" }}{{ end }}
+{{- $http := and .Values.sessions.allowInsecureHttp (not .Values.sessions.secureCookie) (hasPrefix "http://" .Values.sessions.publicOrigin) }}
+{{- if and .Values.sessions.allowInsecureHttp (not $http) }}{{ fail "allowInsecureHttp requires a fixed HTTP publicOrigin and secureCookie=false" }}{{ end }}
+{{- if and .Values.ratis.tenantNodes (not .Values.ratis.bootstrapTenant) }}{{ fail "ratis.tenantNodes requires bootstrapTenant" }}{{ end }}
+{{- if and .Values.ratis.bootstrapTenant (not .Values.ratis.managedAccess) }}{{ fail "ratis.bootstrapTenant requires managedAccess" }}{{ end }}
 {{- if .Values.ratis.managedAccess }}
-{{- if not (and .Values.ratis.enabled (eq .Values.auth.mode "MANAGED") (not .Values.auth.legacyTokenEnabled) (empty .Values.auth.users) .Values.sessions.enabled .Values.sessions.secureCookie .Values.ratis.bootstrapCodeSha256) }}{{ fail "ratis managed access requires Ratis, an empty MANAGED account profile, secure browser sessions and a setup-code digest" }}{{ end }}
+{{- if not (and .Values.ratis.enabled (eq .Values.auth.mode "MANAGED") (not .Values.auth.legacyTokenEnabled) (empty .Values.auth.users) .Values.sessions.enabled (or .Values.sessions.secureCookie $http) .Values.ratis.bootstrapCodeSha256) }}{{ fail "ratis managed access requires Ratis, an empty MANAGED account profile, browser sessions with HTTPS or explicit HTTP opt-in and a setup-code digest" }}{{ end }}
 {{- if eq .Values.ratis.bootstrapCodeSha256 .Values.ratis.recoveryCodeSha256 }}{{ fail "setup and recovery code digests must differ" }}{{ end }}
 {{- else if or .Values.ratis.bootstrapCodeSha256 .Values.ratis.recoveryCodeSha256 }}{{ fail "setup and recovery code digests require ratis.managedAccess" }}{{ end }}
 {{- if .Values.ratis.enabled }}
 {{- if or .Values.cluster.enabled .Values.persistence.existingClaim }}{{ fail "ratis requires private StatefulSet claims and excludes the JDBC cluster profile" }}{{ end }}
-{{- if eq (int .Values.ratis.peerPort) 8080 }}{{ fail "ratis.peerPort must differ from the management port" }}{{ end }}
+{{- if eq (int .Values.ratis.peerPort) (int .Values.service.targetPort) }}{{ fail "ratis.peerPort must differ from the management port" }}{{ end }}
 {{- end }}
 {{- if and .Values.cluster.recoveryCommit (not .Values.cluster.recoveryReview) }}{{ fail "cluster.recoveryCommit requires recoveryReview" }}{{ end }}
 {{- if and .Values.cluster.recoverySkip (not .Values.cluster.recoveryCommit) }}{{ fail "cluster.recoverySkip requires recoveryCommit" }}{{ end }}
@@ -40,7 +44,7 @@
 {{- if not .Values.cluster.existingSecret }}{{ fail "cluster.existingSecret is required" }}{{ end }}
 {{- end }}
 {{- if .Values.oidc.enabled }}
-{{- if not (and .Values.cluster.enabled .Values.cluster.sharedAccess .Values.cluster.sharedTasks .Values.sessions.enabled .Values.sessions.secureCookie (hasPrefix "https://" .Values.sessions.publicOrigin) (ne .Values.cluster.role "AGENT")) }}{{ fail "oidc requires a shared-task Controller, browser sessions, a Secure cookie and an HTTPS public origin" }}{{ end }}
+{{- if not (and .Values.cluster.enabled .Values.cluster.sharedAccess .Values.cluster.sharedTasks .Values.sessions.enabled (or $http (and .Values.sessions.secureCookie (hasPrefix "https://" .Values.sessions.publicOrigin))) (ne .Values.cluster.role "AGENT")) }}{{ fail "oidc requires a shared-task Controller, browser sessions and a fixed HTTPS origin or explicit HTTP opt-in" }}{{ end }}
 {{- end }}
 {{- if gt (int .Values.sessions.idleSeconds) (int .Values.sessions.absoluteSeconds) }}{{ fail "sessions.absoluteSeconds must be at least idleSeconds" }}{{ end }}
 {{- if gt (int .Values.platform.maxRunningTasks) (int .Values.platform.maxTasks) }}
@@ -70,7 +74,7 @@ metadata:
 data:
   platform.yml: |
     bind: 0.0.0.0
-    port: 8080
+    port: {{ .Values.service.targetPort }}
     accessMode: {{ .Values.auth.mode }}
     {{- if .Values.auth.legacyTokenEnabled }}
     authToken: ${RIVOMESH_TOKEN}
@@ -110,6 +114,9 @@ data:
     sessions:
       enabled: {{ .Values.sessions.enabled }}
       secureCookie: {{ .Values.sessions.secureCookie }}
+      {{- if $http }}
+      allowInsecureHttp: true
+      {{- end }}
       rememberBrowser: {{ .Values.sessions.rememberBrowser }}
       idleSeconds: {{ .Values.sessions.idleSeconds }}
       absoluteSeconds: {{ .Values.sessions.absoluteSeconds }}
@@ -132,6 +139,24 @@ data:
     cluster:
       id: {{ .Values.ratis.clusterId | quote }}
       nodeId: ${RIVOMESH_NODE_ID}
+      {{- if .Values.ratis.bootstrapTenant }}
+      tenantNodes:
+        {{- $assigned := false }}
+        {{- $matched := 0 }}
+        {{- range $ordinal := until (int .Values.ratis.replicas) }}
+        {{- $node := printf "%s-%d" $.Release.Name $ordinal }}
+        {{- if not $.Values.ratis.tenantNodes }}
+        {{ $node | quote }}: ["default"]
+        {{- else if hasKey $.Values.ratis.tenantNodes $node }}
+        {{- $ids := index $.Values.ratis.tenantNodes $node }}
+        {{- $matched = add1 $matched }}
+        {{- $assigned = or $assigned (has "default" $ids) }}
+        {{ $node | quote }}: {{ $ids | toJson }}
+        {{- end }}
+        {{- end }}
+        {{- if ne (int $matched) (len .Values.ratis.tenantNodes) }}{{ fail "ratis.tenantNodes contains an unknown Pod" }}{{ end }}
+        {{- if and .Values.ratis.tenantNodes (not $assigned) }}{{ fail "assign default to at least one Pod" }}{{ end }}
+      {{- end }}
       ratis:
         commandKey: ${RIVOMESH_RATIS_COMMAND_KEY}
         {{- with .Values.ratis.voterOnlyOrdinals }}
@@ -145,6 +170,9 @@ data:
         {{- end }}
         {{- if .Values.ratis.managedAccess }}
         managedAccess: true
+        {{- if .Values.ratis.bootstrapTenant }}
+        bootstrapTenant: true
+        {{- end }}
         bootstrapCodeSha256: {{ .Values.ratis.bootstrapCodeSha256 | quote }}
         {{- if .Values.ratis.recoveryCodeSha256 }}
         recoveryCodeSha256: {{ .Values.ratis.recoveryCodeSha256 | quote }}

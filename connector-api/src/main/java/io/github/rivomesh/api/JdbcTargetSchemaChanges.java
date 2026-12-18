@@ -92,6 +92,35 @@ public interface JdbcTargetSchemaChanges {
     String verifyOrdinaryIndex(Connection connection, Relation relation, String index, List<String> columns,
                                boolean unique, boolean present, String nameConflict, String changed) throws SQLException;
 
+    /** Non-unique btree restricted to rows whose numeric flag equals zero. Never carries SQL. */
+    record ZeroFilteredIndex(String name, List<String> columns, String flag) {
+        public ZeroFilteredIndex {
+            columns=List.copyOf(columns);
+            if (!name.matches("[a-z_][a-z0-9_]{0,62}") || !flag.matches("[a-z_][a-z0-9_]{0,62}")
+                    || columns.isEmpty() || columns.size()>32 || columns.stream().distinct().count()!=columns.size()
+                    || columns.stream().anyMatch(c -> !c.matches("[a-z_][a-z0-9_]{0,62}")))
+                throw new IllegalArgumentException("INDEX_DEFINITION_INVALID");
+        }
+    }
+
+    default void verifyZeroFilteredIndex(Connection db, Relation table, ZeroFilteredIndex index,
+                                         boolean present, String rejection) throws SQLException {
+        throw new IllegalStateException(rejection);
+    }
+
+    default void verifyBinaryCheck(Connection db, Relation table, String name, String column,
+                                   boolean present, String rejection) throws SQLException {
+        throw new IllegalStateException(rejection);
+    }
+
+    default void createBinaryCheck(Connection db, Relation table, String name, String column) throws SQLException {
+        throw new IllegalStateException("CHECK_PROFILE_UNSUPPORTED");
+    }
+
+    default void createZeroFilteredIndex(Connection db, Relation table, ZeroFilteredIndex index) throws SQLException {
+        throw new IllegalStateException("INDEX_PROFILE_UNSUPPORTED");
+    }
+
     void verifyNullableColumn(Connection connection, Relation relation, String column, String declaration, String rejection)
             throws SQLException;
 

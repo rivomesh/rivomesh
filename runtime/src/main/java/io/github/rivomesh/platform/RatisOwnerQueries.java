@@ -106,11 +106,14 @@ final class RatisOwnerQueries implements AutoCloseable {
     private String majorityCursor = "";
     private long nextMajorityPoll = System.nanoTime();
 
+    private final ConnectionRegistry tenantConnections;
+
     RatisOwnerQueries(TaskService tasks, RatisNodeDirectory nodes, RatisTaskCommands commands,
                       String directory, Supplier<ControlStore.Lease> lease, ConnectionProbe connectionProbe,
                       ConnectionBrowse connectionBrowse, DraftPreflight draftPreflight,
-                      FilePreview filePreview, WorkspaceWrites workspaceWrites, RatisWorkspaceWriteRoutes workspaceWriteRoutes) {
+                      FilePreview filePreview, ConnectionRegistry tenantConnections, WorkspaceWrites workspaceWrites, RatisWorkspaceWriteRoutes workspaceWriteRoutes) {
         this.tasks = tasks;
+        this.tenantConnections = tenantConnections;
         local = new LocalTaskPlane(tasks);
         this.nodes = nodes;
         this.commands = commands;
@@ -304,7 +307,10 @@ final class RatisOwnerQueries implements AutoCloseable {
         boolean allowed = switch (kind) {
             // The saved-connection probe checks explicit grants and creator access against the registry.
             case CONNECTION_PROBE -> true;
-            case AUDIT_SQL_DETAIL -> current.readsAuditDetails();
+            case AUDIT_SQL_DETAIL -> {
+                tasks.sqlDetailScope(current);
+                yield true;
+            }
             case WORKSPACE_WRITE -> current.administers() || current.workspaceWriteScope().contains(subject);
             case WORKSPACE_FILE_PREVIEW -> current.administers() || current.readableConnections.contains(subject);
             default -> current.administers();
@@ -424,12 +430,43 @@ final class RatisOwnerQueries implements AutoCloseable {
         };
     }
 
+    private static boolean tenantObservation(TaskRequest request) {
+        return switch (request.kind) {
+            case VIEW, TASK_METRICS, DIAGNOSTICS, CONFIGURATION, CONFIG_HISTORY, CONFIG_PREVIEW,
+                    STRUCTURE, CAPTURE_RECOVERY, CAPTURE_EXCLUSIONS, SOURCE_DDL_REVIEW,
+                    VALIDATION_REPORTS, VALIDATION_REPORT, VALIDATION_DIFFERENCES, REPAIR_PLAN,
+                    FAILURE_EVIDENCE_SUMMARY, FAILURE_EVIDENCE_EVENTS, SKIP_PLAN, SKIP_PLANS, GAPS, GAP_VERIFICATION -> true;
+            default -> false;
+        };
+    }
+
+    private Map<String,Object> observeTenant(TaskRequest request,AccessControl.Principal actor) throws Exception {
+        var scope = actor.tenantScope;
+        if (!tenantObservation(request) || scope == null || request.workspacePriorAssignment != null)
+            throw new SecurityException("FORBIDDEN");
+        request.validate();
+        if (request.kind == TaskRequest.Kind.VIEW)
+            return new java.util.LinkedHashMap<>(tasks.tenantTasks(actor,scope.login(),scope.tenant(),scope.revision(),request.taskId));
+        return switch (request.kind) {
+            case STRUCTURE, CAPTURE_RECOVERY, CAPTURE_EXCLUSIONS, SOURCE_DDL_REVIEW ->
+                    tasks.tenantRecovery(actor,scope,request,tenantConnections,request.quickReview);
+            case CONFIGURATION -> tasks.tenantBindingEditor(actor,scope,request.taskId);
+            case CONFIG_HISTORY -> tasks.tenantConfiguration(actor,scope,request.taskId,request.cursor,tenantConnections);
+            case VALIDATION_REPORTS, VALIDATION_REPORT, VALIDATION_DIFFERENCES, REPAIR_PLAN ->
+                    tasks.tenantValidation(actor,scope,request,tenantConnections);
+            case TASK_METRICS, DIAGNOSTICS -> tasks.tenantTaskTelemetry(actor,scope,request,tenantConnections);
+            default -> tasks.tenantRecoveryRead(actor,scope,request,tenantConnections);
+        };
+    }
+
     Map<String, Object> query(TaskRequest supplied, AccessControl.Principal actor) throws Exception {
-        if (!supported(supplied)) return null;
+        if (supplied.kind==TaskRequest.Kind.CONFIGURATION ? actor.tenantScope==null : !supported(supplied)) return null;
         if (supplied.kind == TaskRequest.Kind.TASK_METRICS_FRAGMENT) throw new IllegalArgumentException("REQUEST_INVALID");
         var request = supplied.snapshot();
         var principal = tasks.currentPrincipal(actor);
-        if (request.admin() && !principal.administers()) throw new SecurityException("FORBIDDEN");
+        if (principal.tenantScope != null && (!tenantObservation(request) || request.workspacePriorAssignment != null))
+            throw new SecurityException("FORBIDDEN");
+        if (principal.tenantScope == null && request.admin() && !principal.administers()) throw new SecurityException("FORBIDDEN");
         if (request.kind != TaskRequest.Kind.NODE_RECOVERY_BUNDLE && request.kind != TaskRequest.Kind.NODE_METRICS
                 && !request.nodeDiagnostics() && !principal.task(request.taskId)) {
             throw new NoSuchElementException("TASK_NOT_FOUND");
@@ -457,7 +494,7 @@ final class RatisOwnerQueries implements AutoCloseable {
                     waitSlot.release();
                 }
             }
-            if (request.kind == TaskRequest.Kind.FAILURE_EVIDENCE_SUMMARY) {
+            if (principal.tenantScope == null && request.kind == TaskRequest.Kind.FAILURE_EVIDENCE_SUMMARY) {
                 var saved = commands.failureSummary(request.taskId, request.reference, principal);
                 if (saved != null) return saved;
             }
@@ -484,6 +521,14 @@ final class RatisOwnerQueries implements AutoCloseable {
                 request.noticePredecessor = commands.messageRecovery().noticePredecessor(request, owner, principal);
             }
             if (owner.nodeId().equals(current.nodeId) && owner.directoryId().equals(directory)) {
+                if (principal.tenantScope != null) {
+                    nodes.execution(request.taskId,current.nodeId,request.revision,null);
+                    if (request.kind == TaskRequest.Kind.CONFIG_PREVIEW)
+                        return executeConfigurationPreview(request,principal,ownership,System.currentTimeMillis()+previewTimeout(request));
+                    var result = observeTenant(request,principal);
+                    if (metrics) return checkedWorkspaceMetrics(request,principal,result);
+                    return result;
+                }
                 if (messageEvidence) return checkedMessageEvidence(request, principal);
                 if (request.kind == TaskRequest.Kind.CONFIG_PREVIEW)
                     return executeConfigurationPreview(request, principal, ownership,
@@ -521,7 +566,12 @@ final class RatisOwnerQueries implements AutoCloseable {
         long budget = Math.min(remaining, productWindow > 0
                 ? productWindow - CONFIG_PREVIEW_REPLY_RESERVE_MILLIS : CONFIG_PREVIEW_DATABASE_MILLIS);
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget);
-        var result = commands.qualifyMessageAddition(request, local.invoke(request, principal, deadline), deadline);
+        Map<String,Object> preview;
+        if (principal.tenantScope == null) preview = local.invoke(request,principal,deadline);
+        else if (request.document.has("targets") && request.document.path("targets").isArray())
+            preview = tasks.sharedTenantTopology(principal,request,tenantConnections,deadline);
+        else preview = tasks.sharedTenantConfiguration(principal,request,tenantConnections);
+        var result = commands.qualifyMessageAddition(request, preview, deadline);
         result = commands.qualifyFixedMessageTopic(request, result, deadline);
         tasks.currentPrincipal(principal);
         requirePreviewOwnership(request, ownership);
@@ -704,7 +754,9 @@ final class RatisOwnerQueries implements AutoCloseable {
             throw new TaskService.Conflict(capacity);
         }
         var binding = taskReview(request) ? nodes.execution(request.taskId,node,request.revision,null) : null;
-        String content = Model.JSON.writeValueAsString(new RatisTaskCommands.Payload(request, RatisTaskCommands.Principal.from(principal),binding));
+        String content = Model.JSON.writeValueAsString(new RatisTaskCommands.Payload(request,
+                RatisTaskCommands.Principal.from(principal),binding,
+                request.kind == TaskRequest.Kind.AUDIT_SQL_DETAIL || tenantObservation(request) ? principal.tenantScope : principal.writeScope));
         String signature = commands.payloadSignature(content);
         String sealed = commands.stagePayload(key, signature, content);
         long timeout = probe ? CONNECTION_PROBE_TIMEOUT_MILLIS
@@ -831,11 +883,19 @@ final class RatisOwnerQueries implements AutoCloseable {
             operation = request.kind;
             if (connection != isNodeReview(request)
                     || configuration && request.kind != TaskRequest.Kind.CONFIG_PREVIEW
-                    || !connection && !supported(request) || !query.task().equals(request.taskId)) {
+                    || !connection && !supported(request) && !(request.kind==TaskRequest.Kind.CONFIGURATION && payload.tenantScope()!=null) || !query.task().equals(request.taskId)) {
                 throw new TaskService.Conflict("CONTROL_PAYLOAD_INVALID");
             }
             if (taskReview(request)) commands.checkExecution(payload,current.nodeId);
             var principal = payload.actor().resolve(tasks);
+            if (payload.tenantScope() != null) {
+                var scope = payload.tenantScope();
+                if (!tenantObservation(request) && request.kind != TaskRequest.Kind.AUDIT_SQL_DETAIL && request.kind != TaskRequest.Kind.WORKSPACE_WRITE)
+                    throw new SecurityException("FORBIDDEN");
+                principal = tasks.tenantActor(principal,scope.tenant(),scope.login());
+                if (!scope.equals(principal.tenantScope)) throw new TaskService.Conflict("AUTHORIZATION_CHANGED");
+                if (request.kind == TaskRequest.Kind.WORKSPACE_WRITE) principal = tasks.workspaceActor(principal,scope);
+            }
             boolean metrics = request.kind == TaskRequest.Kind.TASK_METRICS;
             Map<String, Object> value;
             if (connection) {
@@ -862,6 +922,7 @@ final class RatisOwnerQueries implements AutoCloseable {
                     requireMetricsOwnership(request, ownership);
                 }
                 value = configuration ? executeConfigurationPreview(request, principal, ownership, query.expiresAt())
+                        : payload.tenantScope() != null ? observeTenant(request,principal)
                         : messageEvidence(request) ? checkedMessageEvidence(request, principal) : local.invoke(request, principal);
                 if (metrics) value = checkedWorkspaceMetrics(request, principal, value);
             }

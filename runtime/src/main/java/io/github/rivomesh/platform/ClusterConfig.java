@@ -16,6 +16,11 @@ public final class ClusterConfig {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
     public Map<String,List<String>> tenantNodes = Map.of();
 
+    boolean servesTenant(String node,String tenant) {
+        var allowed = tenantNodes.get(node);
+        return allowed != null && (allowed.contains("*") || allowed.contains(tenant));
+    }
+
     String tenantNodePolicy() {
         if (tenantNodes == null) throw new IllegalArgumentException("TENANT_NODE_POLICY_INVALID");
         var ordered = new java.util.TreeMap<String,List<String>>();
@@ -41,6 +46,8 @@ public final class ClusterConfig {
         public List<String> voterOnlyNodes = List.of();
         RatisDeploymentCredentials.Active runtimeCredentials;
         public boolean managedAccess;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean bootstrapTenant;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean workspaceWriteRouting;
         public boolean fixedMessageRoutes;

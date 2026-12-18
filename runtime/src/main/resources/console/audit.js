@@ -436,7 +436,8 @@ function sqlDetailButton(event){
  if(!canReadSqlDetail()||!/^[a-f0-9-]{36}$/.test(event.id||'')||!event.sql.statement||!(proposal||execution))return null;
  const shared=state?.scope==='cluster';
  if(shared&&(!event.originNodeId||!Number.isSafeInteger(event.sequence)||event.sequence<1))return null;
- const locator=shared?event.sequence:event.id;
+ const locator=shared?event.sequence:Number.isSafeInteger(event.detailSequence)&&event.detailSequence>0
+  ?'shared-'+event.detailSequence:event.id;
  const button=node('button',t(proposal?'auditOriginalStatement':'auditOriginalSql'));
  button.type='button';button.className='audit-original-sql';button.id='audit-sql-'+locator;
  button.onclick=()=>readSqlDetail(event,auditPath()+'/sql-details/'+locator);

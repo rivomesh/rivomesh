@@ -21,6 +21,7 @@ final class RatisCommandAudit {
     private final RatisControlStore store;
     private final String identity;
     private final NavigableSet<AuditSearch.Position> positions = new TreeSet<>();
+    private final Map<String,NavigableSet<AuditSearch.Position>> workspaceIndex = new java.util.HashMap<>();
     private Head indexed = new Head(0, AuditStore.ZERO);
     private AuditProjection.Anchor accountAnchor;
 
@@ -44,12 +45,14 @@ final class RatisCommandAudit {
                 new Change(key(event.sequence), 0, Model.JSON.writeValueAsString(saved)));
     }
 
-    WorkspaceSqlDetail.Origin workspaceSqlOrigin(long sequence) throws IOException {
+    WorkspaceSqlDetail.Origin workspaceSqlOrigin(long sequence, AuditProjection scope) throws IOException {
         if (sequence < 1) throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
         var value = store.value(key(sequence));
         if (value.revision() == 0) return null;
         var recorded = Model.JSON.readValue(event(value, sequence).payload(), AuditStore.Event.class);
         if (!AuditStore.workspaceDetailEvent(recorded) || recorded.originNodeId == null) return null;
+        if (scope != null && !scope.includes(Model.JSON.convertValue(recorded,
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}))) return null;
         return new WorkspaceSqlDetail.Origin(recorded.id, recorded.originNodeId, recorded.originStoreId,
                 recorded.originSequence, recorded.originHash);
     }
@@ -103,6 +106,31 @@ final class RatisCommandAudit {
 
     synchronized Map<String,Object> auditTimeline(String before, int limit, Map<String,String> filters,
                                                   AuditProjection scope) throws Exception {
+        var current = refreshIndex();
+        if (scope != null && (accountAnchor == null || !accountAnchor.equals(scope.anchor())))
+            throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
+        var history = new AuditSearch.History(identity, 0, current.sequence(), null);
+        return AuditSearch.dateOrder(history, this::byTime, before, limit, filters,scope);
+    }
+
+    synchronized List<AuditStore.WorkspaceEntry> workspaceHistory(String scope,
+            Map<String,AuditStore.WorkspaceEntry> local) throws IOException {
+        refreshIndex();
+        // A locally committed event can still be waiting for replication. Merge by immutable event ID.
+        var recent = new LinkedHashMap<>(local);
+        var index = workspaceIndex.get(scope);
+        if (index != null) for (var position : index.descendingSet()) {
+            var saved = verifiedEvent(position.sequence());
+            var row = Model.JSON.readValue(saved.payload(),AuditStore.Event.class);
+            if (!scope.equals(row.operationHash) || !AuditStore.workspaceExecution(row))
+                throw new IOException("AUDIT_WORKSPACE_INDEX_INVALID");
+            recent.put(row.id,AuditStore.historyEntry(row));
+        }
+        return recent.values().stream().sorted(java.util.Comparator.comparing(
+                (AuditStore.WorkspaceEntry e) -> java.time.Instant.parse(e.at())).reversed()).limit(20).toList();
+    }
+
+    private Head refreshIndex() throws IOException {
         var current = head(store.value(HEAD_KEY));
         while (indexed.sequence() < current.sequence()) {
             // Read and validate contiguous chain windows to update the in-memory time index.
@@ -116,15 +144,24 @@ final class RatisCommandAudit {
                     accountAnchor = new AuditProjection.Anchor((String)row.get("accessIdentity"),version.longValue(),
                             (String)row.get("accessRevision"));
                 }
-                positions.add(new AuditSearch.Position(java.time.Instant.parse(row.get("at").toString()), sequence));
+                var position = new AuditSearch.Position(java.time.Instant.parse(row.get("at").toString()), sequence);
+                positions.add(position);
+                if (row.get("sql") != null && row.get("operationHash") instanceof String scope) {
+                    var index = workspaceIndex.computeIfAbsent(scope, ignored -> new TreeSet<>());
+                    index.add(position);
+                    if (index.size() > 20) index.pollFirst();
+                }
                 indexed = new Head(sequence, row.get("hash").toString());
             }
         }
         if (!indexed.equals(current)) throw new IOException("AUDIT_CHAIN_INVALID");
-        if (scope != null && (accountAnchor == null || !accountAnchor.equals(scope.anchor())))
-            throw new IOException("ACCOUNT_AUDIT_ANCHOR_MISMATCH");
-        var history = new AuditSearch.History(identity, 0, current.sequence(), null);
-        return AuditSearch.dateOrder(history, this::byTime, before, limit, filters,scope);
+        return current;
+    }
+
+    private Event verifiedEvent(long sequence) throws IOException {
+        String key = key(sequence);
+        var applied = store.appliedValueHint(key);
+        return event(applied.revision() == 0 ? store.value(key) : applied, sequence);
     }
 
     private List<AuditSearch.EventRow> byTime(long through, AuditSearch.Position before, int limit) throws IOException {
@@ -132,9 +169,7 @@ final class RatisCommandAudit {
         var rows = new ArrayList<AuditSearch.EventRow>();
         for (var position : ordered.descendingSet()) {
             if (position.sequence() > through) continue;
-            String key = key(position.sequence());
-            var applied = store.appliedValueHint(key);
-            Event saved = event(applied.revision() == 0 ? store.value(key) : applied, position.sequence());
+            Event saved = verifiedEvent(position.sequence());
             Map<String,Object> data = Model.JSON.readValue(saved.payload(), new com.fasterxml.jackson.core.type.TypeReference<>() {});
             data.put("previousHash", saved.previous());
             data.put("hash", saved.hash());

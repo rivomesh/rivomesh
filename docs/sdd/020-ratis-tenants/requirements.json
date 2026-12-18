@@ -1,0 +1,175 @@
+{
+  "specId": "RM-SDD-020",
+  "version": "1.0",
+  "requirements": [
+    {
+      "id": "CT-01",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "拒绝在单个 Ratis 节点启用本地账号，同一会话跨三节点登录和注销。",
+        "en": "Reject local activation on Ratis and verify sign-in and logout across three peers."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-02",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-01"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "首次认领原子创建默认租户，跨节点读取和修改租户角色，拒绝越权。",
+        "en": "Claim the default tenant atomically, manage roles across peers and deny unauthorized access."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-03",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-02"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "盘点各节点账号版本，阻止混合目录直接切换，验证备份、迁移和回退。",
+        "en": "Inventory account revisions, block mixed-authority cutover and rehearse backup, migration and rollback."
+      },
+      "verification": "tests/ui/browser-ratis-election.mjs"
+    },
+    {
+      "id": "CT-04",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-02"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "连接和租户归属原子提交，跨节点可见，过期授权、配额冲突和跨租户操作失败。",
+        "en": "Commit connections and ownership atomically across peers. Reject stale grants, quota conflicts and cross-tenant requests."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-05",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-02"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "验证租户任务创建、执行、详情和恢复绑定资源归属与执行节点。",
+        "en": "Verify task creation, execution, details and recovery against ownership and node placement."
+      },
+      "verification": "tests/connectors/TenantPostgresRecoveryTest.java"
+    },
+    {
+      "id": "CT-06",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-02"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "验证共享文件版本、配额与归属一致，拒绝跨租户引用。",
+        "en": "Verify shared file versions, quotas and ownership and deny cross-tenant references."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-07",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-02"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "验证工作区查询、变更审批、审计和通知遵守连接权限及租户边界。",
+        "en": "Verify workspace queries, approvals, audits and notifications enforce tenant and connection grants."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-08",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "dependsOn": [
+        "CT-01"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "以单节点为基线，逐项验证所有角色的菜单、读写、诊断与恢复。集群保留节点管理、调度和故障切换，禁止静默降级。",
+        "en": "Match standalone menus, reads, writes, diagnostics and recovery per role. Retain placement, node management and failover without silent degradation."
+      }
+    },
+    {
+      "id": "CT-09",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-01"
+      ],
+      "related": [
+        "MT-31"
+      ],
+      "acceptance": {
+        "zh-CN": "允许 HTTPS IP 入口和显式启用的内网 HTTP 组织登录，固定回调地址，保留身份提供方 TLS、登录状态和重放校验。",
+        "en": "Support HTTPS IP origins and explicitly enabled internal HTTP sign-in. Pin callbacks and preserve provider TLS, state and replay checks."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    },
+    {
+      "id": "CT-10",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-01"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "按命名空间和副本数生成逐节点双向 TLS 证书、初始化材料和可直接应用的集群清单。",
+        "en": "Generate per-peer mTLS certificates, bootstrap material and cluster manifests for the selected namespace and replica count."
+      },
+      "verification": "tests/kubernetes-generate.py"
+    },
+    {
+      "id": "CT-11",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CT-09"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "单机和集群独立配置监听、Service、NodePort 和外部地址，验证路径改写、Cookie、页面与组织登录回调。",
+        "en": "Separate listener, Service, NodePort and public URL in standalone and cluster deployments. Test path rewriting, cookies, pages and organization callbacks."
+      },
+      "verification": "runtime/src/test/java/io/github/rivomesh/platform/OidcBrowserLoginTest.java"
+    }
+  ]
+}

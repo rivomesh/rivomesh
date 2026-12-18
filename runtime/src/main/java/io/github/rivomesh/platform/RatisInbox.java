@@ -12,7 +12,8 @@ record RatisInbox(NodeDirectory nodes, ConnectionRegistry connections, RatisCont
     static final String SIGNAL = "workspace-write/notice-signal";
 
     private String key(AccessControl.Principal actor) {
-        return "workspace-write/reads/" + AccountDirectory.hash(actor.id);
+        String scope = actor.writeScope == null ? actor.id : "tenant:"+actor.writeScope.tenant()+"\n"+actor.id;
+        return "workspace-write/reads/" + AccountDirectory.hash(scope);
     }
 
     long revision(AccessControl.Principal actor) throws IOException {

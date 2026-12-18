@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.JdbcTargetSchemaChanges;
+import io.github.rivomesh.api.JdbcTargetSchemaChanges.ZeroFilteredIndex;
 import io.github.rivomesh.api.JdbcTargetSchemaChanges.Alteration;
 import io.github.rivomesh.api.JdbcTargetSchemaChanges.LifecycleChange;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -96,7 +97,16 @@ public final class GaussDbDdlBatch {
                          @JsonInclude(JsonInclude.Include.NON_NULL) Action action,
                          @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Widen> additionalWidths,
                          @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Addition> additionalColumns,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) DropRename dropRename) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) DropRename dropRename,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ZeroFilteredIndex filteredIndex,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String binaryConstraint) {
+        public Change(String schema,String table,String baseColumn,String column,int width,String index,
+                      String formerConstraint,String comment,String nullableType,Long defaultInteger,
+                      ColumnDefault columnDefault,Boolean dropColumn,Action action,List<Widen> additionalWidths,
+                      List<Addition> additionalColumns,DropRename dropRename) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,
+                    columnDefault,dropColumn,action,additionalWidths,additionalColumns,dropRename,null,null);
+        }
         public Change(String schema,String table,String baseColumn,String column,int width,String index,
                       String formerConstraint,String comment,String nullableType,Long defaultInteger,
                       ColumnDefault columnDefault,Boolean dropColumn,Action action,List<Widen> additionalWidths) {
@@ -277,9 +287,17 @@ public final class GaussDbDdlBatch {
 
     static boolean allowedInterval(boolean manual, boolean outside, List<Change> changes) {
         if (outside) return !manual && changes.isEmpty();
-        if (!manual || changes.size()!=1) return false;
+        if (!manual || changes.isEmpty()) return false;
+        // A CN can assign distinct XIDs to the DDL and filtered row streams.
+        // Require an explicit review, a reproduced interval and a comment per added column.
+        if (changes.stream().allMatch(Change::nullableAddition)
+                && changes.stream().flatMap(c -> c.additions().stream()).allMatch(column ->
+                    column.comment()!=null && ("varchar".equals(column.nullableType()) || "int4".equals(column.nullableType()))))
+            return true;
+        if (changes.size()==2 && changes.stream().allMatch(c -> c.binaryConstraint()!=null)) return true;
+        if (changes.size()!=1) return false;
         var change = changes.getFirst();
-        return change.dropRename()!=null || change.nullableAddition() && "jsonb".equals(change.nullableType())
+        return change.filteredIndex()!=null || change.dropRename()!=null || change.nullableAddition() && "jsonb".equals(change.nullableType())
                 && change.additions().size()==1 && change.comment()!=null;
     }
 
@@ -312,6 +330,23 @@ public final class GaussDbDdlBatch {
             }
             else if (change.nullableAddition()) change.additions().forEach(column -> appendNullableColumn(after,column));
             else appendConstantColumn(after,change);
+            if (change.binaryConstraint()!=null)
+                require(after.columns.get(after.column(change.column())).type==TableSchema.Type.INT64,"CATALOG_CHANGED");
+            if (change.filteredIndex()!=null) {
+                var index=change.filteredIndex();
+                require(before.indexes.stream().noneMatch(i -> index.name().equals(i.name)), "CATALOG_CHANGED");
+                var names=after.columns.stream().map(c -> c.name).toList();
+                require(names.containsAll(index.columns()) && names.contains(index.flag()), "CATALOG_CHANGED");
+                var type=after.columns.get(after.column(index.flag())).type;
+                require(type==TableSchema.Type.INT64 || type==TableSchema.Type.DECIMAL, "CATALOG_CHANGED");
+                // A partial index must never be projected as an ordinary full-table index.
+                var entry=new TableSchema.Index();
+                entry.name=index.name();
+                entry.columns.addAll(index.columns());
+                entry.method="btree";
+                entry.expression=index.flag()+" = 0";
+                after.indexes.add(entry);
+            }
             // The GaussDB capture schema models row images. The target default itself is verified
             // against the PostgreSQL catalog, and the schema version fences the migration receipt.
             after.version = Math.addExact(before.version,1);
@@ -409,10 +444,11 @@ public final class GaussDbDdlBatch {
         require(after.columns.stream().noneMatch(col -> change.column().equals(col.name)), "CATALOG_CHANGED");
         var added = new TableSchema.Column();
         added.name = change.column();
-        added.sourceType = "20";
+        int oid=change.binaryConstraint()!=null ? 21 : 20;
+        added.sourceType = Integer.toString(oid);
         added.nullable = false;
-        PostgresFamilySql.configureType(added,20,-1);
-        after.properties.put("pg.oid."+added.name,"20");
+        PostgresFamilySql.configureType(added,oid,-1);
+        after.properties.put("pg.oid."+added.name,added.sourceType);
         after.properties.put("pg.modifier."+added.name,"-1");
         after.columns.add(added);
     }
@@ -481,6 +517,65 @@ public final class GaussDbDdlBatch {
         return action(create.schema(),create.table(),next.columns().getFirst(),null,kind,next.name(),old,next.columns(),false);
     }
 
+    private static final Pattern ADD_BINARY = sql(ALTER+"\\s+ADD\\s+COLUMN\\s+"+ID
+            +"\\s+pg_catalog\\.int2\\s+NOT\\s+NULL\\s+DEFAULT\\s+0");
+    private static final Pattern BINARY_CHECK = sql(ALTER+"\\s+ADD\\s+CONSTRAINT\\s+"+ID
+            +"\\s+CHECK\\s*\\(\\("+ID+"\\s+OPERATOR\\(pg_catalog\\.=\\)\\s+ANY\\s*\\(ARRAY\\[0,\\s*1\\]\\)\\)\\)");
+
+    private static List<Change> checkedPair(GaussDbSqlDecoding.DdlCommit commit,Map<String,List<String>> scope) throws Exception {
+        if (commit.frames().size()!=5) return List.of();
+        var statements=new ArrayList<String>();
+        for (var frame:commit.frames()) {
+            String text=Codec.JSON.readTree(frame.data()).path("TDDL").asText();
+            if (text.length()>8192) return List.of();
+            statements.add(text);
+        }
+        var add=ADD_BINARY.matcher(statements.getFirst());
+        if (!add.matches()) return List.of();
+        var result=new ArrayList<Change>();
+        for (int i=0;i<2;i++) {
+            var check=BINARY_CHECK.matcher(statements.get(i+2));
+            var note=COMMENT.matcher(statements.get(i==0?1:4));
+            if (!check.matches() || !note.matches() || note.group(4)==null) return List.of();
+            String schema=check.group(1),table=check.group(2),name=check.group(3),column=check.group(4);
+            if (!ordinaryIdentifier(schema,table,column) || !name.matches(ID) || excludedTable(scope,schema,table)
+                    || !schema.equals(add.group(1)) || !column.equals(add.group(3)) || (i==0)!=table.equals(add.group(2))
+                    || !schema.equals(note.group(1)) || !table.equals(note.group(2)) || !column.equals(note.group(3))) return List.of();
+            var action=i==0?null:new Action(ActionKind.COLUMN_COMMENT,null,null,List.of(),false);
+            result.add(new Change(schema,table,null,column,0,null,null,commentValue(note.group(4)),null,
+                    i==0?0L:null,null,null,action,null,null,null,null,name));
+        }
+        return List.copyOf(result);
+    }
+
+    private static final Pattern FILTERED_INDEX = sql("CREATE\\s+INDEX\\s+" + ID + "\\s+ON\\s+" + TABLE
+            + "\\s+USING\\s+btree\\s*\\(\\s*([a-z_][a-z0-9_]{0,62}(?:\\s*,\\s*[a-z_][a-z0-9_]{0,62}){0,31})\\s*\\)"
+            + "\\s+WHERE\\s*\\(\\s*" + ID + "\\s+OPERATOR\\(pg_catalog\\.=\\)\\s+0\\s*\\)");
+
+    private static Change filteredAddition(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> scope) throws Exception {
+        if (commit.frames().size()!=3) return null;
+        var sql=new ArrayList<String>();
+        for (var frame:commit.frames()) {
+            String text=Codec.JSON.readTree(frame.data()).path("TDDL").asText();
+            if (text.length()>8192) return null;
+            sql.add(text);
+        }
+        var add=ADD_TYPED.matcher(sql.get(0));
+        var note=COMMENT.matcher(sql.get(1));
+        var index=FILTERED_INDEX.matcher(sql.get(2));
+        if (!add.matches() || add.group(4)==null || !note.matches() || note.group(4)==null || !index.matches()) return null;
+        String schema=add.group(1), table=add.group(2), column=add.group(3);
+        int width=Integer.parseInt(add.group(4));
+        var keys=List.of(index.group(4).split("\\s*,\\s*"));
+        if (width>4000 || !ordinaryIdentifier(schema,table,column) || excludedTable(scope,schema,table)
+                || !schema.equals(note.group(1)) || !table.equals(note.group(2)) || !column.equals(note.group(3))
+                || !schema.equals(index.group(2)) || !table.equals(index.group(3)) || !keys.getFirst().equals(column)
+                || !index.group(1).matches(ID) || !index.group(5).matches(ID) || keys.stream().distinct().count()!=keys.size()
+                || keys.stream().anyMatch(key -> !key.matches(ID))) return null;
+        return new Change(schema,table,null,column,width,null,null,commentValue(note.group(4)),"nvarchar2",
+                null,null,null,null,null,null,null,new ZeroFilteredIndex(index.group(1),keys,index.group(5)),null);
+    }
+
     private static Change dropRename(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> scope) throws Exception {
         if (commit.frames().size()!=4) return null;
         var statements = new ArrayList<String>();
@@ -508,6 +603,10 @@ public final class GaussDbDdlBatch {
     static List<Change> historicalChanges(GaussDbSqlDecoding.DdlCommit commit, Map<String,List<String>> tables,
                                            List<TableSchema> history) throws Exception {
         if (commit.mixed() || commit.frames().isEmpty() || commit.frames().size()>MAX_BATCH_STATEMENTS) return List.of();
+        var checked=checkedPair(commit,tables);
+        if (!checked.isEmpty()) return checked;
+        var filtered = filteredAddition(commit,tables);
+        if (filtered!=null) return List.of(filtered);
         var compound = dropRename(commit,tables);
         if (compound!=null) return List.of(compound);
         var changes = new TreeMap<String,Change>();
@@ -523,7 +622,8 @@ public final class GaussDbDdlBatch {
                     continue;
                 }
             }
-            var simple = simpleAction(statement,history);
+            var simple = multiColumnAddition(statement);
+            if (simple == null) simple = simpleAction(statement,history);
             if (simple == null && (ADD.matcher(statement).matches() || ADD_SCALAR.matcher(statement).matches()))
                 simple = parseNullableAddition(statement);
             if (simple == null) {
@@ -551,9 +651,9 @@ public final class GaussDbDdlBatch {
                 if (previous!=null) {
                     if (!previous.nullableAddition() || !simple.nullableAddition()) return List.of();
                     var columns=previous.additions();
-                    String name=simple.column();
-                    if (columns.stream().anyMatch(col->col.column().equals(name))) return List.of();
                     columns.addAll(simple.additions());
+                    if (columns.size()>MAX_BATCH_STATEMENTS
+                            || columns.stream().map(Addition::column).distinct().count()!=columns.size()) return List.of();
                     changes.put(key,previous.withAdditions(columns));
                 }
                 continue;
@@ -779,6 +879,31 @@ public final class GaussDbDdlBatch {
                 index.group(1), drop.group(3), comment.group(4).replace("''","'"),null);
     }
 
+    private static final Pattern MULTI_ADD = Pattern.compile("\\s*" + ALTER + "\\s+(ADD\\s+COLUMN\\s+[^;]+)\\s*;?\\s*",
+            Pattern.CASE_INSENSITIVE);
+
+    // Only the simple ADD grammars below have no embedded commas or SQL expressions.
+    private static Change multiColumnAddition(String statement) {
+        if (statement.indexOf(',')<0) return null;
+        var alter = MULTI_ADD.matcher(statement);
+        if (!alter.matches()) return null;
+        String prefix = "ALTER TABLE "+alter.group(1)+"."+alter.group(2)+" ";
+        String[] clauses = alter.group(3).split(",",-1);
+        if (clauses.length>MAX_BATCH_STATEMENTS) return null;
+        var names = new HashSet<String>();
+        var columns = new ArrayList<Addition>();
+        Change first = null;
+        for (String clause : clauses) {
+            String sql = prefix+clause;
+            if (!ADD.matcher(sql).matches() && !ADD_SCALAR.matcher(sql).matches()) return null;
+            var change = parseNullableAddition(sql);
+            if (!ordinaryIdentifier(change.schema(),change.table(),change.column()) || !names.add(change.column())) return null;
+            if (first==null) first=change;
+            columns.addAll(change.additions());
+        }
+        return first.withAdditions(columns);
+    }
+
     private static Change parseNullableAddition(String statement) {
         var varchar = ADD.matcher(statement);
         if (varchar.matches()) {
@@ -852,7 +977,38 @@ public final class GaussDbDdlBatch {
         return new Rows(observed.size(), Codec.sha256(Codec.encode(observed)));
     }
 
+    // The checked pair is replayed only on PostgreSQL. A cursor over the ordered integer
+    // primary key gives constant-memory evidence, including every row beyond the small-plan cap.
+    private static Rows checkedRows(Connection db,String relation,String primaryKey,Change change,boolean added) throws Exception {
+        require(!db.getAutoCommit() && Long.valueOf(0).equals(change.defaultInteger()),"BACKFILL_UNVERIFIED");
+        String key=quote(primaryKey);
+        String value=added?", "+quote(change.column())+" IS NOT DISTINCT FROM 0":"";
+        var digest=java.security.MessageDigest.getInstance("SHA-256");
+        var bytes=java.nio.ByteBuffer.allocate(Long.BYTES);
+        int count=0;
+        long previous=0;
+        try (var query=db.createStatement(java.sql.ResultSet.TYPE_FORWARD_ONLY,java.sql.ResultSet.CONCUR_READ_ONLY)) {
+            query.setFetchSize(4096);
+            query.setQueryTimeout(30);
+            try (var rows=query.executeQuery("SELECT "+key+value+" FROM "+relation+" ORDER BY "+key)) {
+                int type=rows.getMetaData().getColumnType(1);
+                require(type==java.sql.Types.BIGINT || type==java.sql.Types.INTEGER || type==java.sql.Types.SMALLINT,
+                        "BACKFILL_UNVERIFIED");
+                while (rows.next()) {
+                    long id=rows.getLong(1);
+                    require(!rows.wasNull() && (count==0 || id>previous) && (!added || rows.getBoolean(2)),
+                            "BACKFILL_UNVERIFIED");
+                    digest.update(bytes.putLong(0,id).array());
+                    previous=id;
+                    count=Math.incrementExact(count);
+                }
+            }
+        }
+        return new Rows(count,java.util.HexFormat.of().formatHex(digest.digest()));
+    }
+
     private static Rows additionRows(Connection db, String relation, String primaryKey, Change change, boolean added) throws Exception {
+        if (change.binaryConstraint()!=null) return checkedRows(db,relation,primaryKey,change,added);
         String column = quote(change.column());
         String expected = change.nullableAddition() ? column+" IS NULL" : column+" IS NOT DISTINCT FROM ("+change.defaultInteger()+")::bigint";
         var keys = new java.util.TreeSet<String>();
