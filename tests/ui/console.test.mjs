@@ -8166,21 +8166,57 @@ test('selecting the auditor role clears task and node grants in the account edit
   role.dispatchEvent(new ui.w.Event('change'));
   assert.equal(role.selectedOptions[0].textContent,'审计员');
   assert.equal(ui.d.getElementById('account-grants').classList.contains('hidden'),true);
-  assert.equal(ui.d.getElementById('account-node-grants').classList.contains('hidden'),true);
+  assert.match(ui.d.getElementById('account-node-notice').textContent,/解除原有节点限制/);
   submitAccount(ui);await flush();
   const update=ui.calls.find(call=>call.method==='PUT');
-  assert.deepEqual(JSON.parse(update.body),{expectedRevision:'accounts-1',role:'AUDITOR',enabled:true,taskIds:null,nodeIds:null});
+  assert.deepEqual(JSON.parse(update.body),{expectedRevision:'accounts-1',role:'AUDITOR',enabled:true,taskIds:null});
  }finally{ui.dom.window.close();}
 });
 
-test('shared account editing preserves original and unloaded node scopes',async()=>{
- const ui=setupAccounts();try{ui.accounts.shared=true;ui.accounts.nodeIds=['node-a','future-node'];await openAccounts(ui);const card=ui.d.querySelectorAll('#accounts-list .subscription-card')[1];card.querySelector('button').click();assert.equal(ui.d.getElementById('account-node-scope').value,'SELECTED');assert.match(ui.d.getElementById('account-node-options').textContent,/node-a.*future-node/);ui.d.getElementById('account-form').dispatchEvent(new ui.w.Event('submit',{cancelable:true,bubbles:true}));await flush();const update=ui.calls.find(call=>call.method==='PUT');assert.deepEqual(JSON.parse(update.body).nodeIds,['future-node','node-a']);}finally{ui.dom.window.close();}
+test('shared account creation does not bind the user to the current node',async()=>{
+ const ui=setupAccounts(),byId=id=>ui.d.getElementById(id);
+ try{
+  ui.accounts.shared=true;
+  await openAccounts(ui);
+  byId('accounts-new').click();
+  assert.equal(byId('account-node-scope'),null);
+  assert.equal(byId('account-node-notice').hidden,true);
+  byId('account-id').value='new-member';
+  byId('account-generate').click();
+  byId('account-token-saved').checked=true;
+  assert(!Object.hasOwn(JSON.parse(byId('account-preview').textContent),'nodeIds'));
+  submitAccount(ui);await flush();
+  const create=ui.calls.find(call=>call.method==='POST'&&call.path==='/api/accounts');
+  assert(!Object.hasOwn(JSON.parse(create.body),'nodeIds'));
+ }finally{ui.dom.window.close();}
 });
-test('shared new accounts default to the current node and require explicit all-node expansion',async()=>{
- const ui=setupAccounts();try{ui.accounts.shared=true;await openAccounts(ui);ui.d.getElementById('accounts-new').click();assert.match(ui.d.querySelector('#account-node-options .account-picker-chip').textContent,/node-a/);assert.deepEqual(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,['node-a']);ui.d.getElementById('account-node-scope').value='ALL';ui.d.getElementById('account-node-scope').dispatchEvent(new ui.w.Event('change'));assert.equal(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,null);ui.d.getElementById('logout').click();assert.equal(ui.d.getElementById('account-node-options').childElementCount,0);}finally{ui.dom.window.close();}
-});
-test('empty selected node scope does not silently become all nodes',async()=>{
- const ui=setupAccounts();try{ui.accounts.shared=true;ui.accounts.nodeIds=[];await openAccounts(ui);ui.d.querySelectorAll('#accounts-list .subscription-card')[1].querySelector('button').click();assert.equal(ui.d.getElementById('account-node-scope').value,'SELECTED');assert.deepEqual(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,[]);ui.d.getElementById('account-role').value='ADMIN';ui.d.getElementById('account-role').dispatchEvent(new ui.w.Event('change'));assert.equal(ui.d.getElementById('account-node-scope').disabled,true);assert.equal(JSON.parse(ui.d.getElementById('account-preview').textContent).nodeIds,null);}finally{ui.dom.window.close();}
+test('shared account edits preserve legacy restrictions, including empty and offline node sets',async()=>{
+ for(const ids of [[],['node-a','future-node']]){
+  const ui=setupAccounts(),byId=id=>ui.d.getElementById(id);
+  try{
+   ui.accounts.shared=true;ui.accounts.nodeIds=ids;
+   await openAccounts(ui);
+   const card=ui.d.querySelectorAll('#accounts-list .subscription-card')[1];
+   const description=ids.length?/node-a.*future-node/:/未授权任何节点/;
+   assert.match(card.textContent,description);
+   card.querySelector('button').click();
+   assert.equal(byId('account-node-options'),null);
+   const notice=byId('account-node-notice');
+   assert.equal(notice.hidden,false);
+   assert.match(notice.textContent,description);
+   byId('language').click();
+   assert.match(notice.textContent,/Existing node restrictions/);
+   byId('language').click();
+   for(const role of ['ADMIN','VIEWER']){
+    byId('account-role').value=role;
+    byId('account-role').dispatchEvent(new ui.w.Event('change'));
+    assert.match(notice.textContent,role==='ADMIN'?/解除原有节点限制/:/保留原有节点限制/);
+   }
+   submitAccount(ui);await flush();
+   const update=ui.calls.find(call=>call.method==='PUT');
+   assert(!Object.hasOwn(JSON.parse(update.body),'nodeIds'));
+  }finally{ui.dom.window.close();}
+ }
 });
 test('session header explains node-limited access and clears it on logout',async()=>{
  const ui=setup([], 'VIEWER',{authenticated:false,nodeIds:['node-a']});try{await login(ui);assert.match(ui.d.getElementById('session-info').textContent,/限定节点数 1/);assert.match(ui.d.getElementById('session-info').title,/node-a/);ui.d.getElementById('logout').click();assert.equal(ui.d.getElementById('session-info').title,'');}finally{ui.dom.window.close();}
@@ -11410,7 +11446,7 @@ test('tenant administrator uses full broker editor and saves only through curren
 
 test('platform roles are multi-select in account forms and built-in permissions stay read-only',async()=>{
  const ui=setup(),fallback=ui.w.fetch,posted=[];
- const accounts={mode:'MANAGED',formatVersion:3,authority:'LOCAL',revision:'r1',tenantPermissions:[],
+ const accounts={mode:'MANAGED',formatVersion:3,authority:'SHARED',revision:'r1',tenantPermissions:[],
   tenants:{default:{name:'Default',status:'ACTIVE',members:{analyst:['TENANT_VIEWER','reports']},customRoles:{reports:['TASK_READ']}}},
   users:[{id:'analyst',enabled:true,role:'MEMBER',systemRoles:['MEMBER'],taskIds:null}],
   defaultRoles:[{id:'MEMBER',permissions:[]},{id:'AUDITOR',permissions:['AUDIT_READ']},{id:'ADMIN',permissions:['ACCOUNT_ADMIN']}],
@@ -11433,6 +11469,8 @@ test('platform roles are multi-select in account forms and built-in permissions 
   for(const button of [el('accounts-new'),el('accounts-list').querySelector('button')]){
    button.click();await flush();
    const form=el('account-platform-roles');
+   assert.equal(el('account-node-scope'),null);
+   assert(!Object.hasOwn(JSON.parse(el('account-preview').textContent),'nodeIds'));
    pick(form,'AUDITOR');pick(form,'guides');
    const preview=JSON.parse(el('account-preview').textContent);
    assert.deepEqual(preview.systemRoles,['MEMBER','AUDITOR']);
@@ -11463,6 +11501,15 @@ test('platform roles are multi-select in account forms and built-in permissions 
   assert.equal(posted[2].path,'/api/accounts/roles/guides');
   assert.deepEqual(posted[2].body.members,['analyst']);
   assert.deepEqual(posted[2].body.grants,accounts.roles.guides.grants);
+  el('account-section-roles').click();
+  el('feature-role-new').click();
+  for(const permission of ['NODE_READ','NODE_RUNTIME_MANAGE']){
+   const toggle=el('feature-grant-scopes').querySelector('[data-feature-permission='+permission+']');
+   toggle.click();
+   const scope=toggle.closest('.feature-grant-row').querySelector('[data-grant-scope]');
+   assert(!scope.classList.contains('hidden'));
+   assert.deepEqual([...scope.options].map(option=>option.value),['ALL','SINGLE','SELECTED']);
+  }
  }finally{ui.w.close();}
 });
 

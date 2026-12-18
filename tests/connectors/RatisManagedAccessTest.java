@@ -150,6 +150,30 @@ class RatisManagedAccessTest {
                     .header("Authorization","Bearer "+VIEWER).GET().build(),HttpResponse.BodyHandlers.ofString());
             assertEquals(403,forbidden.statusCode());
 
+            // The account form omits nodeIds. Updating a limited user must retain its original boundary.
+            var savedViewer = taskRoleMutation(two, initial, "PUT", "/api/accounts/viewer", "edit_limited_viewer",
+                    Map.of("expectedRevision", json(send(one, "/api/accounts", null, initial, null)).required("revision").asText(),
+                            "enabled", true, "role", "VIEWER", "displayName", "Limited viewer", "taskIds", List.of("orders")));
+            assertEquals(200, savedViewer.statusCode(), savedViewer.body());
+            var limited = client.send(HttpRequest.newBuilder(URI.create(one.origin()+"/api/session"))
+                    .header("Authorization","Bearer "+VIEWER).GET().build(), HttpResponse.BodyHandlers.ofString());
+            var preserved = json(limited).required("nodeScope");
+            assertEquals(1, preserved.size());
+            assertEquals("c", preserved.required(0).asText());
+
+            String memberToken = "new-shared-member-" + java.util.UUID.randomUUID();
+            var member = send(one, "/api/accounts", Map.of("id", "shared-member", "role", "MEMBER", "enabled", true,
+                    "token", memberToken, "expectedRevision", json(send(two, "/api/accounts", null, initial, null))
+                            .required("revision").asText()), initial, "create_shared_member");
+            assertEquals(201, member.statusCode(), member.body());
+            for (var entry : List.of(one, two, three)) {
+                var identity = client.send(HttpRequest.newBuilder(URI.create(entry.origin()+"/api/session"))
+                        .header("Authorization","Bearer "+memberToken).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, identity.statusCode(), identity.body());
+                assertTrue(json(identity).required("nodeScope").isNull());
+                assertFalse(identity.body().contains("NODE_RUNTIME_MANAGE"));
+            }
+
             Session admin = initial;
             JsonNode current = json(send(one, "/api/accounts", null, admin, null));
             var update = Map.of("password", NEXT, "expectedRevision", current.path("revision").asText());

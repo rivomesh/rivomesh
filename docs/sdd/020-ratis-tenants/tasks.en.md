@@ -25,6 +25,7 @@
   - [x] With shared accounts, the same admin cookie read logs and metrics for all three nodes before failover and after the old leader rejoined. All responses returned 200 with matching node IDs. A separate CONFIG run passed with a common token.
   - [x] Public access has a dedicated tab. One Ratis release covers the URL, Secure Cookie and explicit HTTP opt-in. Verified callback preview, publication and rolling restarts on three nodes, plus standalone callback changes in Chrome.
   - [x] Optional IP / localhost access for standalone and Ratis deployments, disabled by default. Chrome verified retained and stripped proxy prefixes and independent login and refresh on two direct ports. Organization sign-in uses the primary URL.
+  - [x] Removed node selection from shared account forms. Verified cross-node authentication, preservation of legacy restrictions on edit and scoped platform role controls.
   - [ ] Follow the [plan](plan.en.md) with a dedicated GaussDB test database and slot to verify live DDL, cross-peer approval, resumed replication and confirmed CSNs on all primary DNs.
 
 [Evidence](acceptance.en.md) · [Standalone comparison](plan.en.md)

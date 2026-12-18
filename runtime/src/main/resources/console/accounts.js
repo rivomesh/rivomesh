@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const bridge=window.RivomeshConfiguration,$=id=>document.getElementById(id),t=key=>bridge.t(key);
-bridge.register({accountsRatisConfig:'集群使用配置文件中的账号。请在部署时配置 Ratis 共享账号管理。',accountsRatisLocal:'此节点使用本地账号目录。各节点的账号或会话可能不一致，请联系部署管理员核对。',accountsSharedMode:'共享账号与会话权威已启用，所有入口使用同一目录；账号变更会撤销全部共享会话。任务操作范围仍以任务控制档案为准。',accountNodeScope:'可访问节点',accountSelectedNodes:'指定节点',accountAllNodes:'所有当前及未来节点',accountNodeHelp:'指定列表为空时没有节点任务权限。选择所有节点会扩展可访问范围。',accountNoNodes:'没有节点任务权限',ACCOUNT_NODE_SCOPE_INVALID:'节点范围无效：请填写唯一、合法的节点ID，ADMIN不能限制节点。',accountNodes:'节点',accountsTitle:'账号与授权',accountsReload:'刷新账号',accountsNew:'新增账号',accountsConfigMode:'当前使用部署配置。启用界面管理后，持久账号目录成为权限来源，重启不会用旧配置覆盖。',accountsManagedMode:'界面管理已启用。请协调备份控制状态与审计库；丢失全部管理员令牌时使用离线恢复命令。',accountsActivateAck:'我已核对下方账号，并了解启用后由持久目录管理权限。',accountsActivate:'启用界面管理',accountId:'账号标识',accountEnabled:'允许登录',accountScope:'任务范围',accountSelected:'指定任务',accountAll:'所有当前及未来任务',accountScopeHelp:'指定任务列表为空时没有任务权限。ADMIN 必须拥有全局范围。',accountNewToken:'新访问令牌',accountGenerate:'生成随机令牌',accountShowToken:'显示 / 隐藏令牌',accountTokenHelp:'请在提交前保存新令牌；服务端只保存摘要，之后不能取回。轮换会立即使旧令牌失效。',accountTokenSaved:'我已保存新令牌',accountEdit:'编辑角色与范围',accountRotate:'轮换令牌',accountDelete:'删除账号',accountDeleteHelp:'删除后禁止登录并保留审计身份；此 ID 不能重新分配。最后一个可用管理员不能删除。',accountSave:'提交变更',accountDeleted:'已删除',accountDisabled:'已停用',accountEmpty:'尚无账号',accountSaveTokenFirst:'请先保存新令牌并勾选确认。',accountInvalid:'请检查账号、令牌及任务范围。',accountSaved:'账号变更已持久保存。',accountLostResponse:'结果尚未确认，请保留新令牌并使用同一请求重试。若轮换自己的令牌后旧令牌失效，请用已保存的新令牌登录。',ACCOUNTS_REVISION_CHANGED:'账号目录已被其他管理员修改，请刷新后重新核对。',AUTHORIZATION_CHANGED:'权限已变化，请刷新后重试。',ACCOUNT_MANAGEMENT_NOT_ENABLED:'请先核对并启用界面账号管理。',ACCOUNT_LAST_ADMIN:'必须保留至少一个可用的全局管理员。',ACCOUNT_EXISTS:'账号 ID 已使用或保留，不能重新分配。',ACCOUNT_DELETED:'账号已删除，不能重新启用。',ACCOUNT_TOKEN_COLLISION:'此令牌已分配给其他身份，请生成新令牌。',ACCOUNT_TOKEN_INVALID:'新令牌需要至少32个可见ASCII字符。',ACCOUNT_SCOPE_INVALID:'任务范围无效；不能使用通配符或限定ADMIN范围。',ACCOUNT_NOT_FOUND:'账号不存在。',ACCOUNT_LIMIT:'账号目录已达上限（含保留身份）。'},
-{accountsRatisConfig:'Cluster accounts are configured at deployment. Configure Ratis shared access for account management.',accountsRatisLocal:'This node uses a local account directory. Accounts and sessions may differ between nodes. Contact the cluster administrator.',accountsSharedMode:'Shared identity/session authority is enabled. Every endpoint uses this directory; account changes revoke all shared sessions. Task routing still follows its control profile.',accountNodeScope:'Accessible nodes',accountSelectedNodes:'Selected nodes',accountAllNodes:'All current and future nodes',accountNodeHelp:'An empty selection grants no node-task access. Selecting all nodes extends access.',accountNoNodes:'No node-task access',ACCOUNT_NODE_SCOPE_INVALID:'Invalid node scope. Use unique valid IDs; ADMIN cannot be node-scoped.',accountNodes:'Nodes',accountsTitle:'Accounts and grants',accountsReload:'Reload accounts',accountsNew:'New account',accountsConfigMode:'Deployment configuration is authoritative. Activation makes the durable directory authoritative; restart will not overwrite it with old configuration.',accountsManagedMode:'Managed accounts are enabled. Coordinate controller/audit backups. If all administrator tokens are lost, use offline access recovery.',accountsActivateAck:'I reviewed these identities and understand that the durable directory will manage access.',accountsActivate:'Enable managed accounts',accountId:'Account ID',accountEnabled:'Allow sign-in',accountScope:'Task scope',accountSelected:'Selected tasks',accountAll:'All current and future tasks',accountScopeHelp:'An empty selected list grants no task access. ADMIN requires global scope.',accountNewToken:'New access token',accountGenerate:'Generate random token',accountShowToken:'Show / hide token',accountTokenHelp:'Save the token before submitting. The server stores only its digest and cannot retrieve it. Rotation immediately revokes the old token.',accountTokenSaved:'I saved the new token',accountEdit:'Edit role and grants',accountRotate:'Rotate token',accountDelete:'Delete account',accountDeleteHelp:'Sign-in is revoked and the audit identity is retained. This ID cannot be reassigned. The last enabled administrator cannot be deleted.',accountSave:'Apply change',accountDeleted:'Deleted',accountDisabled:'Disabled',accountEmpty:'No accounts',accountSaveTokenFirst:'Save the new token and acknowledge it first.',accountInvalid:'Check the account ID, token and task scope.',accountSaved:'Account change durably saved.',accountLostResponse:'Outcome is unconfirmed. Keep the new token and retry the same request. If your own rotation revoked the old token, sign in with the saved new one.',ACCOUNTS_REVISION_CHANGED:'Another administrator changed the directory. Reload and review again.',AUTHORIZATION_CHANGED:'Authorization changed. Refresh and retry.',ACCOUNT_MANAGEMENT_NOT_ENABLED:'Review and enable managed accounts first.',ACCOUNT_LAST_ADMIN:'Keep at least one enabled global administrator.',ACCOUNT_EXISTS:'This ID is used or retained and cannot be reassigned.',ACCOUNT_DELETED:'This identity was deleted and cannot be re-enabled.',ACCOUNT_TOKEN_COLLISION:'This token belongs to another identity. Generate a new one.',ACCOUNT_TOKEN_INVALID:'A new token needs at least32 visible ASCII characters.',ACCOUNT_SCOPE_INVALID:'Invalid scope. Wildcards and scoped ADMIN identities are not allowed.',ACCOUNT_NOT_FOUND:'Account not found.',ACCOUNT_LIMIT:'Account directory limit reached, including retained identities.'});
+bridge.register({accountsRatisConfig:'集群使用配置文件中的账号。请在部署时配置 Ratis 共享账号管理。',accountsRatisLocal:'此节点使用本地账号目录。各节点的账号或会话可能不一致，请联系部署管理员核对。',accountsSharedMode:'共享账号与会话权威已启用，所有入口使用同一目录；账号变更会撤销全部共享会话。任务操作范围仍以任务控制档案为准。',accountLegacyNodes:'原有节点限制',accountNoNodes:'未授权任何节点',accountKeepNodes:'保存后保留原有节点限制。',accountGlobalRole:'管理员和审计员覆盖全部节点。保存该角色将解除原有节点限制。',ACCOUNT_NODE_SCOPE_INVALID:'节点范围无效：请填写唯一、合法的节点ID，ADMIN不能限制节点。',accountsTitle:'账号与授权',accountsReload:'刷新账号',accountsNew:'新增账号',accountsConfigMode:'当前使用部署配置。启用界面管理后，持久账号目录成为权限来源，重启不会用旧配置覆盖。',accountsManagedMode:'界面管理已启用。请协调备份控制状态与审计库；丢失全部管理员令牌时使用离线恢复命令。',accountsActivateAck:'我已核对下方账号，并了解启用后由持久目录管理权限。',accountsActivate:'启用界面管理',accountId:'账号标识',accountEnabled:'允许登录',accountScope:'任务范围',accountSelected:'指定任务',accountAll:'所有当前及未来任务',accountScopeHelp:'指定任务列表为空时没有任务权限。ADMIN 必须拥有全局范围。',accountNewToken:'新访问令牌',accountGenerate:'生成随机令牌',accountShowToken:'显示 / 隐藏令牌',accountTokenHelp:'请在提交前保存新令牌；服务端只保存摘要，之后不能取回。轮换会立即使旧令牌失效。',accountTokenSaved:'我已保存新令牌',accountEdit:'编辑角色与范围',accountRotate:'轮换令牌',accountDelete:'删除账号',accountDeleteHelp:'删除后禁止登录并保留审计身份；此 ID 不能重新分配。最后一个可用管理员不能删除。',accountSave:'提交变更',accountDeleted:'已删除',accountDisabled:'已停用',accountEmpty:'尚无账号',accountSaveTokenFirst:'请先保存新令牌并勾选确认。',accountInvalid:'请检查账号、令牌及任务范围。',accountSaved:'账号变更已持久保存。',accountLostResponse:'结果尚未确认，请保留新令牌并使用同一请求重试。若轮换自己的令牌后旧令牌失效，请用已保存的新令牌登录。',ACCOUNTS_REVISION_CHANGED:'账号目录已被其他管理员修改，请刷新后重新核对。',AUTHORIZATION_CHANGED:'权限已变化，请刷新后重试。',ACCOUNT_MANAGEMENT_NOT_ENABLED:'请先核对并启用界面账号管理。',ACCOUNT_LAST_ADMIN:'必须保留至少一个可用的全局管理员。',ACCOUNT_EXISTS:'账号 ID 已使用或保留，不能重新分配。',ACCOUNT_DELETED:'账号已删除，不能重新启用。',ACCOUNT_TOKEN_COLLISION:'此令牌已分配给其他身份，请生成新令牌。',ACCOUNT_TOKEN_INVALID:'新令牌需要至少32个可见ASCII字符。',ACCOUNT_SCOPE_INVALID:'任务范围无效；不能使用通配符或限定ADMIN范围。',ACCOUNT_NOT_FOUND:'账号不存在。',ACCOUNT_LIMIT:'账号目录已达上限（含保留身份）。'},
+{accountsRatisConfig:'Cluster accounts are configured at deployment. Configure Ratis shared access for account management.',accountsRatisLocal:'This node uses a local account directory. Accounts and sessions may differ between nodes. Contact the cluster administrator.',accountsSharedMode:'Shared identity/session authority is enabled. Every endpoint uses this directory; account changes revoke all shared sessions. Task routing still follows its control profile.',accountLegacyNodes:'Existing node restrictions',accountNoNodes:'No nodes allowed',accountKeepNodes:'Saving preserves existing node restrictions.',accountGlobalRole:'Administrator and auditor roles cover all nodes. Saving this role removes existing node restrictions.',ACCOUNT_NODE_SCOPE_INVALID:'Invalid node scope. Use unique valid IDs; ADMIN cannot be node-scoped.',accountsTitle:'Accounts and grants',accountsReload:'Reload accounts',accountsNew:'New account',accountsConfigMode:'Deployment configuration is authoritative. Activation makes the durable directory authoritative; restart will not overwrite it with old configuration.',accountsManagedMode:'Managed accounts are enabled. Coordinate controller/audit backups. If all administrator tokens are lost, use offline access recovery.',accountsActivateAck:'I reviewed these identities and understand that the durable directory will manage access.',accountsActivate:'Enable managed accounts',accountId:'Account ID',accountEnabled:'Allow sign-in',accountScope:'Task scope',accountSelected:'Selected tasks',accountAll:'All current and future tasks',accountScopeHelp:'An empty selected list grants no task access. ADMIN requires global scope.',accountNewToken:'New access token',accountGenerate:'Generate random token',accountShowToken:'Show / hide token',accountTokenHelp:'Save the token before submitting. The server stores only its digest and cannot retrieve it. Rotation immediately revokes the old token.',accountTokenSaved:'I saved the new token',accountEdit:'Edit role and grants',accountRotate:'Rotate token',accountDelete:'Delete account',accountDeleteHelp:'Sign-in is revoked and the audit identity is retained. This ID cannot be reassigned. The last enabled administrator cannot be deleted.',accountSave:'Apply change',accountDeleted:'Deleted',accountDisabled:'Disabled',accountEmpty:'No accounts',accountSaveTokenFirst:'Save the new token and acknowledge it first.',accountInvalid:'Check the account ID, token and task scope.',accountSaved:'Account change durably saved.',accountLostResponse:'Outcome is unconfirmed. Keep the new token and retry the same request. If your own rotation revoked the old token, sign in with the saved new one.',ACCOUNTS_REVISION_CHANGED:'Another administrator changed the directory. Reload and review again.',AUTHORIZATION_CHANGED:'Authorization changed. Refresh and retry.',ACCOUNT_MANAGEMENT_NOT_ENABLED:'Review and enable managed accounts first.',ACCOUNT_LAST_ADMIN:'Keep at least one enabled global administrator.',ACCOUNT_EXISTS:'This ID is used or retained and cannot be reassigned.',ACCOUNT_DELETED:'This identity was deleted and cannot be re-enabled.',ACCOUNT_TOKEN_COLLISION:'This token belongs to another identity. Generate a new one.',ACCOUNT_TOKEN_INVALID:'A new token needs at least32 visible ASCII characters.',ACCOUNT_SCOPE_INVALID:'Invalid scope. Wildcards and scoped ADMIN identities are not allowed.',ACCOUNT_NOT_FOUND:'Account not found.',ACCOUNT_LIMIT:'Account directory limit reached, including retained identities.'});
 bridge.register({
  accountExternalBind:'绑定组织身份',accountExternalReplace:'替换组织身份',accountExternalRevoke:'撤销组织身份',
  accountExternalIssuer:'签发方（issuer）',accountExternalSubject:'主体标识（sub）',accountExternalDigest:'主体摘要（SHA-256）',
@@ -67,7 +67,7 @@ function cancel(){
  const dialog=$('account-dialog');
  if(dialog.open)dialog.close();
  $('account-preview-panel').open=false;
- for(const id of ['account-preview','account-error','account-task-options','account-node-options','account-platform-roles']){clearPickers($(id));$(id).replaceChildren();}
+ for(const id of ['account-preview','account-error','account-task-options','account-node-notice','account-platform-roles']){clearPickers($(id));$(id).replaceChildren();}
 }
 function close(){
  closeTenantSettings();cancel();closeFeatureDraft();generation++;state=null;
@@ -374,7 +374,9 @@ function editFeatureGrant(role,account){
 }
 const platformRoles=()=>state.page?.formatVersion===3&&bridge.can('ACCOUNT_ADMIN');
 const systemIds=user=>user?.systemRoles?.length?user.systemRoles:[user?.role??'MEMBER'];
-const globalNodes=roles=>roles.some(role=>role==='ADMIN'||role==='AUDITOR');
+function nodeRestriction(ids){
+ return t('accountLegacyNodes')+' · '+(ids.length?ids.join(', '):t('accountNoNodes'));
+}
 function platformPicker(user,change){
  const root=node('section'),search=node('input'),groups=node('div');
  root.className='platform-role-picker';
@@ -1250,7 +1252,7 @@ function renderAccountList(){
    card.append(details);
   }
   if(!platformRoles()&&!['AUDITOR','MEMBER'].includes(user.role))card.append(node('p',user.taskIds===null?t('accountAll'):user.taskIds.join(', ')));
-  if(shared&&(!system.includes('AUDITOR')||system.includes('ADMIN')))card.append(node('p',Array.isArray(user.nodeIds)?user.nodeIds.length?t('accountNodes')+': '+user.nodeIds.join(', '):t('accountNoNodes'):t('accountAllNodes')));
+  if(shared&&Array.isArray(user.nodeIds))card.append(node('p',nodeRestriction(user.nodeIds)));
   const binding=user.externalIdentity;
   const recoveryRecorded=managed&&user.organizationLoginRecovery&&bridge.can('ACCOUNT_ADMIN');
   const canRestore=recoveryRecorded&&page.organizationLoginRecoveryAvailable;
@@ -1301,12 +1303,6 @@ $('account-directory-filter').onchange=renderAccountList;
 function grants(){
  const editing=['CREATE','UPDATE'].includes(state?.draft?.action);
  const roles=state?.draft?.platform?.value().systemRoles??[$('account-role').value];
- const nodeScope=$('account-node-scope'),globalNode=globalNodes(roles);
- $('account-node-grants').classList.toggle('hidden',!editing||roles.includes('AUDITOR')&&!roles.includes('ADMIN')||state?.page?.authority!=='SHARED');
- if(globalNode)nodeScope.value='ALL';
- nodeScope.disabled=globalNode;
- $('account-node-options').hidden=nodeScope.value==='ALL';
- if(editing&&state.page.authority==='SHARED'&&nodeScope.value==='SELECTED')loadPickerCatalog('nodes');
  const scope=$('account-scope'),limitedTasks=roles.includes('VIEWER')||roles.includes('OPERATOR');
  if(!limitedTasks)scope.value='ALL';
  scope.disabled=!limitedTasks;
@@ -1321,11 +1317,11 @@ function body(){
   if(d.platform)Object.assign(result,d.platform.value());
   else result.role=$('account-role').value;
   result.enabled=$('account-enabled').checked;
+  // Omit nodeIds so the shared directory preserves existing restrictions on update.
   result.taskIds=d.platform||$('account-scope').value==='ALL'?null:d.tasks.ids();
   const name=$('account-display-name').value.trim();
   if(name!==d.originalDisplayName)result.displayName=name||null;
  }
- if((d.action==='CREATE'||d.action==='UPDATE')&&state.page.authority==='SHARED')result.nodeIds=globalNodes(result.systemRoles??[result.role])||$('account-node-scope').value==='ALL'?null:d.nodes.ids();
  if(d.action==='CREATE'||d.action==='TOKEN')result.token=$('account-token').value;
  if(d.action==='PASSWORD')result.password=$('account-password').value;
  if(d.action==='EXTERNAL_BIND'){
@@ -1338,6 +1334,12 @@ function body(){
 function preview(){
  if(!state?.draft)return;
  const safe=body();
+ const notice=$('account-node-notice'),restricted=state.draft.restrictedNodes;
+ notice.hidden=!restricted;
+ if(restricted){
+  const global=(safe.systemRoles??[safe.role]).some(role=>role==='ADMIN'||role==='AUDITOR');
+  notice.textContent=nodeRestriction(restricted)+' · '+t(global?'accountGlobalRole':'accountKeepNodes');
+ }
  if('token' in safe){safe.tokenChanged=Boolean(safe.token);delete safe.token;}
  if('password' in safe){safe.passwordChanged=Boolean(safe.password);delete safe.password;}
  if('subject' in safe){safe.subjectProvided=Boolean(safe.subject);delete safe.subject;}
@@ -1363,18 +1365,15 @@ function edit(action,user){
  $('account-id').value=user?.id||'';$('account-id').disabled=action!=='CREATE';
  if(!platformRoles())$('account-role').value=user?.role||(state.page.roles===undefined?'VIEWER':'MEMBER');
  $('account-enabled').checked=user?user.enabled:true;$('account-scope').value=user?.taskIds===null?'ALL':'SELECTED';
- $('account-node-scope').value=user?Array.isArray(user.nodeIds)?'SELECTED':'ALL':'SELECTED';
- const existingNodes=user?.nodeIds??(!user&&bridge.session()?.nodeId?[bridge.session().nodeId]:[]);
  const draft=state.draft;
+ if(action==='UPDATE'&&state.page.authority==='SHARED'&&Array.isArray(user.nodeIds))draft.restrictedNodes=user.nodeIds;
  if(['CREATE','UPDATE'].includes(action)){
   if(platformRoles()){
    draft.platform=platformPicker(user,()=>{grants();preview();});
    $('account-platform-roles').append(draft.platform.root);
   }
   draft.tasks=picker('tasks',user?.taskIds??[],{change:preview});
-  draft.nodes=picker('nodes',existingNodes,{change:preview});
   $('account-task-options').append(draft.tasks.root);
-  $('account-node-options').append(draft.nodes.root);
  }
  $('account-grants').classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-role').parentElement.classList.toggle('hidden',!!draft.platform||!['CREATE','UPDATE'].includes(action));$('account-enabled').parentElement.classList.toggle('hidden',!['CREATE','UPDATE'].includes(action));$('account-token-section').classList.toggle('hidden',!['CREATE','TOKEN'].includes(action));$('account-password-section').classList.toggle('hidden',action!=='PASSWORD');$('account-delete-help').classList.toggle('hidden',action!=='DELETE');grants();
   $('account-save').dataset.accountsI18n=recoverOrganization?'accountOrganizationRecoveryConfirm':'accountSave';
@@ -1407,7 +1406,7 @@ async function submit(event){
  if('token'in payload&&!$('account-token-saved').checked){$('account-error').textContent=t('accountSaveTokenFirst');return;}
  if(draft.action==='RECOVER_ORGANIZATION_LOGIN')payload.confirmed=true;
  if('subject' in payload&&!/^[!-~]{1,255}$/.test(payload.subject)){$('account-error').textContent=t('accountExternalSubjectInvalid');return;}
- if(payload.id&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(payload.id)||payload.token!==undefined&&(payload.token.length<32||payload.token.length>4096||!/^[!-~]+$/.test(payload.token))||payload.taskIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id))||payload.nodeIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id))){$('account-error').textContent=t('accountInvalid');return;}
+ if(payload.id&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(payload.id)||payload.token!==undefined&&(payload.token.length<32||payload.token.length>4096||!/^[!-~]+$/.test(payload.token))||payload.taskIds?.some(id=>!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id))){$('account-error').textContent=t('accountInvalid');return;}
  const json=JSON.stringify(payload);if(!draft.pending||draft.pending.json!==json)draft.pending={json,key:bridge.requestId()};state.busy=true;$('account-error').textContent='';render();
  const recoverOrganization=draft.action==='RECOVER_ORGANIZATION_LOGIN';
  const external=draft.action==='EXTERNAL_BIND'||draft.action==='EXTERNAL_REVOKE';
@@ -1428,6 +1427,6 @@ async function open(){
 }
 $('accounts-nav').onclick=open;$('accounts-reload').onclick=load;$('accounts-new').onclick=()=>edit('CREATE');$('accounts-activate').onclick=activate;$('accounts-activation-ack').onchange=render;$('account-form').onsubmit=submit;for(const id of ['account-cancel','account-dialog-close'])$(id).onclick=()=>{if(!state?.busy)cancel();};
 $('account-dialog').oncancel=event=>{event.preventDefault();if(!state?.busy)cancel();};
-$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};$('account-node-scope').onchange=()=>{grants();preview();};for(const id of ['account-id','account-display-name','account-enabled','account-token','account-password','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
+$('account-generate').onclick=()=>{$('account-token').value=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');$('account-token-saved').checked=false;preview();};$('account-show-token').onclick=()=>{$('account-token').type=$('account-token').type==='password'?'text':'password';};$('account-role').onchange=()=>{grants();preview();};$('account-scope').onchange=()=>{grants();preview();};for(const id of ['account-id','account-display-name','account-enabled','account-token','account-password','account-external-subject'])$(id).addEventListener('input',()=>{if(id==='account-token')$('account-token-saved').checked=false;preview();});
 window.RivomeshAccounts={open,close,savingTenant:id=>policy?.id===id&&!!policy?.restore,closeTenantSettings,render,translate:render};render();
 })();
