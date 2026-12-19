@@ -2711,3 +2711,16 @@ body:has(#login-dialog[open]) #session-loading { display: none; }
   pointer-events: none;
 }
 .task-feedback.error { border-inline-start-color: var(--danger); }
+
+.sql-tabs, .sql-tabs-list, .sql-tab { display:flex; align-items:center; gap:6px; }
+.sql-tabs { margin-bottom:12px; border-bottom:1px solid var(--border); padding-bottom:8px; }
+.sql-tabs-list { overflow-x:auto; min-width:0; padding:3px; }
+.sql-tab, .sql-tabs > button { flex:none; }
+.sql-tab { gap:0; border-radius:var(--control-radius); background:var(--canvas); border:1px solid var(--border); }
+.sql-tab:has([aria-selected=true]) { background:var(--selected); border-color:var(--accent); }
+.sql-tab button { min-height:32px; padding:5px 10px; color:var(--muted); background:transparent; border:none; }
+.sql-tab [aria-selected=true] { color:var(--accent); font-weight:650; }
+.sql-tab button:hover:not(:disabled) { background:var(--surface-strong); color:var(--accent); }
+.sql-tab button:focus-visible { outline-offset:-3px; }
+.sql-tab button + button { font-size:17px; padding-inline:8px; }
+#sql-discard-tab { margin-inline-start:10px; }

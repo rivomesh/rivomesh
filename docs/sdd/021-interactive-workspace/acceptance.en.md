@@ -6,8 +6,8 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 |---|---|---|
 | AC-WS-01 | Capture standalone and three-node query, cancellation, export, review, audit and routing behavior. Legacy providers can still read. | DONE |
 | AC-WS-02 | Register a new test provider without core product branches. Reject forged capabilities, tenant mismatch and revoked grants. | DONE |
-| AC-WS-03 | Open identically named tables in two databases. Isolate stale responses, guard drafts and clear sensitive state on logout. | NEW |
-| AC-WS-04 | Test aliases, trailing FROM, quoting, comments, ambiguous names, hidden columns, tenant switches and invalidation. | NEW |
+| AC-WS-03 | Open identically named tables in two databases. Isolate stale responses, guard drafts and clear sensitive state on logout. | DONE |
+| AC-WS-04 | Test aliases, trailing FROM, quoting, comments, ambiguous names, hidden columns, tenant switches and invalidation. | DONE |
 | AC-WS-05 | Prove keys for table views and simple SELECT. Reject missing keys, aggregate edits, joins, stale handles and forged columns. Test insertion into empty tables. | NEW |
 | AC-WS-06 | Check double-click, keyboard, copy, undo, delete coalescing, sorting, numeric fidelity, NULL, defaults and clipped fields. | NEW |
 | AC-WS-07 | Compile parameterized inserts, updates and deletes. Preview performs no writes. Reject modifications, wrong databases, oversized batches and stale revisions. | NEW |

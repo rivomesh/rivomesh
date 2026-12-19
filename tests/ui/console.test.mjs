@@ -9971,6 +9971,33 @@ test('SQL workspace shows connection marks and distinguishes generated fields, i
    return branch;
   };
   await expand('inventory');await expand('public');
+  const hintInput=ui.d.getElementById('sql-input'), menu=ui.d.getElementById('sql-completions');
+  const hint=async()=>{
+   hintInput.value='SELECT a.t FROM public.items AS a';
+   hintInput.setSelectionRange(10,10);
+   hintInput.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+   await flush();
+  };
+  const baseFetch=ui.w.fetch;
+  let calls=0,finish;
+  ui.w.fetch=async(path,options)=>{
+   if(path.includes('/sql-relation?')){
+    calls++;
+    await new Promise(resolve=>{finish=resolve;});
+   }
+   return baseFetch(path,options);
+  };
+  await hint();
+  assert.equal(calls,1);
+  hintInput.dispatchEvent(new ui.w.Event('blur'));
+  finish();await flush();
+  assert.equal(menu.hidden,true);
+  await hint();
+  assert.equal(calls,1);
+  assert.deepEqual([...menu.children].map(item=>item.textContent),['ticket']);
+  hintInput.dispatchEvent(new ui.w.Event('blur'));
+  hintInput.value='';
+  ui.w.fetch=baseFetch;
   const table=await expand('items');
   assert.ok(table.querySelector('summary .sql-kind-table'));
   assert.equal(table.querySelector('[data-sql-item=id] .sql-key-tag').textContent,'PK');
@@ -10125,6 +10152,13 @@ test('the PostgreSQL workspace loads tables independently for every discovered s
   }
   complete('SELECT * FROM shared_');
   assert.deepEqual([...list.children].map(row=>row.textContent),['shared_table · sales','shared_table · demo_mysql']);
+  for(const [table,expected] of [['sales.sales_items',['id']],['shared_table',[]],['sales.shared_table',[]],['unknown',[]]]){
+   editor.value='SELECT a. FROM '+table+' a';
+   editor.setSelectionRange(9,9);
+   editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+   assert.deepEqual([...list.children].map(row=>row.textContent),expected);
+  }
+  assert.deepEqual(loaded,['sales','demo_mysql']);
   complete('SELECT secret_');
   assert.equal(list.hidden,true);
   complete('SELECT * FROM shared_');
@@ -12167,5 +12201,77 @@ for(const [product,authentication,endpoint] of [
   assert.ok(!Object.hasOwn(writes[1],'credential'));
   ui.d.querySelector('[data-connection-test=SINK]').click();await flush();
   assert.deepEqual(probe,{expectedRevision:'rev2',role:'SINK'});
+ }finally{ui.dom.window.close();}
+});
+
+test('SQL tabs isolate reversed completions, database, draft and session cleanup',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,pending=new Map(),ids=new Map(),cancelled=[];
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const get=id=>ui.d.getElementById(id);
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/session'){
+   const response=await fallback(path,options);
+   return response.ok?reply({...await response.json(),sqlWorkspaceAvailable:true}):response;
+  }
+  if(path==='/api/connection-products')return reply([{id:'H2',nativeSql:true,nativeSqlCancel:true}]);
+  if(path==='/api/v1/connections?limit=50')return reply({connections:[{
+   id:'tabs',name:'Example',product:'H2',revision:'rev',username:'reader',roles:{SQL:{}}
+  }]});
+  if(path.includes('/sql-databases?'))return reply({databases:['first','second'],currentDatabase:'first'});
+  if(path.includes('/sql-catalog?'))return reply({kind:'SCHEMA',items:[]});
+  if(path.endsWith('/sql/cancel')){
+   cancelled.push(JSON.parse(options.body).executionId);
+   return reply({requested:true});
+  }
+  if(path.endsWith('/sql')){
+   const {database,executionId}=JSON.parse(options.body);
+   ids.set(database,executionId);
+   return new Promise(resolve=>pending.set(database,()=>resolve(reply({elapsedMillis:1,
+    results:[{columns:['name'],rows:[[database]]}]}))));
+  }
+  return fallback(path,options);
+ };
+ try{
+  ui.w.eval(sqlWorkspaceScript);await login(ui);
+  get('query-workspace-nav').click();await flush();
+  const run=async database=>{
+   get('sql-database').value=database;
+   get('sql-database').dispatchEvent(new ui.w.Event('change'));
+   get('sql-input').value='SELECT name FROM shared_table';
+   get('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+   await flush();
+  };
+  await run('first');
+  get('sql-add-tab').click();await flush();
+  assert.equal(get('sql-input').value,'');
+  await run('second');
+  assert.equal(pending.size,2);
+  get('sql-tab-1').click();
+  get('sql-cancel').click();await flush();
+  assert.ok(ids.get('first'));
+  assert.deepEqual(cancelled,[ids.get('first')]);
+  get('sql-tab-2').click();
+  pending.get('second')();await flush();
+  pending.get('first')();await flush();
+  assert.equal(get('sql-results').querySelector('td').textContent,'second');
+  get('sql-tab-1').click();
+  assert.equal(get('sql-database').value,'first');
+  assert.equal(get('sql-results').querySelector('td').textContent,'first');
+  assert.equal(ui.d.querySelectorAll('#sql-input').length,1);
+  for(const database of ['second','first']){
+   get('sql-database').value=database;
+   get('sql-database').dispatchEvent(new ui.w.Event('change'));
+   assert.equal(get('sql-input').value,database==='first'?'SELECT name FROM shared_table':'');
+  }
+  get('sql-reload').click();await flush();
+  assert.equal(get('sql-input').value,'SELECT name FROM shared_table');
+  get('sql-tab-1').nextElementSibling.click();
+  assert.ok(get('sql-discard-tab'));
+  get('sql-discard-tab').click();await flush();
+  assert.equal(get('sql-results').querySelector('td').textContent,'second');
+  ui.w.RivomeshSqlWorkspace.clear();
+  assert.equal(get('sql-input').value,'');
+  assert.equal(get('sql-results').childElementCount,0);
+  assert.equal(ui.w.RivomeshSqlWorkspace.hasDrafts(),false);
  }finally{ui.dom.window.close();}
 });

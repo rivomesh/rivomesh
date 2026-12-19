@@ -235,7 +235,7 @@
       "id": "WS-03",
       "milestone": "M1",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-02",
         "WS-26"
@@ -251,7 +251,7 @@
         "zh-CN": "两个库同名表并行，乱序响应不串页。关闭、切库、刷新有草稿保护，登出清空敏感数据。",
         "en": "Open identically named tables in two databases. Isolate stale responses, guard drafts and clear sensitive state on logout."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "UI",
       "checks": [
         "U",
@@ -262,7 +262,7 @@
       "id": "WS-04",
       "milestone": "M1",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-03",
         "WS-23"
@@ -278,7 +278,7 @@
         "zh-CN": "验证别名、光标后 FROM、引号、注释、同名对象、未授权字段、切租户、撤权及缓存失效。",
         "en": "Test aliases, trailing FROM, quoting, comments, ambiguous names, hidden columns, tenant switches and invalidation."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "UI / API",
       "checks": [
         "U",

@@ -71,17 +71,17 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-03 · Tabs and drafts
 
-- [ ] T-WS-03 · M1 · P0 · Depends on WS-02, WS-26 · UI · U D
-  - [ ] WS-03a Extract state for one tab while preserving existing routes
-  - [ ] WS-03b Add tabs with generation-scoped execution, cancellation and catalog loading
-  - [ ] WS-03c Test same-name tables, late responses, draft guards and logout
+- [x] T-WS-03 · M1 · P0 · Depends on WS-02, WS-26 · UI · U D
+  - [x] WS-03a Extract state for one tab while preserving existing routes
+  - [x] WS-03b Add tabs with generation-scoped execution, cancellation and catalog loading
+  - [x] WS-03c Test same-name tables, late responses, draft guards and logout
 
 ## WS-04 · Scoped completion
 
-- [ ] T-WS-04 · M1 · P0 · Depends on WS-03, WS-23 · UI / API · U J D
-  - [ ] WS-04a Add tests for incomplete SELECT, aliases, strings and comments
-  - [ ] WS-04b Load scoped candidates lazily with versioned caches
-  - [ ] WS-04c Invalidate on database or grant changes without broad discovery on denial
+- [x] T-WS-04 · M1 · P0 · Depends on WS-03, WS-23 · UI / API · U J D
+  - [x] WS-04a Add tests for incomplete SELECT, aliases, strings and comments
+  - [x] WS-04b Load scoped candidates lazily with versioned caches
+  - [x] WS-04c Invalidate on database or grant changes without broad discovery on denial
 
 ## WS-05 · Result provenance
 

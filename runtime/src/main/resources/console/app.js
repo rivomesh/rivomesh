@@ -1397,7 +1397,7 @@ function switchTenant(id){
  if(!session?.tenantChoices&&!session?.platformOnly)return;
  const settings=$('tenant-settings-body').querySelector('form');
  const dirty=settings&&(settings.dataset.dirty||$('policy-name')?.value!==$('policy-name')?.defaultValue);
- if((document.querySelector('dialog[open]:not(#inbox-dialog)')||dirty||$('sql-input')?.value)&&!window.confirm(t('tenantDiscard'))){
+ if((document.querySelector('dialog[open]:not(#inbox-dialog)')||dirty||window.RivomeshSqlWorkspace?.hasDrafts?.()||$('sql-input')?.value)&&!window.confirm(t('tenantDiscard'))){
   $('tenant-select').value=tenantPage?.id??'';
   history.replaceState(null,'',tenantPath(tenantPage?.id));return;
  }

@@ -119,3 +119,18 @@ test('formatting preserves the active SQL and the direction of a text selection'
    dom.window.close();
  }
 });
+
+test('completion resolves aliases in the current flat SELECT only, including FROM after caret',()=>{
+ const options={dialect:'POSTGRESQL',identifierQuote:'"'};
+ function source(sql){
+  const position=sql.indexOf('|'), script=sql.replace('|','');
+  const range=completionRange(script,position,options);
+  return range&&window.RivomeshSqlEditor.completionSource(script,range.start,options);
+ }
+ assert.deepEqual({...source('select a.i| from "sales"."Order" AS a where')},{schema:'sales',table:'Order'});
+ assert.equal(source("select 'a.|' from users a"),null);
+ assert.equal(source('select /* a.| */ 1 from users a'),null);
+ assert.equal(source('select a.| from (select * from users) a'),null);
+ assert.equal(source('select a.| from users a join persons a'),null);
+ assert.equal(source('select * from users a; select a.| from orders a /* from users a */').table,'orders');
+});

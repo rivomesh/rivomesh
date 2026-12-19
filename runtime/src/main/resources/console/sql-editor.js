@@ -184,6 +184,36 @@
     return true;
   }
 
+  // Resolve only flat SELECT sources. Never use editor hints to authorize SQL.
+  function completionSource(script, start, options) {
+    const {tokens,ambiguous}=lex(script,options);
+    if (ambiguous) return null;
+    const parts=[];
+    for (const token of tokens) {
+      if (token.value===';' || token.kind==='batch') {
+        if (token.start>=start) break;
+        parts.length=0;
+      } else if (!['comment','space'].includes(token.kind)) parts.push(token);
+    }
+    const name=t=>t?.kind==='identifier' ? t.value.slice(1,-1).replaceAll(t.value.at(-1).repeat(2),t.value.at(-1))
+      : t?.kind==='text' && /^[\p{L}_][\p{L}\p{N}_$]*$/u.test(t.value) ? t.value : null;
+    const dot=parts.findIndex(t=>t.value==='.' && t.end===start);
+    const qualifier=name(parts[dot-1]);
+    if (!qualifier || parts[0]?.value.toUpperCase()!=='SELECT'
+        || parts.slice(1).some(t=>t.value.toUpperCase()==='SELECT'||t.kind==='unsupported')) return null;
+    const matches=[];
+    for(let i=1;i<parts.length;i++){
+      if(!['FROM','JOIN'].includes(parts[i].value.toUpperCase())) continue;
+      let schema=null,table=name(parts[++i]);
+      if(parts[i+1]?.value==='.') {schema=table;i+=2;table=name(parts[i]);}
+      if(!table||['.','('].includes(parts[i+1]?.value)) return null;
+      if(parts[i+1]?.value.toUpperCase()==='AS') i++;
+      const alias=name(parts[i+1])??table;
+      if(alias.toLowerCase()===qualifier.toLowerCase()) matches.push({schema,table});
+    }
+    return matches.length===1?matches[0]:null;
+  }
+
   function completionRange(script, position, options) {
     const {tokens,complete,ambiguous}=lex(script,options);
     if (ambiguous) return null;
@@ -240,7 +270,9 @@
     input.setAttribute('aria-autocomplete','list');
     input.setAttribute('aria-controls',list.id);
 
+    let generation=0;
     function hide() {
+      generation++;
       observers?.abort();
       if (popover && list.matches(':popover-open')) list.hidePopover();
       list.hidden=true;
@@ -287,14 +319,21 @@
       hide();
     }
 
-    function update(explicit=false) {
+    async function update(explicit=false) {
       hide();
       if (!enabled() || composing || input.selectionStart!==input.selectionEnd) return;
       const script=input.value, position=input.selectionStart;
       const range=completionRange(script,position,options());
-      if (!range || !explicit && !range.prefix && !range.identifierOnly) return;
+      if (!range || !explicit && !range.prefix && !range.identifierOnly && script[range.start-1]!=='.') return;
       const prefix=range.prefix.toLowerCase();
-      const matches=choices(range,script).filter(choice=>(!range.identifierOnly||choice.identifier)
+      const ticket=generation;
+      let candidates=choices(range,script);
+      if (candidates?.then) {
+        try { candidates=await candidates; } catch { return; }
+        if (ticket!==generation || !enabled() || input.value!==script || input.selectionStart!==position
+            || input.selectionEnd!==position) return;
+      }
+      const matches=candidates.filter(choice=>(!range.identifierOnly||choice.identifier)
         && choice.label.toLowerCase().startsWith(prefix));
       const items=[...new Map(matches.map(choice=>[choice.value,choice])).values()].slice(0,10);
       if (!items.length) return;
@@ -352,5 +391,5 @@
     return {hide};
   }
 
-  window.RivomeshSqlEditor = {lex,currentStatement,format,formatInput,completionRange,hasClientCommands,attachCompletion};
+  window.RivomeshSqlEditor = {lex,currentStatement,format,formatInput,completionRange,completionSource,hasClientCommands,attachCompletion};
 })();

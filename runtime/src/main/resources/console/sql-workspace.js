@@ -3,8 +3,140 @@
   const bridge = window.RivomeshConfiguration;
   if (!bridge) return;
   const {can, t} = bridge;
-  const api = bridge.resourceApi;
-  const $ = id => document.getElementById(id);
+
+  const panel = document.getElementById('sql-query-workspace');
+  if (!panel) return;
+  const template = panel.cloneNode(true);
+  const tabs = [];
+  let serial = 0, active, showing = false, prompt;
+  const bar = document.createElement('div');
+  bar.className = 'sql-tabs';
+  const list = document.createElement('div');
+  list.className = 'sql-tabs-list';
+  list.setAttribute('role', 'tablist');
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'quiet';
+  add.id = 'sql-add-tab';
+  bar.append(list, add);
+  panel.before(bar);
+  bridge.register({
+    sqlTab:'查询', sqlAddTab:'新建查询', sqlCloseTab:'关闭查询', sqlDraftDiscard:'放弃未保存的查询内容？',
+    sqlDraftReturn:'返回编辑', sqlDraftDrop:'放弃并关闭', sqlDraftNote:'关闭后无法恢复本标签中的 SQL 和参数。'
+  },{
+    sqlTab:'Query', sqlAddTab:'New query', sqlCloseTab:'Close query', sqlDraftDiscard:'Discard this unsaved query?',
+    sqlDraftReturn:'Keep editing', sqlDraftDrop:'Discard and close', sqlDraftNote:'Closing removes the SQL and parameters from this tab.'
+  });
+
+  function refreshBar() {
+    list.setAttribute('aria-label', t('sqlTab'));
+    add.textContent = '+ '+t('sqlAddTab');
+    for (const tab of tabs) {
+      const label = t('sqlTab')+' '+tab.id;
+      const context = tab.context();
+      const dirty = tab.dirty();
+      tab.pick.textContent = label+(dirty?' •':'');
+      tab.pick.title = [label, ...context].filter(Boolean).join(' · ');
+      tab.pick.setAttribute('aria-label',tab.pick.title);
+      tab.pick.setAttribute('aria-selected',String(tab===active));
+      tab.pick.tabIndex = tab===active?0:-1;
+      tab.close.setAttribute('aria-label',t('sqlCloseTab')+' '+tab.id);
+      tab.close.disabled = tab.busy() || (tabs.length===1 && !dirty);
+    }
+  }
+
+  function activate(tab) {
+    if (tab===active) return;
+    if (active) {
+      active.blur();
+      active.root.replaceWith(tab.root);
+    }
+    active=tab;
+    tab.root.setAttribute('role','tabpanel');
+    tab.root.setAttribute('aria-labelledby',tab.pick.id);
+    tab.render();
+    if (showing) tab.setVisible(true);
+    refreshBar();
+  }
+
+  function discard(tab) {
+    const index=tabs.indexOf(tab);
+    if (index<0 || tab.busy()) return;
+    tab.clear();
+    if (tabs.length===1) {
+      if (showing) tab.setVisible(true);
+    } else {
+      tabs.splice(index,1);
+      tab.pick.parentElement.remove();
+      if (active===tab) activate(tabs[Math.min(index,tabs.length-1)]);
+    }
+    refreshBar();
+    active.pick.focus();
+  }
+
+  function closeTab(tab) {
+    if (tab.busy() || prompt) return;
+    if (!tab.dirty()) return discard(tab);
+    const dialog=document.createElement('dialog');
+    prompt=dialog;
+    const heading=document.createElement('h2');
+    heading.id='sql-discard-title';
+    heading.textContent=t('sqlDraftDiscard');
+    dialog.setAttribute('aria-labelledby',heading.id);
+    const note=document.createElement('p');
+    note.textContent=tab.pick.title+' · '+t('sqlDraftNote');
+    const back=document.createElement('button'),drop=document.createElement('button');
+    back.type=drop.type='button';
+    back.textContent=t('sqlDraftReturn');
+    drop.textContent=t('sqlDraftDrop');
+    drop.className='danger';
+    drop.id='sql-discard-tab';
+    back.onclick=()=>dialog.close();
+    drop.onclick=()=>{dialog.close();discard(tab);};
+    dialog.append(heading,note,back,drop);
+    dialog.addEventListener('close',()=>{dialog.remove();if(prompt===dialog)prompt=null;},{once:true});
+    document.body.append(dialog);
+    bridge.showManagedDialog(dialog);
+    back.focus();
+  }
+
+  function create(root) {
+    const id=++serial;
+    const item=document.createElement('div'),pick=document.createElement('button'),close=document.createElement('button');
+    item.className='sql-tab';
+    pick.type=close.type='button';
+    pick.id='sql-tab-'+id;
+    pick.setAttribute('role','tab');
+    close.textContent='×';
+    item.append(pick,close);
+    list.append(item);
+    const tab={id,root,pick,close,...createWorkspace(root)};
+    pick.onclick=()=>activate(tab);
+    close.onclick=()=>closeTab(tab);
+    pick.onkeydown=event=>{
+      const index=tabs.indexOf(tab);
+      const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,
+        Home:0,End:tabs.length-1}[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      activate(tabs[next]);
+      active.pick.focus();
+    };
+    root.addEventListener('input',refreshBar);
+    root.addEventListener('change',refreshBar);
+    tabs.push(tab);
+    activate(tab);
+  }
+
+  function createWorkspace(root) {
+  // Each tab retains its own DOM and request generations. Only the active tree is attached.
+  let requests = new AbortController();
+  function api(path, options={}) {
+    return bridge.resourceApi(path, {...options,signal:requests.signal});
+  }
+  const fields = new Map([...root.querySelectorAll('[id]')].map(field=>[field.id,field]));
+  const $ = id => id==='query-workspace-view' ? root : fields.get(id) ?? document.getElementById(id);
+
   const fileExample = '{ "operation": "files" }';
   const catalogSnapshot = product => products.get(product)?.catalogSnapshot || bridge.catalogSnapshot?.(product);
   const usesBacktickIdentifiers = product => {
@@ -186,7 +318,7 @@
   const mayWrite = entry => maySubmit(entry) || mayExecuteDirect(entry);
   const simpleIdentifier = /^[a-z_][a-z0-9_]{0,62}$/i;
   let queryProfile, restrictedDefault;
-  const readCatalogs = new Map();
+  const readCatalogs = new Map(), columnHints = new Map();
   function readDatabase(database) {
     return database && database !== restrictedDefault ? {database} : {};
   }
@@ -202,6 +334,32 @@
   let databasePin = '';
   let nativeDefaultDatabase = '';
   let refreshDraft = null;
+  const drafts = new Map();
+  let draftKey = null;
+
+  function rememberDraft() {
+    if (!draftKey) return;
+    const input=controls.input, parameters=$('sql-parameters').value;
+    if (input.value || parameters) drafts.set(draftKey, {
+      sql:input.value,parameters,start:input.selectionStart,end:input.selectionEnd
+    });
+    else drafts.delete(draftKey);
+  }
+
+  function bindDraft() {
+    const key = selected ? JSON.stringify([selected.id,selected.revision,workspaceRole(),
+      controls.database.value,controls.fileExecutor.value]) : null;
+    if (key===draftKey) return;
+    rememberDraft();
+    draftKey=key;
+    const saved=drafts.get(key);
+    drafts.delete(key);
+    controls.input.value=saved?.sql??'';
+    $('sql-parameters').value=saved?.parameters??'';
+    if (saved) controls.input.setSelectionRange(saved.start,saved.end);
+    renderHighlight();
+  }
+
   let generation = 0;
   let catalogGeneration = 0;
   let detailGeneration = 0;
@@ -378,6 +536,15 @@
     const before=script?.slice(0,range.start).trimEnd()??'';
     const qualified=before.endsWith('.');
     const authorizedRelations = readCatalogs.get(database)?.relations ?? [];
+    const source=qualified && sqlEditor.completionSource(script,range.start,editorOptions());
+    const matches=(schema,table)=>table?.toLowerCase()===source.table.toLowerCase()
+      && (!source.schema || schema?.toLowerCase()===source.schema.toLowerCase());
+    const columns=relation=>(relation?.columns??[]).filter(c=>!c.redacted && (!restricted()||simpleIdentifier.test(c.name)))
+      .map(({name})=>({label:name,value:restricted()?name:quote(name),identifier:true}));
+    if (restricted() && source) {
+      const tables=authorizedRelations.filter(t=>matches(t.schema,t.name));
+      return tables.length===1?columns(tables[0]):[];
+    }
     if (restricted()) return [
       ...authorizedRelations.filter(table => simpleIdentifier.test(table.schema) && simpleIdentifier.test(table.name))
         .map(table => ({label: table.name+' · '+table.schema, value: qualified ? table.name : table.schema + '.' + table.name})),
@@ -387,6 +554,19 @@
     ];
     const loaded=[...controls.tree.querySelectorAll('[data-sql-kind="SCHEMA"],[data-sql-leaf="true"]')]
       .filter(item=>item.closest('[data-sql-kind="DATABASE"]')?.dataset.sqlName===database);
+    if (source) {
+      const scopes=loaded.filter(item=>item.dataset.sqlScope).map(item=>JSON.parse(item.dataset.sqlScope))
+        .filter(scope=>matches(scope.schema,scope.table));
+      if (scopes.length!==1) return [];
+      const scope=scopes[0], key=route('sql-relation')+'?'+params(scope);
+      if (currentScope?.catalog===scope.catalog && currentScope?.schema===scope.schema
+          && currentScope?.table===scope.table && currentRelation) return columns(currentRelation);
+      if (!columnHints.has(key)) {
+        if (columnHints.size>=32) columnHints.delete(columnHints.keys().next().value);
+        columnHints.set(key,api(key).then(result=>columns(result.relation)).catch(()=>[]));
+      }
+      return columnHints.get(key);
+    }
     const hints=completionProfile();
     const keywords=[...editorKeywords,...(hints?.keywords??[]).filter(k=>typeof k==='string'&&/^[A-Za-z][A-Za-z0-9_ ]{0,63}$/.test(k))];
     const functions=(hints?.functions??[]).filter(f=>typeof f==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(f));
@@ -472,6 +652,7 @@
   }
 
   function renderControls() {
+    refreshBar();
     const product = products.get(selected?.product);
     const nativeData = Boolean(product?.nativeData);
     const editorLabel = $('query-workspace-view').querySelector('[data-sql-i18n=sqlEditor],[data-sql-i18n=dataWorkspaceEditor]');
@@ -708,9 +889,9 @@
         const draft = refreshDraft;
         refreshDraft = null;
         if (selected?.id === draft.connection && selected.revision === draft.revision && (selected.query || mayWrite(selected))) {
-          controls.input.value = draft.sql;
-          controls.input.setSelectionRange(draft.start, draft.end);
-          renderHighlight();
+          const key=JSON.stringify([selected.id,selected.revision,workspaceRole(),draft.database??'',draft.executor??'']);
+          drafts.set(key,{...draft,parameters:''});
+          if (draftKey===key) { draftKey=null;bindDraft(); }
         }
       }
     } catch (error) {
@@ -734,7 +915,14 @@
     selected = directory.get(controls.connection.value) || null;
     if (previous?.id !== selected?.id || previous?.revision !== selected?.revision) {
       controls.fileExecutor.replaceChildren();
-      if (previous && (mayWrite(previous) || mayWrite(selected))) controls.input.value = '';
+      if (previous) {
+        rememberDraft();
+        draftKey=null;
+        controls.input.value='';
+        if (previous.id===selected?.id || !directory.has(previous.id)) {
+          for (const key of drafts.keys()) if (JSON.parse(key)[0]===previous.id) drafts.delete(key);
+        }
+      }
       controls.error.textContent = '';
       showChangeReceipt();
     }
@@ -744,23 +932,28 @@
 
   async function refreshCatalog() {
     completion.hide();
+    rememberDraft();
+    draftKey=null;
     const ticket = ++catalogGeneration;
     nativeDefaultDatabase = '';
     fileCatalogReady = false;
     queryProfile = null;
     readCatalogs.clear();
+    columnHints.clear();
     restrictedDefault = null;
     $('sql-parameters').value = '';
     clearRelation();
     clearResult();
     const pin = JSON.stringify([selected?.id, selected?.revision, workspaceRole()]);
-    const previousDatabase = pin === databasePin ? controls.database.value : '';
+    const previousDatabase = refreshDraft && refreshDraft.connection===selected?.id && refreshDraft.revision===selected?.revision
+      ? refreshDraft.database : pin === databasePin ? controls.database.value : '';
     databasePin = pin;
     controls.database.replaceChildren(option('', t('sqlDefaultDatabase')));
     controls.tree.replaceChildren();
     catalogLoading = Boolean(selected?.query && workspaceRole());
     renderControls();
     if (!catalogLoading) {
+      bindDraft();
       if (selected?.queryError) controls.tree.append(node('p', selected.queryError.message, 'error'));
       else if (selected?.queryRevisionChanged)
         controls.tree.append(label('p', 'CONNECTION_QUERY_PROFILE_CHANGED', 'subtle'));
@@ -842,13 +1035,16 @@
     } finally {
       if (current(ticket)) {
         catalogLoading = false;
+        bindDraft();
         renderControls();
       }
     }
   }
 
   function changeDatabase() {
+    columnHints.clear();
     completion.hide();
+    bindDraft();
     clearRelation();
     clearResult();
     const branch = [...controls.tree.children]
@@ -909,7 +1105,7 @@
       const page = restricted()
         ? await restrictedChildren(scope, ticket)
         : await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit} : {limit}));
-      if (!current(ticket) || !content.isConnected) return;
+      if (!current(ticket) || !root.contains(content)) return;
       if (!after) content.replaceChildren();
       content.querySelector('.sql-catalog-empty')?.remove();
       if (page.kind === 'SCHEMA') {
@@ -938,7 +1134,7 @@
       }));
       filterTree();
     } catch (error) {
-      if (current(ticket) && content.isConnected) {
+      if (current(ticket) && root.contains(content)) {
         if (!after) content.replaceChildren();
         showMetadataRetry(content, error, () => void loadChildren(scope, ticket, content, after));
       }
@@ -1247,6 +1443,7 @@
   function generate() {
     if (!currentScope || !selected || running) return;
     controls.database.value = currentScope.catalog;
+    bindDraft();
     const columns = restricted() ? queryFields().join(', ') : '*';
     if (!columns) return;
     controls.input.value = 'SELECT ' + columns + ' FROM ' + qualifiedObject();
@@ -1446,6 +1643,8 @@
 
   function clear() {
     setVisible(false);
+    requests.abort();
+    requests=new AbortController();
     execution = null;
     running = false;
     clearRelation();
@@ -1457,11 +1656,14 @@
     targetId = '';
     databasePin = '';
     refreshDraft = null;
+    drafts.clear();
+    draftKey=null;
     controls.input.value = '';
     showChangeReceipt();
     $('sql-parameters').value = '';
     queryProfile = null;
     readCatalogs.clear();
+    columnHints.clear();
     restrictedDefault = null;
     completion.hide();
     $('sql-format').hidden=true;
@@ -1477,6 +1679,7 @@
   function currentDraft() {
     return visible && selected && controls.input.value
       ? {connection: selected.id, revision: selected.revision, sql: controls.input.value,
+        database:controls.database.value,executor:controls.fileExecutor.value,
         start: controls.input.selectionStart, end: controls.input.selectionEnd} : null;
   }
 
@@ -1560,6 +1763,37 @@
     renderControls();
   }
 
-  render();
-  window.RivomeshSqlWorkspace = {open, clear, setVisible, render, currentDraft, restoreDraft};
+  return {open,clear,setVisible,render,currentDraft,restoreDraft,
+    context:()=>[selected?.name,controls.database.value],
+    busy:()=>running,
+    dirty:()=>Boolean(drafts.size || controls.input.value || $('sql-parameters').value),
+    blur:()=>{completion.hide();cellDialog?.close();}
+  };
+  }
+
+  create(panel);
+  add.onclick=()=>{create(template.cloneNode(true));active.pick.focus();};
+  window.RivomeshSqlWorkspace={
+    open:entry=>active.open(entry),
+    currentDraft:()=>active.currentDraft(),
+    restoreDraft:draft=>active.restoreDraft(draft),
+    hasDrafts:()=>tabs.some(tab=>tab.dirty()),
+    render(){active.render();refreshBar();},
+    setVisible(value){
+      if (showing===value)return;
+      showing=value;
+      if(value)active.setVisible(true);
+      else for(const tab of tabs)tab.setVisible(false);
+    },
+    clear(){
+      showing=false;
+      prompt?.close();
+      prompt=null;
+      for(const tab of tabs)tab.clear();
+      const first=tabs[0];
+      activate(first);
+      for(const tab of tabs.splice(1))tab.pick.parentElement.remove();
+      refreshBar();
+    }
+  };
 })();
