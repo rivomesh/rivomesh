@@ -132,6 +132,7 @@ verify_extension('016-downstream-message-consumption')
 verify_extension('017-realtime')
 verify_extension('018-multi-tenancy')
 verify_extension('020-ratis-tenants')
+verify_extension('021-interactive-workspace')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]
