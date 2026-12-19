@@ -191,6 +191,6 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 ## WS-18 · Advanced tools
 
 - [ ] T-WS-18 · M4 · P2 · Depends on WS-04, WS-06 · UI / API · U J R D
-  - [ ] WS-18a Validate pasted rows without splitting batches silently
+  - [x] WS-18a Validate pasted rows without splitting batches silently
   - [ ] WS-18b Separate page filtering, stable server paging and whole-set operations
   - [ ] WS-18c Check plans, favorites, comparisons and permission changes

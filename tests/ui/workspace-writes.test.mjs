@@ -419,7 +419,50 @@ test('draft dialog previews parameters, invalidates a late preview and clears on
   assert.match(dialog.textContent,/UPDATE ONLY/);
   assert.equal(payload.changes[0].fields[0].value,null);
   assert.equal(payload.changes[0].row,'other');
+  click('Paste rows');
+  const area=dialog.querySelector('textarea');
+  area.value='1\talpha\n1\tbeta';
+  click('Add to draft');
+  assert.match(dialog.textContent,/Row 2/);
+  click('Close');click('Keep editing');
+  assert.equal(dialog.querySelector('textarea').value,'1\talpha\n1\tbeta');
+  assert.equal(dialog.querySelectorAll('tbody tr').length,2);
+  area.value='1\talpha\n2\tbeta';
+  click('Add to draft');
+  assert.equal(dialog.querySelectorAll('tbody tr').length,4);
+  dialog.querySelector('tbody input').click();
+  const filter=dialog.querySelector('[type=search]');
+  filter.value='beta';filter.dispatchEvent(new w.Event('input'));
+  assert.match(dialog.textContent,/1 \/ 4 rows · all changes 3/);
+  click('Delete selected');
+  click('Undo');
+  assert.match(dialog.textContent,/0 \/ 2 rows · all changes 1/);
   controller.abort();
   assert.equal(dialog.isConnected,false);
+ }finally{dom.window.close();}
+});
+
+test('tabular paste validates every row before changing drafts and undo removes the entire paste',async()=>{
+ const dom=new JSDOM('',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const model=w.RivomeshWorkspaceDraft({references:{result:'result',rows:['first']},rows:[['1','a']],
+    origin:{columns:[{ordinal:0,key:true,jdbcType:-5},{ordinal:1,writable:true,jdbcType:12}]}});
+  model.set('first',1,'keep');
+  const state=JSON.stringify(model.snapshot());
+  for(const text of ['2\ta\ninvalid\tbad','2\ta\n2\tb','2\ta\n1\tb','2\ta\n3','2\ta\n9223372036854775808\tb']){
+   assert.throws(()=>model.paste(text),e=>e.row===2);
+   assert.equal(JSON.stringify(model.snapshot()),state);
+  }
+  assert.throws(()=>model.paste(Array.from({length:200},(_,n)=>(2+n)+'\tx').join('\n')));
+  model.paste('2\t\r\n9223372036854775807\tNULL\r\n');
+  const lines=model.snapshot().changes;
+  assert.equal(lines.length,3);
+  assert.equal(lines[1].fields[1].value,'');
+  assert.equal(lines[2].fields[1].value,'NULL');
+  model.undo();
+  assert.equal(model.snapshot().changes.length,1);
+  assert.equal(model.read('first',1),'keep');
  }finally{dom.window.close();}
 });

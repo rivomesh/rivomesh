@@ -15,7 +15,7 @@
       if (!prior && !originals.has(id) && change?.action!=='INSERT') invalid();
       if (change && !prior && changes.size>=200) invalid();
       if (history.length===200) history.shift();
-      history.push([id,prior]);
+      history.push([[id,prior]]);
       apply(id,change);
     }
     function apply(id,change) {
@@ -34,24 +34,57 @@
       if (!Number.isInteger(index) || !col || col.ordinal!==index || prior?.action==='DELETE'
           || (!col.writable && !(creating && col.key)) || (!creating && (!originals.has(id)||col.key))
           || (value===null && col.key)) invalid();
-      if (value!=null) {
-        if (typeof value!=='string' || value.length>8192 || value.includes('\0')) invalid();
-        if ([4,-5].includes(col.jdbcType)) {
-          if (!/^-?(0|[1-9][0-9]{0,18})$/.test(value)) invalid();
-          const n=BigInt(value);
-          if (BigInt.asIntN(col.jdbcType===4?32:64,n)!==n) invalid();
-        } else if (col.jdbcType!==12) invalid();
-      }
+      validate(col,value);
       const fields=new Map(prior?.fields);
       if (value===undefined || (!creating && originals.get(id)[index]===value)) fields.delete(index);
       else fields.set(index,value);
       replace(id,creating || fields.size ? {action:creating?'INSERT':'UPDATE',fields}:null);
     }
+    function validate(col,value) {
+      if (value!=null) {
+        if (typeof value!=='string' || value.length>8192 || value.includes('\0')) invalid();
+        if ([4,-5].includes(col.jdbcType)) {
+          if (!/^(0|-?[1-9][0-9]{0,18})$/.test(value)) invalid();
+          const n=BigInt(value);
+          if (BigInt.asIntN(col.jdbcType===4?32:64,n)!==n) invalid();
+        } else if (col.jdbcType!==12) invalid();
+      }
+    }
+    function paste(text) {
+      if(!text || text.length>262144)invalid();
+      const lines=text.replaceAll('\r\n','\n').replace(/\n$/,'').split('\n');
+      if(lines.length+changes.size>200)invalid();
+      const key=origin.columns.findIndex(col=>col.key);
+      if(key<0)invalid();
+      const keys=new Set([...originals.values()].map(row=>row[key]));
+      for(const change of changes.values())if(change.action==='INSERT')keys.add(change.fields.get(key));
+      const staged=lines.map((line,index)=>{
+        const cells=line.split('\t');
+        try{
+          if(cells.length!==origin.columns.length || keys.has(cells[key]) || line.includes('\r'))invalid();
+          const fields=new Map();
+          for(const [i,value] of cells.entries()){
+            const col=origin.columns[i];
+            if(col.ordinal!==i || (!col.key&&!col.writable))invalid();
+            validate(col,value);
+            fields.set(i,value);
+          }
+          keys.add(cells[key]);
+          const id='new-'+(next+index+1);
+          if(originals.has(id))invalid();
+          return [id,{action:'INSERT',fields}];
+        }catch(error){error.row=index+1;throw error;}
+      });
+      if(history.length===200)history.shift();
+      history.push(staged.map(([id])=>[id,undefined]));
+      for(const entry of staged)apply(...entry);
+      next+=staged.length;
+    }
     function remove(id) {
       replace(id,originals.has(id)?{action:'DELETE',fields:new Map()}:null);
     }
     function undo() {
-      if (history.length) apply(...history.pop());
+      for(const entry of history.pop()??[])apply(...entry);
     }
     function snapshot() {
       return {result:references.result,version,changes:[...changes].map(([id,{action,fields}])=>({
@@ -59,7 +92,7 @@
         fields:[...fields].map(([ordinal,value])=>({ordinal,value}))
       }))};
     }
-    return {insert,set,remove,undo,snapshot,restore:id=>replace(id,null),
+    return {insert,set,remove,undo,paste,snapshot,restore:id=>replace(id,null),
       read(id,index) {
         const fields=changes.get(id)?.fields;
         return fields?.has(index)?fields.get(index):originals.get(id)?.[index];
@@ -96,7 +129,31 @@
     let previewGeneration=0,sortColumn=null,ascending=true;
     const title=msg('编辑预览','Edit preview')+' · '+[origin.database,origin.schema,origin.table].join('.');
     dialog.setAttribute('aria-label',title);
-    const add=button(msg('新增行','Add row'),()=>change(()=>model.insert()));
+    const pastePanel=element('div');
+    const filter=element('input'),count=element('span');
+    filter.type='search';
+    filter.placeholder=msg('筛选当前结果','Filter loaded results');
+    filter.setAttribute('aria-label',filter.placeholder);
+    filter.oninput=()=>{selected.clear();render();};
+    const add=button(msg('新增行','Add row'),()=>change(()=>{filter.value='';model.insert();}));
+    const paste=button(msg('批量粘贴','Paste rows'),()=>{
+      const area=element('textarea'),warning=element('p');
+      area.rows=5;
+      area.setAttribute('aria-label',msg('粘贴制表符分隔的行','Paste tab-separated rows'));
+      const apply=button(msg('添加到草稿','Add to draft'),()=>{
+        try{model.paste(area.value);filter.value='';pastePanel.replaceChildren();output.replaceChildren();render();}
+        catch(e){warning.textContent=(e.row?msg('第 '+e.row+' 行 · ','Row '+e.row+' · '):'')+
+          msg('请检查列数、类型、重复主键或行数上限。未添加任何行。','Check column count, types, duplicate keys or row limit. No rows added.');}
+      });
+      previewGeneration++;
+      for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
+      output.replaceChildren();
+      pastePanel.replaceChildren(element('p',msg('按列顺序粘贴，不含标题。每行一条，列用制表符分隔。空文本和 NULL 均按原文保留。',
+        'Paste rows without headers in column order. Tabs separate fields. Empty text and NULL stay literal.')),
+        element('pre',result.columns.join(' · ')),area,warning,apply,
+        button(msg('取消','Cancel'),()=>{pastePanel.replaceChildren();output.replaceChildren();render();}));
+      area.focus();
+    });
     const remove=button(msg('删除选中行','Delete selected'),()=>change(()=>{
       for(const id of selected)model.remove(id);
       selected.clear();
@@ -124,11 +181,11 @@
     const close=button(msg('关闭','Close'),leave);
     function leave(){
       previewGeneration++;
-      if(!model.snapshot().changes.length && !scroll.querySelector('td input:not([type=checkbox])'))return dialog.close();
+      if(!pastePanel.querySelector('textarea')?.value && !model.snapshot().changes.length && !scroll.querySelector('td [data-grid-editor]'))return dialog.close();
       output.replaceChildren(element('p',msg('放弃未保存的行变更？','Discard the pending changes?')),
         button(msg('返回编辑','Keep editing'),()=>{
           output.replaceChildren();
-          if(!scroll.querySelector('td input:not([type=checkbox])'))render();
+          if(!pastePanel.childElementCount && !scroll.querySelector('td [data-grid-editor]'))render();
         }),
         button(msg('放弃并关闭','Discard and close'),()=>dialog.close()));
     }
@@ -138,10 +195,14 @@
     }
     function render(){
       const {changes}=model.snapshot();
-      add.disabled=undo.disabled=false;
+      add.disabled=undo.disabled=paste.disabled=filter.disabled=false;
       save.disabled=!changes.length;
       const states=new Map(changes.map(c=>[c.row??c.temporaryId,c.action]));
-      const ids=[...references.rows,...changes.filter(c=>c.action==='INSERT').map(c=>c.temporaryId)];
+      const all=[...references.rows,...changes.filter(c=>c.action==='INSERT').map(c=>c.temporaryId)];
+      const needle=filter.value.trim().toLowerCase();
+      const ids=needle?all.filter(id=>origin.columns.some(col=>
+        String(model.read(id,col.ordinal)??'').toLowerCase().includes(needle))):all;
+      count.textContent=ids.length+' / '+all.length+msg(' 行 · 全部变更 ',' rows · all changes ')+changes.length;
       if(sortColumn!==null){
         const column=origin.columns[sortColumn];
         const numeric=[4,-5].includes(column.jdbcType);
@@ -183,7 +244,7 @@
           const td=tr.insertCell(),v=model.read(id,col.ordinal);
           td.textContent=v===undefined?'DEFAULT':v===null?'NULL':JSON.stringify(v);
           td.oncopy=event=>{
-            if(event.target!==td || td.querySelector('input') || !event.clipboardData)return;
+            if(event.target!==td || td.querySelector('[data-grid-editor]') || !event.clipboardData)return;
             event.preventDefault();
             event.clipboardData.setData('text/plain',v===undefined?'DEFAULT':v===null?'NULL':v);
           };
@@ -191,18 +252,21 @@
           td.tabIndex=0;
           const edit=()=>{
             previewGeneration++;
-            const editing=scroll.querySelector('td input:not([type=checkbox])');
+            if(pastePanel.childElementCount)return;
+            const editing=scroll.querySelector('td [data-grid-editor]');
             if(editing){editing.focus();return;}
             for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
             output.replaceChildren();
-            const field=element('input');
+            const multiline=col.jdbcType===12 && /[\r\n]/.test(v??'');
+            const field=element(multiline?'textarea':'input');
+            field.dataset.gridEditor='';
             field.value=v??'';
             field.setAttribute('aria-label',col.name);
-            const commit=()=>change(()=>model.set(id,col.ordinal,field.value));
+            const commit=()=>change(()=>model.set(id,col.ordinal,field.value===(v??'').replace(/\r\n?/g,'\n') && v!=null?v:field.value));
             field.oninput=()=>{save.disabled=true;output.replaceChildren();};
             field.onkeydown=e=>{
               if(e.isComposing)return;
-              if(e.key==='Enter')commit();
+              if(e.key==='Enter' && (!multiline||e.ctrlKey||e.metaKey)){e.preventDefault();commit();}
               if(e.key==='Escape'){e.preventDefault();render();}
             };
             td.replaceChildren(field,button(msg('应用','Apply'),commit),button(msg('取消','Cancel'),render));
@@ -218,8 +282,8 @@
       }
       scroll.replaceChildren(table);
     }
-    strip.append(add,remove,undo,save,close);
-    dialog.append(element('h2',title),element('p',msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,scroll,output);
+    strip.append(filter,count,add,paste,remove,undo,save,close);
+    dialog.append(element('h2',title),element('p',msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
     dialog.oncancel=e=>{e.preventDefault();leave();};
     const dispose=()=>dialog.close();
     signal.addEventListener('abort',dispose,{once:true});

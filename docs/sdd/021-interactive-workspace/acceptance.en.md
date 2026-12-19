@@ -22,7 +22,7 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 | AC-WS-15 | Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads. | NEW |
 | AC-WS-16 | Verify index scope, mappings, bounded DSL, paging, original documents and clipping. | NEW |
 | AC-WS-17 | Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration. | NEW |
-| AC-WS-18 | Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis. | NEW |
+| AC-WS-18 | Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis. | PARTIAL |
 | AC-WS-20 | Load, replace and remove a test provider against one runtime. Conflicts, incompatible versions and missing drivers cannot advertise actions or break unrelated products. | DONE |
 | AC-WS-21 | Render two views for an unknown product. Defer unused views, isolate retry from session changes and prevent unknown views from running external code. | DONE |
 | AC-WS-22 | Use one descriptor for create, edit and probe. Align validation, preserve revisions, credential semantics and managed certificates, and never return secrets. | DONE |

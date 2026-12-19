@@ -32,3 +32,8 @@ The standalone fixture passed 17 checks. BatchLedgerProbe uses the internal owne
 前端全套 476 项通过。补充排序、复制和审批展示后，写入界面 15 项复测通过。Java 定向回归 130 项中 124 项通过、6 项跳过。故障注入版本另行构建并运行定向测试。浏览器冷加载 266.7 ms，打开工作区 10.2 ms。5 标签、100 行 × 20 列、10000 个内存候选，25 次采样，补全 P95 18.4 ms，单格反馈 P95 30.4 ms。仅测客户端到下一帧，未测远端目录请求延迟。
 
 Open items include public plan admission, receipt refresh failure handling, owner routing across peers and release checks. The preview endpoint never enables writes. The isolated ledger probe supplies a trusted scope, profile and policy directly. This does not verify browser submission, production authorization or cluster failover for result plans.
+
+### WS-18a
+`node --test tests/ui/workspace-writes.test.mjs` 16/16. TSV inserts validate all rows before staging, report the failing row and undo as one action. Filtering clears selections and retains hidden drafts in the plan. Local sorting and filtering only. No server paging claim.
+
+制表符粘贴先校验整批，失败定位行，成功后可整批撤销。筛选清空选中行，隐藏草稿仍计入预览。仅验证本地排序筛选。
