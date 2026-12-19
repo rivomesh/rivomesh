@@ -1,0 +1,420 @@
+{
+  "specId": "RM-SDD-021",
+  "version": "0.1",
+  "requirements": [
+    {
+      "id": "WS-01",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "记录单机与三节点已有查询、取消、导出、审批、审计和路由基线，旧连接器缺新能力仍可查询。",
+        "en": "Capture standalone and three-node query, cancellation, export, review, audit and routing behavior. Legacy providers can still read."
+      },
+      "verification": "acceptance.md#ws-01"
+    },
+    {
+      "id": "WS-02",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-01"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "注册未知测试产品，核心无产品判断。伪造客户端能力、跨租户或撤权后请求均被拒绝。",
+        "en": "Register a new test provider without core product branches. Reject forged capabilities, tenant mismatch and revoked grants."
+      },
+      "verification": "acceptance.md#ws-02"
+    },
+    {
+      "id": "WS-03",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "两个库同名表并行，乱序响应不串页。关闭、切库、刷新有草稿保护，登出清空敏感数据。",
+        "en": "Open identically named tables in two databases. Isolate stale responses, guard drafts and clear sensitive state on logout."
+      },
+      "verification": "acceptance.md#ws-03"
+    },
+    {
+      "id": "WS-04",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-03"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "验证别名、光标后 FROM、引号、注释、同名对象、未授权字段、切租户、撤权及缓存失效。",
+        "en": "Test aliases, trailing FROM, quoting, comments, ambiguous names, hidden columns, tenant switches and invalidation."
+      },
+      "verification": "acceptance.md#ws-04"
+    },
+    {
+      "id": "WS-05",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "表浏览和完整键简单 SELECT 能定位行。缺键、聚合、JOIN、过期引用和伪造列被拒，空结果可按元数据新增。",
+        "en": "Prove keys for table views and simple SELECT. Reject missing keys, aggregate edits, joins, stale handles and forged columns. Test insertion into empty tables."
+      },
+      "verification": "acceptance.md#ws-05"
+    },
+    {
+      "id": "WS-06",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-03",
+        "WS-05"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "验证双击、键盘、复制、撤销、删除抵消、排序后定位、长整数、精度、NULL、默认值与裁剪字段保护。",
+        "en": "Check double-click, keyboard, copy, undo, delete coalescing, sorting, numeric fidelity, NULL, defaults and clipped fields."
+      },
+      "verification": "acceptance.md#ws-06"
+    },
+    {
+      "id": "WS-07",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-05",
+        "WS-06"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "服务端生成新增、修改、删除及参数。预览零写入，改值、换库、超限或连接修订变化使旧计划失效。",
+        "en": "Compile parameterized inserts, updates and deletes. Preview performs no writes. Reject modifications, wrong databases, oversized batches and stale revisions."
+      },
+      "verification": "acceptance.md#ws-07"
+    },
+    {
+      "id": "WS-08",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-07"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "覆盖无权、只读、提交、仅审批、直写、组合角色及管理员。拒绝自审、代执行、审批后篡改和跨库回落。",
+        "en": "Exercise all roles and combinations. Reject self-approval, execution by another actor, tampering and fallback to the default database."
+      },
+      "verification": "acceptance.md#ws-08"
+    },
+    {
+      "id": "WS-09",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-08"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "用独立库验证混合提交、并发改删、约束错误、整批回滚、重复提交、提交后断连和回读失败。核对最终表值。",
+        "en": "Verify mixed commits, concurrent edits, constraints, rollback, duplicates, disconnects and failed refreshes against actual persisted rows."
+      },
+      "verification": "acceptance.md#ws-09"
+    },
+    {
+      "id": "WS-10",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-08",
+        "WS-09"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "A 预览提交、B 审批、C 执行。切主、执行者离线、滚动升级和回执中断不重复写。复查脱敏、原文权限和通知。",
+        "en": "Submit on A, review on B and execute on C. Verify election, offline owner, rolling upgrade, uncertain outcomes, redaction and notifications."
+      },
+      "verification": "acceptance.md#ws-10"
+    },
+    {
+      "id": "WS-11",
+      "milestone": "M2",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-09",
+        "WS-10"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "用专用真实集群验证目标库、分布键、行定位、并发与 CN 断连，核对落库和回执，不以 openGauss 结果替代。",
+        "en": "Verify database binding, distribution keys, identity, concurrency, CN failures and receipts on a dedicated distributed GaussDB cluster."
+      },
+      "verification": "acceptance.md#ws-11"
+    },
+    {
+      "id": "WS-12",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-09",
+        "WS-10"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "按产品记录复合键、唯一键、默认值、触发器、事务能力和影响行数语义，未通过的操作保持禁用。",
+        "en": "Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions."
+      },
+      "verification": "acceptance.md#ws-12"
+    },
+    {
+      "id": "WS-13",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-08",
+        "WS-10"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "按审批后的授权策略测试旧账号不自动扩权，同名表、换库、撤权、重绑均不误写。",
+        "en": "Verify explicit rollout, unchanged historical grants, same-name tables, revocation and connection rebinding."
+      },
+      "verification": "acceptance.md#ws-13"
+    },
+    {
+      "id": "WS-14",
+      "milestone": "M3",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02",
+        "WS-03"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "验证有界游标、TTL、键类型、投影、BSON 保真、超限提示及未授权集合不可见。",
+        "en": "Test bounded cursors, TTL, key types, projections, BSON, clipping and hidden collections."
+      },
+      "verification": "acceptance.md#ws-14"
+    },
+    {
+      "id": "WS-15",
+      "milestone": "M3",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02",
+        "WS-03"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "按时间、分区或消息 ID 定位，验证业务组位点和订阅不受影响，不创建遗留资源，不暴露无权正文。",
+        "en": "Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads."
+      },
+      "verification": "acceptance.md#ws-15"
+    },
+    {
+      "id": "WS-16",
+      "milestone": "M3",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02",
+        "WS-03"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "验证索引权限、映射、受限 DSL、查询预算、分页、原始文档与截断提示。",
+        "en": "Verify index scope, mappings, bounded DSL, paging, original documents and clipping."
+      },
+      "verification": "acceptance.md#ws-16"
+    },
+    {
+      "id": "WS-17",
+      "milestone": "M4",
+      "priority": "P2",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-08",
+        "WS-10",
+        "WS-14",
+        "WS-15",
+        "WS-16"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "分别核对文档并发版本、键过期、消息重复风险、搜索部分成功。SQL 直写不得隐式授权消息运维。",
+        "en": "Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration."
+      },
+      "verification": "acceptance.md#ws-17"
+    },
+    {
+      "id": "WS-18",
+      "milestone": "M4",
+      "priority": "P2",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-04",
+        "WS-06"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "分项验证 Excel 粘贴、过滤作用域、稳定分页、计划查看、收藏和结果对比。实际执行类分析需独立校验。",
+        "en": "Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis."
+      },
+      "verification": "acceptance.md#ws-18"
+    },
+    {
+      "id": "WS-19",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-03",
+        "WS-04",
+        "WS-06",
+        "WS-10"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "记录环境及对照值。工作区外零新增编辑器请求，热补全与单格反馈 P95 建议分别低于 100 和 50 ms。回退保留未结申请。",
+        "en": "Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback."
+      },
+      "verification": "acceptance.md#ws-19"
+    }
+  ]
+}
