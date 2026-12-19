@@ -626,7 +626,7 @@
       "id": "WS-15",
       "milestone": "M3",
       "priority": "P1",
-      "status": "NEW",
+      "status": "PARTIAL",
       "dependsOn": [
         "WS-02",
         "WS-03",

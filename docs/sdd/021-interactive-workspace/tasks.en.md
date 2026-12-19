@@ -170,9 +170,9 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 ## WS-15 · Message browsing
 
 - [ ] T-WS-15 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
-  - [ ] WS-15a Define read cursors and separate metadata and payload decisions
-  - [ ] WS-15b Verify Kafka reads preserve business membership and offsets
-  - [ ] WS-15c Verify Pulsar reads preserve subscriptions and leave no resources
+  - [x] WS-15a Define read cursors and separate metadata and payload decisions
+  - [x] WS-15b Verify Kafka reads preserve business membership and offsets
+  - [x] WS-15c Verify Pulsar reads preserve subscriptions and leave no resources
 
 ## WS-16 · OpenSearch browsing
 

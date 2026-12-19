@@ -57,3 +57,15 @@ The encrypted receipt preserves the plan ID, version, database and reason across
 Only planId, version, action and reason are accepted in the owner submission body with a separate request ID. A forged action, extra field or stale version is rejected. JUnit 10/10, UI 19/19. The packaged PostgreSQL probe exercised the new decision path and the packaged NoSQL probe passed including catalog checks. Submission remains disconnected from production HTTP until cluster qualification. A lost UI response freezes the current draft.
 
 受理仅接受计划引用、版本、动作和原因，请求号单独传入。应用包已验证审批和直接执行分支，超时冻结当前草稿。生产入口仍仅预览，集群写入待验。
+
+### WS-15
+Use a packaged JAR and local apache/kafka:3.9.2 and apachepulsar/pulsar:4.0.14 images. Run each script independently from the repository root.
+
+```sh
+python3 -B tests/fixtures/workspace/kafka.py runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+python3 -B tests/fixtures/workspace/pulsar.py runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+```
+
+Both passed against disposable services. Kafka explicit partition and offset read left the idle verification group members and committed offset unchanged. Pulsar read one ledger entry by ID without creating a consumer. The verification subscription retained one queued message and zero consumers. Metadata omits payload. The host must supply a current authorization guard. No browser or HTTP message access has been enabled yet.
+
+隔离 Kafka 验证读取前后验证组成员和位点未变化，正文按权限隐藏并限长。隔离 Pulsar 按消息 ID 浏览后，验证订阅仍有一条积压、零消费者，无新增订阅。协议层已测，工作区页面和 HTTP 授权入口尚未开放。

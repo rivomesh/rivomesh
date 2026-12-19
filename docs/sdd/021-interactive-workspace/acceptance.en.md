@@ -19,7 +19,7 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 | AC-WS-12 | Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions. | NEW |
 | AC-WS-13 | Verify explicit rollout, unchanged historical grants, same-name tables, revocation and connection rebinding. | NEW |
 | AC-WS-14 | Test bounded cursors, TTL, key types, projections, BSON, clipping and hidden collections. | DONE |
-| AC-WS-15 | Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads. | NEW |
+| AC-WS-15 | Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads. | PARTIAL |
 | AC-WS-16 | Verify index scope, mappings, bounded DSL, paging, original documents and clipping. | NEW |
 | AC-WS-17 | Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration. | NEW |
 | AC-WS-18 | Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis. | PARTIAL |
