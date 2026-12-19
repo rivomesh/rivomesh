@@ -96,6 +96,7 @@
     writingState_CANCELLED: ['已撤回', 'Withdrawn'],
     writingState_EXPIRED: ['已过期', 'Expired'],
     writingState_EXECUTING: ['执行中', 'Executing'],
+    writingRefreshOnly: ['数据库已提交。请重新查询以查看最新值，查询失败时只重试读取。', 'Committed. Refresh the query for current values. If refresh fails, retry only the read.'],
     writingState_COMMITTED: ['已提交到数据库', 'Committed'],
     writingState_ROLLED_BACK: ['已回滚', 'Rolled back'],
     writingState_OUTCOME_UNKNOWN: ['结果待核对', 'Outcome requires review'],
@@ -437,6 +438,7 @@
       body.append(scope, approvals);
       if (expires) body.append(expires);
       body.append(values);
+      if (!ddl && intent.state === 'COMMITTED') body.append(caption('p', 'writingRefreshOnly'));
       if (intent.affectedRows != null && intent.state === 'COMMITTED')
         body.append(element('p', t('writingAffectedRows') + ' · ' + intent.affectedRows, 'subtle'));
       const actions = element('div', null, 'detail-actions');

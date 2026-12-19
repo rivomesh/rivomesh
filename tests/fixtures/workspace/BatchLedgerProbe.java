@@ -95,6 +95,31 @@ public class BatchLedgerProbe {
                     actors.put("bob",bob);
                     intent=writes.decide("grid",intent.id(),execute,alice,()->{});
                 }
+                if(mode.equals("DIRECT")) {
+                    String jdbc="jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres?sslmode=verify-full";
+                    var login=new Properties();
+                    login.setProperty("user","grid_writer");
+                    login.setProperty("password",System.getenv("RM_GRID_SECRET"));
+                    login.setProperty("sslrootcert",args[2]);
+                    try(var external=java.sql.DriverManager.getConnection(jdbc,login);var sql=external.createStatement()){
+                        external.setReadOnly(true);
+                        sql.execute("SET statement_timeout = 50");
+                        try {
+                            sql.executeQuery("SELECT note,pg_sleep(1) FROM business.grid_test WHERE id=1");
+                            throw new AssertionError("readback should time out");
+                        } catch(java.sql.SQLException failure) {
+                            if(!"57014".equals(failure.getSQLState()))throw failure;
+                        }
+                        int before=events.size();
+                        var receipt=ledger.get().intent("grid",intent.id(),alice);
+                        if(receipt.state()!=WorkspaceWrites.State.COMMITTED || receipt.version()!=intent.version()
+                                || events.size()!=before)throw new AssertionError("receipt changed after read failure");
+                        sql.execute("RESET statement_timeout");
+                        try(var result=sql.executeQuery("SELECT note FROM business.grid_test WHERE id=1")){
+                            if(!result.next() || !"direct".equals(result.getString(1)))throw new AssertionError("read retry");
+                        }
+                    }
+                }
                 var expected=conflict||constraint?WorkspaceWrites.State.ROLLED_BACK:WorkspaceWrites.State.COMMITTED;
                 if (intent.state()!=expected) throw new AssertionError(mode+" "+intent.state()+" "+intent.code());
             }

@@ -37,3 +37,8 @@ Open items include public plan admission, receipt refresh failure handling, owne
 `node --test tests/ui/workspace-writes.test.mjs` 16/16. TSV inserts validate all rows before staging, report the failing row and undo as one action. Filtering clears selections and retains hidden drafts in the plan. Local sorting and filtering only. No server paging claim.
 
 制表符粘贴先校验整批，失败定位行，成功后可整批撤销。筛选清空选中行，隐藏草稿仍计入预览。仅验证本地排序筛选。
+
+### WS-09c
+After a confirmed direct commit the isolated native probe triggers PostgreSQL statement timeout 57014 on a read-only connection. Reloading the receipt preserves COMMITTED and its version without new events. Retrying SELECT returns the committed value. The UI explicitly requires refresh and offers no execution on committed receipts.
+
+隔离库直写提交后，独立只读连接回读超时。重开账本后状态及版本不变，未增加执行事件。重试查询得到已提交值。回执提示手动刷新。原生验证通过，界面测试 16/16。WS-09 总项等待 WS-08 接入后再验收。

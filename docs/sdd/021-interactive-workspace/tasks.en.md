@@ -116,7 +116,7 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 - [ ] T-WS-09 · M1 · P0 · Depends on WS-08 · SPI / GOV / TEST · J P D
   - [x] WS-09a Prepare same-name tables and concurrent writers in isolated PostgreSQL
   - [x] WS-09b Verify atomic mixed DML, row counts and final data
-  - [ ] WS-09c Inject constraints, conflicts, lost commit replies and refresh failure. Prove no replay
+  - [x] WS-09c Inject constraints, conflicts, lost commit replies and refresh failure. Prove no replay
 
 ## WS-10 · Cluster and audit
 

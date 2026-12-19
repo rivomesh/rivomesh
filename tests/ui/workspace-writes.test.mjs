@@ -189,6 +189,7 @@ test('legacy committed SQL receipts reopen from history without replaying the ch
     const card = ui.document.querySelector('[data-change-id="old1"]');
     card.open = true;
     assert.equal(card.querySelector('pre').textContent, sql);
+    assert.match(card.textContent, /retry only the read/);
     assert.match(card.textContent, /Affected rows · 1/);
     assert.equal(label(ui, 'writingExecute'), null);
     ui.view.close();
