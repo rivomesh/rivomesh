@@ -96,7 +96,7 @@ class OidcBrowserLoginTest {
                 if (!prefix.isEmpty()) {
                     var home = send(provider.client, base + "/", "GET", Map.of(), null);
                     assertEquals(200, home.statusCode(), home.body());
-                    assertTrue(home.body().contains("src=\"" + prefix + "/app.js\""));
+                    assertTrue(home.body().contains("src=\"" + prefix + "/app.js?v="));
                     assertTrue(home.body().contains("href=\"" + prefix + OidcBrowserLogin.START + "\""));
                     assertEquals(home.body(), send(provider.client, loopback + "/", "GET", Map.of(), null).body());
                     assertEquals(200, send(provider.client, base + "/app.js", "GET", Map.of(), null).statusCode());
@@ -1169,6 +1169,58 @@ class OidcBrowserLoginTest {
         assertThrows(IllegalArgumentException.class,config::validate);
         config.sessions.publicOrigin="http://user@10.20.30.40:30196";
         assertThrows(IllegalArgumentException.class,config::validate);
+    }
+
+    @Test void ratisHttpApprovalIsVisibleAcrossNodesBeforeRestart() throws Exception {
+        Map<String,Integer> peers;
+        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
+            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
+        }
+        var a = ratis("a",peers);
+        var b = ratis("b",peers);
+        var c = ratis("c",peers);
+        for (var node : java.util.List.of(a,b,c)) {
+            node.cluster.ratis.bootstrapTenant = true;
+            node.cluster.tenantNodes = Map.of("a",List.of("default","other"),"b",List.of("default","other"),"c",List.of("default"));
+        }
+        try (var provider = new Provider(directory);
+             var first = new TaskService(a,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var second = new TaskService(b,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var third = new TaskService(c,new PlatformTest.Backend(),new PlatformTest.Workers());
+             var serverA = new ConsoleServer(a,first,null,provider.client);
+             var serverB = new ConsoleServer(b,second,null,provider.client);
+             var serverC = new ConsoleServer(c,third,null,provider.client)) {
+            serverA.start();
+            serverB.start();
+            serverC.start();
+            String left = "http://127.0.0.1:"+serverA.port();
+            String middle = "http://127.0.0.1:"+serverB.port();
+            String right = "http://127.0.0.1:"+serverC.port();
+            var client = provider.client;
+            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
+                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+            var password = "enrollment-fixture-admin-password";
+            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
+            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
+            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
+            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            String initialCookie = cookie(initial,"__Host-rivomesh-session");
+            var headers = Map.of("Cookie",initialCookie,"Origin",ORIGIN,"X-CSRF-Token",json(initial,200).path("csrfToken").asText(),
+                    "X-Request-ID","publish_http_entry");
+            var route = "/api/session/browser-entry";
+            var payload = Model.JSON.createObjectNode().put("expectedRevision","").put("publicOrigin","http://10.0.0.1:30196")
+                    .put("secureCookie",false).put("allowDirectAccess",true).put("allowInsecureHttp",false);
+            assertCode(send(client,left+route+"/validate","POST",headers,payload),400,"RATIS_SETTINGS_BROWSER_ENTRY_INVALID");
+            payload.put("allowInsecureHttp",true);
+            json(send(client,left+route+"/validate","POST",headers,payload),200);
+            var release = json(send(client,middle+route,"PUT",headers,payload),202);
+            var status = json(send(client,right+route,"GET",Map.of("Cookie",initialCookie),null),200);
+            assertTrue(status.at("/published/allowInsecureHttp").asBoolean());
+            assertTrue(status.at("/effective/secureCookie").asBoolean());
+            payload.put("expectedRevision",release.path("revision").asText());
+            assertCode(send(client,right+route+"/validate","POST",headers,payload),409,"RATIS_SETTINGS_UNCHANGED");
+        }
     }
 
     @Test void ratisTenantClaimAndSessionReachEveryEntry() throws Exception {

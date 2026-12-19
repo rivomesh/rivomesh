@@ -86,6 +86,9 @@ class LocalNodeSettingsTest {
             assertEquals("http://127.0.0.1:8080/auth/oidc/callback",
                     request(server, "POST", route + "/validate", change, TOKEN, null, 200).path("callbackUrl").asText());
             browser.put("publicOrigin", origin).put("secureCookie", secure).put("allowDirectAccess", true);
+            browser.put("allowInsecureHttp", "true");
+            request(server, "POST", route + "/validate", change, TOKEN, null, 400);
+            browser.put("allowInsecureHttp", !secure);
             assertEquals(callback,
                     request(server, "POST", route + "/validate", change, TOKEN, null, 200).path("callbackUrl").asText());
             if (!secure) assertThrows(IllegalArgumentException.class,
@@ -108,6 +111,8 @@ class LocalNodeSettingsTest {
             assertEquals("APPLIED", active.path("phase").asText());
             assertEquals(origin, active.path("browserEntry").path("publicOrigin").asText());
             assertEquals(secure, next.sessions.secureCookie);
+            assertEquals(!secure, next.sessions.explicitHttp());
+            assertEquals(!secure, active.at("/browserEntry/allowInsecureHttp").asBoolean());
             assertTrue(next.sessions.allowDirectAccess);
             var home = BrowserSessionsTest.request(server, "GET", "/");
             assertFalse(home.text.contains("rivomesh-base-path"));

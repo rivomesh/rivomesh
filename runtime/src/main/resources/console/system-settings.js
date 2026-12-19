@@ -91,14 +91,14 @@ bridge.register({
  accessLocal:'发布后重启服务生效。请同步更新身份提供方登记的回调地址。',
  accessHttp:'我确认允许使用明文 HTTP。登录凭据和会话可能被截获，仅限受信任的开发网络。',
  accessSecure:'使用 HTTPS 时保持开启。仅在明确使用 HTTP 时关闭。',
- accessState:'生效状态',accessDefault:'部署或原节点配置',accessOffline:'节点离线',accessRollout:'各节点生效状态',accessSaved:'已发布，请刷新核对状态。'
+ accessState:'生效状态',accessDefault:'部署或原节点配置',accessOffline:'节点离线',accessRollout:'各节点生效状态',accessSaved:'已发布。重启后请核对生效状态。',accessHttpSaved:'已保存明文 HTTP 许可',accessUnchanged:'与已保存的设置一致，无需重复发布。',accessHttpMissing:'尚未确认明文 HTTP',accessScheme:'对外地址必须与 Secure Cookie 设置匹配。HTTP 请关闭，HTTPS 请开启。'
 },{
  accessDirect:'Allow direct access via IP or localhost',accessDirectHelp:'Direct access uses the root path and the primary scheme on any reachable port. Preserve the original Host at the proxy. Organization sign-in opens the primary address.',
  settingsTabAccess:'Public access',accessHelp:'Publish once for the cluster. Wait for staging, then restart one node at a time. Update the registered identity provider callback.',
  accessLocal:'Restart the service after publishing and update the registered identity provider callback.',
  accessHttp:'Allow plaintext HTTP. Credentials and sessions may be intercepted. Use only on trusted development networks.',
  accessSecure:'Keep enabled for HTTPS. Disable only for HTTP.',
- accessState:'Status',accessDefault:'Deployment or previous node settings',accessOffline:'Offline',accessRollout:'Node rollout',accessSaved:'Published. Refresh to check the rollout.'
+ accessState:'Status',accessDefault:'Deployment or previous node settings',accessOffline:'Offline',accessRollout:'Node rollout',accessSaved:'Published. Check the rollout after restarting.',accessHttpSaved:'Plaintext HTTP permission saved',accessUnchanged:'The saved settings match. No further publication is needed.',accessHttpMissing:'Plaintext HTTP not confirmed',accessScheme:'Match Secure Cookie to the public address. Disable it for HTTP and enable it for HTTPS.'
 });
 const directInput=$('access-direct');
 const originInput=$('node-public-origin'),secureInput=$('node-secure-cookie'),httpInput=$('access-http');
@@ -130,7 +130,11 @@ function renderAccess(){
   }
   return row;
  }));
- if(local&&model.phase)$('access-local-phase').textContent=t(phases[model.phase]);
+ const published=local?model.published?.browserEntry:model.published;
+ const configured=published??entry;
+ $('access-local-phase').textContent=[local&&model.phase?t(phases[model.phase]):null,
+  configured.secureCookie?null:t(configured.allowInsecureHttp?'accessHttpSaved':'accessHttpMissing')
+ ].filter(Boolean).join(' · ');
 }
 async function loadAccess(saved=false){
  if(!state||state.access?.busy)return;
@@ -146,14 +150,14 @@ async function loadAccess(saved=false){
   originInput.value=entry.publicOrigin??'';
   secureInput.checked=entry.secureCookie;
   directInput.checked=entry.allowDirectAccess===true;
-  httpInput.checked=false;
+  httpInput.checked=!entry.secureCookie&&entry.allowInsecureHttp===true;
   access.model=model;
  }catch(error){if(state?.access===access)$('access-error').textContent=error.message;}
  finally{if(state?.access===access){access.busy=false;renderAccess();}}
 }
 originInput.oninput=secureInput.oninput=directInput.oninput=httpInput.oninput=event=>{
  if(!state?.access)return;
- if(event.target===originInput||event.target===secureInput)httpInput.checked=false;
+ if(event.target!==httpInput)httpInput.checked=false;
  state.access.dirty=true;
  state.access.approved=null;
  $('access-preview').textContent=$('access-error').textContent='';
@@ -164,7 +168,12 @@ async function submitAccess(publish){
  if(!access?.model||access.busy||publish&&!access.approved||!secureInput.checked&&!httpInput.checked)return;
  const {model,local,route}=access;
  const entry={publicOrigin:originInput.value.trim()||null,secureCookie:secureInput.checked,allowDirectAccess:directInput.checked};
- const desired=local?{settings:{...(model.published??model.effective),browserEntry:entry}}
+ if(!$('access-form').reportValidity())return;
+ if(entry.publicOrigin&&!entry.publicOrigin.startsWith(entry.secureCookie?'https://':'http://')){
+  $('access-error').textContent=t('accessScheme');return;
+ }
+ const localEntry=entry.secureCookie?entry:{...entry,allowInsecureHttp:httpInput.checked};
+ const desired=local?{settings:{...(model.published??model.effective),browserEntry:localEntry}}
   :{...entry,allowInsecureHttp:!secureInput.checked&&httpInput.checked};
  const body=JSON.stringify({expectedRevision:model.revision,...desired});
  if(publish&&access.approved.body!==body)return;
@@ -184,8 +193,14 @@ async function submitAccess(publish){
    access.approved={body,requestId:bridge.requestId()};
    $('access-preview').textContent=t('nodePreviewCallback')+' · '+(result.callbackUrl??t('nodeBrowserEntryUnset'))+' · '+t('nodeOriginPreviewNotice');
   }
- }catch(error){if(state?.access===access)$('access-error').textContent=error.message;}
- finally{if(state?.access===access){access.busy=false;renderAccess();}}
+ }catch(error){
+  if(state?.access!==access)return;
+  if(['NODE_SETTINGS_UNCHANGED','RATIS_SETTINGS_UNCHANGED'].includes(error.code)){
+   access.approved=null;
+   access.dirty=false;
+   $('access-preview').textContent=t('accessUnchanged');
+  }else $('access-error').textContent=error.message;
+ }finally{if(state?.access===access){access.busy=false;renderAccess();}}
 }
 $('access-reload').onclick=()=>loadAccess();
 $('access-check').onclick=()=>submitAccess(false);

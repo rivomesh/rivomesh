@@ -214,7 +214,11 @@ final class RatisNodeSettings {
         var active = NodeRuntimeSettings.BrowserEntry.read(config);
         result.put("effective", active);
         result.put("callbackUrl", active.callbackUrl(0));
-        if (release != null) result.put("published", release.entry());
+        if (release != null) {
+            var entry = release.entry();
+            result.put("published", new NodeRuntimeSettings.BrowserEntry(entry.publicOrigin(), entry.secureCookie(),
+                    entry.allowDirectAccess(), release.allowInsecureHttp()));
+        }
         var rows = new ArrayList<Map<String,Object>>();
         String after = "";
         do {
@@ -272,8 +276,8 @@ final class RatisNodeSettings {
             var previous = get(before, BrowserRelease.class);
             if (!expected.equals(previous == null ? "" : previous.revision()))
                 throw new TaskService.Conflict("RATIS_SETTINGS_CHANGED");
-            if (!publish) return Map.of("callbackUrl", entry.callbackUrl(0), "phase", "RESTART_REQUIRED");
             if (previous != null && previous.entry().equals(entry)) throw new TaskService.Conflict("RATIS_SETTINGS_UNCHANGED");
+            if (!publish) return Map.of("callbackUrl", entry.callbackUrl(0), "phase", "RESTART_REQUIRED");
             var payload = Model.JSON.writeValueAsString(release);
             var changes = new ArrayList<Change>();
             changes.add(new Change(ENTRY, before.revision(), payload));

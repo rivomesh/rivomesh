@@ -9529,6 +9529,55 @@ test('workspace readers only see their authorized connection picker',async()=>{
  }finally{ui.dom.window.close();}
 });
 
+for(const local of [false,true])test((local?'standalone':'cluster')+' HTTP acknowledgement survives publishing and resets for a different address',async()=>{
+ const ui=setup([]),fallback=ui.w.fetch,byId=id=>ui.d.getElementById(id);
+ const route=local?'/api/nodes/local-member/settings':'/api/session/browser-entry';
+ const reply=value=>({ok:true,status:200,json:async()=>value});
+ const active={secureCookie:true,publicOrigin:'https://mesh.example.org'};
+ const current={revision:'initial',...(local?{standalone:true,active:true,effective:{},runtime:{registeredTasks:0,availableWorkerSlots:2,controllerHeapMiB:512,processors:4,javaVersion:"21"},browserEntry:active}:{effective:active,nodes:[]})};
+ let preview;
+ ui.w.fetch=async(path,options={})=>{
+  if(path==='/api/session')return reply({...await (await fallback(path,options)).json(),
+   ...(local?{standaloneSettingsNode:'local-member'}:{clusterBrowserEntry:true})});
+  if(path===route+'/validate'){
+   if(current.published)return {ok:false,status:409,json:async()=>({code:local?'NODE_SETTINGS_UNCHANGED':'RATIS_SETTINGS_UNCHANGED'})};
+   preview=JSON.parse(options.body);return reply({requiresRestart:true});
+  }
+  if(path===route){
+   if(options.method==='PUT'){
+    const body=JSON.parse(options.body);
+    assert.deepEqual(body,preview);
+    current.published=local?body.settings:body;
+    current.phase='RESTART_REQUIRED';
+   }
+   return reply(current);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);byId('system-settings-nav').click();await flush();
+  byId('settings-tab-access').click();await flush();
+  const origin=byId('node-public-origin'),confirm=byId('access-http');
+  origin.value='http://10.0.0.1:30196';origin.dispatchEvent(new ui.w.Event('input'));
+  byId('node-secure-cookie').click();
+  assert.equal(byId('access-check').disabled,true);
+  confirm.click();byId('access-check').click();await flush();
+  assert.equal((local?preview.settings.browserEntry:preview).allowInsecureHttp,true);
+  byId('access-publish').click();await flush();
+  byId('access-reload').click();await flush();
+  assert.equal(confirm.checked,true);
+  assert.match(byId('access-local-phase').textContent,/已保存明文 HTTP/);
+  byId('access-check').click();await flush();
+  assert.match(byId('access-preview').textContent,/无需重复发布/);
+  assert.equal(byId('access-publish').disabled,true);
+  assert.match(byId('node-active-browser-entry').textContent,/https:/);
+  origin.value='http://10.0.0.2:30196';origin.dispatchEvent(new ui.w.Event('input'));
+  assert.equal(confirm.checked,false);
+  assert.equal(byId('access-check').disabled,true);
+  assert.equal(byId('access-publish').disabled,true);
+ }finally{ui.w.close();}
+});
+
 test('cluster system settings publish the public address once regardless of the runtime node',async()=>{
  const ui=setup([]),fallback=ui.w.fetch,byId=id=>ui.d.getElementById(id);
  const effective={maxTasks:20,maxRunningTasks:2,workerHeapMiB:256,controlThreads:4,pollMillis:3000,

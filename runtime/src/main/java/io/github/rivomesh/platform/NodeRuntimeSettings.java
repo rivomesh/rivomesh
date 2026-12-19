@@ -18,22 +18,26 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
             "validationRetentionMinimumDays", "auditMaxEvents");
 
     record BrowserEntry(String publicOrigin, boolean secureCookie,
-                        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean allowDirectAccess) {
+                        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean allowDirectAccess,
+                        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean allowInsecureHttp) {
+        BrowserEntry(String publicOrigin, boolean secureCookie, boolean allowDirectAccess) {
+            this(publicOrigin, secureCookie, allowDirectAccess, false);
+        }
         BrowserEntry(String publicOrigin, boolean secureCookie) { this(publicOrigin, secureCookie, false); }
 
         static BrowserEntry read(PlatformConfig config) {
-            return new BrowserEntry(config.sessions.publicOrigin, config.sessions.secureCookie, config.sessions.allowDirectAccess);
+            return new BrowserEntry(config.sessions.publicOrigin, config.sessions.secureCookie, config.sessions.allowDirectAccess, config.sessions.allowInsecureHttp);
         }
 
         void validate(boolean clustered) {
-            validate(clustered, false);
+            validate(clustered, allowInsecureHttp);
         }
 
         void validate(boolean clustered, boolean explicitHttp) {
             var sessions = new PlatformConfig.Sessions();
-            sessions.allowInsecureHttp = explicitHttp;
             apply(sessions);
-            if (clustered && (!secureCookie && !explicitHttp || publicOrigin == null)
+            sessions.allowInsecureHttp = explicitHttp;
+            if (secureCookie && explicitHttp || clustered && (!secureCookie && !explicitHttp || publicOrigin == null)
                     || (!secureCookie || allowDirectAccess) && publicOrigin == null
                     || publicOrigin != null && !OidcBrowserLogin.validBrowserOrigin(sessions, !clustered)) {
                 throw new IllegalArgumentException(clustered
@@ -51,7 +55,7 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
             sessions.publicOrigin = publicOrigin;
             sessions.secureCookie = secureCookie;
             sessions.allowDirectAccess = allowDirectAccess;
-            if (secureCookie) sessions.allowInsecureHttp = false;
+            sessions.allowInsecureHttp = allowInsecureHttp;
         }
     }
 
@@ -73,7 +77,9 @@ record NodeRuntimeSettings(int maxTasks, int maxRunningTasks, int workerHeapMiB,
                 throw new IllegalArgumentException(error);
             }
         }
-        if (browser != null && (!browser.isObject() || browser.size() != (browser.has("allowDirectAccess") ? 3 : 2)
+        if (browser != null && (!browser.isObject() || browser.size() != 2
+                + (browser.has("allowDirectAccess") ? 1 : 0) + (browser.has("allowInsecureHttp") ? 1 : 0)
+                || browser.has("allowInsecureHttp") && !browser.get("allowInsecureHttp").isBoolean()
                 || browser.has("allowDirectAccess") && !browser.get("allowDirectAccess").isBoolean()
                 || !browser.path("secureCookie").isBoolean()
                 || !(browser.path("publicOrigin").isTextual() || browser.path("publicOrigin").isNull()))) {
