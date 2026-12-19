@@ -11,10 +11,10 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 | AC-WS-05 | Prove keys for table views and simple SELECT. Reject missing keys, aggregate edits, joins, stale handles and forged columns. Test insertion into empty tables. | DONE |
 | AC-WS-06 | Check double-click, keyboard, copy, undo, delete coalescing, sorting, numeric fidelity, NULL, defaults and clipped fields. | DONE |
 | AC-WS-07 | Compile parameterized inserts, updates and deletes. Preview performs no writes. Reject modifications, wrong databases, oversized batches and stale revisions. | DONE |
-| AC-WS-08 | Exercise all roles and combinations. Reject self-approval, execution by another actor, tampering and fallback to the default database. | NEW |
-| AC-WS-09 | Verify mixed commits, concurrent edits, constraints, rollback, duplicates, disconnects and failed refreshes against actual persisted rows. | NEW |
+| AC-WS-08 | Exercise all roles and combinations. Reject self-approval, execution by another actor, tampering and fallback to the default database. | PARTIAL |
+| AC-WS-09 | Verify mixed commits, concurrent edits, constraints, rollback, duplicates, disconnects and failed refreshes against actual persisted rows. | PARTIAL |
 | AC-WS-10 | Submit on A, review on B and execute on C. Verify election, offline owner, rolling upgrade, uncertain outcomes, redaction and notifications. | NEW |
-| AC-WS-19 | Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback. | NEW |
+| AC-WS-19 | Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback. | PARTIAL |
 | AC-WS-11 | Verify database binding, distribution keys, identity, concurrency, CN failures and receipts on a dedicated distributed GaussDB cluster. | NEW |
 | AC-WS-12 | Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions. | NEW |
 | AC-WS-13 | Verify explicit rollout, unchanged historical grants, same-name tables, revocation and connection rebinding. | NEW |

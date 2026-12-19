@@ -2277,6 +2277,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workspace-tls", choices=("deployment-ca", "connection-ca", "no-ca"),
                         default="deployment-ca", help="TLS configuration of the standalone write fixture")
+    parser.add_argument("--verify-grid-ledger", action="store_true", help="Verify isolated mixed batches through the internal owner ledger")
     parser.add_argument("--verify-result-preview", action="store_true", help="Verify read-only result batch previews")
     parser.add_argument("--verify-ddl", action="store_true", help="Also check the separately configured nullable-column profile")
     parser.add_argument("--verify-ratis", action="store_true", help="Also verify writes routed through three controllers")
@@ -2344,6 +2345,36 @@ CREATE ROLE workspace_writer LOGIN PASSWORD '{password}';
 GRANT USAGE ON SCHEMA business TO workspace_writer;
 GRANT SELECT,INSERT,UPDATE ON TABLE business.stock TO workspace_writer;
 """)
+                if args.verify_grid_ledger:
+                    sql("CREATE DATABASE grid_other;")
+                    sql("CREATE SCHEMA business; CREATE TABLE business.grid_test(id bigint PRIMARY KEY, note text); "
+                        "INSERT INTO business.grid_test VALUES (1,'other');", "grid_other")
+                    grid_secret = secrets.token_hex(24)
+                    sql(f"""
+CREATE TABLE business.grid_test(id bigint PRIMARY KEY, note text);
+INSERT INTO business.grid_test VALUES (1,'before'), (2,'before');
+CREATE ROLE grid_writer LOGIN PASSWORD '{grid_secret}';
+GRANT USAGE ON SCHEMA business TO grid_writer;
+GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;
+""")
+                    probe = Path(__file__).resolve().parent / "fixtures/workspace/BatchLedgerProbe.java"
+                    artifact = str(args.artifact.resolve())
+                    subprocess.run([args.java_home / "bin/javac", "--release", "21", "-cp", artifact,
+                                    "-d", home, probe, probe.with_name("CommitBoundaryProbe.java")], check=True, timeout=30)
+                    subprocess.run([args.java_home / "bin/java", "-cp", os.pathsep.join([str(home), artifact]),
+                                    "io.github.rivomesh.platform.BatchLedgerProbe", home / "grid", str(port), root],
+                                   env=os.environ | {"RM_GRID_SECRET": grid_secret}, check=True, timeout=30)
+                    assert sql("SELECT id,note FROM business.grid_test ORDER BY id;").splitlines() == ["1|concurrent","4|direct"]
+                    assert sql("SELECT id,note FROM business.grid_test;", "grid_other") == "1|other"
+                    subprocess.run([args.java_home / "bin/java", "-cp", os.pathsep.join([str(home), artifact]),
+                                    "io.github.rivomesh.CommitBoundaryProbe", str(port), root],
+                                   env=os.environ | {"RM_GRID_SECRET": grid_secret}, check=True, timeout=30)
+                    assert sql("SELECT id,note FROM business.grid_test WHERE id >= 8 ORDER BY id;").splitlines() == [
+                        "8|once", "9|second"]
+                    report["checks"].append("Commit acknowledged by PostgreSQL but lost to client returns unknown without replay")
+                    sql("DROP DATABASE grid_other;")
+                    sql("DROP TABLE business.grid_test; REVOKE USAGE ON SCHEMA business FROM grid_writer; DROP ROLE grid_writer;")
+                    report["checks"].append("Mixed ledger approval, direct execution, duplicate claims and stale-row rollback")
                 schema_credential = None
                 if args.verify_ddl:
                     schema_credential = secrets.token_hex(24)

@@ -16,3 +16,19 @@ Completion uses only authorized catalog entries in this tab. The flat SELECT sca
 - Add `--verify-result-preview --verify-ratis` to the isolated PostgreSQL test in implementation.md. The initial packaged run passed 50 checks. Preview is verified on standalone HTTP. Ratis coverage is for the existing workflow only.
 
 仅支持返回全部列的 schema 限定单表 SELECT，可选 LIMIT。整数单主键，字段限整数和文本。预览采用查询结果快照，不代表拥有写权限。SQL 模板复用产品写入器。新预览的执行路径为空，尚未开放提交、审批或写库。节点切换后需重查，旧申请仍由原流程处理。后续需验证独立写档案、受理版本、集群归属和最终回执。
+
+## WS-08 / WS-09 / WS-19 — isolated verification
+
+使用 Corretto 23（release 21）、PostgreSQL 17.5、macOS arm64 M1 Pro 和 Headless Chrome 159。以下命令使用一次性数据目录，脚本退出时关闭进程并清理。无生产连接、真实主题或业务槽。
+
+```sh
+python3 tests/workspace-write-postgres-native.py --artifact "$ARTIFACT" --pg-bin "$PG_BIN" --psql "$PSQL" --java-home "$JAVA_HOME" --verify-grid-ledger --verify-result-preview --output target/ws021-grid.json
+node tests/ui/workspace-cold.mjs "$CHROME" "$ARTIFACT" --interactive
+node --test tests/ui/console.test.mjs tests/ui/sql-editor.test.mjs tests/ui/workspace-writes.test.mjs
+```
+
+The standalone fixture passed 17 checks. BatchLedgerProbe uses the internal owner entry in an isolated process with a dedicated writer. It checks separate databases with same-name tables, an approved insert/update/delete, revocation, self-review and substitute execution rejection, replay after ledger reload, notifications, audit, direct mixed DML, a second connection updating an original value and a duplicate key. Final values verify rollback and database isolation. An initial resume failed on JSON integer width. Normalizing small BIGINT values before persistence fixed that regression. CommitBoundaryProbe commits two rows, closes the actual JDBC connection and simulates loss of the acknowledgement. It asserts one open, one commit and OUTCOME_UNKNOWN. A separate query confirms both rows.
+
+前端全套 476 项通过。补充排序、复制和审批展示后，写入界面 15 项复测通过。Java 定向回归 130 项中 124 项通过、6 项跳过。故障注入版本另行构建并运行定向测试。浏览器冷加载 266.7 ms，打开工作区 10.2 ms。5 标签、100 行 × 20 列、10000 个内存候选，25 次采样，补全 P95 18.4 ms，单格反馈 P95 30.4 ms。仅测客户端到下一帧，未测远端目录请求延迟。
+
+Open items include public plan admission, receipt refresh failure handling, owner routing across peers and release checks. The preview endpoint never enables writes. The isolated ledger probe supplies a trusted scope, profile and policy directly. This does not verify browser submission, production authorization or cluster failover for result plans.

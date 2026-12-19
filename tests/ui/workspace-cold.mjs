@@ -41,6 +41,57 @@ try {
     return {loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd,
       openMs:performance.now()-start, scripts:js.length, bytes:js.reduce((n,r)=>n+r.encodedBodySize,0)};
   })()`));
+  if(process.argv.includes('--interactive'))console.log(await evaluate(`(async()=>{
+    const get=id=>document.getElementById(id);
+    const frame=()=>new Promise(requestAnimationFrame);
+    const wait=async predicate=>{
+      const start=performance.now();
+      while(!predicate()){if(performance.now()-start>7000)throw Error('fixture timeout: '+predicate);await frame();}
+    };
+    const p95=samples=>samples.sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1];
+    await wait(()=>get('sql-add-tab'));
+    for(let i=0;i<4;i++)get('sql-add-tab').click();
+    if(document.querySelectorAll('.sql-tab').length!==5)throw Error('tab count');
+    await window.RivomeshLoadDraftView();
+    const columns=Array.from({length:20},(_,i)=>'col'+i);
+    const rows=Array.from({length:100},(_,i)=>columns.map((_,j)=>String(i+j)));
+    const result={columns,rows,references:{result:'fixture',rows:rows.map((_,i)=>String(i))},
+      origin:{database:'demo',schema:'public',table:'sample',columns:columns.map((name,ordinal)=>
+        ({ordinal,name,jdbcType:4,key:ordinal===0,writable:ordinal>0}))}};
+    const dialog=window.RivomeshDraftDialog(result,{show:d=>d.showModal(),signal:new AbortController().signal});
+    const feedback=[];
+    for(let i=0;i<25;i++){
+      const cell=dialog.querySelector('tbody').rows[0].cells[2];
+      cell.dispatchEvent(new MouseEvent('dblclick'));
+      const input=cell.querySelector('input');
+      input.value=String(i+2);
+      const start=performance.now();
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+      await frame();
+      feedback.push(performance.now()-start);
+    }
+    dialog.close();
+    const objects=Array.from({length:10000},(_,i)=>({identifier:true,label:'table_'+i,value:'table_'+i}));
+    const field=document.createElement('textarea'),menu=document.createElement('ul');
+    document.body.append(field,menu);
+    const hints=window.RivomeshSqlEditor.attachCompletion(field,menu,{
+      enabled:()=>true,options:()=>({dialect:'POSTGRESQL'}),choices:()=>objects
+    });
+    field.focus();
+    const completion=[];
+    for(let i=0;i<25;i++){
+      field.value='SELECT * FROM table_'+i;
+      field.setSelectionRange(field.value.length,field.value.length);
+      const start=performance.now();
+      field.dispatchEvent(new Event('input'));
+      await frame();
+      if(menu.hidden||!menu.children.length)throw Error('no suggestions');
+      completion.push(performance.now()-start);
+    }
+    hints.hide();field.remove();menu.remove();
+    return {browser:navigator.userAgent,tabs:5,objects:objects.length,rows:rows.length,columns:columns.length,
+      samples:feedback.length,feedbackP95:p95(feedback),completionP95:p95(completion)};
+  })()`));
 } finally {
   try { await browser?.closeGracefully(); } finally {
     if (child && child.exitCode===null && child.signalCode===null) {

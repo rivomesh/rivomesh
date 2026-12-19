@@ -73,6 +73,7 @@
     writingConfirmDdl: ['确认执行已批准的结构变更？', 'Execute the approved schema change?'],
     writingInsert: ['新增记录', 'Insert records'],
     writingUpdate: ['更新记录', 'Update records'],
+    writingRowOperation: ['操作', 'Operation'],
     writingKeyValue: ['主键值', 'Primary key value'],
     writingNewValue: ['新值', 'New value'],
     writingOldValue: ['预期旧值', 'Expected current value'],
@@ -402,7 +403,8 @@
       else if (intent.state === 'COMMITTED') status.classList.add('good');
       const summaryMain = element('span', null, 'workspace-change-summary-main');
       summaryMain.append(status, element('span', ' · ' + [connection?.name || intent.connectionId,
-        intent.direct && t('writingDirect'), operationLabel(kind), target].filter(Boolean).join(' · ')));
+        intent.direct && t('writingDirect'), intent.rows?.length
+          ? [...new Set(intent.rows.map(row=>operationLabel(row.operation??kind)))].join(' / ') : operationLabel(kind), target].filter(Boolean).join(' · ')));
       summary.append(summaryMain);
       const submitted = new Date(intent.proposedAt);
       if (Number.isFinite(submitted.getTime()))
@@ -420,6 +422,7 @@
       const expires = Number.isFinite(expiration.getTime()) ? element('p', t('writingExpires') + ' · ' + expiration.toLocaleString(), 'subtle') : null;
       const values = intent.reviewedSql ? element('pre', intent.reviewedSql.sql, 'workspace-reviewed-sql') : ddl ? element('p', change.key + ' · ' + change.values[change.key] + ' · ' + t('writingDdlNullable'))
         : element('pre', JSON.stringify(intent.rows?.map(row => ({
+          [t('writingRowOperation')]: operationLabel(row.operation??kind),
           [t('writingKeyValue')]: row.key, [t('writingOldValue')]: row.expected, [t('writingNewValue')]: row.values
         })) ?? {[t('writingOldValue')]: change.expected, [t('writingNewValue')]: change.values}, null, 2));
       const body = element('div', null, 'workspace-change-body');

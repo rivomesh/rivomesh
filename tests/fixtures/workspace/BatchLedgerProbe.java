@@ -1,0 +1,104 @@
+package io.github.rivomesh.platform;
+
+import io.github.rivomesh.Model;
+import io.github.rivomesh.api.WorkspaceExtension.*;
+import java.nio.file.Path;
+import java.sql.Types;
+import java.time.Clock;
+import java.util.*;
+
+public class BatchLedgerProbe {
+    public static void main(String[] args) throws Exception {
+        Path home = Path.of(args[0]);
+        var alice = new AccessControl.Principal("alice",PlatformConfig.Role.ADMIN,null,"v1");
+        var bob = new AccessControl.Principal("bob",PlatformConfig.Role.ADMIN,null,"v1");
+        var events = new ArrayList<WorkspaceWrites.AuditEvent>();
+        var actors = new HashMap<>(Map.of("alice",alice,"bob",bob));
+        try (var registry = new ConnectionRegistry(home,null,null,()->{})) {
+            var saved = registry.save(null,Model.JSON.valueToTree(Map.of("id","grid","name","grid","product","POSTGRESQL",
+                    "endpoint","jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres","username","grid_reader",
+                    "credential",UUID.randomUUID().toString(),"roles",Map.of("SINK",Map.of()))));
+            String rev = saved.get("revision").toString();
+            java.util.function.Supplier<WorkspaceWrites> ledger = () -> new WorkspaceWrites(home.resolve("ledger"),
+                    "local",Path.of(args[2]),null,registry,(a,b,c)->{},proof->{
+                        var actor=actors.get(proof.id());
+                        if(actor==null)throw new SecurityException();
+                        return actor;
+                    },events::add);
+            var writes = ledger.get();
+            var input = Model.JSON.createObjectNode();
+            input.put("expectedRevision",rev).putNull("expectedProfileRevision").put("login","grid_writer")
+                    .put("credential",System.getenv("RM_GRID_SECRET")).put("allowDelete",true).put("maxRows",4);
+            input.putObject("table").put("schema","business").put("table","grid_test").put("key","id")
+                    .put("keyType","BIGINT").putObject("fields").put("note","TEXT");
+            var profile = writes.provision("grid",input,alice,false,()->{});
+            var refs = new WorkspaceResultReferences(Clock.systemUTC());
+            var scope = new WorkspaceResultReferences.Scope("@platform","alice","session","grid","postgres",rev,"v1");
+            var origin = new Origin("postgres","business","grid_test",List.of(
+                    new Column(0,"id",Types.BIGINT,true,false),new Column(1,"note",Types.VARCHAR,false,true)),null);
+            var provider = WorkspaceExtensions.local().planner("POSTGRESQL");
+            for (String mode : List.of("SUBMIT","DIRECT","CONFLICT","CONSTRAINT")) {
+                boolean review=mode.equals("SUBMIT");
+                boolean conflict=mode.equals("CONFLICT"),constraint=mode.equals("CONSTRAINT");
+                String from=review?"before":conflict?"direct":constraint?"concurrent":"approved";
+                var ticket=refs.issue(scope,origin,List.of(List.of(new Value(0,"1"),new Value(1,from)),
+                        List.of(new Value(0,review?"2":conflict?"4":"3"),new Value(1,from))));
+                var payload=Model.JSON.readTree("""
+                        {"role":"SINK","database":"postgres","revision":"%s","result":"%s","changes":[
+                          {"action":"INSERT","temporaryId":"new-1","fields":[{"ordinal":0,"value":"%s"},{"ordinal":1,"value":"%s"}]},
+                          {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"%s"}]},
+                          {"action":"DELETE","row":"%s","fields":[]}]}
+                        """.formatted(rev,ticket.result(),review?"3":conflict?"5":"4",review?"approved":"direct",
+                        ticket.rows().get(0),review?"approved":"direct",ticket.rows().get(1)));
+                var plan = refs.authorize(scope,ticket.result(),refs.preview(scope,provider,payload),profile.profileRevision(),
+                        WorkspacePlanAdmission.paths(alice,"grid",true));
+                if(conflict) {
+                    String jdbc="jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres?sslmode=verify-full";
+                    var login=new Properties();
+                    login.setProperty("user","grid_writer");
+                    login.setProperty("password",System.getenv("RM_GRID_SECRET"));
+                    login.setProperty("sslrootcert",args[2]);
+                    try(var external=java.sql.DriverManager.getConnection(jdbc,login);var sql=external.createStatement()){
+                        if(sql.executeUpdate("UPDATE business.grid_test SET note='concurrent' WHERE id=1")!=1)
+                            throw new AssertionError("external change");
+                    }
+                }
+                var path=review?WorkspacePlanAdmission.Path.SUBMIT:WorkspacePlanAdmission.Path.DIRECT;
+                String request = "request_"+mode;
+                var intent=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                        path,"isolated test",request,alice,()->{});
+                writes=ledger.get();
+                var repeat=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                        path,"isolated test",request,alice,()->{});
+                if (!intent.id().equals(repeat.id())) throw new AssertionError("duplicate");
+                if(review){
+                    var approve=Model.JSON.valueToTree(Map.of("expectedVersion",intent.version(),"action","APPROVE"));
+                    try {
+                        writes.decide("grid",intent.id(),approve,alice,()->{});
+                        throw new AssertionError("self approval");
+                    } catch(SecurityException | TaskService.Conflict expected) {}
+                    String planIntentId=intent.id();
+                    if(writes.notifications(bob).stream().noneMatch(n->n.id().equals(planIntentId)))
+                        throw new AssertionError("missing approval notice");
+                    var accepted=writes.decide("grid",intent.id(),approve,bob,()->{});
+                    refs.revoke(scope);
+                    var execute=Model.JSON.valueToTree(Map.of("expectedVersion",accepted.version(),"action","EXECUTE"));
+                    try {
+                        writes.decide("grid",intent.id(),execute,bob,()->{});
+                        throw new AssertionError("substitute execution");
+                    } catch(SecurityException | TaskService.Conflict expected) {}
+                    actors.remove("bob");
+                    try {
+                        writes.decide("grid",intent.id(),execute,alice,()->{});
+                        throw new AssertionError("revoked approval");
+                    } catch(SecurityException | TaskService.Conflict expected) {}
+                    actors.put("bob",bob);
+                    intent=writes.decide("grid",intent.id(),execute,alice,()->{});
+                }
+                var expected=conflict||constraint?WorkspaceWrites.State.ROLLED_BACK:WorkspaceWrites.State.COMMITTED;
+                if (intent.state()!=expected) throw new AssertionError(mode+" "+intent.state()+" "+intent.code());
+            }
+            if(events.stream().noneMatch(e->e.plannedRows()!=null&&e.plannedRows()==3))throw new AssertionError("audit");
+        }
+    }
+}

@@ -87,6 +87,15 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
 
     private final PostgresRestrictedQueryProvider connections = new PostgresRestrictedQueryProvider();
 
+    @FunctionalInterface
+    interface TransactionConnection { Connection open(Endpoint endpoint) throws SQLException; }
+    private final TransactionConnection transactions;
+
+    public PostgresWorkspaceWriteProvider() { transactions = connections::open; }
+    PostgresWorkspaceWriteProvider(TransactionConnection transactions) {
+        this.transactions = java.util.Objects.requireNonNull(transactions);
+    }
+
     @Override public String product() { return "POSTGRESQL"; }
 
     @Override public Identity inspect(Endpoint endpoint, Table spec, boolean ddl) {
@@ -131,7 +140,7 @@ public final class PostgresWorkspaceWriteProvider implements JdbcWorkspaceWriteP
         boolean commitRequested = false;
         var execution = new Execution(changes.size() > 1);
         try {
-            connection = connections.open(endpoint);
+            connection = transactions.open(endpoint);
             begin(connection);
             boolean ddl = changes.getFirst().operation().ddl();
             if (ddl != (column != null)) throw rejected();

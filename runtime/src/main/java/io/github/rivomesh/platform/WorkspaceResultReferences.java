@@ -24,7 +24,12 @@ final class WorkspaceResultReferences {
     private final Map<String,Plan> previews = new LinkedHashMap<>();
     record Plan(String planId, int version, long expiresAt, String product, int capabilityVersion,
                 String database, String schema, String table, List<WorkspaceBatchPreview.Line> lines,
-                List<String> availableActions) {}
+                String profileRevision, List<String> availableActions) {
+        Plan {
+            lines = List.copyOf(lines);
+            availableActions = List.copyOf(availableActions);
+        }
+    }
     private final Clock clock;
 
     WorkspaceResultReferences(Clock clock) { this.clock = Objects.requireNonNull(clock); }
@@ -114,9 +119,20 @@ final class WorkspaceResultReferences {
         var descriptor = planner.descriptor();
         var plan = new Plan(UUID.randomUUID().toString(),prior==null?1:Math.incrementExact(prior.version()),
                 results.get(result).expiresAt(),descriptor.product(),descriptor.version(),
-                preview.database(),preview.schema(),preview.table(),preview.lines(),List.of());
+                preview.database(),preview.schema(),preview.table(),preview.lines(),null,List.of());
         previews.put(result,plan);
         return plan;
+    }
+
+    synchronized Plan authorize(Scope scope,String result,Plan preview,String profileRevision,
+                                Set<WorkspacePlanAdmission.Path> actions) {
+        var current = requirePlan(scope,result,preview.planId(),preview.version());
+        if (current.profileRevision()!=null || profileRevision==null || profileRevision.isBlank()) throw invalid();
+        var bound = new Plan(current.planId(),current.version(),current.expiresAt(),current.product(),
+                current.capabilityVersion(),current.database(),current.schema(),current.table(),current.lines(),
+                profileRevision,actions.stream().map(Enum::name).sorted().toList());
+        previews.put(result,bound);
+        return bound;
     }
 
     synchronized Plan requirePlan(Scope scope,String result,String planId,int version) {

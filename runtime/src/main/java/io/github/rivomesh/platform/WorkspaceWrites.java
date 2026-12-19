@@ -32,7 +32,7 @@ final class WorkspaceWrites {
     private static final Duration PROPOSAL_LIFETIME = Duration.ofHours(1);
     private static final int MAX_FIELDS = 8;
     private static final int MAX_BATCH_ROWS = 16;
-    private static final int MAX_BATCH_BYTES = 8192;
+    static final int MAX_BATCH_BYTES = 8192;
 
     enum Operation { INSERT, UPDATE, ADD_COLUMN, DELETE;
         boolean ddl() { return this == ADD_COLUMN; }
@@ -385,6 +385,75 @@ final class WorkspaceWrites {
         return propose(actor, profile, proposedChanges(input, profile), requestId, guard);
     }
 
+    // Internal owner-only entry point. The legacy HTTP SQL contracts do not accept result plans.
+    IntentView admitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
+                         String result, String planId, int version, String expectedProfile,
+                         WorkspacePlanAdmission.Path path, String reason, String requestId,
+                         AccessControl.Principal principal, ConnectionRegistry.ProbeGuard guard) throws IOException {
+        String id = scope.connection();
+        boolean direct = path == WorkspacePlanAdmission.Path.DIRECT;
+        var permission = direct ? WORKSPACE_WRITE_DIRECT : WORKSPACE_WRITE_SUBMIT;
+        var actor = actor(principal);
+        if (!scope.actor().equals(actor.id()) || !scope.tenant().equals(principal.tenantScope == null
+                ? "@platform" : principal.tenantScope.tenant())) throw new SecurityException("FORBIDDEN");
+        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")) throw invalid();
+        Intent started;
+        ConnectionQueryProfiles.Address address;
+        Profile profile;
+        WorkspaceSqlAudit observation;
+        synchronized (this) {
+            authorize(actor.proof(),id,permission);
+            guard.check();
+            var plan = snapshots.requirePlan(scope,result,planId,version);
+            if (plan.profileRevision()==null || !plan.profileRevision().equals(expectedProfile)) throw changed();
+            var origin = snapshots.origin(scope,result);
+            var definition = connection(id,scope.revision());
+            var compiler = WorkspaceExtensions.local().planner(definition.product());
+            if (compiler == null || !scope.database().equals(plan.database())) throw changed();
+            profile = activeProfile(id,scope.revision(),expectedProfile,false);
+            requireSeparate(definition,profile.login(),profile.credential(),false);
+            address = address(definition);
+            writer.validateTransport(address,profile);
+            var changes = WorkspacePlanAdmission.bind(plan,origin,profile,address.database(),compiler,clock.millis());
+            var claim = WorkspacePlanAdmission.reserve(store,scope,plan,expectedProfile,path,reason,requestId);
+            String key = direct ? directKey(id,claim.intentId()) : intentKey(id,claim.intentId());
+            var prior = store.read(key,Intent.class);
+            if (prior != null) {
+                if (prior.direct()!=direct || !prior.proposer().equals(actor.proof())
+                        || !prior.changes().equals(changes)) throw conflict("REQUEST_ID_REUSED");
+                return view(publishAudit(key,prior));
+            }
+            Instant now = clock.instant();
+            started = new Intent(claim.intentId(),1,id,scope.revision(),expectedProfile,actor.proof(),null,
+                    profile.table(),changes.getFirst(),direct?State.EXECUTING:State.PROPOSED,null,now.toString(),
+                    now.plus(PROPOSAL_LIFETIME).toString(),changes,null,null,null,null,null,direct);
+            if (!direct) return recordProposal(key,started,actor);
+            observation = executionObservation(started);
+            if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
+            try {
+                record(Action.EXECUTE_DIRECT,Stage.REQUESTED,actor,id,started.id(),null,observation,null);
+                store.put(key,started);
+                executing.add(started.id());
+            } catch (IOException | RuntimeException failure) {
+                slots.release();
+                throw failure;
+            }
+        }
+        try {
+            long began = System.nanoTime();
+            var outcome = writer.execute(address,profile,started.changes(),()->{
+                authorize(actor.proof(),id,permission);
+                var refreshed = activeProfile(id,scope.revision(),expectedProfile,false);
+                requireSeparate(connection(id,scope.revision()),refreshed.login(),refreshed.credential(),false);
+                guard.check();
+            });
+            return finishExecution(started,actor,Action.EXECUTE_DIRECT,observation,began,outcome);
+        } finally {
+            synchronized (this) { executing.remove(started.id()); }
+            slots.release();
+        }
+    }
+
     private static Operation reviewedSqlOperation(JsonNode input) {
         String sql = text(input.get("sql"), 8192);
         var tokens = SqlTokens.read(sql, false, true, false);
@@ -490,7 +559,7 @@ final class WorkspaceWrites {
                 if (existing != null) {
                     var savedSql = existing.reviewedSql();
                     if (!existing.direct() || !actor.id().equals(existing.proposer().id())
-                            || !revision.equals(existing.connectionRevision()) || !sqlText.equals(savedSql.sql())
+                            || savedSql == null || !revision.equals(existing.connectionRevision()) || !sqlText.equals(savedSql.sql())
                             || requestedDatabase != null && !requestedDatabase.equals(savedSql.database())
                             || requestedRole != null && !requestedRole.equals(savedSql.role()))
                         throw conflict("REQUEST_ID_REUSED");

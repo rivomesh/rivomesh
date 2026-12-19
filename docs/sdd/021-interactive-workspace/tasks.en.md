@@ -108,14 +108,14 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 - [ ] T-WS-08 · M1 · P0 · Depends on WS-07 · GOV / API / UI · J U D
   - [ ] WS-08a Add plan routes without relaxing legacy checks
-  - [ ] WS-08b Persist intent and claim once. Reject self-review and proxy execution
+  - [x] WS-08b Persist intent and claim once. Reject self-review and proxy execution
   - [ ] WS-08c Wire receipts, history and notifications. Test revocation, rebind, tampering and expiry
 
 ## WS-09 · PostgreSQL transaction
 
 - [ ] T-WS-09 · M1 · P0 · Depends on WS-08 · SPI / GOV / TEST · J P D
-  - [ ] WS-09a Prepare same-name tables and concurrent writers in isolated PostgreSQL
-  - [ ] WS-09b Verify atomic mixed DML, row counts and final data
+  - [x] WS-09a Prepare same-name tables and concurrent writers in isolated PostgreSQL
+  - [x] WS-09b Verify atomic mixed DML, row counts and final data
   - [ ] WS-09c Inject constraints, conflicts, lost commit replies and refresh failure. Prove no replay
 
 ## WS-10 · Cluster and audit
@@ -128,7 +128,7 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 ## WS-19 · Performance and release
 
 - [ ] T-WS-19 · M1 · P0 · Depends on WS-03, WS-04, WS-06, WS-10, WS-26 · TEST / UI / GOV · A F D
-  - [ ] WS-19a Measure five tabs, 10000 objects and a 100-by-20 grid
+  - [x] WS-19a Measure five tabs, 10000 objects and a 100-by-20 grid
   - [ ] WS-19b Compare startup, accessibility and single-node and cluster behavior to WS-01
   - [ ] WS-19c Record build evidence and verify fallback with readable receipts
 
