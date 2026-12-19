@@ -57,7 +57,7 @@ public class BatchLedgerProbe {
                     var snapshot=refs.issue(second,otherOrigin,List.of(List.of(new Value(0,"1"),new Value(1,rows.getString(2)))));
                     var update=Model.JSON.readTree("""
                             {"role":"SINK","database":"grid_other","revision":"%s","result":"%s","changes":[
-                              {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"wrong database"}]}]}
+                              {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"approved"}]}]}
                             """.formatted(rev,snapshot.result(),snapshot.rows().getFirst()));
                     var preview=refs.preview(second,provider,update);
                     var blocked=writes.authorizePlan(refs,second,snapshot.result(),preview,alice,true,()->{});
@@ -69,6 +69,33 @@ public class BatchLedgerProbe {
                             writes.submitPlan(refs,second,attempt,"cross_db_test",alice,()->{});
                             throw new AssertionError("cross-database submission");
                         }catch(IllegalArgumentException expectedFailure){}
+                    }
+                    var rights = new WorkspaceDatabaseGrant.Rights(Set.of("alice"),Set.of("bob"),Set.of());
+                    for (int cycle=0;cycle<3;cycle++) {
+                        String grant = writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                                null,rights,alice,()->{});
+                        var draft=refs.preview(second,provider,update);
+                        var plan=writes.authorizePlan(refs,second,snapshot.result(),draft,alice,true,()->{});
+                        if(!List.copyOf(plan.availableActions()).equals(List.of("SUBMIT")))throw new AssertionError("rights");
+                        var request=Model.JSON.createObjectNode().put("planId",plan.planId()).put("version",plan.version())
+                                .put("action","SUBMIT").put("reason","explicit database grant");
+                        var intent=writes.submitPlan(refs,second,request,"other_db_"+cycle,alice,()->{});
+                        var approve=Model.JSON.valueToTree(Map.of("expectedVersion",intent.version(),"action","APPROVE"));
+                        var approved=writes.decide("grid",intent.id(),approve,bob,()->{});
+                        var execute=Model.JSON.valueToTree(Map.of("expectedVersion",approved.version(),"action","EXECUTE"));
+                        if(cycle<2){
+                            writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",grant,null,alice,()->{});
+                            if(cycle==1) grant=writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                                    null,rights,alice,()->{});
+                            try {
+                                writes.decide("grid",intent.id(),execute,alice,()->{});
+                                throw new AssertionError("revoked grant executed");
+                            } catch(TaskService.Conflict expected) {}
+                            if(cycle==1) writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                                    grant,null,alice,()->{});
+                        } else {
+                            writes.decide("grid",intent.id(),execute,alice,()->{});
+                        }
                     }
                 }
             }

@@ -16,11 +16,11 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 | AC-WS-10 | Submit on A, review on B and execute on C. Verify election, offline owner, rolling upgrade, uncertain outcomes, redaction and notifications. | PARTIAL |
 | AC-WS-19 | Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback. | PARTIAL |
 | AC-WS-11 | Verify database binding, distribution keys, identity, concurrency, CN failures and receipts on a dedicated distributed GaussDB cluster. | NEW |
-| AC-WS-12 | Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions. | NEW |
+| AC-WS-12 | Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions. | PARTIAL |
 | AC-WS-13 | Verify explicit rollout, unchanged historical grants, same-name tables, revocation and connection rebinding. | PARTIAL |
 | AC-WS-14 | Test bounded cursors, TTL, key types, projections, BSON, clipping and hidden collections. | DONE |
 | AC-WS-15 | Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads. | PARTIAL |
-| AC-WS-16 | Verify index scope, mappings, bounded DSL, paging, original documents and clipping. | NEW |
+| AC-WS-16 | Verify index scope, mappings, bounded DSL, paging, original documents and clipping. | PARTIAL |
 | AC-WS-17 | Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration. | NEW |
 | AC-WS-18 | Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis. | PARTIAL |
 | AC-WS-20 | Load, replace and remove a test provider against one runtime. Conflicts, incompatible versions and missing drivers cannot advertise actions or break unrelated products. | DONE |

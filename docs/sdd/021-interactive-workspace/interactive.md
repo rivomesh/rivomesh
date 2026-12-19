@@ -76,3 +76,17 @@ The JUnit group including WorkspacePlanRouteTest passed 11/11. The route checks 
 The new packaged ledger fixture reads grid_other.business.grid_test over TLS as the same account that can write postgres.business.grid_test. Despite the matching table name it offers neither path in grid_other, rejects both submitted actions and verifies final rows independently. Follows the WS-09 invocation above.
 
 单测已覆盖成员版本和节点目录等变化。原三节点回归不等于表格计划跨节点验收。独立应用包已验证 PostgreSQL 同名表可跨库读，写档案未覆盖的库拒绝审批及直写。
+
+## WS-12 / WS-13 / WS-16 / WS-18 · 2026-12-19
+
+跨库写入默认关闭。管理员逐库选择可提交、审批、直写的账号，仍须通过当前连接权限校验。原档案的凭据不复制，额外授权绑定租户、连接、父档案版本及目标表身份。撤销后再次授予也需重新审批。当前仅在隔离的账本测试中开放，管理界面和三节点链路待验收。
+
+The owner ledger defaults to the original writer database. Explicit per-database submit, approve and direct actor sets intersect live connection permissions. The TLS PostgreSQL fixture grants database DML in both databases. It first verifies both paths denied, then submit only. Approval followed by revocation or replacement cannot execute. A fresh approval changes only grid_other. Run tests/workspace-write-postgres-native.py with --verify-grid-ledger --verify-result-preview as above. Management UI and cluster admission remain gated.
+
+隔离 openGauss 验证了默认值、触发器拒绝及批量事务、并发和回滚。OpenSearch 2.19.3 验证映射、精确匹配、分页、截断和隐藏索引规则，超时使用模拟响应。真实受限账号和映射界面待验收。
+
+The isolated openGauss native fixture passed including defaults, user triggers, concurrent execution and rollback. tests/fixtures/workspace/search.py passed on Docker OpenSearch 2.19.3 for mapping, exact term, bounded paging, clipping, hidden index naming and synthetic timeout. Restricted credentials and mapping UI remain pending.
+
+编辑器、写入工作流和控制台共 480 个 Node 用例通过。收藏和对比仅保留在本次标签页内，对比按返回行序进行，不证明全表一致性。
+
+The three Node suites sql-editor, workspace-writes and console passed 480 tests. Favorites and comparison stay in tab memory. Comparison uses returned row order and cannot certify table consistency.

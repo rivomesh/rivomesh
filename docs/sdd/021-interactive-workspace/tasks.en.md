@@ -150,15 +150,15 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 - [ ] T-WS-12 · M2 · P1 · Depends on WS-09, WS-10 · SPI / TEST · J R D
   - [ ] WS-12a Test composite keys and unique-key eligibility
-  - [ ] WS-12b Verify openGauss defaults, triggers, concurrency and rollback
+  - [x] WS-12b Verify openGauss defaults, triggers, concurrency and rollback
   - [ ] WS-12c Qualify MySQL transactional tables and row count semantics separately
 
 ## WS-13 · Non-default database writes
 
 - [ ] T-WS-13 · M2 · P1 · Depends on WS-08, WS-10 · API / GOV · J P R D
   - [x] WS-13a Keep legacy multi-database reads separate from write scope
-  - [ ] WS-13b Bind database to plan after explicit policy confirmation
-  - [ ] WS-13c Test identical names, switching, revocation and rebind without fallback
+  - [x] WS-13b Bind database to plan after explicit policy confirmation
+  - [x] WS-13c Test identical names, switching, revocation and rebind without fallback
 
 ## WS-14 · Key and document browsing
 
@@ -178,7 +178,7 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 - [ ] T-WS-16 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
   - [ ] WS-16a Add index and mapping views to OpenSearch preview
-  - [ ] WS-16b Limit DSL operations, budget and page results
+  - [x] WS-16b Limit DSL operations, budget and page results
   - [ ] WS-16c Test inaccessible indices, clipped documents and timeout
 
 ## WS-17 · Native mutations

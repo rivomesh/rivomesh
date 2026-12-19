@@ -391,6 +391,70 @@ final class WorkspaceWrites {
         return propose(actor, profile, proposedChanges(input, profile), requestId, guard);
     }
 
+    private static String grantKey(String id, Actor actor, String database) {
+        return WorkspaceDatabaseGrant.key(id, actor.writeScope()==null ? "@platform" : actor.writeScope().tenant(), database);
+    }
+
+    // Owner-only until the cluster admission gate is satisfied. Null rights revoke a specific revision.
+    String configureDatabase(String id, String revision, String parent, String database, String expected,
+                             WorkspaceDatabaseGrant.Rights rights, AccessControl.Principal principal,
+                             ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var operator = actor(principal);
+        authorize(operator.proof(), id, null);
+        if (database == null || !database.matches("[a-zA-Z_][a-zA-Z_0-9]{0,62}")) throw invalid();
+        var definition = connection(id, revision);
+        var base = address(definition);
+        if (database.equals(base.database()) || WorkspaceExtensions.local().planner(definition.product()) == null)
+            throw invalid();
+        var target = base.withDatabase(database);
+        var profile = activeProfile(id, revision, parent, false);
+        requireSeparate(definition, profile.login(), profile.credential(), false);
+        var key = grantKey(id, operator.proof(), database);
+        var action = rights == null ? Action.REVOKE : Action.PROVISION;
+        var next = UUID.randomUUID().toString();
+        guard.check();
+        if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
+        try {
+            record(action, Stage.REQUESTED, operator, id, next, null);
+            var identity = rights == null ? null : writer.inspect(target, profile.login(), profile.credential(),
+                    profile.table(), false, profile.allowDelete());
+            synchronized (this) {
+                authorize(operator.proof(), id, null);
+                activeProfile(id, revision, parent, false);
+                var old = store.read(key, WorkspaceDatabaseGrant.class);
+                if (!Objects.equals(expected, old == null ? null : old.revision()) || rights == null && old == null)
+                    throw changed();
+                guard.check();
+                if (rights == null) store.delete(key);
+                else store.put(key, new WorkspaceDatabaseGrant(next, parent, database, rights, identity));
+                record(action, Stage.FINISHED, operator, id, next, rights == null
+                        ? "WORKSPACE_DATABASE_REVOKED" : "WORKSPACE_DATABASE_GRANTED");
+                return rights == null ? null : next;
+            }
+        } finally {
+            slots.release();
+        }
+    }
+
+    private Profile planProfile(String id, String revision, String expected, String database, Actor proposer,
+                                Actor reviewer, WorkspacePlanAdmission.Path path) throws IOException {
+        if (address(connection(id, revision)).database().equals(database))
+            return activeProfile(id, revision, expected, false);
+        var grant = store.read(grantKey(id, proposer, database), WorkspaceDatabaseGrant.class);
+        if (grant == null || !grant.database().equals(database) || !grant.revision().equals(expected)
+                || !grant.rights().allows(proposer.id(), path)
+                || reviewer != null && (!grantKey(id, reviewer, database).equals(grantKey(id, proposer, database))
+                || !grant.rights().approve().contains(reviewer.id()))) throw changed();
+        return grant.bind(activeProfile(id, revision, grant.parent(), false));
+    }
+
+    private Profile reviewedProfile(Intent intent, Actor reviewer) throws IOException {
+        if (intent.plan() == null) return activeProfile(intent.connectionId(), intent.connectionRevision(),
+                intent.profileRevision(), intent.operation().ddl());
+        return planProfile(intent.connectionId(), intent.connectionRevision(), intent.profileRevision(),
+                intent.plan().database(), intent.proposer(), reviewer, WorkspacePlanAdmission.Path.SUBMIT);
+    }
+
     synchronized WorkspaceResultReferences.Plan authorizePlan(WorkspaceResultReferences snapshots,
             WorkspaceResultReferences.Scope scope, String result, WorkspaceResultReferences.Plan preview,
             AccessControl.Principal principal, boolean compatibleOwner, ConnectionRegistry.ProbeGuard guard) throws IOException {
@@ -408,7 +472,16 @@ final class WorkspaceWrites {
         var compiler = WorkspaceExtensions.local().planner(definition.product());
         if (profile==null || compiler==null || !profile.connectionRevision().equals(scope.revision())) return candidate;
         var address = address(definition);
-        if (!address.database().equals(scope.database())) return candidate;
+        if (!address.database().equals(scope.database())) {
+            var grant = store.read(WorkspaceDatabaseGrant.key(id,scope.tenant(),scope.database()), WorkspaceDatabaseGrant.class);
+            if (grant == null || !grant.database().equals(scope.database())
+                    || !grant.parent().equals(profile.profileRevision())) return candidate;
+            paths = paths.stream().filter(path -> grant.rights().allows(actor.id,path))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            if (paths.isEmpty()) return candidate;
+            profile = grant.bind(profile);
+            address = address.withDatabase(scope.database());
+        }
         requireSeparate(definition,profile.login(),profile.credential(),false);
         writer.validateTransport(address,profile);
         WorkspacePlanAdmission.bind(candidate,snapshots.origin(scope,result),profile,address.database(),compiler,clock.millis());
@@ -450,9 +523,9 @@ final class WorkspaceWrites {
             var definition = connection(id,scope.revision());
             var compiler = WorkspaceExtensions.local().planner(definition.product());
             if (compiler == null || !scope.database().equals(plan.database())) throw changed();
-            profile = activeProfile(id,scope.revision(),expectedProfile,false);
+            profile = planProfile(id,scope.revision(),expectedProfile,scope.database(),actor.proof(),null,path);
             requireSeparate(definition,profile.login(),profile.credential(),false);
-            address = address(definition);
+            address = address(definition).withDatabase(scope.database());
             writer.validateTransport(address,profile);
             var changes = WorkspacePlanAdmission.bind(plan,origin,profile,address.database(),compiler,clock.millis());
             var claim = WorkspacePlanAdmission.reserve(store,scope,plan,expectedProfile,path,reason,requestId);
@@ -484,7 +557,7 @@ final class WorkspaceWrites {
             long began = System.nanoTime();
             var outcome = writer.execute(address,profile,started.changes(),()->{
                 authorize(actor.proof(),id,permission);
-                var refreshed = activeProfile(id,scope.revision(),expectedProfile,false);
+                var refreshed = planProfile(id,scope.revision(),expectedProfile,scope.database(),actor.proof(),null,path);
                 requireSeparate(connection(id,scope.revision()),refreshed.login(),refreshed.credential(),false);
                 guard.check();
             });
@@ -774,7 +847,7 @@ final class WorkspaceWrites {
                 if (stored.reviewedSql() != null) {
                     reviewedTarget(connection(connectionId, stored.connectionRevision()));
                 } else {
-                    activeProfile(connectionId, stored.connectionRevision(), stored.profileRevision(), ddl);
+                    reviewedProfile(stored, actor.proof());
                 }
                 updated = stored.transition(State.APPROVED, actor.proof(), "WORKSPACE_WRITE_APPROVED");
             }
@@ -811,6 +884,7 @@ final class WorkspaceWrites {
                 profile = validateExecution(stored);
                 var definition = connection(connectionId, stored.connectionRevision());
                 address = address(definition);
+                if (stored.plan()!=null) address = address.withDatabase(stored.plan().database());
                 endpoint = profile == null ? reviewedTarget(definition) : null;
                 if (profile != null) writer.validateTransport(address, profile);
                 observation = executionObservation(stored);
@@ -882,7 +956,7 @@ final class WorkspaceWrites {
             reviewedTarget(connection(connectionId, stored.connectionRevision()));
             return null;
         }
-        Profile profile = activeProfile(connectionId, stored.connectionRevision(), stored.profileRevision(), ddl);
+        Profile profile = reviewedProfile(stored, stored.approver());
         requireSeparate(connection(connectionId, stored.connectionRevision()), profile.login(), profile.credential(), ddl);
         return profile;
     }

@@ -2347,6 +2347,7 @@ GRANT SELECT,INSERT,UPDATE ON TABLE business.stock TO workspace_writer;
 """)
                 if args.verify_grid_ledger:
                     sql("CREATE DATABASE grid_other;")
+                    sql("REVOKE CREATE,TEMP ON DATABASE grid_other FROM PUBLIC;")
                     sql("CREATE SCHEMA business; CREATE TABLE business.grid_test(id bigint PRIMARY KEY, note text); "
                         "INSERT INTO business.grid_test VALUES (1,'other');", "grid_other")
                     grid_secret = secrets.token_hex(24)
@@ -2358,7 +2359,7 @@ GRANT USAGE ON SCHEMA business TO grid_writer;
 GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;
 """)
                     sql("GRANT USAGE ON SCHEMA business TO grid_writer; "
-                        "GRANT SELECT ON business.grid_test TO grid_writer;", "grid_other")
+                        "GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;", "grid_other")
                     probe = Path(__file__).resolve().parent / "fixtures/workspace/BatchLedgerProbe.java"
                     artifact = str(args.artifact.resolve())
                     subprocess.run([args.java_home / "bin/javac", "--release", "21", "-cp", artifact,
@@ -2367,7 +2368,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;
                                     "io.github.rivomesh.platform.BatchLedgerProbe", home / "grid", str(port), root],
                                    env=os.environ | {"RM_GRID_SECRET": grid_secret}, check=True, timeout=30)
                     assert sql("SELECT id,note FROM business.grid_test ORDER BY id;").splitlines() == ["1|concurrent","4|direct"]
-                    assert sql("SELECT id,note FROM business.grid_test;", "grid_other") == "1|other"
+                    assert sql("SELECT id,note FROM business.grid_test;", "grid_other") == "1|approved"
                     subprocess.run([args.java_home / "bin/java", "-cp", os.pathsep.join([str(home), artifact]),
                                     "io.github.rivomesh.CommitBoundaryProbe", str(port), root],
                                    env=os.environ | {"RM_GRID_SECRET": grid_secret}, check=True, timeout=30)
