@@ -156,7 +156,7 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 ## WS-13 · Non-default database writes
 
 - [ ] T-WS-13 · M2 · P1 · Depends on WS-08, WS-10 · API / GOV · J P R D
-  - [ ] WS-13a Keep legacy multi-database reads separate from write scope
+  - [x] WS-13a Keep legacy multi-database reads separate from write scope
   - [ ] WS-13b Bind database to plan after explicit policy confirmation
   - [ ] WS-13c Test identical names, switching, revocation and rebind without fallback
 

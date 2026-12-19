@@ -353,7 +353,22 @@ final class RatisOwnerQueries implements AutoCloseable {
         };
         Map<String, Object> result;
         if (write) {
-            var value = request.workspaceWrite.run(workspaceWrites, request.taskId, actor, guard);
+            var operation = request.workspaceWrite;
+            ConnectionRegistry.ProbeGuard executionGuard = guard;
+            if (operation.kind()==WorkspaceWriteRequest.Kind.DECIDE
+                    && ("APPROVE".equals(operation.input().path("action").asText())
+                        || "EXECUTE".equals(operation.input().path("action").asText()))) {
+                guard.check();
+                var receipt = workspaceWrites.intent(request.taskId,operation.reference(),actor);
+                if (receipt.plan()!=null) {
+                    var proof = workspaceWriteRoutes.planRoute(request.taskId);
+                    executionGuard = () -> {
+                        workspaceWriteRoutes.checkPlanRoute(request.taskId,proof);
+                        guard.check();
+                    };
+                }
+            }
+            var value = operation.run(workspaceWrites,request.taskId,actor,executionGuard);
             result = Model.JSON.convertValue(RatisReplyRecipient.Sealed.seal("ratis-workspace-write",
                     workspaceReplyBinding(request), Model.JSON.writeValueAsString(value), request.workspaceWriteRecipient),
                     new com.fasterxml.jackson.core.type.TypeReference<>() {});

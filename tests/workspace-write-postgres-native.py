@@ -2357,6 +2357,8 @@ CREATE ROLE grid_writer LOGIN PASSWORD '{grid_secret}';
 GRANT USAGE ON SCHEMA business TO grid_writer;
 GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;
 """)
+                    sql("GRANT USAGE ON SCHEMA business TO grid_writer; "
+                        "GRANT SELECT ON business.grid_test TO grid_writer;", "grid_other")
                     probe = Path(__file__).resolve().parent / "fixtures/workspace/BatchLedgerProbe.java"
                     artifact = str(args.artifact.resolve())
                     subprocess.run([args.java_home / "bin/javac", "--release", "21", "-cp", artifact,

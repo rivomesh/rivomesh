@@ -69,3 +69,10 @@ python3 -B tests/fixtures/workspace/pulsar.py runtime/target/rivomesh-app-0.1.0-
 Both passed against disposable services. Kafka explicit partition and offset read left the idle verification group members and committed offset unchanged. Pulsar read one ledger entry by ID without creating a consumer. The verification subscription retained one queued message and zero consumers. Metadata omits payload. The host must supply a current authorization guard. No browser or HTTP message access has been enabled yet.
 
 隔离 Kafka 验证读取前后验证组成员和位点未变化，正文按权限隐藏并限长。隔离 Pulsar 按消息 ID 浏览后，验证订阅仍有一条积压、零消费者，无新增订阅。协议层已测，工作区页面和 HTTP 授权入口尚未开放。
+
+### WS-10, WS-13a
+The JUnit group including WorkspacePlanRouteTest passed 11/11. The route checks voter configuration index, exact artifact identity, owner directory, incarnation and epoch on review and before commit. Protocol mismatch and missing or mixed registrations fail the unit check. The 52 checks on the prior candidate cover legacy Ratis and isolated PostgreSQL workflows only. Cross-node plan submission and failure injection are still pending.
+
+The new packaged ledger fixture reads grid_other.business.grid_test over TLS as the same account that can write postgres.business.grid_test. Despite the matching table name it offers neither path in grid_other, rejects both submitted actions and verifies final rows independently. Follows the WS-09 invocation above.
+
+单测已覆盖成员版本和节点目录等变化。原三节点回归不等于表格计划跨节点验收。独立应用包已验证 PostgreSQL 同名表可跨库读，写档案未覆盖的库拒绝审批及直写。

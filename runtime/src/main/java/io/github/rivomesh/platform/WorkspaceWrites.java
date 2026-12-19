@@ -391,6 +391,31 @@ final class WorkspaceWrites {
         return propose(actor, profile, proposedChanges(input, profile), requestId, guard);
     }
 
+    synchronized WorkspaceResultReferences.Plan authorizePlan(WorkspaceResultReferences snapshots,
+            WorkspaceResultReferences.Scope scope, String result, WorkspaceResultReferences.Plan preview,
+            AccessControl.Principal principal, boolean compatibleOwner, ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var actor = current(actor(principal).proof());
+        if (!scope.actor().equals(actor.id) || !scope.tenant().equals(actor.tenantScope == null
+                ? "@platform" : actor.tenantScope.tenant())) throw new SecurityException("FORBIDDEN");
+        String id = scope.connection();
+        var candidate = snapshots.requirePlan(scope,result,preview.planId(),preview.version());
+        if (candidate.profileRevision()!=null) throw changed();
+        var paths = WorkspacePlanAdmission.paths(actor,id,compatibleOwner);
+        if (paths.isEmpty()) return candidate;
+        guard.check();
+        var definition = connection(id,scope.revision());
+        var profile = savedProfile(id,false);
+        var compiler = WorkspaceExtensions.local().planner(definition.product());
+        if (profile==null || compiler==null || !profile.connectionRevision().equals(scope.revision())) return candidate;
+        var address = address(definition);
+        if (!address.database().equals(scope.database())) return candidate;
+        requireSeparate(definition,profile.login(),profile.credential(),false);
+        writer.validateTransport(address,profile);
+        WorkspacePlanAdmission.bind(candidate,snapshots.origin(scope,result),profile,address.database(),compiler,clock.millis());
+        guard.check();
+        return snapshots.authorize(scope,result,candidate,profile.profileRevision(),paths);
+    }
+
     IntentView submitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
                           JsonNode input, String requestId, AccessControl.Principal principal,
                           ConnectionRegistry.ProbeGuard guard) throws IOException {

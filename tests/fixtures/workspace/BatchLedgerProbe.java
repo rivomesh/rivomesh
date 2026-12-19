@@ -43,6 +43,35 @@ public class BatchLedgerProbe {
             var origin = new Origin("postgres","business","grid_test",List.of(
                     new Column(0,"id",Types.BIGINT,true,false),new Column(1,"note",Types.VARCHAR,false,true)),null);
             var provider = WorkspaceExtensions.local().planner("POSTGRESQL");
+            var second = new WorkspaceResultReferences.Scope("@platform","alice","session","grid","grid_other",rev,"v1");
+            var otherOrigin = new Origin("grid_other","business","grid_test",origin.columns(),null);
+            var properties = new Properties();
+            properties.setProperty("user","grid_writer");
+            properties.setProperty("password",System.getenv("RM_GRID_SECRET"));
+            properties.setProperty("sslrootcert",args[2]);
+            try(var db=java.sql.DriverManager.getConnection("jdbc:postgresql://localhost:"+Integer.parseInt(args[1])
+                    +"/grid_other?sslmode=verify-full",properties);var query=db.createStatement()){
+                db.setReadOnly(true);
+                try(var rows=query.executeQuery("SELECT id,note FROM business.grid_test")){
+                    if(!rows.next() || rows.getLong(1)!=1 || !"other".equals(rows.getString(2)))throw new AssertionError();
+                    var snapshot=refs.issue(second,otherOrigin,List.of(List.of(new Value(0,"1"),new Value(1,rows.getString(2)))));
+                    var update=Model.JSON.readTree("""
+                            {"role":"SINK","database":"grid_other","revision":"%s","result":"%s","changes":[
+                              {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"wrong database"}]}]}
+                            """.formatted(rev,snapshot.result(),snapshot.rows().getFirst()));
+                    var preview=refs.preview(second,provider,update);
+                    var blocked=writes.authorizePlan(refs,second,snapshot.result(),preview,alice,true,()->{});
+                    if(!blocked.availableActions().isEmpty())throw new AssertionError("cross-database write offered");
+                    for(String action:List.of("SUBMIT","DIRECT")){
+                        var attempt=Model.JSON.createObjectNode().put("planId",blocked.planId()).put("version",blocked.version())
+                                .put("action",action).put("reason","test");
+                        try{
+                            writes.submitPlan(refs,second,attempt,"cross_db_test",alice,()->{});
+                            throw new AssertionError("cross-database submission");
+                        }catch(IllegalArgumentException expectedFailure){}
+                    }
+                }
+            }
             for (String mode : List.of("SUBMIT","DIRECT","CONFLICT","CONSTRAINT")) {
                 boolean review=mode.equals("SUBMIT");
                 boolean conflict=mode.equals("CONFLICT"),constraint=mode.equals("CONSTRAINT");
@@ -56,8 +85,11 @@ public class BatchLedgerProbe {
                           {"action":"DELETE","row":"%s","fields":[]}]}
                         """.formatted(rev,ticket.result(),review?"3":conflict?"5":"4",review?"approved":"direct",
                         ticket.rows().get(0),review?"approved":"direct",ticket.rows().get(1)));
-                var plan = refs.authorize(scope,ticket.result(),refs.preview(scope,provider,payload),profile.profileRevision(),
-                        WorkspacePlanAdmission.paths(alice,"grid",true));
+                var preview = refs.preview(scope,provider,payload);
+                var disabled = writes.authorizePlan(refs,scope,ticket.result(),preview,alice,false,()->{});
+                if (!disabled.availableActions().isEmpty()) throw new AssertionError("mixed nodes");
+                var plan = writes.authorizePlan(refs,scope,ticket.result(),preview,alice,true,()->{});
+                if(!plan.availableActions().equals(List.of("DIRECT","SUBMIT")))throw new AssertionError("routes");
                 if(conflict) {
                     String jdbc="jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres?sslmode=verify-full";
                     var login=new Properties();
