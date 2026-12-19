@@ -43,10 +43,12 @@ public final class PulsarCdcSource implements SourceAdapter {
                 || settings.username != null && !settings.username.isBlank())
             throw new IllegalArgumentException("PULSAR_SOURCE_CONNECTION_PROFILE_INVALID");
         boolean secureBroker = endpoint(settings.url, "pulsar", "pulsar+ssl", false);
-        if (secureBroker != endpoint(settings.adminUrl, "http", "https", true)
-                || settings.listenerName != null && !PulsarTransport.validListenerName(settings.listenerName)
-                || settings.tlsTrustCertsFilePath != null && (!secureBroker || !BrokerCa.valid(settings.tlsTrustCertsFilePath)))
-            throw new IllegalArgumentException("PULSAR_SOURCE_CONNECTION_PROFILE_INVALID");
+        if (secureBroker != endpoint(settings.adminUrl, "http", "https", true))
+            throw new IllegalArgumentException("PULSAR_SOURCE_TLS_MISMATCH");
+        if (settings.listenerName != null && !PulsarTransport.validListenerName(settings.listenerName))
+            throw new IllegalArgumentException("PULSAR_LISTENER_NAME_INVALID");
+        if (settings.tlsTrustCertsFilePath != null && (!secureBroker || !BrokerCa.valid(settings.tlsTrustCertsFilePath)))
+            throw new IllegalArgumentException("PULSAR_TLS_TRUST_CONFIG_INVALID");
     }
 
     private static PulsarTransport.Settings profile(Settings settings) {
@@ -82,7 +84,7 @@ public final class PulsarCdcSource implements SourceAdapter {
         } catch (IllegalArgumentException invalid) {
             // The endpoint may include private data. Return a fixed validation code.
         }
-        throw new IllegalArgumentException("PULSAR_SOURCE_ENDPOINT_INVALID");
+        throw new IllegalArgumentException(http ? "PULSAR_SOURCE_ADMIN_URL_INVALID" : "PULSAR_SOURCE_ENDPOINT_INVALID");
     }
 
     @Override public String type() { return "PULSAR"; }

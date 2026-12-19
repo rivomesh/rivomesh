@@ -3328,7 +3328,7 @@ test('resume carries the precise error generation and untrusted names remain tex
   const task={id:'safe',revision:'current-revision',desired:'PAUSED',workerState:'PAUSED',sourceCluster:'source',sourceDatabase:'<img src=x onerror=alert(1)>',targetSchema:'target',status:{run_state:'PAUSED',error_count:7,phase:'STREAMING',tables:[{table:'<script>bad()</script>',copiedRows:10,done:true}]},statusAvailable:true,problem:null,operations:[]};
   const ui=setup([task]);try{
     await login(ui);assert.equal(ui.d.querySelectorAll('#task-list img, #task-detail script').length,0);
-    const resume=[...ui.d.querySelectorAll('.detail-actions button')].find(b=>b.textContent==='修复后恢复');assert.ok(resume);resume.click();await flush();
+    const resume=[...ui.d.querySelectorAll('.detail-actions button')].find(b=>b.textContent==='修复后恢复');assert.ok(resume);resume.click();ui.d.getElementById('task-confirm-apply').click();await flush();
     const request=ui.calls.find(c=>c.path.endsWith('/actions'));
     assert.deepEqual(JSON.parse(request.body),{action:'RESUME',expectedRevision:'current-revision',errorCount:7});
     assert.match(request.headers['X-Request-ID'],/^ui_[a-f0-9]{32}$/);
@@ -6055,6 +6055,26 @@ test('wizard catalogue selects PostgreSQL schemas and Oracle or SQL Server sourc
  }
 });
 
+test('PostgreSQL target alone never enables the GaussDB source DDL policy',async()=>{
+ const ui=setup([],'ADMIN',{capabilities:[
+  ...['PULSAR','KAFKA','MYSQL'].map(id=>({id,role:'SOURCE',status:'VERIFIED'})),
+  {id:'POSTGRESQL',role:'SINK',status:'VERIFIED'}
+ ]});
+ try{
+  await login(ui);await openBoundWizard(ui);
+  const f=ui.d.getElementById('create-form').elements,policy=ui.d.getElementById('gauss-ddl-policy-fields');
+  for(const source of ['PULSAR','KAFKA','MYSQL']){
+   f.sourceType.value=source;f.sourceType.dispatchEvent(new ui.w.Event('change'));await flush();
+   f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new ui.w.Event('change'));await flush();
+   assert.equal(f.sourceType.value,source);
+   assert.equal(f.targetType.value,'POSTGRESQL');
+   assert.equal(policy.hidden,true);
+   assert.equal(policy.classList.contains('hidden'),true);
+   assert.equal(f.gaussDdlPolicy.disabled,true);
+  }
+ }finally{ui.dom.window.close();}
+});
+
 test('GaussDB wizard chooses a database and multiple schemas and scopes sink and journal pickers',async()=>{
  const ui=wizardCatalogue([
   {id:'source-a',name:'GaussDB A',product:'GAUSSDB',endpoint:'jdbc:postgresql://gauss:8000/business',revision:'a',roles:{SOURCE:{}}},
@@ -6330,6 +6350,7 @@ test('GaussDB wizard detects topology, translates modes, and fills a dedicated s
    assert.equal(f.syncMode.value,syncMode);
    const canSetPolicy=cluster||(topology==='CENTRALIZED'&&mode==='FULL_AND_INCREMENTAL');
    assert.equal(f.gaussDdlPolicy.disabled,!canSetPolicy);
+   assert.equal(ui.root('gauss-ddl-policy-fields').classList.contains('hidden'),!canSetPolicy);
    if(canSetPolicy){
     assert.equal(f.gaussDdlPolicy.value,'AUTO');
     assert.equal(ui.root('gauss-ddl-policy-fields').hidden,false);
@@ -7054,6 +7075,58 @@ test('centralized GaussDB shows a verified login and topology separately from ca
   assert.match(dialog.textContent,/GaussDB 实例拓扑已验证.*已识别为集中式 GaussDB/);
   assert.match(dialog.textContent,/已确认源端支持仅全量.*读取增量日志未执行/);
   assert.doesNotMatch(dialog.textContent,/开发版|核对连接地址、数据库账号和凭据/);
+ }finally{ui.dom.window.close();}
+});
+
+test('connection forms apply catalog fields and discard hidden values on product changes',async()=>{
+ const ui=setup(),fallback=ui.w.fetch,writes=[];
+ const product=(id,authentication,roleFields)=>({id,roles:Object.keys(roleFields).map(role=>({role})),
+  connectionForm:{authentication,roleFields}});
+ ui.w.fetch=async(path,options)=>{
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(path==='/api/connection-products')return reply([
+   product('MYSQL','PASSWORD',{SOURCE:['database','expectedVersion'],SINK:['businessSchema','managementSchema']}),
+   product('PULSAR','TOKEN',{SOURCE:[],SINK:[]}),product('PARQUET','NONE',{SOURCE:[]}),
+   {id:'ROCKETMQ',roles:[{role:'SINK'},{role:'SOURCE'}],connectionForm:{authentication:'ACCESS_KEY_PAIR',
+    authenticationRoles:['SOURCE'],roleFields:{SOURCE:[],SINK:[]}}},
+   product('QDRANT','API_KEY',{SINK:[]}),product('KAFKA','SASL',{SOURCE:[],SINK:[]})]);
+  if(path.startsWith('/api/connections?'))return reply({connections:[],next:null});
+  if(path==='/api/connections'){writes.push(JSON.parse(options.body));return reply({id:'events'});}
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('connections-nav').click();await flush();
+  ui.d.getElementById('connection-create').click();
+  const form=ui.d.getElementById('connection-form'),fields=form.elements;
+  const choose=id=>{fields.product.value=id;fields.product.dispatchEvent(new ui.w.Event('change'));};
+  const database=form.querySelector('[data-role-value=database]');
+  choose('MYSQL');
+  assert.equal(database.disabled,false);
+  fields.username.value='old';fields.credential.value='old';database.value='old';
+  choose('PARQUET');
+  assert.equal(fields.username.disabled,true);assert.equal(fields.credential.disabled,true);
+  assert.equal(fields.credential.value,'');assert.equal(fields.username.value,'');
+  choose('QDRANT');
+  assert.equal(fields.username.disabled,true);assert.equal(fields.credential.disabled,false);
+  assert.equal(fields.credential.closest('label').querySelector('span').dataset.connectionsI18n,'connectionApiKey');
+  choose('ROCKETMQ');
+  assert.equal(fields.username.disabled,true);
+  form.querySelector('[data-connection-role=SOURCE] [data-role-enabled]').click();
+  assert.equal(fields.username.disabled,false);
+  choose('KAFKA');
+  assert.equal(fields.username.disabled,true);
+  const protocol=form.querySelector('[data-connection-role=SOURCE] option[value=SASL_SSL]').parentElement;
+  protocol.value='SASL_SSL';protocol.dispatchEvent(new ui.w.Event('change'));
+  assert.equal(fields.username.required,true);assert.equal(fields.credential.required,true);
+  choose('PULSAR');
+  assert.equal(fields.username.closest('label').hidden,true);
+  assert.equal(fields.credential.disabled,false);assert.equal(fields.credential.required,false);
+  assert.equal(database.disabled,true);assert.equal(database.closest('label').classList.contains('hidden'),true);
+  fields.connectionId.value='events';fields.name.value='Events';fields.endpoint.value='pulsar://broker.example:6650';
+  database.value='stale';fields.username.value='stale';fields.credential.value='new-token';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(writes[0].username,'');assert.equal(writes[0].credential,'new-token');
+  assert.equal(Object.hasOwn(writes[0].roles.SOURCE,'database'),false);
  }finally{ui.dom.window.close();}
 });
 

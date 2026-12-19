@@ -9,7 +9,8 @@
     "connection": {
       "endpointPrefix": "http://",
       "alternateEndpointPrefixes": [
-        "https://"
+        "https://",
+        "jdbc:clickhouse://"
       ],
       "browseProfile": "LOCAL_CLICKHOUSE",
       "relationMetadata": true,

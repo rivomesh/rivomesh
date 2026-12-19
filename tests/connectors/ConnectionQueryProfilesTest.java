@@ -102,6 +102,35 @@ final class ConnectionQueryProfilesTest {
         }
     }
 
+    @Test void savedReadOptionsAreValidatedAndDoNotChangeOtherProfiles() {
+        // URL validation is independent of the optional SQL Server runtime driver.
+        var providers = java.util.ServiceLoader.load(io.github.rivomesh.api.RestrictedJdbcQueryProvider.class)
+                .stream().map(java.util.ServiceLoader.Provider::get)
+                .collect(java.util.stream.Collectors.toMap(p -> p.product(),p -> p));
+        for (var fixture : List.of(
+                List.of("POSTGRESQL", "jdbc:postgresql://db/app?sslmode=verify-full",
+                        "&currentSchema=reporting&prepareThreshold=0&loginTimeout=3&tcpKeepAlive=true",
+                        "&currentSchema=x", "&sslfactory=custom", "&sslmode=disable", "&prepareThreshold=x"),
+                List.of("MYSQL", "jdbc:mysql://db/app?sslMode=VERIFY_IDENTITY",
+                        "&useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true",
+                        "&characterEncoding=utf8", "&allowMultiQueries=true", "&useSSL=false", "&serverTimezone=invalid"),
+                List.of("SQLSERVER", "jdbc:sqlserver://db;databaseName=Sales;encrypt=true",
+                        ";sendStringParametersAsUnicode=false", ";encrypt=false", ";databaseName=other",
+                        ";sendStringParametersAsUnicode=true", ";user=other"))) {
+            var provider = providers.get(fixture.get(0));
+            assertNotNull(provider, fixture.get(0));
+            var saved = fixture.get(1) + fixture.get(2);
+            assertEquals(provider.address(fixture.get(1)),provider.savedAddress(saved));
+            assertThrows(IllegalArgumentException.class,()->provider.address(saved));
+            for (String invalid : fixture.subList(3, fixture.size()))
+                assertThrows(IllegalArgumentException.class,()->provider.savedAddress(saved+invalid));
+        }
+        var sqlServer = providers.get("SQLSERVER");
+        assertEquals(sqlServer.address("jdbc:sqlserver://db;databaseName=Sales;encrypt=true"),
+                sqlServer.savedAddress("jdbc:sqlserver://db;encrypt=true;databaseName=Sales;"));
+        assertThrows(IllegalArgumentException.class,()->sqlServer.savedAddress("jdbc:sqlserver://db;databaseName=master;"));
+    }
+
     @Test void scopedReaderCanResolveGaussWizardConnection() throws Exception {
         try (var registry = registry()) {
             var input = Model.JSON.createObjectNode().put("id","gauss").put("name","Gauss")

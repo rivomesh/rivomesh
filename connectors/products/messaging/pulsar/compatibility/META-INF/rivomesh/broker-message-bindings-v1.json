@@ -1,10 +1,10 @@
 [
   {
     "product": "PULSAR",
-    "publicConfigurationCodes": ["PULSAR_LISTENER_NAME_INVALID", "PULSAR_PARTITION_COUNT_INVALID", "PULSAR_PARTITION_PROFILE_INCOMPATIBLE"],
+    "publicConfigurationCodes": ["PULSAR_SOURCE_ADMIN_URL_INVALID", "PULSAR_SOURCE_ENDPOINT_INVALID", "PULSAR_SOURCE_TLS_MISMATCH", "PULSAR_SOURCE_CONNECTION_PROFILE_INVALID", "PULSAR_TLS_TRUST_CONFIG_INVALID", "PULSAR_LISTENER_NAME_INVALID", "PULSAR_PARTITION_COUNT_INVALID", "PULSAR_PARTITION_PROFILE_INCOMPATIBLE"],
     "savedOptions": {"group": "pulsar", "invalidCode": "CONNECTION_PULSAR_SOURCE_PROFILE_INVALID",
       "nonObjectCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED", "merge": true,
-      "fields": {"adminUrl": {"limit": 4096, "showNull": true}, "cluster": {"limit": 128, "showNull": true},
+      "fields": {"adminUrl": {"limit": 4096, "showNull": true}, "cluster": {"limit": 128, "showNull": true, "credentialIndependent": true},
         "listenerName": {"limit": 128}, "tlsTrustCertsFilePath": {"limit": 4096}}},
     "savedProviderOption": {"field": "listenerName", "invalidCode": "CONNECTION_PULSAR_LISTENER_NAME_INVALID"},
     "savedAdmission": {"source": "PROVIDER", "credentialGuard": "WHEN_CONFIGURED", "missingProfileCode": "CONNECTION_PULSAR_SOURCE_PROFILE_REQUIRED"},

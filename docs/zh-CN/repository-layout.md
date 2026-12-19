@@ -68,6 +68,8 @@ Controller、Agent 和 CLI 使用同一套类路径，本地启动的 Worker 会
 
 连接器可以随 JAR 提供 `META-INF/rivomesh/product-details/<PRODUCT_ID>.json`。填写名称、分类、中英文简介和可核实的商业支持说明，产品和支持链接使用 HTTPS。Runtime 从注册该角色的 Provider 所属产物读取资料。缺少资料文件时，控制台仍显示该连接器的已注册角色。 [Doris 示例](../../connectors/products/analytical/doris/src/main/resources/META-INF/rivomesh/product-details/DORIS.json)
 
+连接表单独立读取同一连接器 JAR 中的 `META-INF/rivomesh/connection-forms/<PRODUCT_ID>.json`。例如 `{"authentication":"TOKEN"}` 只显示令牌。可选的 `authenticationRoles` 指定启用哪些用途时显示认证字段，省略时适用于所有用途。通用数据库字段按探测能力和用途生成，专用字段由连接器向导提供。表单提示不代替服务端校验。
+
 ## 适配器与控制面接口
 
 运维入口包括 CLI、带版本的 YAML 任务配置和控制台 HTTP API。下表中的 Java 契约用于仓库内的适配器开发。[任务配置](pipeline.md) · [HTTP API 与控制台](console-and-deployment.md) · [示例](../../config/pipeline-v1.yml)

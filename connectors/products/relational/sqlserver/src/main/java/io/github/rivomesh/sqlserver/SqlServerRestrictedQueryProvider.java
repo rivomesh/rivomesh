@@ -113,6 +113,28 @@ public final class SqlServerRestrictedQueryProvider implements RestrictedJdbcQue
 
     @Override public TrustFormat trustFormat() { return TrustFormat.KEYSTORE; }
 
+    @Override public Address savedAddress(String jdbcUrl) {
+        if (jdbcUrl == null) throw new IllegalArgumentException(ENDPOINT_UNSUPPORTED);
+        // Accept an optional trailing separator and a databaseName in any position.
+        String[] parts = jdbcUrl.split(";", -1);
+        String database = null;
+        boolean unicodeSeen = false;
+        var options = new StringBuilder();
+        for (int i = 1; i < parts.length; i++) {
+            String part = parts[i];
+            if (part.isEmpty() && i == parts.length - 1) break;
+            if (part.startsWith("databaseName=")) {
+                if (database != null) throw new IllegalArgumentException(ENDPOINT_UNSUPPORTED);
+                database = part;
+            } else if (part.matches("sendStringParametersAsUnicode=(true|false)")) {
+                if (unicodeSeen) throw new IllegalArgumentException(ENDPOINT_UNSUPPORTED);
+                unicodeSeen = true; // open() always uses Unicode parameters
+            } else options.append(';').append(part);
+        }
+        if (database == null) throw new IllegalArgumentException(ENDPOINT_UNSUPPORTED);
+        return address(parts[0] + ";" + database + options);
+    }
+
     @Override public Address address(String jdbcUrl) {
         if (jdbcUrl == null) throw new IllegalArgumentException(ENDPOINT_UNSUPPORTED);
         var match = ENDPOINT.matcher(jdbcUrl);

@@ -21,7 +21,11 @@ public final class ClickHouseSourceProvider implements CatalogSnapshotProvider {
     private static final String PRODUCT = "CLICKHOUSE";
 
     @Override public CatalogSnapshotProvider.ConnectionProfile connectionProfile() {
-        return new CatalogSnapshotProvider.ConnectionProfile(null, "http://", "LOCAL_CLICKHOUSE", List.of("https://"), true, true);
+        return new CatalogSnapshotProvider.ConnectionProfile(null, "http://", "LOCAL_CLICKHOUSE", List.of("https://", "jdbc:clickhouse://"), true, true);
+    }
+
+    @Override public void validateSourceEndpoint(String endpoint) {
+        ClickHouseHttpClient.validateEndpoint(endpoint);
     }
 
     @Override public WorkspaceSyntax workspaceSyntax() {
@@ -51,8 +55,8 @@ public final class ClickHouseSourceProvider implements CatalogSnapshotProvider {
         return new NativeSnapshotProvider.ConsoleHints("https://clickhouse.example:8443",
                 connectionProfile().endpointPrefixes(), false, null, null, null,
                 Map.of("connectionHelp", new NativeSnapshotProvider.LocalizedText(
-                        "填写 Worker 可达的 HTTP(S) 地址。常见端口为 8123（HTTP）或 8443（HTTPS）。在向导中选择数据库。",
-                        "Enter a worker-accessible HTTP(S) endpoint. Common ports are 8123 for HTTP and 8443 for HTTPS. Select the database in the wizard.")),
+                        "填写 HTTP(S) 地址或 jdbc:clickhouse://主机:端口,备用主机:端口/数据库。请使用 HTTP(S) 端口。ssl=true 启用 HTTPS，sslmode=none 会关闭证书校验。",
+                        "Use HTTP(S) or jdbc:clickhouse://host:port,backup:port/database with HTTP(S) ports. ssl=true enables HTTPS. sslmode=none disables certificate verification.")),
                 Map.of());
     }
 

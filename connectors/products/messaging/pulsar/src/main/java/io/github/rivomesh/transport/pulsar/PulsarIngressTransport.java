@@ -68,8 +68,8 @@ public final class PulsarIngressTransport implements AutoCloseable {
         try (var admin = PulsarTransport.admin(settings.adminUrl, settings)) {
             if (!admin.clusters().getClusters().contains(settings.cluster))
                 throw rejected("PULSAR_SOURCE_CLUSTER_MISMATCH");
-            if (admin.brokers().getActiveBrokers(settings.cluster).isEmpty())
-                throw new PulsarTransport.Failure("PULSAR_BROKER_UNAVAILABLE", true, null);
+            // A source needs a usable data connection, not permission to inventory the cluster.
+            PulsarTransport.checkConnection(settings);
         } catch (Exception failure) {
             throw PulsarTransport.classify(failure);
         }

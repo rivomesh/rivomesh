@@ -17,8 +17,6 @@ import java.util.regex.Pattern;
 
 /** Scopes a MySQL 8.4 reporting login and compiles the validated bounded projection. */
 public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, RestrictedJdbcQueryProvider.Dialect {
-    private static final Set<String> MYSQL_OPTIONS =
-            Set.of("connectTimeout", "socketTimeout", "sslMode", "useSSL", "allowPublicKeyRetrieval");
     private static final Pattern GRANT = Pattern.compile(
             "GRANT (.+) ON (\\*\\.\\*|`[a-z_][a-z0-9_]{0,62}`\\.(?:\\*|`[a-z_][a-z0-9_]{0,62}`))"
                     + " TO `([a-z_][a-z0-9_]{0,62})`@`[A-Za-z0-9._:%/-]+`");
@@ -87,7 +85,10 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
     @Override public boolean requireConnectedDatabaseScope() { return true; }
     @Override public boolean databaseIsJdbcCatalog() { return true; }
 
-    @Override public Address address(String endpoint) {
+    @Override public Address address(String endpoint) { return parseAddress(endpoint, false); }
+    @Override public Address savedAddress(String endpoint) { return parseAddress(endpoint, true); }
+
+    private static Address parseAddress(String endpoint, boolean savedRead) {
         String incompatible = "CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED";
         if (endpoint == null || !endpoint.startsWith("jdbc:mysql://")) throw new IllegalArgumentException(incompatible);
         URI address;
@@ -109,7 +110,7 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
         String database = path.substring(1);
         if (List.of("mysql", "sys", "performance_schema", "information_schema").contains(database))
             throw new IllegalArgumentException(incompatible);
-        var options = endpointOptions(address.getRawQuery(), "&", MYSQL_OPTIONS, incompatible);
+        var options = endpointOptions(address.getRawQuery(), savedRead, incompatible);
         String legacy = options.get("useSSL");
         if (legacy != null && options.containsKey("sslMode")) throw new IllegalArgumentException(incompatible);
         String transport = options.getOrDefault("sslMode", "false".equals(legacy) ? "DISABLED" : "PREFERRED");
@@ -119,17 +120,25 @@ public final class MysqlRestrictedQuery implements RestrictedJdbcQueryProvider, 
                 "true".equals(options.get("allowPublicKeyRetrieval")));
     }
 
-    private static Map<String, String> endpointOptions(String parameters, String separator, Set<String> allowed,
-                                                       String incompatible) {
+    private static Map<String, String> endpointOptions(String parameters, boolean savedRead, String incompatible) {
         if (parameters == null) return Map.of();
         var result = new HashMap<String, String>();
-        for (String parameter : parameters.split(separator, -1)) {
+        for (String parameter : parameters.split("&", -1)) {
             var parts = parameter.split("=", 2);
-            if (parts.length != 2 || !allowed.contains(parts[0]) || result.putIfAbsent(parts[0], parts[1]) != null)
+            if (parts.length != 2 || result.putIfAbsent(parts[0], parts[1]) != null)
                 throw new IllegalArgumentException(incompatible);
-            if ((parts[0].endsWith("Timeout") && !parts[1].matches("[0-9]{1,9}"))
-                    || (Set.of("useSSL", "allowPublicKeyRetrieval").contains(parts[0])
-                    && !Set.of("true", "false").contains(parts[1]))) throw new IllegalArgumentException(incompatible);
+            // Only transport settings are passed to open(). Bounded projections use UTF-8.
+            boolean valid = switch (parts[0]) {
+                case "sslMode" -> true; // validated by parseAddress
+                case "connectTimeout", "socketTimeout" -> parts[1].matches("[0-9]{1,9}");
+                case "useSSL", "allowPublicKeyRetrieval" -> Set.of("true","false").contains(parts[1]);
+                case "characterEncoding" -> savedRead && parts[1].matches("(?i)utf-?8");
+                case "useUnicode", "rewriteBatchedStatements", "useServerPrepStmts" ->
+                        savedRead && Set.of("true","false").contains(parts[1]);
+                case "serverTimezone" -> savedRead && java.time.ZoneId.getAvailableZoneIds().contains(parts[1]);
+                default -> false;
+            };
+            if (!valid) throw new IllegalArgumentException(incompatible);
         }
         return result;
     }

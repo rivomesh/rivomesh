@@ -70,7 +70,7 @@ public final class BrokerMessageBindings {
                                Map<String, SavedOptionField> fields) {}
 
     public record SavedOptionField(int limit, int maxEntries, boolean emptyByDefault, boolean required,
-                                   boolean showNull, String defaultValue) {}
+                                   boolean showNull, String defaultValue, boolean credentialIndependent) {}
 
     public record SavedProviderOption(String field, String invalidCode) {}
 

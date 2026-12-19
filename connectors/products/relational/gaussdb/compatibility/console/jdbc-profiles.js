@@ -1081,7 +1081,7 @@ FROM pg_catalog.pg_create_logical_replication_slot(
   </section>
 </details>
 </section>`);
-installFields("[data-capture-task-options]", `<label id="gauss-ddl-policy-fields" hidden><span data-i18n="gaussDdlPolicy"></span>
+installFields("[data-capture-task-options]", `<label id="gauss-ddl-policy-fields" class="hidden" hidden><span data-i18n="gaussDdlPolicy"></span>
 <select name="gaussDdlPolicy" aria-describedby="gauss-ddl-policy-help" disabled>
   <option value="AUTO" data-i18n="gaussDdlPolicyAuto"></option>
   <option value="REVIEW" data-i18n="gaussDdlPolicyReview"></option>
@@ -1423,13 +1423,16 @@ function validatePosition(f){
 function gaussDdlPolicyAvailable(){
  const fields=$('create-form').elements,target=jdbcTargetProfile(fields.targetType.value);
  const mode=wizardGaussMode();
+ if(!mode||mode==='SNAPSHOT')return false;
  const supported=target?.gaussDdlProfiles?.includes(mode)
   ?? (mode!=='CENTRALIZED_B'&&jdbcGaussCapture(target,mode)&&target?.recovery?.includes('TRANSACTIONAL_SCHEMA_REPLAY'));
  return supported&&fields.journalMode.value==='LOCAL'&&!$('extra-targets').childElementCount;
 }
 function updateGaussDdlPolicy(){
  const available=gaussDdlPolicyAvailable();
- $('gauss-ddl-policy-fields').hidden=!available;
+ const policy=$('gauss-ddl-policy-fields');
+ policy.hidden=!available;
+ policy.classList.toggle('hidden',!available);
  $('create-form').elements.gaussDdlPolicy.disabled=!available;
 }
 function install(){

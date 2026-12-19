@@ -68,6 +68,8 @@ Place the POM, implementations, `META-INF/services/<interface>` entries and pack
 
 A connector JAR can supply `META-INF/rivomesh/product-details/<PRODUCT_ID>.json` with the product name, category, English and Chinese introductions and commercial support summaries. Use HTTPS product and support links. The Runtime reads the file from the artifact that registered the role. Registered roles remain visible when the file is absent. [Doris example](../../connectors/products/analytical/doris/src/main/resources/META-INF/rivomesh/product-details/DORIS.json)
 
+Connection forms read `META-INF/rivomesh/connection-forms/<PRODUCT_ID>.json` independently from the same connector JAR. For example, `{"authentication":"TOKEN"}` shows only the token for authentication. Optional `authenticationRoles` restricts the credential fields to specific roles. The runtime derives common database fields from probe capabilities and roles. Connector wizards supply specialized controls. Providers still validate submitted values.
+
 ## Adapter and control contracts
 
 Operators use the CLI, versioned YAML task configuration and the Console HTTP API. The Java contracts below describe extension points inside the repository. [Pipeline configuration](pipeline.md) · [HTTP API and console](console-and-deployment.md) · [example](../../config/pipeline-v1.yml)

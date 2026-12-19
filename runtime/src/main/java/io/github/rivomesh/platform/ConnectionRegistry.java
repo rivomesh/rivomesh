@@ -1104,14 +1104,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static Set<String> delegatedConfigurationFields(String product, Role role) {
         if (!delegatedProduct(product)) return Set.of();
-        var supported = allowedRoleFields(product, role);
-        return switch (role) {
-            case SOURCE -> supported.contains("expectedVersion") ? Set.of("database", "expectedVersion")
-                    : supported.contains("database") ? Set.of("database") : Set.of();
-            case SINK -> supported.contains("businessSchema") && supported.contains("managementSchema")
-                    ? Set.of("businessSchema", "managementSchema") : Set.of();
-            case SQL -> Set.of();
-        };
+        return Set.copyOf(standardRoleFields(product, role));
     }
 
     private static void addConfigurationFields(Definition saved, Map<String, Object> view) {
@@ -1853,6 +1846,18 @@ final class ConnectionRegistry implements AutoCloseable {
         return MessageSources.require(login.product()).probeStatus(BrokerMessageBindings.savedSourceSettings(login.product(), source));
     }
 
+    // Preserve all fields by default, including unknown options from other connector versions.
+    private static JsonNode credentialOptions(Definition login, String group) {
+        var options = brokerRoleOptions(login, Role.SOURCE, group);
+        var schema = BrokerMessageBindings.savedOptions(login.product());
+        if (!(options instanceof ObjectNode saved) || schema == null || !group.equals(schema.group())) return options;
+        var identity = saved.deepCopy();
+        schema.fields().forEach((key, rule) -> {
+            if (rule.credentialIndependent()) identity.remove(key);
+        });
+        return identity;
+    }
+
     private static void validateSavedBrokerRoles(Definition changed, Definition prior) {
         var admission = BrokerMessageBindings.savedAdmission(changed.product());
         if (admission == null) return;
@@ -1869,7 +1874,7 @@ final class ConnectionRegistry implements AutoCloseable {
                 var guard = admission.credentialGuard();
                 if (guard != null && prior != null && prior.roleEnabled(Role.SOURCE)
                         && (guard == BrokerMessageBindings.CredentialGuard.ALWAYS || changed.credential != null)
-                        && !Objects.equals(brokerRoleOptions(changed, Role.SOURCE, group), brokerRoleOptions(prior, Role.SOURCE, group)))
+                        && !Objects.equals(credentialOptions(changed, group), credentialOptions(prior, group)))
                     throw new TaskService.Conflict("CONNECTION_REENTER_CREDENTIAL");
             }
         }
@@ -2017,6 +2022,29 @@ final class ConnectionRegistry implements AutoCloseable {
         return "CONNECTION_PROBE_FAILED";
     }
 
+    // Only expose generic fields consumed by a probe or a task binding. Connector-specific
+    // controls (broker profiles, members, trust, etc.) are supplied by the connector wizard.
+    static List<String> standardRoleFields(String product, Role role) {
+        var supported = allowedRoleFields(product, role);
+        boolean jdbc = "LOCAL_JDBC".equals(probeCapability(product));
+        List<String> candidates = switch (role) {
+            case SOURCE -> jdbc ? List.of("database", "expectedVersion") : List.of("expectedVersion");
+            case SINK -> jdbc || CatalogSnapshots.httpWorkspaceProfile(product) || AnalyticalTargets.find(product) != null
+                    ? List.of("businessSchema", "managementSchema") : List.of();
+            case SQL -> List.of();
+        };
+        return candidates.stream().filter(supported::contains).toList();
+    }
+
+    private static Map<String, Object> connectionForm(String product, ConnectionFormProfile profile) {
+        var fields = new EnumMap<Role, List<String>>(Role.class);
+        for (Role role : defaultRoles(product).keySet()) fields.put(role, standardRoleFields(product, role));
+        var authentication = SnapshotFiles.find(product) == null
+                ? profile.authentication() : ConnectionFormProfile.Authentication.NONE;
+        return Map.of("authentication", authentication.name(),
+                "authenticationRoles", profile.authenticationRoles(), "roleFields", fields);
+    }
+
     static List<Map<String, Object>> products() {
         return PRODUCT_ROLES.entrySet().stream().map(product -> {
             String id = product.getKey();
@@ -2026,6 +2054,7 @@ final class ConnectionRegistry implements AutoCloseable {
                     "connectionPreflight",ConnectionRoleChecks.supports(id) || journalOnlySink(id)?"LOCAL_JDBC":"UNAVAILABLE",
                     "connectionExplorer",ConnectionExplorer.capability(id)));
             var details = AdapterCatalog.productDetails(id, product.getValue());
+            view.put("connectionForm", connectionForm(id, AdapterCatalog.connectionForm(id, product.getValue())));
             if (details != null) view.put("productDetails", details);
             var connector = MessageConnectors.find(id);
             if (connector != null) view.put("messageConnector",MessageConnectors.describe(connector));

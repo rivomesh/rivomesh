@@ -7,7 +7,12 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.X509TrustManager;
+import java.security.cert.X509Certificate;
 
 /** Bounded HTTP boundary. Callers own idempotency; ambiguous writes are never retried here. */
 public final class ClickHouseHttpClient implements AutoCloseable {
@@ -16,7 +21,26 @@ public final class ClickHouseHttpClient implements AutoCloseable {
         public int keeperReplicas;
         boolean closeConnectionAfterRequest;
     }
+    private final ClickHouseEndpoint address;
+    private final SSLSocketFactory unverified;
+    private URI selected;
     private final URL endpoint, workspaceEndpoint;
+
+    public static void validateEndpoint(String url) {
+        if (url == null) throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
+        ClickHouseEndpoint.parse(url);
+    }
+
+    // Opt-in for this client's explicit ssl=true&sslmode=none only. Never change JVM defaults.
+    private static SSLSocketFactory unverifiedTls() throws Exception {
+        var context = SSLContext.getInstance("TLS");
+        context.init(null, new X509TrustManager[]{new X509TrustManager() {
+            public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            public void checkClientTrusted(X509Certificate[] chain, String authType) { throw new UnsupportedOperationException(); }
+            public void checkServerTrusted(X509Certificate[] chain, String authType) { /* explicitly disabled */ }
+        }}, null);
+        return context.getSocketFactory();
+    }
     private final int keeperReplicas;
     private final boolean closeConnectionAfterRequest;
     private final String authorization;
@@ -29,10 +53,9 @@ public final class ClickHouseHttpClient implements AutoCloseable {
 
     ClickHouseHttpClient(Settings settings, String username, String password) throws Exception {
         if(settings==null||settings.url==null)throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
-        URI uri=URI.create(settings.url);
-        if(!Arrays.asList("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null
-                ||uri.getRawPath()!=null&&!uri.getRawPath().isEmpty()&&!uri.getRawPath().equals("/")
-                ||username==null||username.isEmpty()||username.contains(":")||password==null
+        address = ClickHouseEndpoint.parse(settings.url);
+        unverified = address.insecureTls() ? unverifiedTls() : null;
+        if(username==null||username.isEmpty()||username.contains(":")||password==null
                 ||username.chars().anyMatch(c->c<32||c==127)||password.chars().anyMatch(c->c<32||c==127)
                 ||!settings.validHttpLimits())
             throw new IllegalArgumentException("CLICKHOUSE_CONFIG_INVALID");
@@ -41,7 +64,7 @@ public final class ClickHouseHttpClient implements AutoCloseable {
         if(keeperReplicas!=0&&(keeperReplicas<3||keeperReplicas>9))
             throw new IllegalArgumentException("CLICKHOUSE_KEEPER_REPLICA_COUNT_INVALID");
         connectTimeout=settings.connectTimeoutMillis;requestTimeout=settings.requestTimeoutMillis;requestLimit=settings.maximumRequestBytes;responseLimit=settings.maximumResponseBytes;
-        String base=uri.toASCIIString();if(!base.endsWith("/"))base+="/";
+        String base=address.origins().getFirst().toASCIIString();
         String quorum=keeperReplicas==0?"":"&insert_quorum="+(keeperReplicas/2+1)
                 +"&insert_quorum_parallel=0&insert_quorum_timeout="+Math.max(100,requestTimeout/2)
                 +"&select_sequential_consistency=1&distributed_ddl_output_mode=none&distributed_ddl_task_timeout=0";
@@ -58,8 +81,9 @@ public final class ClickHouseHttpClient implements AutoCloseable {
     }
     private byte[] request(byte[] body, URL destination, boolean tabular) throws Exception {
         if(body==null||body.length==0||body.length>requestLimit)throw failure("CLICKHOUSE_REQUEST_LIMIT",false,null);
-        HttpURLConnection connection=(HttpURLConnection)destination.openConnection();
+        HttpURLConnection connection=null;
         try{
+            connection=connect(destination,body.length);
             send(connection, body);
             int status=connection.getResponseCode();
             if(status>=300&&status<400)throw failure("CLICKHOUSE_REDIRECT_REQUIRES_PLAN",false,null);
@@ -78,13 +102,42 @@ public final class ClickHouseHttpClient implements AutoCloseable {
                 throw failure("CLICKHOUSE_CONNECTION_RETRY",true,rejected);
             throw failure("CLICKHOUSE_TLS_REJECTED",false,rejected);
         }catch(IOException unavailable){throw failure("CLICKHOUSE_CONNECTION_RETRY",true,unavailable);}
-        finally{connection.disconnect();}
+        finally{if(connection!=null)connection.disconnect();}
     }
-    private void send(HttpURLConnection connection, byte[] body) throws IOException {
+    // Fail over only while establishing the first connection. Never replay an HTTP request
+    // or switch nodes partway through a client's sequence of operations.
+    private synchronized HttpURLConnection connect(URL destination, int length) throws IOException {
+        var origins = selected == null ? address.origins() : List.of(selected);
+        for (URI origin : origins) {
+            var connection = (HttpURLConnection) origin.resolve(destination.getFile()).toURL().openConnection();
+            try {
+                configure(connection, length);
+                connection.connect();
+                selected = origin;
+                return connection;
+            } catch (IOException failure) {
+                connection.disconnect();
+                if (failure instanceof SSLException || origin.equals(origins.getLast())) throw failure;
+            }
+        }
+        throw new ConnectException("CLICKHOUSE_CONNECTION_RETRY");
+    }
+
+    private void configure(HttpURLConnection connection, int length) throws IOException {
+        if (unverified != null) {
+            var tls = (HttpsURLConnection) connection;
+            tls.setSSLSocketFactory(unverified);
+            tls.setHostnameVerifier((host, session) -> true);
+        }
+        if (address.database() != null && !connection.getURL().getQuery().contains("&database="))
+            connection.setRequestProperty("X-ClickHouse-Database", address.database());
         connection.setConnectTimeout(connectTimeout);connection.setReadTimeout(requestTimeout);connection.setInstanceFollowRedirects(false);
-        connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(body.length);
+        connection.setRequestMethod("POST");connection.setDoOutput(true);connection.setFixedLengthStreamingMode(length);
         connection.setRequestProperty("Authorization",authorization);connection.setRequestProperty("Content-Type","application/octet-stream");connection.setRequestProperty("Accept-Encoding","identity");
         if(closeConnectionAfterRequest)connection.setRequestProperty("Connection","close");
+    }
+
+    private void send(HttpURLConnection connection, byte[] body) throws IOException {
         try(OutputStream output=connection.getOutputStream()){output.write(body);}
     }
 
@@ -92,7 +145,7 @@ public final class ClickHouseHttpClient implements AutoCloseable {
     public InputStream snapshot(String select) throws Exception {
         byte[] body = (select + " FORMAT JSONCompact").getBytes(StandardCharsets.UTF_8);
         if (body.length > requestLimit) throw failure("CLICKHOUSE_REQUEST_LIMIT", false, null);
-        var connection = (HttpURLConnection) workspaceEndpoint.openConnection();
+        var connection = connect(workspaceEndpoint, body.length);
         try {
             send(connection, body);
             int status = connection.getResponseCode();

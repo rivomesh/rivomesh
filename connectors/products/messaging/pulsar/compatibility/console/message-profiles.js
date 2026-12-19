@@ -162,6 +162,8 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
       "maxLength": 128
     },
     "unboundToken": true,
+    "endpointHelp": "pulsarConnectionHelp",
+    "savedCaScheme": "pulsar+ssl://",
     "savedSource": {
       "key": "pulsar",
       "fields": [
@@ -235,6 +237,13 @@ window.RivomeshLegacyMessages.brokerWizards.PULSAR.source.validate=(f,t)=>{
 };
 
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
+  "PULSAR_SOURCE_ADMIN_URL_INVALID": "请填写管理 API 根地址，例如 http://broker:8080，不要附加 /admin/v2 路径。",
+  "PULSAR_SOURCE_ENDPOINT_INVALID": "请填写 Broker 地址，例如 pulsar://broker:6650，不要包含路径。",
+  "PULSAR_SOURCE_TLS_MISMATCH": "pulsar:// 须搭配 http://，pulsar+ssl:// 须搭配 https://。",
+  "PULSAR_SOURCE_CONNECTION_PROFILE_INVALID": "请留空账号，集群名须以字母或数字开头，仅包含字母、数字、短横线和下划线。",
+  "PULSAR_TLS_TRUST_CONFIG_INVALID": "请检查 CA 证书配置，只有 pulsar+ssl:// 地址可使用该项。",
+  "PULSAR_SOURCE_CLUSTER_MISMATCH": "管理 API 返回的集群列表中没有此名称。请按 /admin/v2/clusters 返回的集群名填写。",
+  "pulsarConnectionHelp": "Broker 地址示例为 pulsar://broker:6650。源端管理地址填写 http://broker:8080 等根地址，集群名取自 /admin/v2/clusters。",
   "pulsarPartitions": "Pulsar Topic 分区数（可选，2–30）",
   "PULSAR_PARTITION_COUNT_INVALID": "请输入 2 到 30 个分区，或留空使用非分区 Topic。",
   "PULSAR_PARTITION_PROFILE_INCOMPATIBLE": "Pulsar 多分区目标暂不兼容专用离线追加档案或缺口通知。",
@@ -259,6 +268,13 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 });
 
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
+  "PULSAR_SOURCE_ADMIN_URL_INVALID": "Enter the admin root URL, such as http://broker:8080, without /admin/v2.",
+  "PULSAR_SOURCE_ENDPOINT_INVALID": "Use a broker URL such as pulsar://broker:6650 without a path.",
+  "PULSAR_SOURCE_TLS_MISMATCH": "Pair pulsar:// with http:// or pulsar+ssl:// with https://.",
+  "PULSAR_SOURCE_CONNECTION_PROFILE_INVALID": "Leave the username blank. Start the cluster name with a letter or digit and use only letters, digits, hyphens and underscores.",
+  "PULSAR_TLS_TRUST_CONFIG_INVALID": "Check the CA certificate setting. It requires a pulsar+ssl:// URL.",
+  "PULSAR_SOURCE_CLUSTER_MISMATCH": "Cluster not found. Enter a cluster name returned by /admin/v2/clusters.",
+  "pulsarConnectionHelp": "Example broker URL: pulsar://broker:6650. Use an admin root such as http://broker:8080 and a cluster name from /admin/v2/clusters.",
   "pulsarPartitions": "Pulsar topic partitions (optional, 2–30)",
   "PULSAR_PARTITION_COUNT_INVALID": "Enter 2 to 30 partitions or leave the field blank for a nonpartitioned topic.",
   "PULSAR_PARTITION_PROFILE_INCOMPATIBLE": "The Pulsar partitioned profile is unavailable for prepared offline append or gap notices.",

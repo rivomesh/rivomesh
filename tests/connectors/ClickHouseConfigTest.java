@@ -22,6 +22,17 @@ class ClickHouseConfigTest {
         return (ObjectNode) target.legacyAnalyticalGroup("clickhouse");
     }
 
+    @Test void jdbcStyleUrlIsAcceptedForSourceAndTarget() {
+        String url = "jdbc:clickhouse://a:21426,b:21426/my_db?ssl=true&sslmode=none";
+        var task = config();
+        var target = task.targets.getFirst();
+        target.setProductId("CLICKHOUSE");
+        target.url = url;
+        target.password = "fixture";
+        task.validate();
+        io.github.rivomesh.cdc.CatalogSnapshots.validateSourceEndpoint("CLICKHOUSE",url);
+    }
+
     @Test void analyticalCatalogSnapshotsPreserveSourceIdentityAndRejectIncrementalMode() {
         for (var source : Map.of("CLICKHOUSE", "https://clickhouse:8443/",
                 "DORIS", "jdbc:mysql://source:3306/?sslMode=VERIFY_IDENTITY").entrySet()) {

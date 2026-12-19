@@ -30,6 +30,7 @@
   bridge.register({
     sqlReasonNATIVE:'该连接器不支持原生 SQL', sqlUnavailable:'暂不可查询的连接', sqlReasonPRODUCT:'连接器不支持受限查询', sqlReasonTRUST:'证书或信任配置不可用',
     sqlReasonSTALE:'连接或查询配置已变更，请刷新并核对版本', sqlReasonPROFILE:'需要独立的只读查询配置',
+    sqlReasonDRIVER:'执行节点的查询驱动不可用，请联系管理员检查驱动及依赖',
     sqlReasonLOGIN:'请检查已保存的数据库用户名是否为空或格式不受支持',
     sqlReasonCREDENTIAL:'缺少有效的已保存凭据，请联系连接管理员',
     sqlReasonENDPOINT:'只读查询不支持此连接地址、库名或 JDBC 参数，请联系连接管理员核对',
@@ -77,6 +78,7 @@
   }, {
     sqlReasonNATIVE:'This connector does not support native SQL', sqlUnavailable:'Connections unavailable for queries', sqlReasonPRODUCT:'Restricted queries are unsupported', sqlReasonTRUST:'Certificate or trust configuration unavailable',
     sqlReasonSTALE:'Connection or query profile changed. Refresh and check the revision.', sqlReasonPROFILE:'A separate read-only query profile is required',
+    sqlReasonDRIVER:'Ask the administrator to check the query driver and dependencies on the execution node',
     sqlReasonLOGIN:'Check for a missing or unsupported database username',
     sqlReasonCREDENTIAL:'Ask the connection administrator to check the saved credential',
     sqlReasonENDPOINT:'Ask the connection administrator to check the endpoint, database name and JDBC options for read-only queries',

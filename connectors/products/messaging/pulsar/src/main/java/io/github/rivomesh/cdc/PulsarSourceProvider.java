@@ -41,7 +41,8 @@ public final class PulsarSourceProvider implements MessageSourceProvider {
                 default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
             };
         } catch (IllegalArgumentException | IllegalStateException rejected) {
-            return "CONNECTION_PROFILE_MISMATCH";
+            return "PULSAR_SOURCE_CLUSTER_MISMATCH".equals(rejected.getMessage())
+                    ? "PULSAR_SOURCE_CLUSTER_MISMATCH" : "CONNECTION_PROFILE_MISMATCH";
         } catch (Exception unavailable) {
             return "CONNECTION_PROBE_FAILED";
         }

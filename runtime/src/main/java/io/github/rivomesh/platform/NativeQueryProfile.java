@@ -24,6 +24,11 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
             .stream().map(ServiceLoader.Provider::get)
             .collect(Collectors.toUnmodifiableMap(RestrictedJdbcQueryProvider::product, provider -> provider));
 
+    static boolean unavailable(String product) {
+        var provider = PROVIDERS.get(product);
+        return provider != null && !provider.available();
+    }
+
     static boolean supports(String product) {
         var provider = PROVIDERS.get(product);
         return provider != null && provider.available() && provider.dialect() != null;

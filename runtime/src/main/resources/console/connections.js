@@ -73,7 +73,7 @@ bridge.register({
  CONNECTION_NOT_FOUND:'找不到连接。请刷新目录。',CONNECTION_REVISION_CHANGED:'连接已被修改。请重新打开后编辑。',
  CONNECTION_ENDPOINT_INVALID:'连接地址与产品不匹配。请将密码或令牌填在专用字段中。',
  CONNECTION_TLS_REJECTED:'TLS 连接未通过证书验证。请检查所选 CA 证书及版本、执行节点信任库与服务主机名。',
- CONNECTION_REENTER_CREDENTIAL:'地址或账号已改变。请输入该地址所用的凭据，或选择清除。',
+ CONNECTION_REENTER_CREDENTIAL:'连接地址、账号或安全相关配置已改变。请重新输入凭据后保存，或选择清除。',
  CONNECTION_REQUEST_INVALID:'请核对连接字段和长度。',CONNECTION_CREDENTIAL_INVALID:'凭据为空或超出长度限制。'
 },{
  connections:'Connections',connectionOverview:'Connection directory',connectionCreate:'Add connection',connectionEdit:'Edit',
@@ -132,7 +132,7 @@ bridge.register({
  CONNECTION_NOT_FOUND:'Connection unavailable. Refresh the directory.',CONNECTION_REVISION_CHANGED:'This connection changed. Reopen it before editing.',
  CONNECTION_ENDPOINT_INVALID:'Use an address for the selected product. Enter passwords and tokens in their own field.',
  CONNECTION_TLS_REJECTED:'TLS certificate verification failed. Check the selected CA and version, executor trust store and server hostname.',
- CONNECTION_REENTER_CREDENTIAL:'The address or account changed. Enter its credential or select Clear.',
+ CONNECTION_REENTER_CREDENTIAL:'The address, account or security settings changed. Re-enter the credential or select Clear.',
  CONNECTION_REQUEST_INVALID:'Check the connection fields and lengths.',CONNECTION_CREDENTIAL_INVALID:'The credential is empty or too long.'
 });
 bridge.register({connectionStatusAccess:'授权查看状态',connectionStatusAccount:'控制台账号',connectionStatusIds:'允许查看的连接 ID',
@@ -403,6 +403,64 @@ function endpointDescription(product,address){
  const loopback=/(?:\/\/|@|,)\s*(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?=[:/;,]|$)/i.test(address.trim());
  return loopback ? description+' '+t('connectionLoopbackEndpointHelp') : description;
 }
+bridge.register({
+ connectionAuthToken:'认证 Token（可选）',connectionApiKey:'API 密钥（可选）',
+ connectionPassword:'密码',connectionUserOptional:'账号（可选）',connectionPasswordOptional:'密码（可选）',
+ connectionAccessKey:'AccessKey（可选）',connectionSecretKey:'SecretKey（与 AccessKey 配对）',
+ connectionUserOrToken:'账号（使用 Token 时留空）',connectionSaslUser:'SASL 用户名',connectionSaslPassword:'SASL 密码'
+},{
+ connectionAuthToken:'Authentication token (optional)',connectionApiKey:'API key (optional)',
+ connectionPassword:'Password',connectionUserOptional:'Username (optional)',connectionPasswordOptional:'Password (optional)',
+ connectionAccessKey:'Access key (optional)',connectionSecretKey:'Secret key (pair with access key)',
+ connectionUserOrToken:'Username (leave blank for a token)',connectionSaslUser:'SASL username',connectionSaslPassword:'SASL password'
+});
+const authFields={
+ NONE:[],TOKEN:[null,'connectionAuthToken'],API_KEY:[null,'connectionApiKey'],
+ PASSWORD:['connectionUsername','connectionPassword'],PASSWORD_REQUIRED:['connectionUsername','connectionPassword'],
+ PASSWORD_OR_TOKEN:['connectionUserOrToken','connectionCredential'],
+ OPTIONAL_USER:['connectionUserOptional','connectionPasswordOptional'],
+ ACCESS_KEY_PAIR:['connectionAccessKey','connectionSecretKey'],SASL:['connectionSaslUser','connectionSaslPassword']
+};
+function connectionForm(product){
+ const row=catalog?.find(item=>item.id===product);
+ if(row?.connectionForm)return row.connectionForm;
+ // Older catalogs have no field list. Use installed connector capabilities.
+ const broker=brokerWizards[product];
+ const mounted=Boolean(fileConnector(product));
+ const sql=!mounted&&!brokers.has(product)&&!messageConnector(product)&&!messageSource(product)&&!dataConnector(product);
+ return {authentication:mounted?'NONE':broker?.unboundToken?'TOKEN':'PASSWORD',roleFields:{
+  SOURCE:[...(sql?['database']:[]),...(versionedSource(product)?['expectedVersion']:[])],
+  SINK:sql&&!journalOnly(product)?['businessSchema','managementSchema']:[]
+ }};
+}
+function activeAuth(product){
+ const {authentication:mode,authenticationRoles}=connectionForm(product);
+ const enabled=role=>roleForms.some(group=>group.dataset.connectionRole===role&&!group.classList.contains('hidden')
+  &&group.querySelector('[data-role-enabled]').checked);
+ if(authenticationRoles?.length&&!authenticationRoles.some(enabled))return 'NONE';
+ if(mode==='SASL'){
+  const profiles=savedSecurityProfiles.get(product)?.controls;
+  if(profiles&&!Object.entries(profiles).some(([role,group])=>enabled(role)&&group.securityProtocol.value.startsWith('SASL_')))
+   return 'NONE';
+ }
+ return mode;
+}
+function showAuthentication(mode,username,credential,locked=false,existing=false){
+ const captions=authFields[mode]||authFields.PASSWORD;
+ const required=mode==='PASSWORD_REQUIRED'||mode==='SASL';
+ for(const [index,input] of [username,credential].entries()){
+  const label=input.closest('label'),caption=label.querySelector('span'),key=captions[index];
+  label.hidden=!key;
+  label.classList.toggle('hidden',!key);
+  input.disabled=locked||!key;
+  input.required=Boolean(key&&required&&(index===0||!existing));
+  if(key){caption.dataset.connectionsI18n=key;caption.textContent=t(key);}
+ }
+}
+function caEnabled(product){
+ const scheme=brokerWizards[product]?.savedCaScheme;
+ return !scheme||fields.endpoint.value.trim().startsWith(scheme);
+}
 function endpointHelp(){
  const product=fields.product.value;
  window.RivomeshManagedFiles?.showConnectionTools(product);
@@ -411,7 +469,7 @@ function endpointHelp(){
  field.classList.remove('hidden');
 }
 fields.endpoint.addEventListener('input',()=>{
- if(fields.product.value==='PULSAR'||bridge.session()?.managedBrokerCaSchemes?.[fields.product.value])setInputs();
+ if(brokerWizards[fields.product.value]?.savedCaScheme||bridge.session()?.managedBrokerCaSchemes?.[fields.product.value])setInputs();
  else endpointHelp();
 });
 function credentialFeedback(){
@@ -421,7 +479,13 @@ function credentialFeedback(){
  const identityChanged=hasSaved&&(endpointIdentity(fields.endpoint.value.trim())!==endpointIdentity(selected.endpoint)
   ||fields.username.value.trim()!==(selected.username||''));
  const needsCredential=identityChanged&&!fields.credential.value&&!clear;
- fields.credential.disabled=saving||clear||Boolean(fileConnector(fields.product.value));
+ const mode=activeAuth(fields.product.value);
+ const usesSecret=Boolean(authFields[mode]?.[1]);
+ fields.credential.disabled=saving||clear||!usesSecret;
+ fields.credential.closest('.connection-credential-field').classList.toggle('hidden',!usesSecret&&!hasSaved);
+ fields.credential.required=usesSecret&&!clear&&((!hasSaved||identityChanged)&&(mode==='PASSWORD_REQUIRED'||mode==='SASL')
+  ||mode==='ACCESS_KEY_PAIR'&&Boolean(fields.username.value.trim())&&(!hasSaved||identityChanged));
+ if(mode==='ACCESS_KEY_PAIR')fields.username.required=Boolean(fields.credential.value||hasSaved&&!clear);
  fields.credential.placeholder=hasSaved&&!identityChanged&&!clear?t('connectionCredentialPresent'):'';
  const key=clear?'connectionCredentialRemoving':needsCredential?'connectionCredentialChanged':
   hasSaved&&!identityChanged?'connectionCredentialHelp':null;
@@ -440,19 +504,14 @@ function setInputs(){
  editName.hidden=!editName.textContent;
  $('connection-id-help').hidden=!selected;
  dialog.dataset.productFixed=String(Boolean(selected||wizardEditor||sourceRepairEditor));
- const mounted=Boolean(fileConnector(fields.product.value));
+ const layout=connectionForm(fields.product.value);
  fields.endpoint.placeholder=endpointExample(fields.product.value);
  endpointHelp();
 
  for(const control of fields){
   control.disabled=saving||control===fields.product&&Boolean(selected||wizardEditor||sourceRepairEditor);
  }
- for(const input of [fields.username,fields.credential]){
-  input.closest('label').hidden=mounted;
-  if(mounted)input.disabled=true;
- }
  fields.endpoint.readOnly=Boolean(sourceRepairEditor);
- credentialFeedback();
  decorateProduct(fields.product,{protocolProfiles:true});
  const broker=brokerWizards[fields.product.value];
  const roles=availableRoles(fields.product.value);
@@ -473,18 +532,16 @@ function setInputs(){
   group.querySelector('[data-role-status]').textContent=t(required?'connectionRoleRequired':
    enabled.checked?'connectionRoleEnabled':'connectionRoleDisabled');
   const roleFields=group.querySelector('[data-role-fields]');
-  roleFields.classList.toggle('hidden',!enabled.checked||mounted);
+  roleFields.classList.toggle('hidden',!enabled.checked);
   for(const input of roleFields.querySelectorAll('input')){
-   const schema=input.closest('[data-sql-role]');
-   const hiddenSchema=schema&&(journalRole||brokers.has(fields.product.value));
-   const versionField=input.closest('[data-source-version]');
-   const unsupportedVersion=versionField&&!versionedSource(fields.product.value);
-   if(versionField)versionField.classList.toggle('hidden',Boolean(unsupportedVersion));
-   if(schema)schema.classList.toggle('hidden',hiddenSchema);
+   const key=input.dataset.roleValue;
+   const standard=key&&!extraRoleInputs.has(input);
+   const hiddenStandard=standard&&!layout.roleFields[role]?.includes(key);
+   if(standard)input.closest('label').classList.toggle('hidden',Boolean(hiddenStandard));
    const extraRoleProduct=extraRoleInputs.get(input);
    const hiddenExtra=extraRoleProduct&&extraRoleProduct!==fields.product.value;
    if(extraRoleProduct)input.closest('label').classList.toggle('hidden',Boolean(hiddenExtra));
-   input.disabled=mounted||saving||!supported||!enabled.checked||Boolean(hiddenSchema)||Boolean(unsupportedVersion)||Boolean(hiddenExtra);
+   input.disabled=saving||!supported||!enabled.checked||Boolean(hiddenStandard)||Boolean(hiddenExtra);
   }
  }
  for(const [product,{controls}] of savedSecurityProfiles)for(const [role,group] of Object.entries(controls)){
@@ -510,9 +567,9 @@ function setInputs(){
   input.closest('label').classList.toggle('hidden',!show);
  }
  for(const {input,button} of brokerCaInputs){
-  const secure=fields.product.value!=='PULSAR'||fields.endpoint.value.trim().startsWith('pulsar+ssl://');
+  const secure=caEnabled(fields.product.value);
   button.hidden=input.disabled||!secure||!(bridge.session()?.managedFilesAvailable||bridge.tenantAdministrator());
-  if(!secure)input.closest('label').classList.add('hidden');
+  if(!secure){input.disabled=true;input.closest('label').classList.add('hidden');}
  }
  const streamSource=legacyStream(fields.product.value)?.fallbackExample&&roleForms.find(group=>group.dataset.connectionRole==='SOURCE')
   .querySelector('[data-role-enabled]').checked;
@@ -523,6 +580,13 @@ function setInputs(){
   label.classList.toggle('hidden',!active);
   input.disabled=!active||saving;
  }
+ for(const group of roleForms){
+  const panel=group.querySelector('[data-role-fields]');
+  const visible=[...panel.querySelectorAll('label')].some(label=>!label.hidden&&!label.classList.contains('hidden'));
+  panel.classList.toggle('hidden',!visible||!group.querySelector('[data-role-enabled]').checked);
+ }
+ showAuthentication(activeAuth(fields.product.value),fields.username,fields.credential,saving,selected?.credentialConfigured);
+ credentialFeedback();
 }
 const analyticalProduct=product=>Boolean(legacyAnalytical(product)||catalogSnapshot(product));
 const brokers=new Set([...Object.keys(legacyMessages),...Object.keys(brokerWizards)]);
@@ -1504,6 +1568,8 @@ function openDelegatedEditor(entry=null){
   help.classList.add('connection-editor-span');
   fields.append(roles,help);
   function showRoles(){
+   const layout=connectionForm(product.value);
+   showAuthentication(layout.authentication,username,credential);
    decorateProduct(product,{protocolProfiles:true});
    endpoint.placeholder=endpointExample(product.value);
    description.textContent=endpointDescription(product.value,endpoint.value);
@@ -1520,7 +1586,7 @@ function openDelegatedEditor(entry=null){
     field.append(choice,text('span',t(role==='SOURCE'?'connectionEnableSource':'connectionEnableSink')));
     heading.append(field,status);group.append(heading);roles.append(group);
     const scope=text('input');
-    if(bridge.session()?.tenantChoices){
+    if(bridge.session()?.tenantChoices&&layout.roleFields[role]?.includes(role==='SOURCE'?'database':'businessSchema')){
      const source=role==='SOURCE',label=text('label');
      scope.name=source?'database':'businessSchema';
      scope.pattern='[A-Za-z_][A-Za-z0-9_]{0,62}';scope.maxLength=63;
@@ -1536,7 +1602,7 @@ function openDelegatedEditor(entry=null){
    }
    roles.hidden=!roles.querySelector('input');
   }
-  product.addEventListener('change',showRoles);showRoles();
+  product.addEventListener('change',()=>{username.value='';credential.value='';showRoles();});showRoles();
   if(bridge.session()?.tenantChoices){
    product.name='product';endpoint.name='endpoint';
    const tools=window.RivomeshManagedFiles;
@@ -1554,13 +1620,13 @@ function openDelegatedEditor(entry=null){
  product.addEventListener('change',()=>{requestId=bridge.requestId();});
  fields.onsubmit=async event=>{
   event.preventDefault();if(save.disabled)return;
-  const payload=create?{name:name.value,id:id.value,product:product.value,endpoint:endpoint.value,username:username.value,
+  const payload=create?{name:name.value,id:id.value,product:product.value,endpoint:endpoint.value,username:username.disabled?'':username.value,
    roles:Object.fromEntries([...roles.querySelectorAll(':checked')].map(choice=>{
     const scope=choice.closest('fieldset').querySelector('input[name]');
     return [choice.value,scope?.value?{[scope.name]:scope.value}:{}];
    }))}
    :{name:name.value,expectedRevision:entry.metadataRevision};
-  if(create&&credential.value)payload.credential=credential.value;
+  if(create&&!credential.disabled&&credential.value)payload.credential=credential.value;
   save.disabled=true;feedback.textContent='';
   try{
    await bridge.resourceApi(create?'/connections':'/connections/'+encodeURIComponent(entry.id)+'/metadata',{
@@ -1621,7 +1687,7 @@ form.onsubmit=async event=>{
  event.preventDefault();
  if(saving||!fullEditor())return;
  const ticket=editorGeneration,prior=selected,fromWizard=wizardEditor,sourceRepair=sourceRepairEditor;
- const body={name:fields.name.value,endpoint:fields.endpoint.value,username:fileConnector(fields.product.value)?'':fields.username.value,
+ const body={name:fields.name.value,endpoint:fields.endpoint.value,username:fields.username.disabled?'':fields.username.value,
   ...(prior?{expectedRevision:prior.revision}:{id:fields.connectionId.value,product:fields.product.value})};
  body.roles={};
  for(const group of roleForms){
@@ -1629,8 +1695,13 @@ form.onsubmit=async event=>{
   if(!group.querySelector('[data-role-enabled]').checked||group.classList.contains('hidden'))continue;
   const config={};
   for(const input of group.querySelectorAll('[data-role-value]')){
-   if(input.disabled)continue;
-   const key=input.dataset.roleValue,value=key==='tlsTrustCertsFilePath'&&!fields.endpoint.value.trim().startsWith('pulsar+ssl://')?'':input.value.trim();
+   const key=input.dataset.roleValue;
+   if(input.disabled){
+    if(extraRoleInputs.get(input)===fields.product.value&&key==='tlsTrustCertsFilePath'&&prior?.roles?.[role]?.[key])
+     config[key]=null;
+    continue;
+   }
+   const value=input.value.trim();
    if(value)config[key]=value;
    else if(prior?.roles?.[role]?.[key]!=null)config[key]=null;
   }
@@ -1665,13 +1736,13 @@ form.onsubmit=async event=>{
   if(brokerProfile?.key){
    config[brokerProfile.key]={};
    for(const {key,list,input,options} of brokerProfile.fields){
-    const value=key==='tlsTrustCertsFilePath'&&!fields.endpoint.value.trim().startsWith('pulsar+ssl://')?'':input.value.trim();
+    const value=key==='tlsTrustCertsFilePath'&&!caEnabled(fields.product.value)?'':input.value.trim();
     config[brokerProfile.key][key]=list?(value?value.split(',').map(item=>item.trim()):[]):value||(options.empty===null?null:'');
    }
   }
   body.roles[role]=config;
  }
- if(!fileConnector(fields.product.value)){
+ if(!fields.credential.disabled||fields.clearCredential.checked){
   if(fields.clearCredential.checked)body.credential=null;
   else if(fields.credential.value)body.credential=fields.credential.value;
  }
@@ -1697,6 +1768,7 @@ form.onsubmit=async event=>{
  }
 };
 fields.product.onchange=()=>{
+ if(!selected){fields.username.value='';fields.credential.value='';fields.clearCredential.checked=false;}
  if(!selected&&fields.connectionId.value===fields.connectionId.dataset.suggestion){
   fields.connectionId.value=bridge.suggestedResourceId('conn',fields.product.value);
   fields.connectionId.dataset.suggestion=fields.connectionId.value;

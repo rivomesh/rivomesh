@@ -162,6 +162,8 @@ public interface RestrictedJdbcQueryProvider {
     default Address address(String jdbcUrl) {
         throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
     }
+    /** Parse a saved connection for bounded reads only. Writes and independent profiles use address(). */
+    default Address savedAddress(String jdbcUrl) { return address(jdbcUrl); }
     Connection open(Endpoint endpoint) throws SQLException;
     /** Older modules do not advertise the typed query dialect and cannot execute restricted queries. */
     default Dialect dialect() { return null; }

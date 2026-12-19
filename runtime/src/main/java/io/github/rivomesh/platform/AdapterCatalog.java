@@ -146,6 +146,16 @@ public final class AdapterCatalog {
                 : InstalledProductRoles.catalogProvider(product, role.get("role"), role.containsKey("snapshotPeer"));
     }
 
+    static ConnectionFormProfile connectionForm(String product, List<Map<String, String>> roles) {
+        for (var role : roles) {
+            var provider = registeredProvider(product, role);
+            if (provider == null) continue;
+            var profile = ConnectionFormProfile.read(provider, product);
+            if (profile != null) return profile;
+        }
+        return ConnectionFormProfile.DEFAULT;
+    }
+
     static ConnectorProductDetails productDetails(String product, List<Map<String, String>> roles) {
         for (var role : roles) {
             var provider = registeredProvider(product, role);

@@ -325,7 +325,8 @@ final class ConnectionQueryProfiles {
         for (var entry : candidates.stream().limit(limit).toList()) {
             String reason;
             if (!access.permitsJdbc(entry)) reason = "TRUST";
-            else if (!NativeQueryProfile.supports(entry.product())) reason = "PRODUCT";
+            else if (!NativeQueryProfile.supports(entry.product()))
+                reason = NativeQueryProfile.unavailable(entry.product()) ? "DRIVER" : "PRODUCT";
             else if (!supports(entry)) reason = "TRUST";
             else {
                 try {
@@ -593,7 +594,7 @@ final class ConnectionQueryProfiles {
                 || !NativeQueryProfile.provider(definition.product()).supportsSavedQueries()
                 || !NativeQueryProfile.savedLogin(definition.username()) || !credential(definition.credential())) return null;
         try {
-            var address = address(definition);
+            var address = address(definition, true);
             var stored = new Stored(definition.id(), definition.revision(), definition.revision(), executor,
                     address.fingerprint(), definition.username(), definition.credential(), List.of(), Map.of());
             return new Active(stored, address);
@@ -668,6 +669,10 @@ final class ConnectionQueryProfiles {
     }
 
     static Address address(ConnectionRegistry.Definition definition) {
+        return address(definition, false);
+    }
+
+    private static Address address(ConnectionRegistry.Definition definition, boolean savedRead) {
         if (!NativeQueryProfile.supports(definition.product()))
             throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
         var provider = NativeQueryProfile.provider(definition.product());
@@ -684,7 +689,7 @@ final class ConnectionQueryProfiles {
             var trust = ManagedJdbcTrust.parse(definition.product(), endpoint);
             if (trust.requiresChannelBinding())
                 throw new IllegalArgumentException("CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED");
-            var address = provider.address(trust.endpoint());
+            var address = savedRead ? provider.savedAddress(trust.endpoint()) : provider.address(trust.endpoint());
             String transport = switch (definition.product()) {
                 case "MYSQL" -> "VERIFY_IDENTITY";
                 case "SQLSERVER" -> "true";
@@ -708,7 +713,7 @@ final class ConnectionQueryProfiles {
             }
             endpoint = endpoint.substring(0, params) + (retained.isEmpty() ? "" : "?" + String.join("&", retained));
         }
-        var address = provider.address(endpoint);
+        var address = savedRead ? provider.savedAddress(endpoint) : provider.address(endpoint);
         return new Address(definition.product(), address.host(), address.port(), address.database(),
                 address.transport(), address.allowPublicKeyRetrieval(), address.trustServerCertificate(), root,
                 retained.stream().anyMatch(pair -> pair.startsWith("sslmode=")), null);

@@ -15,6 +15,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class PulsarConnectionBindingTest {
     @TempDir Path directory;
 
+    @Test void sourceFormReportsSafeAdminAndTlsErrors() throws Exception {
+        try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
+            var request = Model.JSON.readTree("""
+                    {"id":"events","name":"Events","product":"PULSAR","username":"",
+                     "endpoint":"pulsar://broker.example:6650","roles":{"SOURCE":{"pulsar":{
+                     "cluster":"instance-pulsar-0","listenerName":"PUBLIC","tlsTrustCertsFilePath":null}},"SINK":{}}}
+                    """);
+            var options = (ObjectNode) request.at("/roles/SOURCE/pulsar");
+            for (var invalid : Map.of("http://admin.example:8080/admin/v2", "PULSAR_SOURCE_ADMIN_URL_INVALID",
+                    "https://admin.example:8443", "PULSAR_SOURCE_TLS_MISMATCH").entrySet()) {
+                options.put("adminUrl", invalid.getKey());
+                var failure = assertThrows(IllegalArgumentException.class, () -> registry.save(null, request));
+                assertEquals(invalid.getValue(), failure.getMessage());
+                assertTrue(io.github.rivomesh.cdc.BrokerMessageBindings.publicConfigurationCode(failure.getMessage()));
+            }
+            options.put("adminUrl", "http://admin.example:8080");
+            assertEquals("events", registry.save(null, request).get("id"));
+        }
+    }
+
     @Test void aSourceReferencePinsPulsarAdminClusterAndSecurityWithoutExportingItsToken() throws Exception {
         try (var registry = new ConnectionRegistry(directory, null, null, () -> {})) {
             var targetOnly = registry.save(null, Model.JSON.valueToTree(Map.of("id", "pulsar-target", "name", "Target",
@@ -62,6 +82,17 @@ class PulsarConnectionBindingTest {
             broker.remove(List.of("id", "product"));
             broker.put("expectedRevision", saved.get("revision").toString());
             broker.remove("credential");
+            var sourceOptions = (ObjectNode) broker.at("/roles/SOURCE/pulsar");
+            sourceOptions.put("cluster", "instance-pulsar-0");
+            var corrected = registry.save("pulsar-source", broker);
+            assertTrue(Model.JSON.valueToTree(corrected).path("credentialConfigured").asBoolean());
+            assertFalse(Model.JSON.writeValueAsString(corrected).contains("fixture-pulsar-token"));
+            broker.put("expectedRevision", corrected.get("revision").toString());
+            sourceOptions.put("cluster", "another-cluster");
+            sourceOptions.put("listenerName", "private");
+            assertEquals("CONNECTION_REENTER_CREDENTIAL", assertThrows(TaskService.Conflict.class,
+                    () -> registry.save("pulsar-source", broker)).getMessage());
+            sourceOptions.put("listenerName", "edge");
             ((ObjectNode) broker.at("/roles/SOURCE/pulsar")).put("adminUrl", "https://changed.example");
             var change = assertThrows(TaskService.Conflict.class, () -> registry.save("pulsar-source", broker));
             assertEquals("CONNECTION_REENTER_CREDENTIAL", change.getMessage());

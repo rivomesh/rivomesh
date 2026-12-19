@@ -20,6 +20,45 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConnectionRoleBindingsTest {
     @TempDir Path directory;
 
+    @Test void clickHouseJdbcClusterCanBeSavedForWorkspaceUse() throws Exception {
+        try (var registry = new ConnectionRegistry(directory,null,null,()->{})) {
+            var input = io.github.rivomesh.Model.JSON.createObjectNode().put("id","reports").put("name","Reports")
+                    .put("product","CLICKHOUSE").put("username","reporter").put("credential","test-password")
+                    .put("endpoint","jdbc:clickhouse://a:21426,b:21426/my_db?ssl=true&sslmode=none");
+            input.putObject("roles");
+            assertNotNull(registry.save(null,input).get("revision"));
+        }
+    }
+
+    @Test void connectionFormsFollowTheInstalledConnectorAndRoleContracts() {
+        var products = Model.JSON.valueToTree(ConnectionRegistry.products());
+        var auth = new java.util.HashMap<String,String>();
+        for (var product : products) {
+            String id = product.path("id").asText();
+            var form = product.path("connectionForm");
+            var fields = form.path("roleFields");
+            auth.put(id,form.path("authentication").asText());
+            assertFalse(auth.get(id).isBlank(),id);
+            for (var role : product.path("roles")) {
+                String name = role.path("role").asText();
+                if (name.equals("SQL")) continue;
+                assertTrue(fields.path(name).isArray(),id+" "+name);
+                if (product.at("/productDetails/category").asText().equals("MESSAGING"))
+                    assertTrue(fields.path(name).isEmpty(),id);
+                if (!product.path("connectionProbe").asText().equals("LOCAL_JDBC"))
+                    assertFalse(fields.path(name).toString().contains("\"database\""),id);
+            }
+        }
+        assertEquals("TOKEN",auth.get("PULSAR"));
+        assertEquals("API_KEY",auth.get("QDRANT"));
+        assertEquals("NONE",auth.get("PARQUET"));
+        assertEquals("SASL",auth.get("KAFKA"));
+        assertEquals("PASSWORD_OR_TOKEN",auth.get("NATS_JETSTREAM"));
+        assertEquals("PASSWORD_REQUIRED",auth.get("RABBITMQ_STREAM"));
+        assertTrue(ConnectionRegistry.standardRoleFields("MYSQL",ConnectionRegistry.Role.SOURCE).contains("database"));
+        assertTrue(ConnectionRegistry.standardRoleFields("POSTGRESQL",ConnectionRegistry.Role.SINK).contains("businessSchema"));
+    }
+
     @Test void catalogueProductsSaveAndReloadTheirDeclaredRolesWithWriteOnlyCredentials() throws Exception {
         var endpoints = new java.util.LinkedHashMap<>(Map.ofEntries(
                 Map.entry("MYSQL", "jdbc:mysql://db.example"), Map.entry("POSTGRESQL", "jdbc:postgresql://db.example/app"),

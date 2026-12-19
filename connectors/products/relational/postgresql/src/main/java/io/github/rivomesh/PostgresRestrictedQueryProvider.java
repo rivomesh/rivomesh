@@ -95,7 +95,10 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
 
     @Override public boolean supportsSavedQueries() { return true; }
 
-    @Override public Address address(String jdbcUrl) {
+    @Override public Address address(String jdbcUrl) { return parseAddress(jdbcUrl, false); }
+    @Override public Address savedAddress(String jdbcUrl) { return parseAddress(jdbcUrl, true); }
+
+    private static Address parseAddress(String jdbcUrl, boolean savedRead) {
         final String unsupported = "CONNECTION_QUERY_PROFILE_ENDPOINT_UNSUPPORTED";
         if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:postgresql://"))
             throw new IllegalArgumentException(unsupported);
@@ -112,17 +115,25 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
         String authority = host + (specifiedPort < 0 ? "" : ":" + specifiedPort);
         if (host == null || !host.matches("[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
                 || !authority.equals(endpoint.getRawAuthority()) || port < 1 || port > 65535
-                || endpoint.getRawFragment() != null || path == null || !path.matches("/[a-z_][a-z0-9_]{0,62}"))
+                || endpoint.getRawFragment() != null || path == null || !path.matches(savedRead ? "/[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}" : "/[a-z_][a-z0-9_]{0,62}"))
             throw new IllegalArgumentException(unsupported);
         var options = new HashMap<String, String>();
         String parameters = endpoint.getRawQuery();
         if (parameters != null) {
             for (String parameter : parameters.split("&", -1)) {
                 var parts = parameter.split("=", 2);
-                if (parts.length != 2 || !Set.of("connectTimeout", "socketTimeout", "sslmode").contains(parts[0])
-                        || options.putIfAbsent(parts[0], parts[1]) != null
-                        || (parts[0].endsWith("Timeout") && !parts[1].matches("[0-9]{1,9}")))
+                if (parts.length != 2 || options.putIfAbsent(parts[0], parts[1]) != null)
                     throw new IllegalArgumentException(unsupported);
+                // open() sets the restricted search path and timeouts itself.
+                boolean valid = switch (parts[0]) {
+                    case "sslmode" -> true; // validated below
+                    case "connectTimeout", "socketTimeout" -> parts[1].matches("[0-9]{1,9}");
+                    case "loginTimeout", "prepareThreshold" -> savedRead && parts[1].matches("[0-9]{1,9}");
+                    case "currentSchema" -> savedRead && parts[1].matches("[A-Za-z_][A-Za-z0-9_]{0,62}");
+                    case "reWriteBatchedInserts", "tcpKeepAlive" -> savedRead && Set.of("true","false").contains(parts[1]);
+                    default -> false;
+                };
+                if (!valid) throw new IllegalArgumentException(unsupported);
             }
         }
         String transport = options.getOrDefault("sslmode", "prefer");
