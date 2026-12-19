@@ -42,3 +42,8 @@ Open items include public plan admission, receipt refresh failure handling, owne
 After a confirmed direct commit the isolated native probe triggers PostgreSQL statement timeout 57014 on a read-only connection. Reloading the receipt preserves COMMITTED and its version without new events. Retrying SELECT returns the committed value. The UI explicitly requires refresh and offers no execution on committed receipts.
 
 隔离库直写提交后，独立只读连接回读超时。重开账本后状态及版本不变，未增加执行事件。重试查询得到已提交值。回执提示手动刷新。原生验证通过，界面测试 16/16。WS-09 总项等待 WS-08 接入后再验收。
+
+### WS-08c
+The encrypted receipt preserves the plan ID, version, database and reason across approval, direct execution and restart. The isolated PostgreSQL fixture rejects a changed profile revision argument, an altered reason, expired references and revoked approval. A live connection rebind remains to test. Java 10/10 and history UI 17/17 passed.
+
+加密回执保留计划编号、版本、数据库和变更原因。隔离验证覆盖修订参数错误、原因变化、过期、审批撤权，实际连接重绑待验。

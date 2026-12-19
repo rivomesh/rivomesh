@@ -114,6 +114,10 @@ final class WorkspaceWrites {
         @Override public String toString() { return operation.name(); }
     }
 
+    record PlanEvidence(String planId, int version, String database, String reason) {
+        @Override public String toString() { return "Workspace plan " + planId; }
+    }
+
     private record Intent(String id, long version, String connectionId, String connectionRevision, String profileRevision,
                           Actor proposer, Actor approver, TableSpec table, Change change, State state, String code,
                           String proposedAt, String expiresAt, List<Change> rows, AuditEvent pendingAudit,
@@ -126,14 +130,15 @@ final class WorkspaceWrites {
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                           JdbcWorkspaceWriteProvider.SqlFailure failure,
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                          boolean direct) {
+                          boolean direct,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) PlanEvidence plan) {
         Operation operation() { return reviewedSql == null ? change.operation() : reviewedSql.operation(); }
 
         List<Change> changes() { return rows == null ? List.of(change) : rows; }
 
         Intent withAudit(AuditEvent event) {
             return new Intent(id, version, connectionId, connectionRevision, profileRevision, proposer, approver,
-                    table, change, state, code, proposedAt, expiresAt, rows, event, submittedSqlHash, reviewedSql, affectedRows, failure, direct);
+                    table, change, state, code, proposedAt, expiresAt, rows, event, submittedSqlHash, reviewedSql, affectedRows, failure, direct, plan);
         }
 
         Intent transition(State next, Actor approvedBy, String code) {
@@ -143,7 +148,7 @@ final class WorkspaceWrites {
         Intent transition(State next, Actor approvedBy, String code, Integer affected,
                           JdbcWorkspaceWriteProvider.SqlFailure failure) {
             return new Intent(id, version + 1, connectionId, connectionRevision, profileRevision, proposer, approvedBy,
-                    table, change, next, code, proposedAt, expiresAt, rows, null, submittedSqlHash, reviewedSql, affected, failure, direct);
+                    table, change, next, code, proposedAt, expiresAt, rows, null, submittedSqlHash, reviewedSql, affected, failure, direct, plan);
         }
     }
 
@@ -160,7 +165,8 @@ final class WorkspaceWrites {
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                       Integer affectedRows,
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                      JdbcWorkspaceWriteProvider.SqlFailure failure, boolean direct) {}
+                      JdbcWorkspaceWriteProvider.SqlFailure failure, boolean direct,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) PlanEvidence plan) {}
     record SqlTarget(String database, String role, String username) {}
     record Page(List<IntentView> intents, String next) {}
 
@@ -426,7 +432,8 @@ final class WorkspaceWrites {
             Instant now = clock.instant();
             started = new Intent(claim.intentId(),1,id,scope.revision(),expectedProfile,actor.proof(),null,
                     profile.table(),changes.getFirst(),direct?State.EXECUTING:State.PROPOSED,null,now.toString(),
-                    now.plus(PROPOSAL_LIFETIME).toString(),changes,null,null,null,null,null,direct);
+                    now.plus(PROPOSAL_LIFETIME).toString(),changes,null,null,null,null,null,direct,
+                    new PlanEvidence(plan.planId(),plan.version(),plan.database(),reason));
             if (!direct) return recordProposal(key,started,actor);
             observation = executionObservation(started);
             if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
@@ -517,7 +524,7 @@ final class WorkspaceWrites {
         Instant now = clock.instant();
         var proposed = new Intent(id, 1, connectionId, revision, null, actor.proof(), null, null, null,
                 State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(), null, null,
-                Codec.sha256(sql.sql()), sql, null, null, false);
+                Codec.sha256(sql.sql()), sql, null, null, false, null);
         return recordProposal(key, proposed, actor);
     }
 
@@ -575,7 +582,7 @@ final class WorkspaceWrites {
                 var sql = new ReviewedSql(operation, sqlText, endpoint.database(), role.name());
                 started = new Intent(id, 1, connectionId, revision, null, actor.proof(), null, null, null,
                         State.EXECUTING, null, clock.instant().toString(), null, null, null,
-                        Codec.sha256(sqlText), sql, null, null, true);
+                        Codec.sha256(sqlText), sql, null, null, true, null);
                 observation = executionObservation(started);
                 record(Action.EXECUTE_DIRECT, Stage.REQUESTED, actor, connectionId, id, null, observation, null);
                 store.put(key, started);
@@ -630,7 +637,7 @@ final class WorkspaceWrites {
         Change change = changes.getFirst();
         Intent proposed = new Intent(id, 1, connectionId, profile.connectionRevision(), profile.profileRevision(), actor.proof(), null,
                 profile.table(), change, State.PROPOSED, null, now.toString(), now.plus(PROPOSAL_LIFETIME).toString(),
-                changes.size() > 1 ? changes : null, null, null, null, null, null, false);
+                changes.size() > 1 ? changes : null, null, null, null, null, null, false, null);
         return recordProposal(key, proposed, actor);
     }
 
@@ -1084,7 +1091,7 @@ final class WorkspaceWrites {
                 record.profileRevision(), record.proposer().id(), record.approver() == null ? null : record.approver().id(),
                 executor, record.table(), record.change() == null ? null : changeView(record.change()), state, code, record.proposedAt(), record.expiresAt(),
                 record.rows() == null ? null : record.rows().stream().map(WorkspaceWrites::changeView).toList(),
-                state == State.PROPOSED && canApproveProposal(record), record.reviewedSql(), record.affectedRows(), record.failure(), record.direct());
+                state == State.PROPOSED && canApproveProposal(record), record.reviewedSql(), record.affectedRows(), record.failure(), record.direct(), record.plan());
     }
 
     private static ChangeView changeView(Change change) {

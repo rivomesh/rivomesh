@@ -96,6 +96,8 @@
     writingState_CANCELLED: ['已撤回', 'Withdrawn'],
     writingState_EXPIRED: ['已过期', 'Expired'],
     writingState_EXECUTING: ['执行中', 'Executing'],
+    writingPlan: ['变更计划', 'Change plan'],
+    writingReason: ['变更原因', 'Reason'],
     writingRefreshOnly: ['数据库已提交。请重新查询以查看最新值，查询失败时只重试读取。', 'Committed. Refresh the query for current values. If refresh fails, retry only the read.'],
     writingState_COMMITTED: ['已提交到数据库', 'Committed'],
     writingState_ROLLED_BACK: ['已回滚', 'Rolled back'],
@@ -436,6 +438,11 @@
         body.append(error);
       }
       body.append(scope, approvals);
+      if (intent.plan) {
+        const {database, planId, version, reason} = intent.plan;
+        body.append(element('p', [t('writingPlan'), database, planId, 'v' + version].join(' · '), 'subtle'),
+          element('p', t('writingReason') + ' · ' + reason));
+      }
       if (expires) body.append(expires);
       body.append(values);
       if (!ddl && intent.state === 'COMMITTED') body.append(caption('p', 'writingRefreshOnly'));

@@ -32,7 +32,13 @@ public class BatchLedgerProbe {
             input.putObject("table").put("schema","business").put("table","grid_test").put("key","id")
                     .put("keyType","BIGINT").putObject("fields").put("note","TEXT");
             var profile = writes.provision("grid",input,alice,false,()->{});
-            var refs = new WorkspaceResultReferences(Clock.systemUTC());
+            var time = new Clock() {
+                long offset;
+                public java.time.ZoneId getZone(){return java.time.ZoneOffset.UTC;}
+                public Clock withZone(java.time.ZoneId zone){return Clock.offset(Clock.system(zone),java.time.Duration.ofMillis(offset));}
+                public java.time.Instant instant(){return java.time.Instant.now().plusMillis(offset);}
+            };
+            var refs = new WorkspaceResultReferences(time);
             var scope = new WorkspaceResultReferences.Scope("@platform","alice","session","grid","postgres",rev,"v1");
             var origin = new Origin("postgres","business","grid_test",List.of(
                     new Column(0,"id",Types.BIGINT,true,false),new Column(1,"note",Types.VARCHAR,false,true)),null);
@@ -65,12 +71,29 @@ public class BatchLedgerProbe {
                 }
                 var path=review?WorkspacePlanAdmission.Path.SUBMIT:WorkspacePlanAdmission.Path.DIRECT;
                 String request = "request_"+mode;
+                try {
+                    writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),"rebound",
+                            path,"isolated test",request,alice,()->{});
+                    throw new AssertionError("wrong profile revision");
+                } catch(TaskService.Conflict expectedFailure){
+                    if(!"WORKSPACE_WRITE_INTENT_CHANGED".equals(expectedFailure.getMessage()))throw expectedFailure;
+                }
                 var intent=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
                         path,"isolated test",request,alice,()->{});
                 writes=ledger.get();
                 var repeat=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
                         path,"isolated test",request,alice,()->{});
                 if (!intent.id().equals(repeat.id())) throw new AssertionError("duplicate");
+                try {
+                    writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                            path,"modified reason",request,alice,()->{});
+                    throw new AssertionError("altered reason");
+                } catch(TaskService.Conflict expectedFailure){
+                    if(!"REQUEST_ID_REUSED".equals(expectedFailure.getMessage()))throw expectedFailure;
+                }
+                if(repeat.plan()==null || !repeat.plan().reason().equals("isolated test")
+                        || !repeat.plan().planId().equals(plan.planId()) || repeat.plan().version()!=plan.version()
+                        || !repeat.plan().database().equals("postgres"))throw new AssertionError("missing plan evidence");
                 if(review){
                     var approve=Model.JSON.valueToTree(Map.of("expectedVersion",intent.version(),"action","APPROVE"));
                     try {
@@ -81,6 +104,7 @@ public class BatchLedgerProbe {
                     if(writes.notifications(bob).stream().noneMatch(n->n.id().equals(planIntentId)))
                         throw new AssertionError("missing approval notice");
                     var accepted=writes.decide("grid",intent.id(),approve,bob,()->{});
+                    if (!accepted.plan().equals(repeat.plan()))throw new AssertionError("approval lost plan");
                     refs.revoke(scope);
                     var execute=Model.JSON.valueToTree(Map.of("expectedVersion",accepted.version(),"action","EXECUTE"));
                     try {
@@ -118,6 +142,16 @@ public class BatchLedgerProbe {
                         try(var result=sql.executeQuery("SELECT note FROM business.grid_test WHERE id=1")){
                             if(!result.next() || !"direct".equals(result.getString(1)))throw new AssertionError("read retry");
                         }
+                    }
+                }
+                if(constraint){
+                    time.offset=300001;
+                    try {
+                        writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                                path,"isolated test","expired_request",alice,()->{});
+                        throw new AssertionError("expired plan");
+                    } catch(IllegalArgumentException expectedFailure){
+                        if(!"WORKSPACE_RESULT_INVALID".equals(expectedFailure.getMessage()))throw expectedFailure;
                     }
                 }
                 var expected=conflict||constraint?WorkspaceWrites.State.ROLLED_BACK:WorkspaceWrites.State.COMMITTED;

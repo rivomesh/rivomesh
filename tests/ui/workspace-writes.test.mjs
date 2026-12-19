@@ -467,3 +467,16 @@ test('tabular paste validates every row before changing drafts and undo removes 
   assert.equal(model.read('first',1),'keep');
  }finally{dom.window.close();}
 });
+
+test('plan history shows the database, immutable version and literal reason', async context => {
+  const ui = setup(context);
+  const row = {operation:'INSERT',key:'1',values:{note:'abc'},expected:{}};
+  ui.history(connection.id,[{id:'grid1',version:1,proposer:'writer',state:'COMMITTED',change:row,rows:[row],
+    table:{name:{schema:'business',name:'stock'}},plan:{database:'orders_db',planId:'plan-1',version:3,reason:'<em>approved</em>'}}]);
+  ui.open();
+  await ready(()=>ui.document.querySelector('[data-change-id="grid1"]'));
+  const card=ui.document.querySelector('[data-change-id="grid1"]');
+  assert.match(card.textContent,/orders_db · plan-1 · v3/);
+  assert.match(card.textContent,/Reason · <em>approved<\/em>/);
+  assert.equal(card.querySelector('em'),null);
+});
