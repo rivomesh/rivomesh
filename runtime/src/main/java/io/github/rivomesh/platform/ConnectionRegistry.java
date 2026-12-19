@@ -2041,7 +2041,7 @@ final class ConnectionRegistry implements AutoCloseable {
         for (Role role : defaultRoles(product).keySet()) fields.put(role, standardRoleFields(product, role));
         var authentication = SnapshotFiles.find(product) == null
                 ? profile.authentication() : ConnectionFormProfile.Authentication.NONE;
-        return Map.of("authentication", authentication.name(),
+        return Map.of("authentication", authentication.name(), "loginFields", ConnectionFormProfile.LoginFields.forMode(authentication),
                 "authenticationRoles", profile.authenticationRoles(), "roleFields", fields);
     }
 

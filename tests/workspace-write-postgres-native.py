@@ -752,6 +752,14 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
     def check(node, path, body=None, method=None, actor=None, status=200, request_id=None, anonymous=False):
         value, payload, headers = request(node, path, body, method, actor, request_id, anonymous)
         code = payload.get("code") if isinstance(payload, dict) else None
+        # Only replay an explicitly idempotent proposal, with the exact same key and body.
+        if request_id and path.endswith("/write-intents") and body is not None:
+            for delay in (0.25, 0.5, 1):
+                if value != 409 or code != "WORKSPACE_WRITE_BUSY":
+                    break
+                time.sleep(delay)
+                value, payload, headers = request(node, path, body, method, actor, request_id, anonymous)
+                code = payload.get("code") if isinstance(payload, dict) else None
         assert value == status, (node, path, status, value, code)
         return payload, headers
 
@@ -1009,10 +1017,13 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             ready("b")
             report["checks"].append("Two independently started Ratis executors read the same mounted dataset and an explicit switch continues reading it after one stops")
 
+        sync_password = secrets.token_hex(24)
+        sql(f"CREATE ROLE routed_sync_login LOGIN PASSWORD '{sync_password}'; "
+            "GRANT USAGE ON SCHEMA business TO routed_sync_login; GRANT SELECT ON business.stock TO routed_sync_login;")
         connection, _ = check("a", "/api/connections", {
             "id": "orders-routed", "name": "Orders routed", "product": "POSTGRESQL",
             "endpoint": f"jdbc:postgresql://localhost:{pg_port}/postgres", "username": "routed_sync_login",
-            "credential": secrets.token_hex(24), "roles": {"SOURCE": {}}}, status=201)
+            "credential": sync_password, "roles": {"SOURCE": {}}}, status=201)
         sql("""CREATE TABLE business.reviewed_sql (slot int, note text NOT NULL, CONSTRAINT reviewed_sql_slot_key UNIQUE (slot));
             INSERT INTO business.reviewed_sql VALUES (1, 'old'), (2, 'old');
             GRANT SELECT, INSERT, UPDATE, DELETE ON business.reviewed_sql TO workspace_writer;""")
@@ -1251,8 +1262,11 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         query_root = "/api/connections/orders-routed"
         query = {"expectedRevision": revision, "queryId": str(uuid4()),
                  "sql": "SELECT note FROM business.reader_fixture WHERE id = ?", "parameters": [1], "limit": 10}
-        assert check("b", "/api/query-connections", actor=scoped)[0]["connections"] == []
-        check("b", query_root + "/query", query, actor=scoped, status=403)
+        assert [row["id"] for row in check("b", "/api/query-connections", actor=scoped)[0]["connections"]] == ["orders-routed"]
+        before_profile = query | {"queryId": str(uuid4()), "sql": "SELECT note FROM business.stock WHERE id = ?"}
+        assert check("b", query_root + "/query", before_profile, actor=scoped)[0]["rows"] == [["cluster-written"]]
+        check("b", query_root + "/query", before_profile | {"queryId": str(uuid4()),
+              "sql": "DELETE FROM business.stock WHERE id = ?"}, actor=scoped, status=403)
         query_credential = secrets.token_hex(24)
         sql(f"CREATE ROLE routed_query_reader LOGIN PASSWORD '{query_credential}'; "
             "CREATE TABLE business.reader_fixture AS SELECT id, note FROM business.stock; "
@@ -1287,7 +1301,7 @@ GRANT SELECT ON business.saved_destination_view, hidden_management.state TO rout
             "username": "routed_query_reader", "credential": query_credential,
             "roles": {"SINK": {"businessSchema": "business", "managementSchema": "hidden_management"}}}, status=201)
         destination_root = "/api/connections/query-destination"
-        saved_selection = "?" + urlencode({"revision": destination["revision"]})
+        saved_selection = "?" + urlencode({"revision": destination["revision"], "schema": "business"})
         set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", "query-destination")
         folder, _ = check("c", destination_root + "/query-catalog" + saved_selection, actor=scoped)
         relations = {(row["schema"], row["name"]) for row in folder["relations"]}
@@ -1325,19 +1339,20 @@ CREATE TABLE inaccessible_schema.fixture(id bigint PRIMARY KEY);
         assert [row["id"] for row in check("c", "/api/query-connections", actor=scoped)[0]["connections"]] == [
             "shared-destination"]
         discovered, _ = check("a", catalog, actor=scoped)
-        assert discovered["schemas"] == ["business", "discovered_secondary"]
+        assert discovered["schemas"] == ["business", "discovered_secondary", "hidden_management"]
         tables, _ = check("c", catalog + "&schema=discovered_secondary", actor=scoped)
         assert [row["name"] for row in tables["relations"]] == ["example"]
-        assert check("b", catalog + "&schema=hidden_management", actor=scoped)[0]["relations"] == []
+        assert [row["name"] for row in check("b", catalog + "&schema=hidden_management", actor=scoped)[0]["relations"]] == ["state"]
         shared_query = saved_query | {"expectedRevision": shared["revision"],
             "queryId": str(uuid4()), "sql": "SELECT id FROM discovered_secondary.example", "parameters": []}
         assert check("c", shared_root + "/query", shared_query, actor=scoped)[0]["rows"] == [["17"]]
-        check("a", shared_root + "/query", shared_query | {"queryId": str(uuid4()),
-            "sql": "SELECT id FROM hidden_management.state"}, actor=scoped, status=403)
+        assert check("a", shared_root + "/query", shared_query | {"queryId": str(uuid4()),
+            "sql": "SELECT id FROM hidden_management.state"}, actor=scoped)[0]["rows"] == []
         set_grant(scope_account, "WORKSPACE_READ", "shared-destination")
-        check("a", catalog, actor=scoped, status=403)
+        assert check("a", catalog, actor=scoped)[0]["schemas"] == discovered["schemas"]
         set_grant(scope_account, "NODE_READ", "b")
-        report["checks"].append("PostgreSQL submit grants discover readable schemas across ingress and exclude management and inaccessible schemas")
+        check("a", catalog, actor=scoped, status=403)
+        report["checks"].append("PostgreSQL submit grants discover readable schemas across ingress and include readable management tables and exclude inaccessible schemas")
         print("PASS PostgreSQL shared destination schema discovery and revocation", flush=True)
         for entry in ("a", "c"):
             directory, _ = check(entry, "/api/nodes?limit=1", actor=scoped)
@@ -1706,13 +1721,18 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
         set_grant(scope_account, "WORKSPACE_READ", pins["SINK"]["id"])
         target_query = "/api/connections/" + pins["SINK"]["id"]
         target_revision = pins["SINK"]["revision"]
-        inferred, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
+        readable, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
+        assert {"delegated_copy", "delegated_existing"} <= set(readable["schemas"])
+        inferred, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision, "schema": "delegated_copy"}), actor=scoped)
         assert {(row["schema"], row["name"]) for row in inferred["relations"]} == {("delegated_copy", "workspace_probe")}
         row, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
             "sql": "SELECT note FROM delegated_copy.workspace_probe WHERE id = ?", "parameters": [1], "limit": 10}, actor=scoped)
         assert row["rows"] == [["authorized destination schema"]]
+        cross_read, _ = check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
+            "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped)
+        assert cross_read["rows"] == [["original bill"]]
         check("b", target_query + "/query", {"expectedRevision": target_revision, "queryId": str(uuid4()),
-            "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped, status=403)
+            "sql": "DELETE FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped, status=403)
         set_grant(scope_account, "WORKSPACE_WRITE_SUBMIT", pins["SINK"]["id"])
         discovered, _ = check("b", target_query + "/query-catalog?" + urlencode({"revision": target_revision}), actor=scoped)
         assert {"delegated_copy", "delegated_existing"} <= set(discovered["schemas"])
@@ -1720,8 +1740,8 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO snapshot_writer;
             "sql": "SELECT note FROM delegated_existing.billing_document", "parameters": [], "limit": 10}, actor=scoped)
         assert cross_schema["rows"] == [["original bill"]]
         set_grant(scope_account, "GUIDE_READ")
-        report["checks"].append("Read-only grants use the task-bound schema and submit grants discover other readable schemas on the same revision")
-        print("PASS PostgreSQL separates task-bound reads from submitter schema discovery", flush=True)
+        report["checks"].append("Read-only and submit grants discover readable schemas on the same connection revision and restricted queries cannot delete")
+        print("PASS PostgreSQL connection-scoped reads and submitter schema discovery", flush=True)
 
         control_actor = secrets.token_hex(24)
         account_mutation("", {"id": "queued-operator", "role": "MEMBER", "enabled": True,

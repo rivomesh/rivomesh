@@ -13,6 +13,18 @@ record ConnectionFormProfile(Authentication authentication, Set<ConnectionRegist
     enum Authentication { NONE, TOKEN, API_KEY, PASSWORD, PASSWORD_REQUIRED, PASSWORD_OR_TOKEN,
         ACCESS_KEY_PAIR, SASL, OPTIONAL_USER }
 
+    record LoginFields(int version, boolean username, boolean secret, boolean required, boolean paired) {
+        static LoginFields forMode(Authentication mode) {
+            return switch (mode) {
+                case NONE -> new LoginFields(1, false, false, false, false);
+                case TOKEN, API_KEY -> new LoginFields(1, false, true, false, false);
+                case PASSWORD_REQUIRED, SASL -> new LoginFields(1, true, true, true, false);
+                case ACCESS_KEY_PAIR -> new LoginFields(1, true, true, false, true);
+                case OPTIONAL_USER, PASSWORD, PASSWORD_OR_TOKEN -> new LoginFields(1, true, true, false, false);
+            };
+        }
+    }
+
     static final ConnectionFormProfile DEFAULT = new ConnectionFormProfile(Authentication.PASSWORD, Set.of());
     private record Key(Class<?> provider, String product) {}
     private static final ConcurrentHashMap<Key, Optional<ConnectionFormProfile>> CACHE = new ConcurrentHashMap<>();

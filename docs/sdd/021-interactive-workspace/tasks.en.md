@@ -1,6 +1,6 @@
 # RM-SDD-021 · Implementation tasks
 
-Draft. All new work is open. Attach evidence before closing.
+Draft. See subtasks for progress. Attach evidence before closing.
 
 [Implementation guide (Chinese)](implementation.md)
 
@@ -8,59 +8,59 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-01 · Compatibility baseline
 
-- [ ] T-WS-01 · M0 · P0 · Depends on — · TEST / UI / GOV · U J D
-  - [ ] WS-01a Map native and restricted queries, approval and direct execution to tests
-  - [ ] WS-01b Cover read-only legacy results without edit and reopening old receipts
-  - [ ] WS-01c Capture standalone, cluster and cold-load baselines
+- [x] T-WS-01 · M0 · P0 · Depends on — · TEST / UI / GOV · U J D
+  - [x] WS-01a Map native and restricted queries, approval and direct execution to tests
+  - [x] WS-01b Cover read-only legacy results without edit and reopening old receipts
+  - [x] WS-01c Capture standalone, cluster and cold-load baselines
 
 ## WS-02 · Capabilities and boundaries
 
-- [ ] T-WS-02 · M0 · P0 · Depends on WS-01 · SPI / API · J U D
-  - [ ] WS-02a Define optional provenance and mutation capabilities with safe legacy defaults
-  - [ ] WS-02b Intersect actions on server and display denial reasons
-  - [ ] WS-02c Test decisions and denials with in-memory doubles. Verify discovery and installation in WS-20 and WS-26
+- [x] T-WS-02 · M0 · P0 · Depends on WS-01 · SPI / API · J U D
+  - [x] WS-02a Define optional provenance and mutation capabilities with safe legacy defaults
+  - [x] WS-02b Intersect actions on server and display denial reasons
+  - [x] WS-02c Test decisions and denials with in-memory doubles. Verify discovery and installation in WS-20 and WS-26
 
 ## WS-20 · Discovery and registration
 
-- [ ] T-WS-20 · M0 · P0 · Depends on WS-02 · SPI / BUILD · J D
-  - [ ] WS-20a Inventory service loaders and compatibility resources by product, capability, version and origin
-  - [ ] WS-20b Validate duplicates, versions and missing dependencies with actionable diagnostics
-  - [ ] WS-20c Test metadata-only, implementation-only, broken, replaced and removed providers
+- [x] T-WS-20 · M0 · P0 · Depends on WS-02 · SPI / BUILD · J D
+  - [x] WS-20a Inventory service loaders and compatibility resources by product, capability, version and origin
+  - [x] WS-20b Validate duplicates, versions and missing dependencies with actionable diagnostics
+  - [x] WS-20c Test metadata-only, implementation-only, broken, replaced and removed providers
 
 ## WS-24 · Composed capabilities and authorization
 
-- [ ] T-WS-24 · M0 · P0 · Depends on WS-20 · SPI / API · J D
-  - [ ] WS-24a Define capabilities, views, actions, limits, reason codes and versions independently of availability
-  - [ ] WS-24b Intersect node, tenant, connection, resource, actor, object and product limits per action while retaining old reads
-  - [ ] WS-24c Exercise partial availability, mixed versions, revocation and forged actions with fixtures only
+- [x] T-WS-24 · M0 · P0 · Depends on WS-20 · SPI / API · J D
+  - [x] WS-24a Define capabilities, views, actions, limits, reason codes and versions independently of availability
+  - [x] WS-24b Intersect node, tenant, connection, resource, actor, object and product limits per action while retaining old reads
+  - [x] WS-24c Exercise partial availability, mixed versions, revocation and forged actions with fixtures only
 
 ## WS-21 · View registry and lazy loading
 
-- [ ] T-WS-21 · M0 · P0 · Depends on WS-24 · UI / API · U J D
-  - [ ] WS-21a Wrap grid and JSON views with mount, update and dispose contracts
-  - [ ] WS-21b Load trusted view keys, coalesce requests and dispose requests and listeners
-  - [ ] WS-21c Exercise cold loads, failure recovery, fast tenant switches, unknown views and localized messages
+- [x] T-WS-21 · M0 · P0 · Depends on WS-24 · UI / API · U J D
+  - [x] WS-21a Wrap grid and JSON views with mount, update and dispose contracts
+  - [x] WS-21b Load trusted view keys, coalesce requests and dispose requests and listeners
+  - [x] WS-21c Exercise cold loads, failure recovery, fast tenant switches, unknown views and localized messages
 
 ## WS-22 · Connection forms and localization
 
-- [ ] T-WS-22 · M0 · P0 · Depends on WS-24, WS-21 · UI / API / BUILD · U J D
-  - [ ] WS-22a Capture JDBC, analytics and message forms with visibility, required, exclusive, secret and localized fields
-  - [ ] WS-22b Bind declarative fields and server validation with distinct keep, replace and clear actions
-  - [ ] WS-22c Test create, edit, probe and legacy round trips for anonymous Kafka, Pulsar, multi-host ClickHouse and managed CA
+- [x] T-WS-22 · M0 · P0 · Depends on WS-24, WS-21 · UI / API / BUILD · U J D
+  - [x] WS-22a Capture JDBC, analytics and message forms with visibility, required, exclusive, secret and localized fields
+  - [x] WS-22b Bind declarative fields and server validation with distinct keep, replace and clear actions
+  - [x] WS-22c Test create, edit, probe and legacy round trips for anonymous Kafka, Pulsar, multi-host ClickHouse and managed CA
 
 ## WS-23 · Dialect, catalog and completion contracts
 
-- [ ] T-WS-23 · M0 · P0 · Depends on WS-24 · SPI / UI / API · J U D
-  - [ ] WS-23a Map JDBC and restricted catalogs, distinguishing catalog, schema and native namespaces
-  - [ ] WS-23b Define quoting, keywords, functions and paged candidates with a safe fallback
-  - [ ] WS-23c Test two quoting styles, collisions, legacy versions and revoked access before WS-04 cursor logic
+- [x] T-WS-23 · M0 · P0 · Depends on WS-24 · SPI / UI / API · J U D
+  - [x] WS-23a Map JDBC and restricted catalogs, distinguishing catalog, schema and native namespaces
+  - [x] WS-23b Define quoting, keywords, functions and paged candidates with a safe fallback
+  - [x] WS-23c Test two quoting styles, collisions, legacy versions and revoked access before WS-04 cursor logic
 
 ## WS-25 · Migrate product branches
 
-- [ ] T-WS-25 · M0 · P0 · Depends on WS-21, WS-22, WS-23 · API / UI / SPI · J U D
-  - [ ] WS-25a Record locations, behavior, owner, tests and justified exceptions within scope
-  - [ ] WS-25b Move one product path at a time, compare behavior and retain legacy record decoding
-  - [ ] WS-25c Remove dead paths and retest absent bundles, legacy forms and receipts. Record exceptions
+- [x] T-WS-25 · M0 · P0 · Depends on WS-21, WS-22, WS-23 · API / UI / SPI · J U D
+  - [x] WS-25a Record locations, behavior, owner, tests and justified exceptions within scope
+  - [x] WS-25b Move one product path at a time, compare behavior and retain legacy record decoding
+  - [x] WS-25c Remove dead paths and retest absent bundles, legacy forms and receipts. Record exceptions
 
 ## WS-26 · Frozen-core acceptance
 

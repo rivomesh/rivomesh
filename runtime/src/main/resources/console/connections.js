@@ -445,15 +445,22 @@ function activeAuth(product){
  }
  return mode;
 }
-function showAuthentication(mode,username,credential,locked=false,existing=false){
+function loginFields(mode, layout){
+ const policy=layout?.authentication===mode?layout.loginFields:null;
+ if(policy?.version===1)return policy;
+ return {username:Boolean(authFields[mode]?.[0]),secret:Boolean(authFields[mode]?.[1]),
+  required:mode==='PASSWORD_REQUIRED'||mode==='SASL',paired:mode==='ACCESS_KEY_PAIR'};
+}
+function showAuthentication(mode,username,credential,locked=false,existing=false,layout){
  const captions=authFields[mode]||authFields.PASSWORD;
- const required=mode==='PASSWORD_REQUIRED'||mode==='SASL';
+ const policy=loginFields(mode,layout);
  for(const [index,input] of [username,credential].entries()){
-  const label=input.closest('label'),caption=label.querySelector('span'),key=captions[index];
+  const label=input.closest('label'),caption=label.querySelector('span');
+  const key=(index===0?policy.username:policy.secret)&&captions[index];
   label.hidden=!key;
   label.classList.toggle('hidden',!key);
   input.disabled=locked||!key;
-  input.required=Boolean(key&&required&&(index===0||!existing));
+  input.required=Boolean(key&&policy.required&&(index===0||!existing));
   if(key){caption.dataset.connectionsI18n=key;caption.textContent=t(key);}
  }
 }
@@ -480,12 +487,13 @@ function credentialFeedback(){
   ||fields.username.value.trim()!==(selected.username||''));
  const needsCredential=identityChanged&&!fields.credential.value&&!clear;
  const mode=activeAuth(fields.product.value);
- const usesSecret=Boolean(authFields[mode]?.[1]);
+ const policy=loginFields(mode,connectionForm(fields.product.value));
+ const usesSecret=policy.secret;
  fields.credential.disabled=saving||clear||!usesSecret;
  fields.credential.closest('.connection-credential-field').classList.toggle('hidden',!usesSecret&&!hasSaved);
- fields.credential.required=usesSecret&&!clear&&((!hasSaved||identityChanged)&&(mode==='PASSWORD_REQUIRED'||mode==='SASL')
-  ||mode==='ACCESS_KEY_PAIR'&&Boolean(fields.username.value.trim())&&(!hasSaved||identityChanged));
- if(mode==='ACCESS_KEY_PAIR')fields.username.required=Boolean(fields.credential.value||hasSaved&&!clear);
+ fields.credential.required=usesSecret&&!clear&&(!hasSaved||identityChanged)
+  &&(policy.required||policy.paired&&Boolean(fields.username.value.trim()));
+ if(policy.paired)fields.username.required=Boolean(fields.credential.value||hasSaved&&!clear);
  fields.credential.placeholder=hasSaved&&!identityChanged&&!clear?t('connectionCredentialPresent'):'';
  const key=clear?'connectionCredentialRemoving':needsCredential?'connectionCredentialChanged':
   hasSaved&&!identityChanged?'connectionCredentialHelp':null;
@@ -585,7 +593,7 @@ function setInputs(){
   const visible=[...panel.querySelectorAll('label')].some(label=>!label.hidden&&!label.classList.contains('hidden'));
   panel.classList.toggle('hidden',!visible||!group.querySelector('[data-role-enabled]').checked);
  }
- showAuthentication(activeAuth(fields.product.value),fields.username,fields.credential,saving,selected?.credentialConfigured);
+ showAuthentication(activeAuth(fields.product.value),fields.username,fields.credential,saving,selected?.credentialConfigured,connectionForm(fields.product.value));
  credentialFeedback();
 }
 const analyticalProduct=product=>Boolean(legacyAnalytical(product)||catalogSnapshot(product));
@@ -1569,7 +1577,7 @@ function openDelegatedEditor(entry=null){
   fields.append(roles,help);
   function showRoles(){
    const layout=connectionForm(product.value);
-   showAuthentication(layout.authentication,username,credential);
+   showAuthentication(layout.authentication,username,credential,false,false,layout);
    decorateProduct(product,{protocolProfiles:true});
    endpoint.placeholder=endpointExample(product.value);
    description.textContent=endpointDescription(product.value,endpoint.value);
@@ -1742,10 +1750,9 @@ form.onsubmit=async event=>{
   }
   body.roles[role]=config;
  }
- if(!fields.credential.disabled||fields.clearCredential.checked){
-  if(fields.clearCredential.checked)body.credential=null;
-  else if(fields.credential.value)body.credential=fields.credential.value;
- }
+ // Omission keeps the current secret. Only an explicit clear of an existing secret sends null.
+ if(prior?.credentialConfigured&&fields.clearCredential.checked)body.credential=null;
+ else if(!fields.credential.disabled&&fields.credential.value)body.credential=fields.credential.value;
  saving=true;setInputs();$('connection-error').textContent='';
  try{
   const saved=await bridge.resourceApi(prior?'/connections/'+encodeURIComponent(prior.id):'/connections',

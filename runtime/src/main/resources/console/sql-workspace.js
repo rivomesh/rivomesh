@@ -5,9 +5,7 @@
   const {can, t} = bridge;
   const api = bridge.resourceApi;
   const $ = id => document.getElementById(id);
-  const dataOperations = {
-    MOUNTED_FILE: '{ "operation": "files" }'
-  };
+  const fileExample = '{ "operation": "files" }';
   const catalogSnapshot = product => products.get(product)?.catalogSnapshot || bridge.catalogSnapshot?.(product);
   const usesBacktickIdentifiers = product => {
     const profile = window.RivomeshLegacyJdbcProfiles?.[product];
@@ -62,6 +60,8 @@
     sqlIndexes: '索引', sqlKeys: '键和约束', sqlEmpty: '暂无对象', sqlSelect: '选择连接',
     sqlMore: '加载更多', sqlNoConnections: '没有已保存且支持 SQL 或结构浏览的数据库连接。',
     sqlManageConnections: '前往连接',
+    sqlResultNoKey: '无法验证结果行的来源或唯一标识，仅可查看。', sqlResultNoGrant: '当前权限仅允许查看结果。',
+    sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
     sqlDefaultDatabase: '连接默认数据库', sqlNoResults: '执行完成，未返回结果。',
     sqlAffected: '受影响行数', sqlTruncated: '仅显示部分结果', sqlCatalogOnly: '此产品支持结构浏览。',
     sqlNativeMode: '使用所选数据库账号执行。每次执行使用新会话，变更由数据库提交。',
@@ -110,6 +110,9 @@
     sqlIndexes: 'Indexes', sqlKeys: 'Keys and constraints', sqlEmpty: 'No objects', sqlSelect: 'Choose a connection',
     sqlMore: 'Load more', sqlNoConnections: 'No saved database connections support SQL or catalog browsing.',
     sqlManageConnections: 'Open Connections',
+    sqlResultNoKey: 'Row origin or identity could not be verified. This result is read-only.',
+    sqlResultNoGrant: 'Your permissions only allow viewing this result.',
+    sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
     sqlDefaultDatabase: 'Connection default', sqlNoResults: 'Execution completed without a result set.',
     sqlAffected: 'Affected rows', sqlTruncated: 'Only part of the result is shown', sqlCatalogOnly: 'Catalog browsing is available for this product.',
     sqlNativeMode: 'Runs as the selected database account. Each execution opens a session and the database commits changes.',
@@ -326,13 +329,22 @@
     'INSERT INTO','DELETE FROM','VALUES','WITH','HAVING','DISTINCT','NULL','EXPLAIN'];
   const sqlEditor=window.RivomeshSqlEditor;
 
+  function completionProfile() {
+    const hints = products.get(selected?.product)?.sqlCompletion;
+    if (hints?.version !== 1 || !['"', '`', '['].includes(hints.identifierQuote)
+        || !Array.isArray(hints.keywords) || !Array.isArray(hints.functions)
+        || hints.keywords.length + hints.functions.length > 512) return null;
+    return hints;
+  }
+
   function editorOptions() {
     const product=selected?.product;
     const dialect=products.get(product)?.sqlEditorDialect;
     const style=window.RivomeshLegacyJdbcProfiles?.[product]?.identifierStyle;
     const backticks=dialect==='MYSQL'||style==='BACKTICK'||usesBacktickIdentifiers(product);
-    const identifierQuote=dialect==='SQL_SERVER'||style==='BRACKET'?'[':backticks?'`':'"';
-    return {dialect,backticks,identifierQuote};
+    const identifierQuote=completionProfile()?.identifierQuote ??
+      (dialect==='SQL_SERVER'||style==='BRACKET'?'[':backticks?'`':'"');
+    return {dialect,backticks:identifierQuote==='`',identifierQuote};
   }
 
   function syncHighlightScroll() {
@@ -361,22 +373,34 @@
     syncHighlightScroll();
   }
 
-  function completionChoices() {
+  function completionChoices(range, script) {
     const database=controls.database.value;
+    const before=script?.slice(0,range.start).trimEnd()??'';
+    const qualified=before.endsWith('.');
     const authorizedRelations = readCatalogs.get(database)?.relations ?? [];
     if (restricted()) return [
       ...authorizedRelations.filter(table => simpleIdentifier.test(table.schema) && simpleIdentifier.test(table.name))
-        .map(table => ({label: table.name, value: table.schema + '.' + table.name})),
-      ...[...new Set(authorizedRelations.flatMap(table => table.columns.map(column => column.name)))]
+        .map(table => ({label: table.name+' · '+table.schema, value: qualified ? table.name : table.schema + '.' + table.name})),
+      ...[...new Set(authorizedRelations.flatMap(table => (table.columns??[]).filter(column=>!column.redacted).map(column => column.name)))]
         .filter(name => simpleIdentifier.test(name)).map(value => ({label: value, value})),
       ...['SELECT', 'FROM', 'WHERE', 'AND'].map(value => ({label: value, value}))
     ];
     const loaded=[...controls.tree.querySelectorAll('[data-sql-kind="SCHEMA"],[data-sql-leaf="true"]')]
-      .filter(item=>item.closest('[data-sql-kind="DATABASE"]')?.dataset.sqlName===database)
-      .map(item=>item.dataset.sqlName);
-    const objects=new Set([...(currentRelation?.columns||[]).map(column=>column.name),...loaded]);
-    return [...[...objects].map(value=>({label:value,value:quote(value),identifier:true})),
-      ...editorKeywords.map(value=>({label:value,value}))];
+      .filter(item=>item.closest('[data-sql-kind="DATABASE"]')?.dataset.sqlName===database);
+    const hints=completionProfile();
+    const keywords=[...editorKeywords,...(hints?.keywords??[]).filter(k=>typeof k==='string'&&/^[A-Za-z][A-Za-z0-9_ ]{0,63}$/.test(k))];
+    const functions=(hints?.functions??[]).filter(f=>typeof f==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(f));
+    return [
+      ...(currentRelation?.columns??[]).map(({name})=>({label:name,value:quote(name),identifier:true})),
+      ...loaded.map(item=>{
+        const name=item.dataset.sqlName;
+        const schema=qualified ? null
+          : item.parentElement.closest('[data-sql-kind="SCHEMA"]')?.dataset.sqlName;
+        return {label:schema?name+' · '+schema:name, value:schema?quote(schema)+'.'+quote(name):quote(name),identifier:true};
+      }),
+      ...keywords.map(value=>({label:value,value})),
+      ...functions.map(name=>({label:name+'()',value:name+'()'}))
+    ];
   }
 
   function renderExecutionHistory() {
@@ -458,8 +482,8 @@
     controls.execute.dataset.sqlI18n = nativeData ? 'dataWorkspaceRun' : 'sqlRun';
     controls.execute.textContent = t(controls.execute.dataset.sqlI18n);
     const native=bridge.nativeSnapshotUi?.(selected?.product);
-    controls.input.placeholder = !nativeData ? '' : product.fileConnector ? native?.workspaceExample ?? dataOperations.MOUNTED_FILE
-      : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? dataOperations[selected.product] ?? '';
+    controls.input.placeholder = !nativeData ? '' : product.fileConnector ? native?.workspaceExample ?? fileExample
+      : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? '';
     const changingContext = running || directoryLoading;
     const waitingForDatabase = changingContext || catalogLoading;
     const submit = maySubmit(selected);
@@ -508,7 +532,67 @@
     if (readOnly && !file && !write) mode.textContent = mode.textContent.replace('{rows}', queryProfile?.maxRows ?? 32);
   }
 
+  // Only application-owned factories can be selected. Server values are never module URLs.
+  const resultViews = new Map([
+    ['TABLE', () => result => grid(result.columns, result.rows, result)],
+    ['JSON', async () => {
+      if (!window.RivomeshJsonView) await window.RivomeshLoadJsonView();
+      if (typeof window.RivomeshJsonView !== 'function') throw new Error('MISSING_VIEW');
+      return result => window.RivomeshJsonView(result, t('queryWorkspaceRedacted'));
+    }]
+  ]);
+  const loadedViews = new Map();
+  const mountedViews = new Set();
+
+  function loadView(key) {
+    if (!resultViews.has(key)) return Promise.reject(new Error('UNSUPPORTED_VIEW'));
+    if (!loadedViews.has(key)) {
+      const pending = Promise.resolve().then(resultViews.get(key)).catch(error => {
+        loadedViews.delete(key);
+        throw error;
+      });
+      loadedViews.set(key, pending);
+    }
+    return loadedViews.get(key);
+  }
+
+  function mountView(result) {
+    const host = node('div');
+    const lifetime = new AbortController();
+    let revision = 0;
+    const view = {
+      async update(model) {
+        const current = ++revision;
+        const key = model.view ?? 'TABLE';
+        let render;
+        try { render = await loadView(key); }
+        catch { render = null; }
+        if (lifetime.signal.aborted || current !== revision) return;
+        if (render) host.replaceChildren(render(model, lifetime.signal));
+        else {
+          host.replaceChildren(label('p', 'sqlViewFallback', 'subtle'), grid(model.columns, model.rows, model));
+          if (resultViews.has(key)) {
+            const retry = label('button', 'sqlRetryView', 'quiet');
+            retry.type = 'button';
+            retry.addEventListener('click', () => view.update(model), {once:true, signal:lifetime.signal});
+            host.append(retry);
+          }
+        }
+      },
+      destroy() {
+        lifetime.abort();
+        host.replaceChildren();
+        host.remove();
+        mountedViews.delete(view);
+      }
+    };
+    mountedViews.add(view);
+    controls.results.append(host);
+    return view.update(result);
+  }
+
   function clearResult() {
+    for (const view of mountedViews) view.destroy();
     cellDialog?.close();
     controls.error.textContent = '';
     controls.results.replaceChildren();
@@ -659,6 +743,7 @@
   }
 
   async function refreshCatalog() {
+    completion.hide();
     const ticket = ++catalogGeneration;
     nativeDefaultDatabase = '';
     fileCatalogReady = false;
@@ -763,6 +848,7 @@
   }
 
   function changeDatabase() {
+    completion.hide();
     clearRelation();
     clearResult();
     const branch = [...controls.tree.children]
@@ -818,9 +904,11 @@
   async function loadChildren(scope, ticket, content, after) {
     if (!after) content.replaceChildren(label('p', 'pending', 'subtle'));
     try {
+      const hint = completionProfile()?.catalogPageSize;
+      const limit = Number.isInteger(hint) && hint >= 1 && hint <= 50 ? String(hint) : '50';
       const page = restricted()
         ? await restrictedChildren(scope, ticket)
-        : await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit: '50'} : {limit: '50'}));
+        : await api(route('sql-catalog') + '?' + params(scope, after ? {after, limit} : {limit}));
       if (!current(ticket) || !content.isConnected) return;
       if (!after) content.replaceChildren();
       content.querySelector('.sql-catalog-empty')?.remove();
@@ -1296,15 +1384,23 @@
       if (output.automaticLimit != null)
         controls.results.append(node('p', t('sqlAutomaticLimit') + ' · ' + output.automaticLimit, 'subtle'));
       if (!output.results.length) controls.results.append(label('p', 'sqlNoResults', 'subtle'));
+      if (output.editActions?.length && output.editActions.every(item => item.denial)) {
+        const reasons = new Set(output.editActions.map(item => item.denial));
+        const message = reasons.has('RESOURCE') || reasons.has('IDENTITY') ? 'sqlResultNoGrant'
+          : reasons.has('OBJECT') ? 'sqlResultNoKey' : 'sqlResultUnavailable';
+        controls.results.append(label('p', message, 'subtle'));
+      }
+      const renders = [];
       for (const result of output.results) {
         if (result.affectedRows != null) controls.results.append(node('p', t('sqlAffected') + ' · ' + result.affectedRows));
         else {
-          controls.results.append(grid(result.columns,result.rows,result));
+          renders.push(mountView(result));
           if(result.columns.length)controls.results.append(action(t('sqlExportCsv'),()=>exportCsv(result.columns,result.rows)));
         }
         if (result.truncated) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
       }
       if (output.moreResults) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
+      await Promise.all(renders);
     } catch (error) {
       if (!visible || ticket !== generation) return;
       $('sql-elapsed').textContent = '';

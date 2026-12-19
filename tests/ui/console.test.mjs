@@ -7086,7 +7086,8 @@ test('connection forms apply catalog fields and discard hidden values on product
   const reply=value=>({ok:true,status:200,json:async()=>value});
   if(path==='/api/connection-products')return reply([
    product('MYSQL','PASSWORD',{SOURCE:['database','expectedVersion'],SINK:['businessSchema','managementSchema']}),
-   product('PULSAR','TOKEN',{SOURCE:[],SINK:[]}),product('PARQUET','NONE',{SOURCE:[]}),
+   {...product('PULSAR','TOKEN',{SOURCE:[],SINK:[]}),connectionForm:{authentication:'TOKEN',
+    roleFields:{SOURCE:[],SINK:[]},loginFields:{version:1,username:false,secret:true,required:false,paired:false}}},product('PARQUET','NONE',{SOURCE:[]}),
    {id:'ROCKETMQ',roles:[{role:'SINK'},{role:'SOURCE'}],connectionForm:{authentication:'ACCESS_KEY_PAIR',
     authenticationRoles:['SOURCE'],roleFields:{SOURCE:[],SINK:[]}}},
    product('QDRANT','API_KEY',{SINK:[]}),product('KAFKA','SASL',{SOURCE:[],SINK:[]})]);
@@ -7139,7 +7140,9 @@ test('the connection editor saves and clears the Pulsar destination listener nam
   if(path.startsWith('/api/connections?'))return response({connections:saved?[saved]:[],next:null});
   if(path==='/api/connections'||path==='/api/connections/events'){
    const body=JSON.parse(options.body);writes.push(body);
-   saved={...saved,...body,id:'events',product:'PULSAR',revision:`rev-${writes.length}`,status:'UNTESTED'};
+   saved={...saved,...body,id:'events',product:'PULSAR',revision:`rev-${writes.length}`,status:'UNTESTED',
+    credentialConfigured:body.credential===null?false:Boolean(body.credential||saved?.credentialConfigured)};
+   delete saved.credential;
    return response(saved);
   }
   return fallback(path,options);
@@ -7155,6 +7158,7 @@ test('the connection editor saves and clears the Pulsar destination listener nam
   assert.equal(listener.disabled,false);
   assert.equal(listener.closest('label').classList.contains('hidden'),false);
   fields.connectionId.value='events';fields.name.value='Event stream';fields.endpoint.value='pulsar://broker.example:6650';
+  fields.credential.value='fixture-token';
   listener.value='custom:pulsar-fixture/vpc-fixture/subnet-fixture';
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.deepEqual(writes[0].roles,{SINK:{listenerName:'custom:pulsar-fixture/vpc-fixture/subnet-fixture'}});
@@ -7163,6 +7167,17 @@ test('the connection editor saves and clears the Pulsar destination listener nam
   listener.value='';
   form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
   assert.deepEqual(writes[1].roles,{SINK:{listenerName:null}});
+  assert.equal(writes[0].credential,'fixture-token');
+  assert.equal(Object.hasOwn(writes[1],'credential'),false);
+  ui.d.querySelector('[data-connection-action=edit]').click();
+  assert.equal(fields.credential.value,'');
+  fields.credential.value='replacement-token';
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(writes[2].credential,'replacement-token');
+  ui.d.querySelector('[data-connection-action=edit]').click();
+  fields.clearCredential.click();
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(writes[3].credential,null);
  }finally{ui.dom.window.close();}
 });
 
@@ -9471,6 +9486,31 @@ test('tenant directory allows delegated settings without platform account access
  }finally{ui.w.close();}
 });
 
+// WS-01b: pre-edit responses must remain usable without granting row edits.
+async function assertLegacyGrid(ui, header, value) {
+ const results=ui.d.getElementById('sql-results');
+ const cell=results.querySelector('tbody td');
+ cell.dispatchEvent(new ui.w.MouseEvent('dblclick',{bubbles:true}));
+ cell.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'F2',bubbles:true}));
+ await flush();
+ assert.equal(cell.textContent,value);
+ assert.equal(results.querySelector('input,textarea,select,[contenteditable=true]'),null);
+ const buttons=[...results.querySelectorAll('button')];
+ assert.equal(buttons.some(button=>/新增|删除|保存变更/.test(button.textContent)&&!button.disabled),false);
+ let blob;
+ ui.w.URL.createObjectURL=file=>{blob=file;return 'blob:legacy-grid';};
+ ui.w.URL.revokeObjectURL=()=>{};
+ ui.w.HTMLAnchorElement.prototype.click=function(){assert.equal(this.download,'rivomesh-result.csv');};
+ buttons.find(button=>button.textContent==='导出结果 CSV').click();
+ const csv=await new Promise((resolve,reject)=>{
+  const reader=new ui.w.FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(reader.error);
+  reader.readAsText(blob);
+ });
+ assert.equal(csv,'"'+header+'"\r\n"'+value+'"\r\n');
+}
+
 test('workspace readers only see their authorized connection picker',async()=>{
  const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
  const requests=[];let execution;
@@ -9519,6 +9559,7 @@ test('workspace readers only see their authorized connection picker',async()=>{
   assert.match(byId('sql-execution-mode').textContent,/200/);
   assert.deepEqual(execution.parameters,[42]);
   assert.match(byId('sql-results').textContent,/42/);
+  await assertLegacyGrid(ui,'id','42');
   byId('sql-input').value='UPDATE public.workspace_probe SET id = 5';
   byId('sql-execute').click();await flush();
   assert.match(byId('sql-error').textContent,/只有只读权限/);
@@ -10055,7 +10096,8 @@ test('the PostgreSQL workspace loads tables independently for every discovered s
    const schema=new URL(path,'http://localhost').searchParams.get('schema');
    if(!schema)return reply({database:'inventory',schemas:['demo_mysql','sales'],relations:[]});
    loaded.push(schema);
-   return reply({database:'inventory',relations:[{schema,name:schema+'_items',columns:[{name:'id',type:'BIGINT'}]}]});
+   return reply({database:'inventory',relations:[{schema,name:schema+'_items',columns:[{name:'id',type:'BIGINT'}]},
+    {schema,name:'shared_table',columns:[{name:'secret_field',redacted:true}]}]});
   }
   const response=await fallback(path,options);
   if(path==='/api/session'&&response.ok)return reply({...await response.json(),managedNavigation:true,
@@ -10075,6 +10117,20 @@ test('the PostgreSQL workspace loads tables independently for every discovered s
    assert.ok(branch.querySelector(`[data-sql-name=${schema}_items]`));
   }
   assert.deepEqual(loaded,['sales','demo_mysql']);
+  const editor=ui.d.getElementById('sql-input'),list=ui.d.getElementById('sql-completions');
+  function complete(text){
+   editor.value=text;
+   editor.setSelectionRange(text.length,text.length);
+   editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  }
+  complete('SELECT * FROM shared_');
+  assert.deepEqual([...list.children].map(row=>row.textContent),['shared_table · sales','shared_table · demo_mysql']);
+  complete('SELECT secret_');
+  assert.equal(list.hidden,true);
+  complete('SELECT * FROM shared_');
+  ui.w.RivomeshSqlWorkspace.clear();
+  assert.equal(list.hidden,true);
+  assert.equal(list.childElementCount,0);
  }finally{ui.dom.window.close();}
 });
 
@@ -10186,7 +10242,8 @@ test('a scoped mounted-file workspace uses the selected executor for both catalo
  }finally{ui.dom.window.close();}
 });
 
-test('SQL workspace lists discovered databases for each saved account and executes in the selected database',async()=>{
+for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON on tenant reset':
+ 'SQL workspace lists discovered databases for each saved account and executes in the selected database',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
  const observedCatalog=[],executions=[];
  const reply=value=>({ok:true,status:200,json:async()=>value});
@@ -10195,7 +10252,8 @@ test('SQL workspace lists discovered databases for each saved account and execut
    const response=await fallback(path,options);
    return response.ok?reply({...await response.json(),sqlWorkspaceAvailable:true}):response;
   }
-  if(path==='/api/connection-products')return reply([{id:'GAUSSDB',nativeSql:true}]);
+  if(path==='/api/connection-products')return reply([{id:'GAUSSDB',nativeSql:true,
+   sqlCompletion:{version:leave?2:1,identifierQuote:'`',catalogPageSize:12,keywords:[],functions:['CUSTOM_FN','INVALID();']}}]);
   if(path==='/api/v1/connections?limit=50')return reply({connections:[{
    id:'workspace-saved',name:'Saved GaussDB',product:'GAUSSDB',revision:'fixture-rev',
    username:'reader',roles:{SOURCE:{},SINK:{}}
@@ -10205,12 +10263,16 @@ test('SQL workspace lists discovered databases for each saved account and execut
    ?{databases:['data warehouse','postgres'],currentDatabase:'postgres'}
    :{databases:['reporting'],currentDatabase:'reporting'});
   if(path.includes('/sql-catalog?')){
-   observedCatalog.push([params.get('role'),params.get('catalog')]);
+   observedCatalog.push([params.get('role'),params.get('catalog'),params.get('limit')]);
    return reply({kind:'SCHEMA',items:[{name:'public'}]});
   }
   if(path.endsWith('/sql')){
    const execution=JSON.parse(options.body);
    executions.push(execution);
+   if(executions.length===2)return reply({elapsedMillis:2,editActions:[{action:'UPDATE',denial:'RESOURCE'}],
+     results:[{view:'https://invalid.example/script.js',columns:['db'],rows:[[execution.database]]},
+              {view:'JSON',columns:['db'],rows:[[execution.database]]},
+              {view:'JSON',columns:['db'],rows:[[execution.database]]}]});
    return reply({elapsedMillis:2,results:[{columns:['current_database'],rows:[[execution.database]]}]});
   }
   return fallback(path,options);
@@ -10233,11 +10295,25 @@ test('SQL workspace lists discovered databases for each saved account and execut
   editor.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
   assert.equal(editor.value,'SELECT');
   assert.equal(byId('sql-completions').hidden,true);
+  editor.value='CUSTOM_';
+  editor.setSelectionRange(7,7);
+  editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  if(leave)assert.equal(byId('sql-completions').hidden,true);
+  else{
+   assert.equal(byId('sql-completions').querySelector('[role=option]').textContent,'CUSTOM_FN()');
+   editor.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
+   assert.equal(editor.value,'CUSTOM_FN()');
+  }
 
   database.value='data warehouse';
   database.dispatchEvent(new ui.w.Event('change',{bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,15));await flush();
-  assert.ok(observedCatalog.some(request=>request.join('/')==='SOURCE/data warehouse'));
+  assert.ok(observedCatalog.some(request=>request.join('/')==='SOURCE/data warehouse/'+(leave?'50':'12')));
+  editor.value='SELECT * FROM pub';
+  editor.setSelectionRange(editor.value.length,editor.value.length);
+  editor.dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  editor.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
+  assert.equal(editor.value,leave?'SELECT * FROM "public"':'SELECT * FROM `public`');
   byId('sql-input').value='SELECT current_database()';
   byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
   await flush();
@@ -10245,6 +10321,42 @@ test('SQL workspace lists discovered databases for each saved account and execut
   assert.equal(executions[0].database,'data warehouse');
   assert.equal(byId('sql-results').querySelector('td').textContent,'data warehouse');
 
+  await assertLegacyGrid(ui,'current_database','data warehouse');
+  assert.equal(executions.length,1);
+  const previous=byId('sql-results').querySelector('td');
+  let attempts=0,release;
+  const jsonView=await readFile(new URL('workspace-json.js',root),'utf8');
+  ui.w.RivomeshLoadJsonView=async()=>{
+   if(++attempts===1)throw Error('offline');
+   if(leave)await new Promise(resolve=>{release=resolve;});
+   ui.w.eval(jsonView);
+  };
+  byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  assert.equal(previous.isConnected,false);
+  const result=byId('sql-results');
+  assert.match(result.textContent,/当前权限仅允许查看结果/);
+  assert.match(result.textContent,/此视图不可用/);
+  assert.equal(result.querySelector('td').textContent,'data warehouse');
+  assert.equal(attempts,1);
+  assert.equal(result.querySelector('pre'),null);
+  byId('language').click();await flush();
+  assert.match(result.textContent,/View unavailable/);
+  const retries=result.querySelectorAll('[data-sql-i18n=sqlRetryView]');
+  assert.equal(retries.length,2);
+  assert.equal(retries[0].textContent,'Retry view');
+  retries[0].click();retries[1].click();await flush();
+  assert.equal(attempts,2);
+  if(leave){
+   ui.w.RivomeshSqlWorkspace.clear();
+   release();await flush();
+   assert.equal(result.childElementCount,0);
+   assert.equal(byId('sql-input').value,'');
+   return;
+  }
+  assert.equal(result.querySelectorAll('pre').length,2);
+  assert.equal(JSON.parse(result.querySelector('pre').textContent).rows[0][0],'data warehouse');
+  assert.equal(ui.d.querySelector('script[src*="invalid.example"]'),null);
   assert.equal(role,null);
  }finally{ui.dom.window.close();}
 });
@@ -12003,4 +12115,57 @@ test('tenant pause follows the cluster receipt without resubmitting or claiming 
   assert.match(ui.d.querySelector('#task-feedback.error').textContent,/刷新/);
   assert.match(ui.d.querySelector('#tenant-tasks .task-status-badge').textContent,/运行中/);
  }finally{ui.w.close();}
+});
+
+for(const [product,authentication,endpoint] of [
+ ['CLICKHOUSE','PASSWORD','jdbc:clickhouse://one.example:21426,two.example:21426/warehouse?ssl=true&sslmode=none'],
+ ['KAFKA','SASL','kafka://one.example:9092,two.example:9092'],
+ ['PULSAR','TOKEN','pulsar://broker.example:6650']
+])test('workspace form round trip and revision-only probe '+product,async()=>{
+ const ui=setup(),fallback=ui.w.fetch,writes=[];
+ let saved,probe;
+ const reply=value=>({ok:true,status:200,json:async()=>value});
+ ui.w.fetch=async(path,options)=>{
+  if(path==='/api/connection-products')return reply([{id:product,roles:[{role:'SINK'}],
+   connectionProbe:'LOCAL_JDBC',connectionProbeRoles:['SINK'],
+   connectionForm:{authentication,roleFields:{SINK:[]}}}]);
+  if(path.startsWith('/api/connections?'))return reply({connections:saved?[saved]:[],next:null});
+  if(path==='/api/connections/sample/test'){
+   probe=JSON.parse(options.body);
+   return reply({...saved,status:'REACHABLE'});
+  }
+  if(path==='/api/connections'||path==='/api/connections/sample'){
+   const body=JSON.parse(options.body);
+   writes.push(body);
+   saved={...saved,...body,revision:'rev'+writes.length,status:'UNTESTED',credentialConfigured:Boolean(body.credential||saved?.credentialConfigured)};
+   delete saved.credential;
+   return reply(saved);
+  }
+  return fallback(path,options);
+ };
+ try{
+  await login(ui);ui.d.getElementById('connections-nav').click();await flush();
+  ui.d.getElementById('connection-create').click();
+  const form=ui.d.getElementById('connection-form'),fields=form.elements;
+  fields.product.value=product;fields.product.dispatchEvent(new ui.w.Event('change'));
+  fields.connectionId.value='sample';fields.name.value='Sample';fields.endpoint.value=endpoint;
+  if(authentication==='PASSWORD')fields.username.value='reader';
+  if(authentication!=='SASL')fields.credential.value='fixture-only';
+  else assert.ok(fields.credential.disabled&&fields.username.disabled);
+  const submit=async()=>{form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();};
+  await submit();
+  assert.equal(writes[0].endpoint,endpoint);
+  assert.equal(writes[0].username,authentication==='PASSWORD'?'reader':'');
+  assert.equal(writes[0].credential,authentication==='SASL'?undefined:'fixture-only');
+  ui.d.querySelector('[data-connection-action=edit]').click();
+  assert.equal(fields.endpoint.value,endpoint);
+  assert.equal(fields.credential.value,'');
+  fields.name.value='Renamed';
+  await submit();
+  assert.equal(writes[1].expectedRevision,'rev1');
+  assert.equal(writes[1].endpoint,endpoint);
+  assert.ok(!Object.hasOwn(writes[1],'credential'));
+  ui.d.querySelector('[data-connection-test=SINK]').click();await flush();
+  assert.deepEqual(probe,{expectedRevision:'rev2',role:'SINK'});
+ }finally{ui.dom.window.close();}
 });

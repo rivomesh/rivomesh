@@ -96,7 +96,16 @@ final class NativeSqlWorkspace {
             this(columns, rows, affectedRows, truncated, List.of(), List.of());
         }
     }
-    record Execution(List<Tabular> results, long elapsedMillis, boolean moreResults, Integer automaticLimit) {
+    record Execution(List<Tabular> results, long elapsedMillis, boolean moreResults, Integer automaticLimit,
+                     @JsonInclude(JsonInclude.Include.NON_EMPTY) List<WorkspaceExtensions.Decision> editActions) {
+        Execution(List<Tabular> results, long elapsedMillis, boolean moreResults, Integer automaticLimit) {
+            this(results, elapsedMillis, moreResults, automaticLimit, List.of());
+        }
+
+        Execution withActions(List<WorkspaceExtensions.Decision> actions) {
+            return new Execution(results, elapsedMillis, moreResults, automaticLimit, actions);
+        }
+
         Execution(List<Tabular> results, long elapsedMillis, boolean moreResults) {
             this(results, elapsedMillis, moreResults, null);
         }

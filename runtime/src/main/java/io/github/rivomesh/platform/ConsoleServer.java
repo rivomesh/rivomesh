@@ -274,7 +274,7 @@ public final class ConsoleServer implements AutoCloseable {
                 String resource=switch(path) {
                     case "/" -> "index.html";
                     case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
-                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
+                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-json.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
                          "/connector-catalog.json", "/brand/catalog/attribution.txt" -> path.substring(1);
                     default -> path.matches("/t/[a-z0-9][a-z0-9_-]{0,63}/tasks") ? "index.html" : null;
@@ -1240,6 +1240,8 @@ public final class ConsoleServer implements AutoCloseable {
                     view.put("nativeSql", queryAvailable && NativeSqlWorkspace.supports(kind));
                     var editorDialect = JdbcWorkspaces.editorDialect(kind);
                     if (editorDialect != null) view.put("sqlEditorDialect", editorDialect.name());
+                    var hints = JdbcWorkspaces.completionProfile(kind);
+                    if (hints != null) view.put("sqlCompletion", hints);
                     if (queryAvailable && NativeSqlWorkspace.supportsCancellation(kind)) view.put("nativeSqlCancel",true);
                     if (NativeDataWorkspace.supports(kind)) view.put("nativeData", queryAvailable);
                     if (ConnectionCatalog.supports(kind)) {
@@ -3931,13 +3933,15 @@ public final class ConsoleServer implements AutoCloseable {
             if (remote != null) watcher = remote.watch(cancellation);
             var result = sqlWorkspace.execute(selected, database, submittedSql,
                     input.path("limit").intValue(),cancellation);
-            tasks.currentPrincipal(actor);
             if (audited!=null) {
                 audited.begin.operationHash=historyScope;
                 audited.begin.sql=summary.finished(result);
                 if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.completed(originalSql, result);
             }
-            json(exchange, 200, result);
+            var current = tasks.currentPrincipal(actor);
+            var actions = WorkspaceExtensions.local().editing(selected.product(),
+                    current.administers() || current.workspaceWriterReadScope().contains(id), Set.of());
+            json(exchange, 200, result.withActions(actions));
         } catch (java.sql.SQLException failure) {
             boolean cancelled = cancellation.requested() && NativeSqlWorkspace.statementCancelled(selected.product(), failure);
             if (audited!=null) {

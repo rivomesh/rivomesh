@@ -13,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class H2WorkspaceProvider implements JdbcWorkspaceProvider {
+    @Override public CompletionProfile completionProfile() {
+        return new CompletionProfile(1, "\"", List.of("FETCH FIRST", "OFFSET"), List.of("H2VERSION"));
+    }
     @Override public String product() { return H2Connection.PRODUCT; }
     @Override public String driver() { return H2Connection.DRIVER; }
     @Override public String currentDatabaseSql() { return "SELECT CURRENT_CATALOG"; }

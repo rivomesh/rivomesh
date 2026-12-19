@@ -33,6 +33,18 @@ final class JdbcWorkspaces {
 
     static boolean legacy(String product) { return product != null && LEGACY.containsKey(product); }
 
+    static JdbcWorkspaceProvider.CompletionProfile completionProfile(String product) {
+        try {
+            var provider = find(product);
+            var hints = provider == null ? null : provider.completionProfile();
+            return hints != null && hints.version() == 1 ? hints : null;
+        } catch (RuntimeException | LinkageError invalid) {
+            System.getLogger(JdbcWorkspaces.class.getName()).log(System.Logger.Level.WARNING,
+                    "Ignoring unsupported workspace completion profile for {0}", product);
+            return null;
+        }
+    }
+
     static JdbcWorkspaceProvider.EditorDialect editorDialect(String product) {
         var provider = find(product);
         var dialect = provider == null ? null : provider.editorDialect();

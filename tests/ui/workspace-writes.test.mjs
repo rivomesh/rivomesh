@@ -177,6 +177,27 @@ test('reviews exact SQL and lets the proposer execute it after a distinct approv
     [{expectedVersion: 1, action: 'APPROVE'}, {expectedVersion: 2, action: 'EXECUTE'}]);
 });
 
+test('legacy committed SQL receipts reopen from history without replaying the change', async context => {
+  const ui = setup(context);
+  ui.submit();
+  const sql = 'UPDATE business.stock SET note = NULL WHERE id = 42';
+  ui.history(connection.id, [{id: 'old1', proposer: 'writer', approver: 'reviewer', version: 4,
+    state: 'COMMITTED', affectedRows: 1, reviewedSql: {operation: 'UPDATE', database: 'postgres', sql}}]);
+  for (let visit = 1; visit <= 2; visit++) {
+    ui.open();
+    await ready(() => ui.document.querySelector('[data-change-id="old1"]'));
+    const card = ui.document.querySelector('[data-change-id="old1"]');
+    card.open = true;
+    assert.equal(card.querySelector('pre').textContent, sql);
+    assert.match(card.textContent, /Affected rows · 1/);
+    assert.equal(label(ui, 'writingExecute'), null);
+    ui.view.close();
+    assert.equal(card.isConnected, false);
+  }
+  assert.equal(ui.requests.filter(request => request.path.includes('/write-intents?')).length, 2);
+  assert.ok(ui.requests.every(request => request.method === 'GET'));
+});
+
 test('a rolled-back request shows its cause in the collapsed row and structured database details when opened', async context => {
   const ui = setup(context);
   ui.historicalFailure();

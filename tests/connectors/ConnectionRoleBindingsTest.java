@@ -39,6 +39,14 @@ class ConnectionRoleBindingsTest {
             var fields = form.path("roleFields");
             auth.put(id,form.path("authentication").asText());
             assertFalse(auth.get(id).isBlank(),id);
+            var policy = form.path("loginFields");
+            assertEquals(1, policy.path("version").asInt(), id);
+            assertEquals(!java.util.Set.of("NONE", "TOKEN", "API_KEY").contains(auth.get(id)),
+                    policy.required("username").booleanValue(), id);
+            assertEquals(!auth.get(id).equals("NONE"), policy.required("secret").booleanValue(), id);
+            assertEquals(java.util.Set.of("SASL", "PASSWORD_REQUIRED").contains(auth.get(id)),
+                    policy.required("required").booleanValue(), id);
+            assertEquals(auth.get(id).equals("ACCESS_KEY_PAIR"), policy.required("paired").booleanValue(), id);
             for (var role : product.path("roles")) {
                 String name = role.path("role").asText();
                 if (name.equals("SQL")) continue;

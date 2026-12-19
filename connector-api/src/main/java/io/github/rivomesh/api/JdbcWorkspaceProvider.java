@@ -154,6 +154,25 @@ public interface JdbcWorkspaceProvider {
     default boolean statementCancelled(SQLException failure) { return false; }
 
     /** Lexical profile for editor operations. JDBC continues to own execution. */
+    /** Optional editor hints only. Never used as an SQL execution allowlist. */
+    record CompletionProfile(int version, String identifierQuote, List<String> keywords, List<String> functions,
+                             int catalogPageSize) {
+        public CompletionProfile(int version, String identifierQuote, List<String> keywords, List<String> functions) {
+            this(version, identifierQuote, keywords, functions, 50);
+        }
+        public CompletionProfile {
+            if (catalogPageSize < 1 || catalogPageSize > 50) throw new IllegalArgumentException("INVALID_PAGE_SIZE");
+            if (!List.of("\"", "`", "[").contains(identifierQuote)) throw new IllegalArgumentException("INVALID_QUOTE");
+            keywords = List.copyOf(keywords);
+            functions = List.copyOf(functions);
+            if (keywords.size() + functions.size() > 512
+                    || keywords.stream().anyMatch(k -> !k.matches("[A-Za-z][A-Za-z0-9_ ]{0,63}"))
+                    || functions.stream().anyMatch(f -> !f.matches("[A-Za-z][A-Za-z0-9_]{0,63}")))
+                throw new IllegalArgumentException("INVALID_COMPLETION");
+        }
+    }
+    default CompletionProfile completionProfile() { return null; }
+
     enum EditorDialect { POSTGRESQL, MYSQL, SQL_SERVER, ORACLE }
     default EditorDialect editorDialect() { return null; }
 
