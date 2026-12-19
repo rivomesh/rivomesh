@@ -107,3 +107,12 @@ BASE_REF 为迁移已完成、测试产品尚未加入时的基线提交。工�
 | WS-27c | 用新标识从模板重新构建并复跑同一检查。临时样本、依赖及测试身份不进入正常发行包 |
 
 **拆分责任**。WS-02 约定接口与内存测试，WS-20 负责装载，WS-24 负责动作交集，WS-21 负责视图，WS-22 负责表单，WS-23 负责目录候选，WS-04 负责光标和语句上下文。WS-25 清理时一条路径一个等价性证据，不能借机删除仍在使用的兼容读逻辑。WS-26 通过后才进入主要交互开发，WS-27 可独立进行。
+
+### WS-26 与 WS-27 实际验收入口
+
+见[扩展指南](extension-guide.md)与[基线记录](baseline.md)。在独立检出的 M0 源代码上使用同一份完整应用包运行两个检查。扩展验收期间禁止替换基线。
+
+```sh
+python3 tests/workspace-extension-boundary.py --base "${BASE_REF:?}" --artifact "${ARTIFACT:?}"
+python3 tests/workspace-extension-install.py --artifact "$ARTIFACT"
+```

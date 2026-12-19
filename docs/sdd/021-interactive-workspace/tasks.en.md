@@ -64,10 +64,10 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-26 · Frozen-core acceptance
 
-- [ ] T-WS-26 · M0 · P0 · Depends on WS-25 · TEST / BUILD · A J U D
-  - [ ] WS-26a Inventory protected sources, dependencies and assets. Seed forbidden driver and product dispatch examples
-  - [ ] WS-26b Run absent, installed, replacement and removal cases. Compare core digests, UI, permissions and audit
-  - [ ] WS-26c Automate checks and record reproducible commands and negative controls without masking changes by rebasing
+- [x] T-WS-26 · M0 · P0 · Depends on WS-25 · TEST / BUILD · A J U D
+  - [x] WS-26a Inventory protected sources, dependencies and assets. Seed forbidden driver and product dispatch examples
+  - [x] WS-26b Run absent, installed, replacement and removal cases. Compare core digests, UI, permissions and audit
+  - [x] WS-26c Automate checks and record reproducible commands and negative controls without masking changes by rebasing
 
 ## WS-03 · Tabs and drafts
 
@@ -134,10 +134,10 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-27 · Author guide and template
 
-- [ ] T-WS-27 · M1 · P1 · Depends on WS-26 · BUILD / TEST / SPI · A J U D
-  - [ ] WS-27a Supply a non-production sample with service registration, capabilities, bilingual form and read-only fixtures
-  - [ ] WS-27b Write bilingual build, load, probe, replace and rollback commands and troubleshooting steps
-  - [ ] WS-27c Repeat WS-26 under a new ID in a clean tree and exclude samples and fixture drivers from release artifacts
+- [x] T-WS-27 · M1 · P1 · Depends on WS-26 · BUILD / TEST / SPI · A J U D
+  - [x] WS-27a Supply a non-production sample with service registration, capabilities, bilingual form and read-only fixtures
+  - [x] WS-27b Write bilingual build, load, probe, replace and rollback commands and troubleshooting steps
+  - [x] WS-27c Repeat WS-26 under a new ID in a clean tree and exclude samples and fixture drivers from release artifacts
 
 ## WS-11 · Distributed GaussDB
 

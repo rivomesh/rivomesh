@@ -209,7 +209,7 @@
       "id": "WS-26",
       "milestone": "M0",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-25"
       ],
@@ -222,7 +222,7 @@
         "zh-CN": "在固定核心和公共界面上独立接入陌生产品。静态依赖检查和运行时黑盒验证均通过，植入的反例必须触发失败。",
         "en": "Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/baseline.md",
       "entry": "TEST / BUILD",
       "checks": [
         "A",
@@ -485,7 +485,7 @@
       "id": "WS-27",
       "milestone": "M1",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-26"
       ],
@@ -498,7 +498,7 @@
         "zh-CN": "从空目录复制示例并改名，不改共享源码即可完成注册、表单、只读查询和移除。文档包含版本、依赖、错误与验收说明。",
         "en": "Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/baseline.md",
       "entry": "BUILD / TEST / SPI",
       "checks": [
         "A",

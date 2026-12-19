@@ -1,0 +1,34 @@
+package example;
+
+import io.github.rivomesh.api.ConnectorCapability;
+import io.github.rivomesh.api.DataWorkspaceProvider;
+import io.github.rivomesh.api.JdbcWorkspaceProvider;
+import io.github.rivomesh.api.NativeSnapshotProvider;
+import io.github.rivomesh.api.WorkspaceExtension;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Isolated registration sample. No network, driver loading or arbitrary command input. */
+public final class ExampleProvider implements JdbcWorkspaceProvider, WorkspaceExtension.Browser {
+    public String product() { return "@PRODUCT@"; }
+    public String driver() { return "org.h2.Driver"; }
+    public String databaseListSql() { return "SELECT CURRENT_CATALOG"; }
+    public ConnectorCapability.Status sqlRoleStatus() { return ConnectorCapability.Status.AVAILABLE; }
+    public ConnectionProfile jdbcConnectionProfile() {
+        return new ConnectionProfile("Example", "https://example.invalid/", "jdbc:example:",
+                "jdbc:example:sample", "jdbc:example:sample", "1", CatalogProtocol.BOUND, false);
+    }
+    public ConsoleText jdbcConsoleText() {
+        return new ConsoleText(Map.of(), Map.of(),
+                Map.of("exampleEndpoint", List.of("示例地址", "Example endpoint")));
+    }
+    public Descriptor descriptor() {
+        return new Descriptor(product(), "example.read", 1, View.@VIEW@, Set.of(Action.BROWSE), 1);
+    }
+    public DataWorkspaceProvider.Preview browse(NativeSnapshotProvider.Login login, String handle, int limit) {
+        if (!"example".equals(handle) || limit != 1) throw DataWorkspaceProvider.invalidRequest();
+        return new DataWorkspaceProvider.Preview(List.of("revision"), List.of(List.of("@VIEW@")), false);
+    }
+}

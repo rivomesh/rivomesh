@@ -60,3 +60,21 @@ At `aa1f1e42`, native SQL uses NativeSqlWorkspace, restricted reads use Connecti
 - 表单补测 `workspace form round trip and revision-only probe` 直接校验模拟 HTTP 的创建、保留凭据编辑、按修订探测载荷。ClickHouse 保留多地址及查询参数，Kafka 未启用 SASL 时无账号和凭据，Pulsar 只有可选令牌。CA 版本沿用连接器原有测试。后端 ConnectionRoleBindingsTest 遍历已安装产品检查角色字段、认证策略和凭据回读。实际 Kafka/Pulsar 网络连通性未在本轮测试。
 - 追加分页描述后复跑 `node --test --test-name-pattern='SQL workspace lists discovered|SQL workspace discards delayed' tests/ui/console.test.mjs`，版本 1 使用 12 条与反引号，未知版本保留 50 条和原引用规则。受限目录测试同名表按 schema 区分、脱敏列不进入候选、清空视图移除候选。未新增批量拉取对象的请求。
 - J 加入 ConsoleAssetsTest、ConnectionRoleBindingsTest、ConnectionRegistryTest、ClickHouseHttpClientTest、PulsarConnectionBindingTest、KafkaConnectionBindingTest，执行 package。125 项中 119 通过、6 跳过。WS-25 清理仅涉及上表已迁移的文件示例分派、认证字段和编辑器引用，保留有调用方的旧描述回退与在途审批。无 CDC 代码改动。
+
+## WS-26 / WS-27
+
+[扩展指南](extension-guide.md) · [English guide](extension-guide.en.md)。按指南在 M0 的独立检出目录复跑，BASE_REF 为 `9b7ed21194335c7765c25026ec33cb9bc23ad57a`。此快照只用于 M0 扩展包测试。后续核心功能开发单独验收。
+
+首次冻结 c8314a25 后，新增 NONE 表单的测试暴露 SQL-only 产品不读取表单。原边界检查报告 AdapterCatalog.java 变化。独立修订 9b7ed211 仅补齐 SQL 角色查找，原角色优先级保留，无产品名分支。按同一 Java 命令重新 package，119 通过、6 跳过。随后两轮安装期间没有更改核心或应用包。
+
+| 检查 | 结果 |
+|---|---|
+| 保护清单 | 773 个文件，核心 POM、服务声明、共享 UI 三个变异均触发差异，文档对照不触发 |
+| 应用包 SHA-256 | 81ba2b0da95de5a40e77bf1cafb387bd63f95388c41254b44273872d02a71843 |
+| 平台类摘要 | af036ce17d7fa22eb92846fe43ccba2f5d9b4ddbe05c11049f362c782ab85c9c |
+| SPI 摘要 | 4a0ad9cf2e6f5f832e8b0e875ea36e6664f2fb60d74845f80a7368526e7caf56 |
+| 公共界面摘要 | 01224a0f8369563b379cbf09cd4ad451f15b7e6961af91c51125e31338359775 |
+| 服务摘要 | 4b495aa7e4008b92eecadd66859a7fd393058cc229c91e9fb03fe44c97bd8dc3 |
+| 临时产品 | FIXTURE_8FA1B0F10673、FIXTURE_01CCDD0294B4 的 NONE、TABLE、JSON、NONE 均通过，其他产品 ID 列表 hashCode 为 1943328790 |
+
+测试范围为独立 JVM、实际注册和目录、SPI 假数据、视图键、权限拒绝及审计摘要。独立 UI、审计落库和错误版本测试见前述 U、P 和 J。示例不附带数据库驱动，应用 JAR 不含示例实现。临时目录由 TemporaryDirectory 回收。

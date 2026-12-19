@@ -29,7 +29,7 @@ Use isolated fixtures. Record product, version, actor, deployment, initial and f
 | AC-WS-23 | Switch dialects and verify quoting, qualification, paging and candidates. Prevent metadata and cache disclosure of unauthorized fields. | DONE |
 | AC-WS-24 | Exercise key-value plus stream, search plus document and SQL plus analytics. Read actions never imply mutations, publishing or administration. | DONE |
 | AC-WS-25 | Inventory workspace, form and catalog branches. Prove parity before removing duplicates. Preserve legacy connections, pending approvals and CDC behavior. | DONE |
-| AC-WS-26 | Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail. | PARTIAL |
-| AC-WS-27 | Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification. | NEW |
+| AC-WS-26 | Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail. | DONE |
+| AC-WS-27 | Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification. | DONE |
 
 [WS-01a route and regression inventory](baseline.md). [WS-01b compatibility tests](baseline.md#ws-01b) passed. See [live and M0 evidence](baseline.md).
