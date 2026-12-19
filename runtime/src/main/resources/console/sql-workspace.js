@@ -193,7 +193,7 @@
     sqlMore: '加载更多', sqlNoConnections: '没有已保存且支持 SQL 或结构浏览的数据库连接。',
     sqlManageConnections: '前往连接',
     sqlResultNoKey: '无法验证结果行的来源或唯一标识，仅可查看。', sqlResultNoGrant: '当前权限仅允许查看结果。',
-    sqlDraftPreview:'编辑预览', sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
+    sqlTreeView:'树形视图', sqlTableView:'表格视图', sqlDraftPreview:'编辑预览', sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
     sqlDefaultDatabase: '连接默认数据库', sqlNoResults: '执行完成，未返回结果。',
     sqlAffected: '受影响行数', sqlTruncated: '仅显示部分结果', sqlCatalogOnly: '此产品支持结构浏览。',
     sqlNativeMode: '使用所选数据库账号执行。每次执行使用新会话，变更由数据库提交。',
@@ -246,7 +246,7 @@
     sqlManageConnections: 'Open Connections',
     sqlResultNoKey: 'Row origin or identity could not be verified. This result is read-only.',
     sqlResultNoGrant: 'Your permissions only allow viewing this result.',
-    sqlDraftPreview:'Edit preview', sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
+    sqlTreeView:'Tree view', sqlTableView:'Table view', sqlDraftPreview:'Edit preview', sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
     sqlDefaultDatabase: 'Connection default', sqlNoResults: 'Execution completed without a result set.',
     sqlAffected: 'Affected rows', sqlTruncated: 'Only part of the result is shown', sqlCatalogOnly: 'Catalog browsing is available for this product.',
     sqlNativeMode: 'Runs as the selected database account. Each execution opens a session and the database commits changes.',
@@ -720,6 +720,11 @@
   // Only application-owned factories can be selected. Server values are never module URLs.
   const resultViews = new Map([
     ['TABLE', () => result => grid(result.columns, result.rows, result)],
+    ['TREE', async () => {
+      if (!window.RivomeshTreeView) await window.RivomeshLoadJsonView();
+      if (typeof window.RivomeshTreeView !== 'function') throw new Error('MISSING_VIEW');
+      return result => window.RivomeshTreeView(result, t('queryWorkspaceRedacted'));
+    }],
     ['JSON', async () => {
       if (!window.RivomeshJsonView) await window.RivomeshLoadJsonView();
       if (typeof window.RivomeshJsonView !== 'function') throw new Error('MISSING_VIEW');
@@ -801,6 +806,16 @@
         mountedViews.delete(view);
       }
     };
+    if (products.get(selected?.product)?.nativeData && !result.references && result.rows.length) {
+      const toolbar = node('div', null, 'detail-actions');
+      for (const [key, name] of [['TABLE','sqlTableView'],['TREE','sqlTreeView']]) {
+        const control = label('button', name, 'quiet');
+        control.type = 'button';
+        control.addEventListener('click', () => view.update({...result,view:key}), {signal:lifetime.signal});
+        toolbar.append(control);
+      }
+      controls.results.append(toolbar);
+    }
     mountedViews.add(view);
     controls.results.append(host);
     return view.update(result);

@@ -54,12 +54,12 @@ public final class MongoWorkspace {
             var filter = new Document("type", "collection");
             if (scope.after() != null) filter.append("name", new Document("$gt", scope.after()));
             var names = new java.util.TreeSet<String>();
-            try (var cursor = db.listCollections().filter(filter).batchSize(64).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS)
+            try (var cursor = db.listCollectionNames().authorizedCollections(true).filter(filter).batchSize(64).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS)
                     .iterator()) {
                 int count = 0;
                 while (cursor.hasNext()) {
                     if (++count > 2_000) throw new AnalyticalCatalog.Conflict("CONNECTION_EXPLORER_NAMESPACE_TOO_LARGE");
-                    String name = cursor.next().getString("name");
+                    String name = cursor.next();
                     if (MongoConnections.applicationCollection(name)) names.add(name);
                 }
             }
@@ -69,15 +69,21 @@ public final class MongoWorkspace {
     }
 
     public static Preview query(Login login, JsonNode request, int limit) {
-        allowFields(request, "operation", "collection", "equals");
+        allowFields(request, "operation", "collection", "equals", "projection", "canonical");
+        if (limit < 1 || limit > 200) throw invalidRequest();
         try (var client = mongo(login)) {
             var database = client.getDatabase(mongoDatabase(login));
             var rows = new ArrayList<List<String>>();
             String operation = requiredText(request, "operation");
             if ("collections".equals(operation)) {
                 if (request.size() != 1) throw invalidRequest();
-                try (var cursor = database.listCollectionNames().batchSize(limit + 1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
-                    while (rows.size() <= limit && cursor.hasNext()) rows.add(List.of(Preview.clipCell(cursor.next())));
+                try (var cursor = database.listCollectionNames().authorizedCollections(true).batchSize(limit + 1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
+                    int scanned = 0;
+                    while (rows.size() <= limit && cursor.hasNext()) {
+                        if (++scanned > 2000) return new Preview(List.of("collection"), List.copyOf(rows), true);
+                        String name = cursor.next();
+                        if (!name.startsWith("system.") && !name.contains("$")) rows.add(List.of(Preview.clipCell(name)));
+                    }
                 }
                 return table(List.of("collection"), rows, limit);
             }
@@ -101,12 +107,27 @@ public final class MongoWorkspace {
                     predicate.put(entry.getKey(), scalar);
                 });
             }
+            if (request.has("canonical") && !request.get("canonical").isBoolean()) throw invalidRequest();
+            var format = org.bson.json.JsonWriterSettings.builder()
+                    .outputMode(org.bson.json.JsonMode.EXTENDED).build();
+            var query = database.getCollection(collection).find(predicate);
+            if (request.has("projection")) {
+                var fields = request.get("projection");
+                if (!fields.isArray() || fields.isEmpty() || fields.size()>64) throw invalidRequest();
+                var projection = new Document();
+                for (var field : fields) {
+                    if (!field.isTextual() || !field.textValue().matches("[A-Za-z_][A-Za-z0-9_]{0,127}")
+                            || projection.put(field.textValue(), 1)!=null) throw invalidRequest();
+                }
+                query.projection(projection);
+            }
             int chars = 0;
             boolean truncated = false;
-            try (var cursor = database.getCollection(collection).find(predicate).sort(new Document("_id", 1))
+            try (var cursor = query.sort(new Document("_id", 1))
                     .limit(limit + 1).batchSize(1).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
                 while (rows.size() < limit && cursor.hasNext()) {
-                    String value = cursor.next().toJson();
+                    var document = cursor.next();
+                    String value = request.path("canonical").asBoolean() ? document.toJson(format) : document.toJson();
                     String display = Preview.clipCell(value);
                     chars += display.length();
                     if (chars > RESPONSE_LIMIT) return new Preview(List.of("document"), List.copyOf(rows), true);

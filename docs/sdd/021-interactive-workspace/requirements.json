@@ -596,7 +596,7 @@
       "id": "WS-14",
       "milestone": "M3",
       "priority": "P1",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-02",
         "WS-03",
@@ -613,7 +613,7 @@
         "zh-CN": "验证有界游标、TTL、键类型、投影、BSON 保真、超限提示及未授权集合不可见。",
         "en": "Test bounded cursors, TTL, key types, projections, BSON, clipping and hidden collections."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / UI",
       "checks": [
         "U",

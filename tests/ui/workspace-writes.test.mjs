@@ -480,3 +480,26 @@ test('plan history shows the database, immutable version and literal reason', as
   assert.match(card.textContent,/Reason · <em>approved<\/em>/);
   assert.equal(card.querySelector('em'),null);
 });
+
+test('read-only document tree expands lazily and keeps redaction, text safety and integer precision',async()=>{
+  const dom=new JSDOM('',{runScripts:'outside-only'});
+  try {
+    const w=dom.window;
+    w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-json.js',import.meta.url),'utf8'));
+    const tree=w.RivomeshTreeView({columns:['doc','restricted','raw','partial'],redactedColumns:[1],
+      rows:[['{"n":{"$numberLong":"9223372036854775807"},"label":"<img>"}','secret','{"id":9223372036854775807}','{"a":']]},'hidden');
+    assert.equal(tree.textContent,'#1');
+    const expand=node=>{node.open=true;node.ontoggle();};
+    const row=tree.querySelector('details');
+    expand(row);
+    assert.doesNotMatch(tree.textContent,/secret/);
+    assert.match(tree.textContent,/hidden/);
+    assert.match(tree.textContent,/9223372036854775807/);
+    expand(row.querySelector('details'));
+    expand(row.querySelector('details').querySelector('details'));
+    assert.match(tree.textContent,/\$numberLong/);
+    assert.equal(tree.querySelector('img'),null);
+    row.open=false;row.ontoggle();
+    assert.equal(tree.textContent,'#1');
+  }finally{dom.window.close();}
+});

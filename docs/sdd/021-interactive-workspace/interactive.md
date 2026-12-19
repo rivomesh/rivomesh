@@ -47,3 +47,8 @@ After a confirmed direct commit the isolated native probe triggers PostgreSQL st
 The encrypted receipt preserves the plan ID, version, database and reason across approval, direct execution and restart. The isolated PostgreSQL fixture rejects a changed profile revision argument, an altered reason, expired references and revoked approval. A live connection rebind remains to test. Java 10/10 and history UI 17/17 passed.
 
 加密回执保留计划编号、版本、数据库和变更原因。隔离验证覆盖修订参数错误、原因变化、过期、审批撤权，实际连接重绑待验。
+
+### WS-14
+`python3 tests/fixtures/workspace/nosql.py runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar` uses disposable Redis 7.4.2 and MongoDB 8.0 with random loopback ports. Redis scanned all 128 seeded keys via bounded pages and verified TTL and type. MongoDB with only find on one collection initially failed listCollections (13). Authorized listing and object catalog now return just that collection. The other collection denies find. The fixture checks row and value clipping, field projection and exact canonical BSON Int64. Final catalog change tested with a freshly compiled class ahead of the packaged jar. Workspace UI 18/18 and selected console tests 55/55. Tree view keeps the original table available and expands redacted values only as placeholders.
+
+隔离 Docker 验证覆盖 Redis 分页、键类型和 TTL。MongoDB 单集合账号仅列出授权集合，直接查询其他集合被拒。验证投影、长文档截断和精确的长整数。保留表格，按需展开树形视图。最终目录修订使用重新编译的类优先于原应用包加载。

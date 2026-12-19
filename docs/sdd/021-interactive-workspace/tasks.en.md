@@ -162,10 +162,10 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-14 · Key and document browsing
 
-- [ ] T-WS-14 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
-  - [ ] WS-14a Add key and document views alongside existing previews
-  - [ ] WS-14b Verify bounded Redis SCAN, types and TTL
-  - [ ] WS-14c Test MongoDB projection, BSON, cursor limits and grants
+- [x] T-WS-14 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
+  - [x] WS-14a Add key and document views alongside existing previews
+  - [x] WS-14b Verify bounded Redis SCAN, types and TTL
+  - [x] WS-14c Test MongoDB projection, BSON, cursor limits and grants
 
 ## WS-15 · Message browsing
 

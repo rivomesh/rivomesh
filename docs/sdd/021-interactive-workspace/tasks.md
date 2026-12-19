@@ -162,10 +162,10 @@
 
 ## WS-14 · Redis 与 MongoDB 浏览
 
-- [ ] T-WS-14 · M3 · P1 · 依赖 WS-02, WS-03, WS-24 · SPI / UI · U J R D
-  - [ ] WS-14a 增加键值与文档只读视图，保留已有预览
-  - [ ] WS-14b 验证 Redis 有界 SCAN、类型和 TTL
-  - [ ] WS-14c 验证 MongoDB 投影、BSON、游标、截断和权限
+- [x] T-WS-14 · M3 · P1 · 依赖 WS-02, WS-03, WS-24 · SPI / UI · U J R D
+  - [x] WS-14a 增加键值与文档只读视图，保留已有预览
+  - [x] WS-14b 验证 Redis 有界 SCAN、类型和 TTL
+  - [x] WS-14c 验证 MongoDB 投影、BSON、游标、截断和权限
 
 ## WS-15 · Kafka 与 Pulsar 浏览
 
