@@ -103,7 +103,7 @@
 
 (() => {
   'use strict';
-  window.RivomeshDraftDialog=function(result,{preview,show,signal,row,column}) {
+  window.RivomeshDraftDialog=function(result,{preview,submit,requestId,show,signal,row,column}) {
     const english=document.documentElement.lang==='en';
     const msg=(zh,en)=>english?en:zh;
     function element(tag,text) {
@@ -126,7 +126,7 @@
     output.setAttribute('aria-live','polite');
     const {origin,references}=result;
     const selected=new Set();
-    let previewGeneration=0,sortColumn=null,ascending=true;
+    let frozen=false,previewGeneration=0,sortColumn=null,ascending=true;
     const title=msg('编辑预览','Edit preview')+' · '+[origin.database,origin.schema,origin.table].join('.');
     dialog.setAttribute('aria-label',title);
     const pastePanel=element('div');
@@ -174,12 +174,55 @@
           output.append(element('strong',line.action),element('pre',text(line.before)+' → '+text(line.after)),
             element('pre',line.statement.template+'\n'+text(line.statement.parameters)));
         }
+        review(plan,version,attempt);
       }catch(error){
         if(dialog.open && attempt===previewGeneration && model.snapshot().version===version)output.textContent=error.message;
       }finally{if(dialog.open && attempt===previewGeneration && model.snapshot().version===version)save.disabled=false;}
     });
     const close=button(msg('关闭','Close'),leave);
+    function review(plan,version,attempt){
+      if(typeof submit!=='function'||typeof requestId!=='function')return;
+      const routes=[['SUBMIT',msg('提交审批','Submit for approval')],['DIRECT',msg('直接执行','Execute directly')]]
+        .filter(([path])=>plan.availableActions?.includes(path));
+      if(!routes.length)return;
+      const reason=element('input');
+      reason.placeholder=msg('变更原因','Reason');
+      reason.setAttribute('aria-label',reason.placeholder);
+      reason.maxLength=512;
+      output.append(reason);
+      const buttons=routes.map(([action,title])=>{
+        const confirm=button(title,async()=>{
+          if(frozen||signal.aborted||attempt!==previewGeneration||version!==model.snapshot().version||!reason.value.trim())return;
+          if(!(plan.expiresAt>Date.now())){
+            output.textContent=msg('预览已过期，请重新生成。','Preview expired. Prepare a new preview.');
+            return;
+          }
+          const id=requestId();
+          frozen=true;
+          previewGeneration++;
+          for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
+          output.textContent=msg('正在提交','Submitting')+' · '+id;
+          let receipt;
+          try{
+            receipt=await submit({planId:plan.planId,version:plan.version,action,reason:reason.value.trim()},id);
+          }catch{ /* A failed response cannot prove a rollback. */ }
+          if(!dialog.open||signal.aborted)return;
+          const status={
+            PROPOSED:msg('已提交审批','Submitted for approval'),
+            COMMITTED:msg('已提交，请刷新查询','Committed. Refresh the query'),
+            ROLLED_BACK:msg('已回滚，草稿已保留','Rolled back. Draft retained')
+          }[receipt?.state]??msg('结果待核对，请查看变更记录，勿重复提交','Check change history before taking further action');
+          output.textContent=[status,id,receipt?.id,receipt?.code].filter(Boolean).join(' · ');
+          if(receipt?.state==='ROLLED_BACK'){frozen=false;render();}
+        });
+        confirm.disabled=true;
+        output.append(confirm);
+        return confirm;
+      });
+      reason.oninput=()=>{for(const item of buttons)item.disabled=frozen||!reason.value.trim();};
+    }
     function leave(){
+      if(frozen)return dialog.close();
       previewGeneration++;
       if(!pastePanel.querySelector('textarea')?.value && !model.snapshot().changes.length && !scroll.querySelector('td [data-grid-editor]'))return dialog.close();
       output.replaceChildren(element('p',msg('放弃未保存的行变更？','Discard the pending changes?')),
@@ -252,7 +295,7 @@
           td.tabIndex=0;
           const edit=()=>{
             previewGeneration++;
-            if(pastePanel.childElementCount)return;
+            if(frozen||pastePanel.childElementCount)return;
             const editing=scroll.querySelector('td [data-grid-editor]');
             if(editing){editing.focus();return;}
             for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
@@ -283,7 +326,7 @@
       scroll.replaceChildren(table);
     }
     strip.append(filter,count,add,paste,remove,undo,save,close);
-    dialog.append(element('h2',title),element('p',msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
+    dialog.append(element('h2',title),element('p',submit?msg('请核对变更后再选择操作。','Review changes before choosing an action.'):msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
     dialog.oncancel=e=>{e.preventDefault();leave();};
     const dispose=()=>dialog.close();
     signal.addEventListener('abort',dispose,{once:true});

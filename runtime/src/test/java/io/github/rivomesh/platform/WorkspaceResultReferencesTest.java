@@ -68,6 +68,22 @@ class WorkspaceResultReferencesTest {
                 ()->references.requirePlan(owner,ticket.result(),prior.planId(),prior.version()));
         assertEquals(preview,references.requirePlan(owner,ticket.result(),preview.planId(),preview.version()));
         assertTrue(preview.availableActions().isEmpty());
+        var admission=io.github.rivomesh.Model.JSON.createObjectNode().put("planId",preview.planId())
+                .put("version",preview.version()).put("action","SUBMIT").put("reason","ticket");
+        Runnable rejectAdmission=()->assertThrows(IllegalArgumentException.class,
+                ()->WorkspacePlanAdmission.resolve(references,owner,admission));
+        rejectAdmission.run();
+        references.authorize(owner,ticket.result(),preview,"profile",java.util.Set.of(WorkspacePlanAdmission.Path.SUBMIT));
+        var resolved=WorkspacePlanAdmission.resolve(references,owner,admission);
+        assertEquals(ticket.result(),resolved.result());
+        assertEquals("profile",resolved.plan().profileRevision());
+        for (String fieldName : List.of("sql","changes","database","profileRevision","result","requestId")) {
+            admission.put(fieldName,"forged");rejectAdmission.run();admission.remove(fieldName);
+        }
+        admission.put("action","DIRECT");rejectAdmission.run();
+        admission.put("action","SUBMIT").put("version",1.5);rejectAdmission.run();
+        admission.put("version",prior.version());rejectAdmission.run();
+        admission.put("version",preview.version()).put("reason","  ");rejectAdmission.run();
         assertEquals(row,preview.lines().getFirst().before());
         var root=(com.fasterxml.jackson.databind.node.ObjectNode)input;
         var changes=(com.fasterxml.jackson.databind.node.ArrayNode)root.get("changes");

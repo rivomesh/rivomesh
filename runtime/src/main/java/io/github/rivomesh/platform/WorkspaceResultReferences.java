@@ -135,6 +135,16 @@ final class WorkspaceResultReferences {
         return bound;
     }
 
+    synchronized String resultForPlan(Scope scope, String planId, int version) {
+        for (var entry : previews.entrySet()) {
+            if (entry.getValue().planId().equals(planId)) {
+                requirePlan(scope,entry.getKey(),planId,version);
+                return entry.getKey();
+            }
+        }
+        throw invalid();
+    }
+
     synchronized Plan requirePlan(Scope scope,String result,String planId,int version) {
         origin(scope,result);
         var plan = previews.get(result);

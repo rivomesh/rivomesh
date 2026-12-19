@@ -78,8 +78,9 @@ public class BatchLedgerProbe {
                 } catch(TaskService.Conflict expectedFailure){
                     if(!"WORKSPACE_WRITE_INTENT_CHANGED".equals(expectedFailure.getMessage()))throw expectedFailure;
                 }
-                var intent=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
-                        path,"isolated test",request,alice,()->{});
+                var submission=Model.JSON.createObjectNode().put("planId",plan.planId()).put("version",plan.version())
+                        .put("action",path.name()).put("reason","isolated test");
+                var intent=writes.submitPlan(refs,scope,submission,request,alice,()->{});
                 writes=ledger.get();
                 var repeat=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
                         path,"isolated test",request,alice,()->{});

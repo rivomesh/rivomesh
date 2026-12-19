@@ -16,6 +16,25 @@ import static io.github.rivomesh.platform.AccountGrants.Permission.*;
 final class WorkspacePlanAdmission {
     enum Path { SUBMIT, DIRECT }
 
+    record Submission(String result, Plan plan, Path path, String reason) {
+        @Override public String toString() { return "Submission " + plan.planId(); }
+    }
+
+    static Submission resolve(WorkspaceResultReferences references, WorkspaceResultReferences.Scope owner, JsonNode input) {
+        if (input==null || !input.isObject() || input.size()!=4) throw invalid();
+        String id = WorkspaceBatchPreview.text(input,"planId");
+        String reason = WorkspaceBatchPreview.text(input,"reason");
+        var version = input.path("version");
+        if (!version.isIntegralNumber() || !version.canConvertToInt() || version.intValue()<1) throw invalid();
+        Path path;
+        try { path = Path.valueOf(WorkspaceBatchPreview.text(input,"action")); }
+        catch (IllegalArgumentException unsupported) { throw invalid(); }
+        String result = references.resultForPlan(owner,id,version.intValue());
+        var plan = references.requirePlan(owner,result,id,version.intValue());
+        if (plan.profileRevision()==null || !plan.availableActions().contains(path.name())) throw invalid();
+        return new Submission(result,plan,path,reason);
+    }
+
     record Claim(String planId, int version, Path path, String digest, String intentId) {}
 
     // Called under the owner ledger lock. A partial claim can only resume with identical input.

@@ -391,6 +391,15 @@ final class WorkspaceWrites {
         return propose(actor, profile, proposedChanges(input, profile), requestId, guard);
     }
 
+    IntentView submitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
+                          JsonNode input, String requestId, AccessControl.Principal principal,
+                          ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var submission = WorkspacePlanAdmission.resolve(snapshots,scope,input);
+        var plan = submission.plan();
+        return admitPlan(snapshots,scope,submission.result(),plan.planId(),plan.version(),plan.profileRevision(),
+                submission.path(),submission.reason(),requestId,principal,guard);
+    }
+
     // Internal owner-only entry point. The legacy HTTP SQL contracts do not accept result plans.
     IntentView admitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
                          String result, String planId, int version, String expectedProfile,

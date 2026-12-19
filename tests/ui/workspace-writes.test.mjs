@@ -503,3 +503,37 @@ test('read-only document tree expands lazily and keeps redaction, text safety an
     assert.equal(tree.textContent,'#1');
   }finally{dom.window.close();}
 });
+
+test('plan review only sends the allowed decision and freezes unknown outcomes',async()=>{
+  const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
+  try {
+    const w=dom.window;
+    w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+    const input={references:{result:'r',rows:['row']},origin:{columns:[
+      {ordinal:0,name:'id',jdbcType:-5,key:true},{ordinal:1,name:'note',jdbcType:12,writable:true}
+    ]},columns:['id','note'],rows:[['1','old']]};
+    const calls=[];
+    const dialog=w.RivomeshDraftDialog(input,{signal:new w.AbortController().signal,row:0,column:1,
+      show:d=>{d.open=true;}, requestId:()=> 'fixed_request',
+      preview:async()=>({planId:'p',version:2,availableActions:['SUBMIT'],expiresAt:Date.now()+60000,lines:[
+        {action:'UPDATE',before:[],after:[],statement:{template:'UPDATE ONLY',parameters:[]}}]}),
+      submit:async(...args)=>{calls.push(args);throw Error('timeout');}});
+    const get=text=>[...dialog.querySelectorAll('button')].find(b=>b.textContent===text);
+    dialog.querySelector('[aria-label=note]').value='new';
+    get('Apply').click();get('Save and preview SQL').click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(get('Execute directly'),undefined);
+    const reason=dialog.querySelector('[aria-label="Reason"]');
+    const confirm=get('Submit for approval');
+    confirm.click();assert.equal(calls.length,0);
+    reason.value='ticket';reason.dispatchEvent(new w.Event('input'));
+    confirm.click();confirm.click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)),[[{planId:'p',version:2,action:'SUBMIT',reason:'ticket'},'fixed_request']]);
+    assert.match(dialog.textContent,/fixed_request/);
+    assert.equal(get('Save and preview SQL').disabled,true);
+    assert.equal(get('Undo').disabled,true);
+    dialog.querySelectorAll('tbody td')[2].dispatchEvent(new w.MouseEvent('dblclick'));
+    assert.equal(dialog.querySelector('[aria-label=note]'),null);
+  }finally{dom.window.close();}
+});

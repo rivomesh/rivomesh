@@ -52,3 +52,8 @@ The encrypted receipt preserves the plan ID, version, database and reason across
 `python3 tests/fixtures/workspace/nosql.py runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar` uses disposable Redis 7.4.2 and MongoDB 8.0 with random loopback ports. Redis scanned all 128 seeded keys via bounded pages and verified TTL and type. MongoDB with only find on one collection initially failed listCollections (13). Authorized listing and object catalog now return just that collection. The other collection denies find. The fixture checks row and value clipping, field projection and exact canonical BSON Int64. Final catalog change tested with a freshly compiled class ahead of the packaged jar. Workspace UI 18/18 and selected console tests 55/55. Tree view keeps the original table available and expands redacted values only as placeholders.
 
 隔离 Docker 验证覆盖 Redis 分页、键类型和 TTL。MongoDB 单集合账号仅列出授权集合，直接查询其他集合被拒。验证投影、长文档截断和精确的长整数。保留表格，按需展开树形视图。最终目录修订使用重新编译的类优先于原应用包加载。
+
+### WS-08 owner submission
+Only planId, version, action and reason are accepted in the owner submission body with a separate request ID. A forged action, extra field or stale version is rejected. JUnit 10/10, UI 19/19. The packaged PostgreSQL probe exercised the new decision path and the packaged NoSQL probe passed including catalog checks. Submission remains disconnected from production HTTP until cluster qualification. A lost UI response freezes the current draft.
+
+受理仅接受计划引用、版本、动作和原因，请求号单独传入。应用包已验证审批和直接执行分支，超时冻结当前草稿。生产入口仍仅预览，集群写入待验。
