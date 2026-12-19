@@ -1,8 +1,16 @@
 # RM-SDD-021 · Interactive data workspace
 
-Draft 0.1. [Full design in Chinese](spec.md) · [Plan](plan.en.md) · [Tasks](tasks.en.md) · [Acceptance](acceptance.en.md)
+Draft 0.2. [Full design in Chinese](spec.md) · [Plan](plan.en.md) · [Tasks](tasks.en.md) · [Acceptance](acceptance.en.md)
 
 Users should be able to browse a table or run a simple SELECT, edit eligible cells, add and remove rows, preview the exact operations, submit for approval or execute directly and inspect the receipt without losing their working context. All new features are proposals.
+
+## Same-family extension boundary
+
+After the common contracts are established, add a same-family product through its module, resources, tests, documentation and any necessary module-list registration. Keep the runtime, shared UI, SPI, grants and sync engine unchanged. New protocols, data models or permission semantics require a separately reviewed compatible extension.
+
+Separate bundled descriptions from installed providers and per-action availability. Compose key-value with stream, search with document or SQL with analytics. A view never grants access. Discovery at build or startup is sufficient. No live reload is promised.
+
+## User flow
 
 - Keep multiple tabs, scoped completion, catalog, grid, pending changes and receipts together. A draft belongs to one tenant, connection revision, database, table and result. Saving opens a review dialog. It never writes by itself.
 - Use server-generated table views first. Handwritten SQL requires proven base columns and row identity. Keep joins, aggregates, ambiguous projections and results without dependable keys read-only. Generated, masked, lossy and truncated values cannot be edited. Support NULL, empty values and defaults separately.
@@ -31,3 +39,11 @@ Users should be able to browse a table or run a simple SELECT, edit eligible cel
 - **WS-16** Verify index scope, mappings, bounded DSL, paging, original documents and clipping.
 - **WS-17** Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration.
 - **WS-18** Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis.
+- **WS-20** Load, replace and remove a test provider against one runtime. Conflicts, incompatible versions and missing drivers cannot advertise actions or break unrelated products.
+- **WS-21** Render two views for an unknown product. Defer unused views, isolate retry from session changes and prevent unknown views from running external code.
+- **WS-22** Use one descriptor for create, edit and probe. Align validation, preserve revisions, credential semantics and managed certificates, and never return secrets.
+- **WS-23** Switch dialects and verify quoting, qualification, paging and candidates. Prevent metadata and cache disclosure of unauthorized fields.
+- **WS-24** Exercise key-value plus stream, search plus document and SQL plus analytics. Read actions never imply mutations, publishing or administration.
+- **WS-25** Inventory workspace, form and catalog branches. Prove parity before removing duplicates. Preserve legacy connections, pending approvals and CDC behavior.
+- **WS-26** Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail.
+- **WS-27** Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification.

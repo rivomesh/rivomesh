@@ -4,6 +4,8 @@ Draft. All new work is open. Attach evidence before closing.
 
 [Implementation guide (Chinese)](implementation.md)
 
+Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
+
 ## WS-01 · Compatibility baseline
 
 - [ ] T-WS-01 · M0 · P0 · Depends on — · TEST / UI / GOV · U J D
@@ -16,25 +18,74 @@ Draft. All new work is open. Attach evidence before closing.
 - [ ] T-WS-02 · M0 · P0 · Depends on WS-01 · SPI / API · J U D
   - [ ] WS-02a Define optional provenance and mutation capabilities with safe legacy defaults
   - [ ] WS-02b Intersect actions on server and display denial reasons
-  - [ ] WS-02c Register a fake product without product branches and reject forged or revoked actions
+  - [ ] WS-02c Test decisions and denials with in-memory doubles. Verify discovery and installation in WS-20 and WS-26
+
+## WS-20 · Discovery and registration
+
+- [ ] T-WS-20 · M0 · P0 · Depends on WS-02 · SPI / BUILD · J D
+  - [ ] WS-20a Inventory service loaders and compatibility resources by product, capability, version and origin
+  - [ ] WS-20b Validate duplicates, versions and missing dependencies with actionable diagnostics
+  - [ ] WS-20c Test metadata-only, implementation-only, broken, replaced and removed providers
+
+## WS-24 · Composed capabilities and authorization
+
+- [ ] T-WS-24 · M0 · P0 · Depends on WS-20 · SPI / API · J D
+  - [ ] WS-24a Define capabilities, views, actions, limits, reason codes and versions independently of availability
+  - [ ] WS-24b Intersect node, tenant, connection, resource, actor, object and product limits per action while retaining old reads
+  - [ ] WS-24c Exercise partial availability, mixed versions, revocation and forged actions with fixtures only
+
+## WS-21 · View registry and lazy loading
+
+- [ ] T-WS-21 · M0 · P0 · Depends on WS-24 · UI / API · U J D
+  - [ ] WS-21a Wrap grid and JSON views with mount, update and dispose contracts
+  - [ ] WS-21b Load trusted view keys, coalesce requests and dispose requests and listeners
+  - [ ] WS-21c Exercise cold loads, failure recovery, fast tenant switches, unknown views and localized messages
+
+## WS-22 · Connection forms and localization
+
+- [ ] T-WS-22 · M0 · P0 · Depends on WS-24, WS-21 · UI / API / BUILD · U J D
+  - [ ] WS-22a Capture JDBC, analytics and message forms with visibility, required, exclusive, secret and localized fields
+  - [ ] WS-22b Bind declarative fields and server validation with distinct keep, replace and clear actions
+  - [ ] WS-22c Test create, edit, probe and legacy round trips for anonymous Kafka, Pulsar, multi-host ClickHouse and managed CA
+
+## WS-23 · Dialect, catalog and completion contracts
+
+- [ ] T-WS-23 · M0 · P0 · Depends on WS-24 · SPI / UI / API · J U D
+  - [ ] WS-23a Map JDBC and restricted catalogs, distinguishing catalog, schema and native namespaces
+  - [ ] WS-23b Define quoting, keywords, functions and paged candidates with a safe fallback
+  - [ ] WS-23c Test two quoting styles, collisions, legacy versions and revoked access before WS-04 cursor logic
+
+## WS-25 · Migrate product branches
+
+- [ ] T-WS-25 · M0 · P0 · Depends on WS-21, WS-22, WS-23 · API / UI / SPI · J U D
+  - [ ] WS-25a Record locations, behavior, owner, tests and justified exceptions within scope
+  - [ ] WS-25b Move one product path at a time, compare behavior and retain legacy record decoding
+  - [ ] WS-25c Remove dead paths and retest absent bundles, legacy forms and receipts. Record exceptions
+
+## WS-26 · Frozen-core acceptance
+
+- [ ] T-WS-26 · M0 · P0 · Depends on WS-25 · TEST / BUILD · A J U D
+  - [ ] WS-26a Inventory protected sources, dependencies and assets. Seed forbidden driver and product dispatch examples
+  - [ ] WS-26b Run absent, installed, replacement and removal cases. Compare core digests, UI, permissions and audit
+  - [ ] WS-26c Automate checks and record reproducible commands and negative controls without masking changes by rebasing
 
 ## WS-03 · Tabs and drafts
 
-- [ ] T-WS-03 · M1 · P0 · Depends on WS-02 · UI · U D
+- [ ] T-WS-03 · M1 · P0 · Depends on WS-02, WS-26 · UI · U D
   - [ ] WS-03a Extract state for one tab while preserving existing routes
   - [ ] WS-03b Add tabs with generation-scoped execution, cancellation and catalog loading
   - [ ] WS-03c Test same-name tables, late responses, draft guards and logout
 
 ## WS-04 · Scoped completion
 
-- [ ] T-WS-04 · M1 · P0 · Depends on WS-03 · UI / API · U J D
+- [ ] T-WS-04 · M1 · P0 · Depends on WS-03, WS-23 · UI / API · U J D
   - [ ] WS-04a Add tests for incomplete SELECT, aliases, strings and comments
   - [ ] WS-04b Load scoped candidates lazily with versioned caches
   - [ ] WS-04c Invalidate on database or grant changes without broad discovery on denial
 
 ## WS-05 · Result provenance
 
-- [ ] T-WS-05 · M1 · P0 · Depends on WS-02 · SPI / API · J D
+- [ ] T-WS-05 · M1 · P0 · Depends on WS-02, WS-26 · SPI / API · J D
   - [ ] WS-05a Describe columns and read-only reasons for table browsing
   - [ ] WS-05b Issue expiring row handles with identity, original evidence and scope
   - [ ] WS-05c Classify simple SELECT and reject missing keys, joins and forgery. Test empty results
@@ -76,10 +127,17 @@ Draft. All new work is open. Attach evidence before closing.
 
 ## WS-19 · Performance and release
 
-- [ ] T-WS-19 · M1 · P0 · Depends on WS-03, WS-04, WS-06, WS-10 · TEST / UI / GOV · F D
+- [ ] T-WS-19 · M1 · P0 · Depends on WS-03, WS-04, WS-06, WS-10, WS-26 · TEST / UI / GOV · A F D
   - [ ] WS-19a Measure five tabs, 10000 objects and a 100-by-20 grid
   - [ ] WS-19b Compare startup, accessibility and single-node and cluster behavior to WS-01
   - [ ] WS-19c Record build evidence and verify fallback with readable receipts
+
+## WS-27 · Author guide and template
+
+- [ ] T-WS-27 · M1 · P1 · Depends on WS-26 · BUILD / TEST / SPI · A J U D
+  - [ ] WS-27a Supply a non-production sample with service registration, capabilities, bilingual form and read-only fixtures
+  - [ ] WS-27b Write bilingual build, load, probe, replace and rollback commands and troubleshooting steps
+  - [ ] WS-27c Repeat WS-26 under a new ID in a clean tree and exclude samples and fixture drivers from release artifacts
 
 ## WS-11 · Distributed GaussDB
 
@@ -104,21 +162,21 @@ Draft. All new work is open. Attach evidence before closing.
 
 ## WS-14 · Key and document browsing
 
-- [ ] T-WS-14 · M3 · P1 · Depends on WS-02, WS-03 · SPI / UI · U J R D
+- [ ] T-WS-14 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
   - [ ] WS-14a Add key and document views alongside existing previews
   - [ ] WS-14b Verify bounded Redis SCAN, types and TTL
   - [ ] WS-14c Test MongoDB projection, BSON, cursor limits and grants
 
 ## WS-15 · Message browsing
 
-- [ ] T-WS-15 · M3 · P1 · Depends on WS-02, WS-03 · SPI / UI · U J R D
+- [ ] T-WS-15 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
   - [ ] WS-15a Define read cursors and separate metadata and payload decisions
   - [ ] WS-15b Verify Kafka reads preserve business membership and offsets
   - [ ] WS-15c Verify Pulsar reads preserve subscriptions and leave no resources
 
 ## WS-16 · OpenSearch browsing
 
-- [ ] T-WS-16 · M3 · P1 · Depends on WS-02, WS-03 · SPI / UI · U J R D
+- [ ] T-WS-16 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
   - [ ] WS-16a Add index and mapping views to OpenSearch preview
   - [ ] WS-16b Limit DSL operations, budget and page results
   - [ ] WS-16c Test inaccessible indices, clipped documents and timeout

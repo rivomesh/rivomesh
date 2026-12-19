@@ -1,6 +1,6 @@
 {
   "specId": "RM-SDD-021",
-  "version": "0.1",
+  "version": "0.2",
   "requirements": [
     {
       "id": "WS-01",
@@ -55,12 +55,190 @@
       ]
     },
     {
+      "id": "WS-20",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-02"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "从同一份运行时中装入、替换、移除测试提供者。冲突声明、错误版本、缺失驱动不发布可用动作，其他产品保持可用。",
+        "en": "Load, replace and remove a test provider against one runtime. Conflicts, incompatible versions and missing drivers cannot advertise actions or break unrelated products."
+      },
+      "verification": "",
+      "entry": "SPI / BUILD",
+      "checks": [
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-24",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-20"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "验证键值加消息流、搜索加文档、SQL 加分析三个组合。每个动作独立判权，支持读取不隐含写入、发消息或运维权限。",
+        "en": "Exercise key-value plus stream, search plus document and SQL plus analytics. Read actions never imply mutations, publishing or administration."
+      },
+      "verification": "",
+      "entry": "SPI / API",
+      "checks": [
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-21",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-24"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "同一界面可渲染陌生产品的两个视图。未访问的视图不加载，加载失败可重试且不串用会话，未知视图不能执行外部代码。",
+        "en": "Render two views for an unknown product. Defer unused views, isolate retry from session changes and prevent unknown views from running external code."
+      },
+      "verification": "",
+      "entry": "UI / API",
+      "checks": [
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-22",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-24",
+        "WS-21"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "同一描述驱动新建、编辑和探测，前后端校验一致。保留旧连接修订、凭据语义及托管证书引用，不向浏览器回传密钥。",
+        "en": "Use one descriptor for create, edit and probe. Align validation, preserve revisions, credential semantics and managed certificates, and never return secrets."
+      },
+      "verification": "",
+      "entry": "UI / API / BUILD",
+      "checks": [
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-23",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-24"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "替换方言后引用符、限定名、分页和补全候选随之变化。受限账号不能从目录、注释或缓存获得未授权字段。",
+        "en": "Switch dialects and verify quoting, qualification, paging and candidates. Prevent metadata and cache disclosure of unauthorized fields."
+      },
+      "verification": "",
+      "entry": "SPI / UI / API",
+      "checks": [
+        "J",
+        "U",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-25",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-21",
+        "WS-22",
+        "WS-23"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "按工作区、连接表单和目录建立迁移清单，等价测试通过后移除对应重复分支。旧连接和在途审批仍可读取，不改 CDC 语义。",
+        "en": "Inventory workspace, form and catalog branches. Prove parity before removing duplicates. Preserve legacy connections, pending approvals and CDC behavior."
+      },
+      "verification": "",
+      "entry": "API / UI / SPI",
+      "checks": [
+        "J",
+        "U",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-26",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-25"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "在固定核心和公共界面上独立接入陌生产品。静态依赖检查和运行时黑盒验证均通过，植入的反例必须触发失败。",
+        "en": "Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail."
+      },
+      "verification": "",
+      "entry": "TEST / BUILD",
+      "checks": [
+        "A",
+        "J",
+        "U",
+        "D"
+      ]
+    },
+    {
       "id": "WS-03",
       "milestone": "M1",
       "priority": "P0",
       "status": "NEW",
       "dependsOn": [
-        "WS-02"
+        "WS-02",
+        "WS-26"
       ],
       "related": [
         "DW-01",
@@ -86,7 +264,8 @@
       "priority": "P0",
       "status": "NEW",
       "dependsOn": [
-        "WS-03"
+        "WS-03",
+        "WS-23"
       ],
       "related": [
         "DW-01",
@@ -113,7 +292,8 @@
       "priority": "P0",
       "status": "NEW",
       "dependsOn": [
-        "WS-02"
+        "WS-02",
+        "WS-26"
       ],
       "related": [
         "DW-01",
@@ -271,6 +451,63 @@
       ]
     },
     {
+      "id": "WS-19",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-03",
+        "WS-04",
+        "WS-06",
+        "WS-10",
+        "WS-26"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "记录环境及对照值。工作区外零新增编辑器请求，热补全与单格反馈 P95 建议分别低于 100 和 50 ms。回退保留未结申请。",
+        "en": "Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback."
+      },
+      "verification": "",
+      "entry": "TEST / UI / GOV",
+      "checks": [
+        "A",
+        "F",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-27",
+      "milestone": "M1",
+      "priority": "P1",
+      "status": "NEW",
+      "dependsOn": [
+        "WS-26"
+      ],
+      "related": [
+        "DW-01",
+        "DW-03",
+        "CT-07"
+      ],
+      "acceptance": {
+        "zh-CN": "从空目录复制示例并改名，不改共享源码即可完成注册、表单、只读查询和移除。文档包含版本、依赖、错误与验收说明。",
+        "en": "Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification."
+      },
+      "verification": "",
+      "entry": "BUILD / TEST / SPI",
+      "checks": [
+        "A",
+        "J",
+        "U",
+        "D"
+      ]
+    },
+    {
       "id": "WS-11",
       "milestone": "M2",
       "priority": "P0",
@@ -362,7 +599,8 @@
       "status": "NEW",
       "dependsOn": [
         "WS-02",
-        "WS-03"
+        "WS-03",
+        "WS-24"
       ],
       "related": [
         "DW-01",
@@ -391,7 +629,8 @@
       "status": "NEW",
       "dependsOn": [
         "WS-02",
-        "WS-03"
+        "WS-03",
+        "WS-24"
       ],
       "related": [
         "DW-01",
@@ -420,7 +659,8 @@
       "status": "NEW",
       "dependsOn": [
         "WS-02",
-        "WS-03"
+        "WS-03",
+        "WS-24"
       ],
       "related": [
         "DW-01",
@@ -499,35 +739,6 @@
         "U",
         "J",
         "R",
-        "D"
-      ]
-    },
-    {
-      "id": "WS-19",
-      "milestone": "M1",
-      "priority": "P0",
-      "status": "NEW",
-      "dependsOn": [
-        "WS-03",
-        "WS-04",
-        "WS-06",
-        "WS-10"
-      ],
-      "related": [
-        "DW-01",
-        "DW-02",
-        "DW-03",
-        "CT-07",
-        "CT-08"
-      ],
-      "acceptance": {
-        "zh-CN": "记录环境及对照值。工作区外零新增编辑器请求，热补全与单格反馈 P95 建议分别低于 100 和 50 ms。回退保留未结申请。",
-        "en": "Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback."
-      },
-      "verification": "",
-      "entry": "TEST / UI / GOV",
-      "checks": [
-        "F",
         "D"
       ]
     }

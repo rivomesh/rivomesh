@@ -23,3 +23,11 @@ Pending. Use isolated fixtures. Record product, version, actor, deployment, init
 | AC-WS-16 | Verify index scope, mappings, bounded DSL, paging, original documents and clipping. | NEW |
 | AC-WS-17 | Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration. | NEW |
 | AC-WS-18 | Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis. | NEW |
+| AC-WS-20 | Load, replace and remove a test provider against one runtime. Conflicts, incompatible versions and missing drivers cannot advertise actions or break unrelated products. | NEW |
+| AC-WS-21 | Render two views for an unknown product. Defer unused views, isolate retry from session changes and prevent unknown views from running external code. | NEW |
+| AC-WS-22 | Use one descriptor for create, edit and probe. Align validation, preserve revisions, credential semantics and managed certificates, and never return secrets. | NEW |
+| AC-WS-23 | Switch dialects and verify quoting, qualification, paging and candidates. Prevent metadata and cache disclosure of unauthorized fields. | NEW |
+| AC-WS-24 | Exercise key-value plus stream, search plus document and SQL plus analytics. Read actions never imply mutations, publishing or administration. | NEW |
+| AC-WS-25 | Inventory workspace, form and catalog branches. Prove parity before removing duplicates. Preserve legacy connections, pending approvals and CDC behavior. | NEW |
+| AC-WS-26 | Install an unknown product on a frozen core and shared UI. Require static and black-box checks to pass and seeded violations to fail. | NEW |
+| AC-WS-27 | Rename a clean sample and register, configure, query and remove it without shared-source edits. Document versions, dependencies, failures and verification. | NEW |

@@ -84,3 +84,26 @@ python3 tests/workspace-write-postgres-native.py --artifact "${ARTIFACT:?}" \
 **R · 产品实测**。先读 [tests/README.md](../../../tests/README.md) 和对应夹具的帮助。找不到对应夹具时新增可重复、显式启用的隔离用例并记录准确运行命令。分布式 GaussDB 须有专用 CN、跨分片测试表和独立账号。消息系统使用独立主题及验证组，执行前后比对位点。无环境只跑契约测试并留 PARTIAL。
 
 **F · 发布回归**。执行 [CONTRIBUTING.md](../../../CONTRIBUTING.md) 内完整 verify 和 UI 测试，复核真实浏览器、单机、三节点及候选产物。此步骤不包含发布。
+
+## M0 扩展路径与检查 A
+
+**定位顺序**。先看 [ProductReactor](../../../build/ProductReactor.java) 如何选产品、[AssembleConnectorCatalog](../../../build/AssembleConnectorCatalog.java) 如何独立汇总 compatibility 资源。再看 [DataWorkspaces](../../../runtime/src/main/java/io/github/rivomesh/cdc/DataWorkspaces.java)、[JdbcWorkspaces](../../../runtime/src/main/java/io/github/rivomesh/platform/JdbcWorkspaces.java)、WorkspaceWriter 的既有加载方式和 ConnectorProtocol 的版本约束。前端从 ConsoleAssets、connections.js、sql-workspace.js 和产品目录内的 compatibility/console 追踪注册到渲染。不可直接修改生成的 JS 或 target 文件。迁移旧脚本时保留已有路径的兼容测试，新产品只提供声明式数据。
+
+**A · 架构验收**。首先在仓库根运行下列盘点命令。第一条只输出已有脚本参数，不能据此判定通过。
+
+```sh
+python3 tests/product-bundle-isolation.py --help
+rg -n 'ServiceLoader.load|ConnectorProtocol.SPI' runtime/src/main/java
+git diff --name-status "${BASE_REF:?}" HEAD -- runtime connector-api connectors build
+```
+
+BASE_REF 为迁移已完成、测试产品尚未加入时的基线提交。工作树有未提交改动时另查暂存区、未暂存及未跟踪文件。已有 [隔离测试](../../../tests/product-bundle-isolation.py) 的产品清单固定，可复用其摘要、服务声明和装载断言。WS-26 应增加独立的陌生产品用例并将实际可执行命令写回此处。新增测试夹具使用独立临时目录，禁止在生产产品清单硬编码测试标识。
+
+| 子项 | 必须产出的证据 |
+|---|---|
+| WS-26a | 固定基线提交、核心 JAR 与公共界面摘要。核对共享模块的编译和运行依赖、服务声明及共享 UI 分派。隔离副本分别注入厂商驱动依赖和产品名分支，两种违规均应被拒，文档中提到产品名不能误判 |
+| WS-26b | 无测试包 → 安装随机标识的同类包 → 替换实现 → 卸载。每步重启隔离进程后检查目录、表单、视图、受限读取、拒绝越权、审计及未涉及产品。核心和公共视图摘要不变，聚合目录仅有可追溯的产品差异 |
+| WS-26c | 输出可复现命令、版本、每步摘要、成功断言与故意失败的检测项。缺依赖、重复能力、旧版本和混合节点分别验证。测试未运行时保持未完成 |
+| WS-27c | 用新标识从模板重新构建并复跑同一检查。临时样本、依赖及测试身份不进入正常发行包 |
+
+**拆分责任**。WS-02 约定接口与内存测试，WS-20 负责装载，WS-24 负责动作交集，WS-21 负责视图，WS-22 负责表单，WS-23 负责目录候选，WS-04 负责光标和语句上下文。WS-25 清理时一条路径一个等价性证据，不能借机删除仍在使用的兼容读逻辑。WS-26 通过后才进入主要交互开发，WS-27 可独立进行。
