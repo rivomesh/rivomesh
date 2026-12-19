@@ -153,6 +153,14 @@ public final class AdapterCatalog {
             var profile = ConnectionFormProfile.read(provider, product);
             if (profile != null) return profile;
         }
+        // SQL-only products have no source or sink role from which to load a form.
+        if (roles.stream().anyMatch(role -> "SQL".equals(role.get("role")) && !role.containsKey("providerProblem"))) {
+            var workspace = JdbcWorkspaces.find(product);
+            if (workspace != null) {
+                var profile = ConnectionFormProfile.read(workspace, product);
+                if (profile != null) return profile;
+            }
+        }
         return ConnectionFormProfile.DEFAULT;
     }
 
