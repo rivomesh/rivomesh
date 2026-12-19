@@ -10303,6 +10303,7 @@ for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON 
   if(path.endsWith('/sql')){
    const execution=JSON.parse(options.body);
    executions.push(execution);
+   if(executions.length===3)return reply({elapsedMillis:2,results:[{columns:['current_database'],rows:[['new value']]}]});
    if(executions.length===2)return reply({elapsedMillis:2,editActions:[{action:'UPDATE',denial:'RESOURCE'}],
      results:[{view:'https://invalid.example/script.js',columns:['db'],rows:[[execution.database]]},
               {view:'JSON',columns:['db'],rows:[[execution.database]]},
@@ -10349,6 +10350,14 @@ for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON 
   editor.dispatchEvent(new ui.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
   assert.equal(editor.value,leave?'SELECT * FROM "public"':'SELECT * FROM `public`');
   byId('sql-input').value='SELECT current_database()';
+  byId('sql-input').dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  byId('sql-favorite').click();
+  assert.equal(byId('sql-favorites-list').childElementCount,1);
+  byId('sql-input').value='';
+  byId('sql-input').dispatchEvent(new ui.w.Event('input',{bubbles:true}));
+  byId('sql-favorites-list').querySelector('button').click();
+  assert.equal(byId('sql-input').value,'SELECT current_database()');
+  assert.equal(executions.length,0);
   byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
   await flush();
   assert.equal(executions[0].role,'SOURCE');
@@ -10358,6 +10367,7 @@ for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON 
   await assertLegacyGrid(ui,'current_database','data warehouse');
   assert.equal(executions.length,1);
   const previous=byId('sql-results').querySelector('td');
+  byId('sql-results').querySelector('[data-sql-i18n=sqlPinRows]').click();
   let attempts=0,release;
   const jsonView=await readFile(new URL('workspace-json.js',root),'utf8');
   ui.w.RivomeshLoadJsonView=async()=>{
@@ -10384,6 +10394,7 @@ for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON 
   if(leave){
    ui.w.RivomeshSqlWorkspace.clear();
    release();await flush();
+   assert.equal(byId('sql-favorites-list').childElementCount,0);
    assert.equal(result.childElementCount,0);
    assert.equal(byId('sql-input').value,'');
    return;
@@ -10391,6 +10402,14 @@ for(const leave of [false,true])test(leave?'SQL workspace discards delayed JSON 
   assert.equal(result.querySelectorAll('pre').length,2);
   assert.equal(JSON.parse(result.querySelector('pre').textContent).rows[0][0],'data warehouse');
   assert.equal(ui.d.querySelector('script[src*="invalid.example"]'),null);
+  byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));
+  await flush();
+  result.querySelector('[data-sql-i18n=sqlCompareRows]').click();
+  assert.match(result.textContent,/data warehouse/);
+  assert.match(result.textContent,/new value/);
+  result.querySelector('[data-sql-i18n=sqlForgetRows]').click();
+  assert.doesNotMatch(result.textContent,/Previous value/);
+  assert.equal(result.querySelector('[data-sql-i18n=sqlCompareRows]'),null);
   assert.equal(role,null);
  }finally{ui.dom.window.close();}
 });

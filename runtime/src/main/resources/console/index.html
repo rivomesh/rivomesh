@@ -256,10 +256,16 @@
             <button id="sql-cancel" class="quiet" type="button" data-sql-i18n="sqlCancel" hidden></button>
             <button id="sql-execute-current" class="quiet" type="button" data-sql-i18n="sqlRunCurrent" hidden></button>
             <button id="sql-format" class="quiet" type="button" data-sql-i18n="sqlFormat" hidden></button>
+            <button id="sql-favorite" class="quiet" type="button" data-sql-i18n="sqlFavorite" hidden></button>
             <kbd>Ctrl / ⌘ + Enter</kbd><span id="sql-execution-mode" class="subtle"></span>
           </div>
           <p id="sql-error" role="alert" class="error"></p>
           <p id="sql-change-status" role="status" class="subtle"></p>
+          <details id="sql-favorites" hidden>
+            <summary data-sql-i18n="sqlFavorites"></summary>
+            <p class="subtle" data-sql-i18n="sqlFavoriteHelp"></p>
+            <ol id="sql-favorites-list"></ol>
+          </details>
           <details id="sql-history" hidden>
             <summary data-sql-i18n="sqlHistory"></summary>
             <button id="sql-history-refresh" class="quiet" type="button" data-sql-i18n="sqlHistoryRefresh"></button>

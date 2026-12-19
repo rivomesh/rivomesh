@@ -193,6 +193,9 @@
     sqlMore: '加载更多', sqlNoConnections: '没有已保存且支持 SQL 或结构浏览的数据库连接。',
     sqlManageConnections: '前往连接',
     sqlResultNoKey: '无法验证结果行的来源或唯一标识，仅可查看。', sqlResultNoGrant: '当前权限仅允许查看结果。',
+    sqlFavorite:'收藏查询', sqlFavorites:'本标签收藏', sqlFavoriteHelp:'本标签内最多收藏 10 条语句，不保存参数。清空编辑器后可载入，关闭标签后清除。', sqlForgetQuery:'移除',
+    sqlPinRows:'固定本次结果', sqlForgetRows:'清除对比基准', sqlCompareRows:'按行号对比',
+    sqlCompareHint:'仅对比当前标签中相同列的结果，按返回顺序匹配。最多展示前 100 处差异。', sqlBefore:'上次值', sqlAfter:'本次值', sqlNoDiff:'结果相同', sqlMissing:'缺失', sqlPosition:'行 / 列',
     sqlTreeView:'树形视图', sqlTableView:'表格视图', sqlDraftPreview:'编辑预览', sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
     sqlDefaultDatabase: '连接默认数据库', sqlNoResults: '执行完成，未返回结果。',
     sqlAffected: '受影响行数', sqlTruncated: '仅显示部分结果', sqlCatalogOnly: '此产品支持结构浏览。',
@@ -246,6 +249,9 @@
     sqlManageConnections: 'Open Connections',
     sqlResultNoKey: 'Row origin or identity could not be verified. This result is read-only.',
     sqlResultNoGrant: 'Your permissions only allow viewing this result.',
+    sqlFavorite:'Save query', sqlFavorites:'Tab favorites', sqlFavoriteHelp:'Up to 10 queries in this tab. Parameters are excluded. Clear the editor to load a query. Closing this tab removes favorites.', sqlForgetQuery:'Remove',
+    sqlPinRows:'Pin result', sqlForgetRows:'Clear baseline', sqlCompareRows:'Compare by row number',
+    sqlCompareHint:'Compare results with identical columns in this tab by returned order. Showing up to 100 differences.', sqlBefore:'Previous value', sqlAfter:'Current value', sqlNoDiff:'Identical results', sqlMissing:'Missing', sqlPosition:'Row / column',
     sqlTreeView:'Tree view', sqlTableView:'Table view', sqlDraftPreview:'Edit preview', sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
     sqlDefaultDatabase: 'Connection default', sqlNoResults: 'Execution completed without a result set.',
     sqlAffected: 'Affected rows', sqlTruncated: 'Only part of the result is shown', sqlCatalogOnly: 'Catalog browsing is available for this product.',
@@ -340,6 +346,45 @@
   let refreshDraft = null;
   const drafts = new Map();
   let draftKey = null;
+
+  const favorites=[];
+  function renderFavorites(){
+    const save=$('sql-favorite'), items=$('sql-favorites-list');
+    const available=favorites.filter(item=>item.scope===draftKey);
+    const source=controls.input.value;
+    save.hidden=!draftKey || $('sql-format').hidden;
+    save.disabled=controls.execute.disabled || !source.trim() || favorites.length>=10
+      || available.some(item=>item.sql===source);
+    $('sql-favorites').hidden=save.hidden || !available.length;
+    items.replaceChildren();
+    if(save.hidden)return;
+    for(const item of available){
+      const entry=node('li');
+      const load=action(item.sql.slice(0,80)+(item.sql.length>80?'…':''),()=>{
+        if(item.scope!==draftKey || controls.input.value || $('sql-parameters').value || controls.execute.disabled)return;
+        controls.input.value=item.sql;
+        controls.input.dispatchEvent(new Event('input',{bubbles:true}));
+        controls.input.focus();
+      });
+      load.disabled=Boolean(source || $('sql-parameters').value || controls.execute.disabled);
+      const remove=action(t('sqlForgetQuery'),()=>{
+        const i=favorites.indexOf(item);
+        if(i>=0)favorites.splice(i,1);
+        renderFavorites();
+        refreshBar();
+      });
+      entry.append(load,remove);
+      items.append(entry);
+    }
+  }
+  $('sql-favorite').onclick=()=>{
+    if(!draftKey || $('sql-favorite').disabled || !controls.input.value.trim() || favorites.length>=10
+        || favorites.some(item=>item.scope===draftKey && item.sql===controls.input.value))return;
+    favorites.push({scope:draftKey,sql:controls.input.value});
+    renderFavorites();
+    refreshBar();
+  };
+  $('sql-parameters').addEventListener('input',renderFavorites);
 
   function rememberDraft() {
     if (!draftKey) return;
@@ -695,6 +740,7 @@
       button.hidden=nativeData||(!product?.nativeSql&&!write);
       button.disabled=controls.execute.disabled;
     }
+    renderFavorites();
     $('sql-completions').setAttribute('aria-label',t('sqlSuggestions'));
     if (controls.execute.disabled) completion.hide();
     renderHighlight();
@@ -821,7 +867,46 @@
     return view.update(result);
   }
 
-  function clearResult() {
+  let baseline;
+  function comparison(result) {
+    if (!result.columns.length || result.affectedRows!=null || result.truncated || result.truncatedCells?.length
+        || result.redactedColumns?.length || result.rows.length>200 || result.columns.length>64) return;
+    const scope=JSON.stringify([selected?.id,selected?.revision,workspaceRole(),controls.database.value,result.columns]);
+    const toolbar=node('div',null,'detail-actions'),output=node('div');
+    output.setAttribute('aria-live','polite');
+    function control(name,run) {
+      const item=label('button',name,'quiet');
+      item.type='button';
+      item.onclick=run;
+      toolbar.append(item);
+    }
+    function show() {
+      const differences=[];
+      const display=value=>value===undefined?t('sqlMissing'):JSON.stringify(value);
+      for(let i=0;i<Math.max(baseline.rows.length,result.rows.length)&&differences.length<100;i++){
+        for(let j=0;j<result.columns.length&&differences.length<100;j++){
+          const before=baseline.rows[i]?.[j],after=result.rows[i]?.[j];
+          if(before!==after)differences.push([(i+1)+' / '+(j+1)+' · '+result.columns[j],display(before),display(after)]);
+        }
+      }
+      output.replaceChildren(label('p','sqlCompareHint','subtle'),differences.length
+        ?grid([t('sqlPosition'),t('sqlBefore'),t('sqlAfter')],differences):label('p','sqlNoDiff'));
+    }
+    function update(){
+      toolbar.replaceChildren();
+      output.replaceChildren();
+      if(!baseline)control('sqlPinRows',()=>{baseline={scope,rows:result.rows};update();});
+      else {
+        if(baseline.scope===scope && baseline.rows!==result.rows)control('sqlCompareRows',show);
+        control('sqlForgetRows',()=>{baseline=null;update();});
+      }
+    }
+    update();
+    controls.results.append(toolbar,output);
+  }
+
+  function clearResult(keepBaseline=false) {
+    if(!keepBaseline)baseline=null;
     for (const view of mountedViews) view.destroy();
     cellDialog?.close();
     controls.error.textContent = '';
@@ -969,6 +1054,7 @@
         draftKey=null;
         controls.input.value='';
         if (previous.id===selected?.id || !directory.has(previous.id)) {
+          for(let i=favorites.length-1;i>=0;i--)if(JSON.parse(favorites[i].scope)[0]===previous.id)favorites.splice(i,1);
           for (const key of drafts.keys()) if (JSON.parse(key)[0]===previous.id) drafts.delete(key);
         }
       }
@@ -1609,7 +1695,7 @@
     }
     const activeExecution=execution;
     running = true;
-    clearResult();
+    clearResult(true);
     $('sql-results-panel').hidden = false;
     renderControls();
     setLabel($('sql-elapsed'), 'sqlResultWaiting');
@@ -1641,6 +1727,7 @@
         if (result.affectedRows != null) controls.results.append(node('p', t('sqlAffected') + ' · ' + result.affectedRows));
         else {
           renders.push(mountView(result));
+          if(output.results.length===1 && !output.moreResults && !filePreview)comparison(result);
           if(result.columns.length)controls.results.append(action(t('sqlExportCsv'),()=>exportCsv(result.columns,result.rows)));
         }
         if (result.truncated) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
@@ -1705,6 +1792,7 @@
     targetId = '';
     databasePin = '';
     refreshDraft = null;
+    favorites.length=0;
     drafts.clear();
     draftKey=null;
     controls.input.value = '';
@@ -1716,6 +1804,7 @@
     restrictedDefault = null;
     completion.hide();
     $('sql-format').hidden=true;
+    renderFavorites();
     renderHighlight();
     controls.tree.replaceChildren();
     controls.connection.replaceChildren();
@@ -1786,6 +1875,7 @@
     controls.input.focus();
   };
   controls.input.addEventListener('input', () => {
+    renderFavorites();
     $('sql-parameters-field').hidden = !restricted() || !controls.input.value.includes('?') && !$('sql-parameters').value;
     renderHighlight();
   });
@@ -1815,7 +1905,7 @@
   return {open,clear,setVisible,render,currentDraft,restoreDraft,
     context:()=>[selected?.name,controls.database.value],
     busy:()=>running,
-    dirty:()=>Boolean(drafts.size || controls.input.value || $('sql-parameters').value),
+    dirty:()=>Boolean(favorites.length || drafts.size || controls.input.value || $('sql-parameters').value),
     blur:()=>{completion.hide();cellDialog?.close();}
   };
   }
