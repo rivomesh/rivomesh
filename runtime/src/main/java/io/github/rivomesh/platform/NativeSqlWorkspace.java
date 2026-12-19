@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.JdbcDatabasePath;
+import io.github.rivomesh.api.WorkspaceExtension.Origin;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.AnalyticalTargets;
 import io.github.rivomesh.cdc.CatalogSnapshots;
@@ -91,7 +92,16 @@ final class NativeSqlWorkspace {
                         @JsonInclude(JsonInclude.Include.NON_NULL) String currentDatabase) {}
     record CellIndex(int row, int column) {}
     record Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated,
-                   List<Integer> detailColumns, List<CellIndex> truncatedCells) {
+                   List<Integer> detailColumns, List<CellIndex> truncatedCells,
+                   @JsonInclude(JsonInclude.Include.NON_NULL) Origin origin,
+                   @JsonInclude(JsonInclude.Include.NON_NULL) WorkspaceResultReferences.Ticket references) {
+        Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated,
+                List<Integer> detailColumns, List<CellIndex> truncatedCells) {
+            this(columns, rows, affectedRows, truncated, detailColumns, truncatedCells, null, null);
+        }
+        Tabular describe(Origin source, WorkspaceResultReferences.Ticket ticket) {
+            return new Tabular(columns,rows,affectedRows,truncated,detailColumns,truncatedCells,source,ticket);
+        }
         Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated) {
             this(columns, rows, affectedRows, truncated, List.of(), List.of());
         }
@@ -329,7 +339,19 @@ final class NativeSqlWorkspace {
             while (results.size() < MAX_RESULTS) {
                 if (table) {
                     try (var rows = statement.getResultSet()) {
-                        results.add(read(rows, rowLimit));
+                        var data = read(rows, rowLimit);
+                        var provider = WorkspaceExtensions.local().lineage(definition.product());
+                        if (provider != null && results.isEmpty()) {
+                            Origin origin;
+                            try {
+                                origin = data.truncated() ? new Origin(null,null,null,List.of(),"TRUNCATED")
+                                        : provider.inspect(connection, rows.getMetaData(), sql);
+                            } catch (SQLException | RuntimeException | LinkageError unavailable) {
+                                origin = new Origin(null,null,null,List.of(),"UNVERIFIED_RESULT");
+                            }
+                            data = data.describe(origin,null);
+                        }
+                        results.add(data);
                     }
                 } else {
                     int count = statement.getUpdateCount();

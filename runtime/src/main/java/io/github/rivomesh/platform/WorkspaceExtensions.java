@@ -105,6 +105,16 @@ final class WorkspaceExtensions {
                 }).toList();
     }
 
+    WorkspaceExtension.Planner planner(String product) {
+        var entry = entries.get(new Key(product, "change.plan"));
+        return entry != null && entry.implementation() instanceof WorkspaceExtension.Planner planner ? planner : null;
+    }
+
+    WorkspaceExtension.Lineage lineage(String product) {
+        var entry = entries.get(new Key(product, "result.origin"));
+        return entry != null && entry.implementation() instanceof WorkspaceExtension.Lineage lineage ? lineage : null;
+    }
+
     Collection<Entry> inventory() { return entries.values(); }
     List<String> errors() { return errors; }
 

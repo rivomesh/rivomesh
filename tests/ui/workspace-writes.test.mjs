@@ -344,3 +344,82 @@ test('the next chronological page refills only the connection whose buffer ran o
   assert.equal(label(ui, 'writingMoreIntents').hidden, true);
   assert.equal(ui.requests.filter(request => request.path.includes('after=')).length, 1);
 });
+
+test('row drafts use stable handles, merge edits, preserve NULL, undo and drop transient inserts',async()=>{
+ const dom=new JSDOM('',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const input={references:{result:'r',rows:['first','second']},origin:{columns:[
+   {ordinal:0,jdbcType:-5,key:true,writable:false},{ordinal:1,jdbcType:12,writable:true}
+  ]},rows:[['9223372036854775807','a'],['2','b']]};
+  const draft=w.RivomeshWorkspaceDraft(input);
+  input.rows.reverse();
+  draft.set('first',1,null);
+  assert.equal(draft.read('first',1),null);
+  draft.set('first',1,'');
+  assert.equal(draft.snapshot().changes.length,1);
+  draft.remove('first');
+  assert.equal(draft.snapshot().changes[0].action,'DELETE');
+  draft.undo();
+  assert.equal(draft.read('first',1),'');
+  draft.set('first',1,'a');
+  assert.equal(draft.snapshot().changes.length,0);
+  assert.throws(()=>draft.set('first',0,'3'));
+  assert.throws(()=>draft.set('forged',1,'x'));
+  const id=draft.insert();
+  assert.equal(draft.read(id,1),undefined);
+  draft.set(id,0,'9223372036854775807');
+  assert.equal(draft.read(id,0),'9223372036854775807');
+  assert.throws(()=>draft.set(id,0,'9223372036854775808'));
+  draft.remove(id);
+  assert.equal(draft.snapshot().changes.length,0);
+  draft.undo();
+  assert.equal(draft.snapshot().changes[0].temporaryId,id);
+  assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncated:true}));
+  assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncatedCells:[{row:0,column:1}]}));
+  const decimal=w.RivomeshWorkspaceDraft({...input,origin:{columns:[input.origin.columns[0],
+   {ordinal:1,jdbcType:3,writable:true}]}});
+  assert.throws(()=>decimal.set('first',1,'1000000000000000.000000001'));
+ }finally{dom.window.close();}
+});
+
+test('draft dialog previews parameters, invalidates a late preview and clears on revocation',async()=>{
+ const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const input={references:{result:'r',rows:['row','other']},origin:{columns:[
+   {ordinal:0,name:'id',jdbcType:-5,key:true,writable:false},{ordinal:1,name:'note',jdbcType:12,writable:true}
+  ]},columns:['id','note'],rows:[['9223372036854775807','old'],['9223372036854775806','earlier']]};
+  const controller=new w.AbortController();
+  let finish,payload;
+  const dialog=w.RivomeshDraftDialog(input,{signal:controller.signal,row:0,column:1,
+   show:d=>{d.open=true;d.close=()=>{d.open=false;d.onclose();};},
+   preview:batch=>new Promise(resolve=>{payload=batch;finish=()=>resolve({lines:[{...batch.changes[0],
+    before:[],after:batch.changes[0].fields,statement:{template:'UPDATE ONLY',parameters:batch.changes[0].fields}}]});})});
+  const click=label=>[...dialog.querySelectorAll('button')].find(b=>b.textContent===label).click();
+  dialog.querySelector('[aria-label=note]').value='new';
+  click('Apply');click('Save and preview SQL');
+  assert.equal(payload.changes[0].row,'row');
+  click('Undo');finish();await Promise.resolve();await Promise.resolve();
+  assert.doesNotMatch(dialog.textContent,/UPDATE ONLY/);
+  const copied=new w.Event('copy',{cancelable:true});
+  let plain;
+  copied.clipboardData={setData:(type,value)=>{plain=value;}};
+  dialog.querySelectorAll('tbody td')[2].dispatchEvent(copied);
+  assert.equal(plain,'old');
+  click('id');
+  assert.equal(dialog.querySelectorAll('tbody td')[1].textContent,'"9223372036854775806"');
+  dialog.querySelectorAll('tbody td')[2].dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+  assert.ok(dialog.querySelector('[aria-label=note]'));
+  click('Cancel');
+  dialog.querySelectorAll('tbody td')[2].dispatchEvent(new w.KeyboardEvent('keydown',{key:'F2'}));
+  click('NULL');click('Save and preview SQL');finish();await new Promise(resolve=>setTimeout(resolve,0));
+  assert.match(dialog.textContent,/UPDATE ONLY/);
+  assert.equal(payload.changes[0].fields[0].value,null);
+  assert.equal(payload.changes[0].row,'other');
+  controller.abort();
+  assert.equal(dialog.isConnected,false);
+ }finally{dom.window.close();}
+});

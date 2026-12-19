@@ -32,7 +32,12 @@ public interface WorkspaceExtension {
         public Origin { columns = List.copyOf(columns); }
     }
     interface Lineage extends WorkspaceExtension {
-        Origin inspect(Connection connection, ResultSetMetaData metadata) throws SQLException;
+        default Origin inspect(Connection connection, ResultSetMetaData metadata) throws SQLException {
+            return new Origin(null, null, null, List.of(), "UNVERIFIED_RESULT");
+        }
+        default Origin inspect(Connection connection, ResultSetMetaData metadata, String sql) throws SQLException {
+            return new Origin(null, null, null, List.of(), "UNVERIFIED_RESULT");
+        }
     }
 
     /** Values are held server-side. SQL NULL is distinct from an omitted column. */

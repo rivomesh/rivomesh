@@ -1,0 +1,98 @@
+package io.github.rivomesh.platform;
+
+import io.github.rivomesh.api.WorkspaceExtension.*;
+import io.github.rivomesh.platform.WorkspaceResultReferences.Scope;
+import org.junit.jupiter.api.Test;
+import java.sql.Types;
+import java.time.Clock;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+import java.time.Instant;
+import java.time.ZoneId;
+
+class WorkspaceResultReferencesTest {
+    private final Scope owner = new Scope("tenant","user","session","conn","db","rev","permission");
+    private final Origin origin = new Origin("db","schema","items",List.of(
+            new Column(0,"id",Types.BIGINT,true,false), new Column(1,"value",Types.VARCHAR,false,true)),null);
+    private final List<Value> row = List.of(new Value(0,"9223372036854775807"), new Value(1,null));
+    private long now;
+    private final Clock clock = new Clock() {
+        public ZoneId getZone() { return ZoneId.of("UTC"); }
+        public Clock withZone(ZoneId zone) { return Clock.fixed(instant(), zone); }
+        public Instant instant() { return Instant.ofEpochMilli(now); }
+    };
+    private final WorkspaceResultReferences references = new WorkspaceResultReferences(clock);
+
+    @Test void boundToSnapshotAndOwner() {
+        var a = references.issue(owner,origin,List.of(row));
+        var b = references.issue(owner,origin,List.of(row));
+        var handle = a.rows().getFirst();
+        assertFalse(a.toString().contains(row.getFirst().value()));
+        assertEquals(row,references.resolve(owner,origin,a.result(),handle));
+        assertThrows(IllegalArgumentException.class,()->references.resolve(owner,origin,b.result(),handle));
+        for (var changed : List.of(new Scope("other","user","session","conn","db","rev","permission"),
+                new Scope("tenant","user","session","conn","db","rev2","permission"),
+                new Scope("tenant","user","session","conn","db","rev","revoked")))
+            assertThrows(IllegalArgumentException.class,()->references.resolve(changed,origin,a.result(),handle));
+        var other = new Origin("db","other","items",origin.columns(),null);
+        assertThrows(IllegalArgumentException.class,()->references.resolve(owner,other,a.result(),handle));
+        now = a.expiresAt();
+        assertThrows(IllegalArgumentException.class,()->references.resolve(owner,origin,a.result(),handle));
+    }
+
+    @Test void rejectsAmbiguousOrIncompleteRowsAndRevokes() {
+        assertThrows(IllegalArgumentException.class,()->references.issue(owner,origin,List.of(row,row)));
+        assertThrows(IllegalArgumentException.class,()->references.issue(owner,origin,List.of(List.of(row.getFirst()))));
+        assertThrows(IllegalArgumentException.class,()->references.issue(owner,origin,List.of(row.reversed())));
+        assertTrue(references.issue(owner,origin,List.of()).rows().isEmpty());
+        var a = references.issue(owner,origin,List.of(row));
+        references.revoke(owner);
+        assertThrows(IllegalArgumentException.class,()->references.resolve(owner,origin,a.result(),a.rows().getFirst()));
+    }
+
+    @Test void previewRejectsUntrustedStatementsColumnsAndDuplicateKeys() throws Exception {
+        var ticket = references.issue(owner,origin,List.of(row));
+        var planner = new Planner() {
+            public Descriptor descriptor() {
+                return new Descriptor("TEST","change.plan",1,View.TABLE,java.util.Set.of(Action.UPDATE,Action.INSERT),2);
+            }
+            public Statement compile(Origin origin, Change change) { return new Statement("UPDATE",change.after()); }
+        };
+        var input=io.github.rivomesh.Model.JSON.readTree("""
+                {"revision":"rev","database":"db","role":"SOURCE","result":"%s","changes":[
+                  {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"test"}]}]}
+                """.formatted(ticket.result(),ticket.rows().getFirst()));
+        var prior=references.preview(owner,planner,input);
+        var preview=references.preview(owner,planner,input);
+        assertThrows(IllegalArgumentException.class,
+                ()->references.requirePlan(owner,ticket.result(),prior.planId(),prior.version()));
+        assertEquals(preview,references.requirePlan(owner,ticket.result(),preview.planId(),preview.version()));
+        assertTrue(preview.availableActions().isEmpty());
+        assertEquals(row,preview.lines().getFirst().before());
+        var root=(com.fasterxml.jackson.databind.node.ObjectNode)input;
+        var changes=(com.fasterxml.jackson.databind.node.ArrayNode)root.get("changes");
+        var first=(com.fasterxml.jackson.databind.node.ObjectNode)changes.get(0);
+        Runnable reject=()->assertThrows(IllegalArgumentException.class,
+                ()->WorkspaceBatchPreview.compile(references,owner,planner,input));
+        root.put("sql","client supplied");reject.run();root.remove("sql");
+        root.put("database","different");reject.run();root.put("database","db");
+        changes.add(first.deepCopy());reject.run();changes.remove(1);
+        changes.add(io.github.rivomesh.Model.JSON.readTree("""
+                {"action":"INSERT","temporaryId":"new-1","fields":[{"ordinal":0,"value":"9223372036854775807"}]}
+                """));reject.run();changes.remove(1);
+        first.put("row","forged");reject.run();first.put("row",ticket.rows().getFirst());
+        var field=(com.fasterxml.jackson.databind.node.ObjectNode)first.get("fields").get(0);
+        field.put("ordinal",0);reject.run();
+        field.put("ordinal",2);reject.run();
+        changes.removeAll();reject.run();
+        var empty = references.issue(owner,origin,List.of());
+        root.put("result",empty.result());
+        for (int i=1; i<=3; i++) {
+            changes.add(io.github.rivomesh.Model.JSON.readTree("""
+                    {"action":"INSERT","temporaryId":"new-%d","fields":[{"ordinal":0,"value":"%d"}]}
+                    """.formatted(i,i)));
+            if (i<=2) assertEquals(i,WorkspaceBatchPreview.compile(references,owner,planner,input).lines().size());
+            else reject.run();
+        }
+    }
+}

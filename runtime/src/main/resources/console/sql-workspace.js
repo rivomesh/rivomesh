@@ -193,12 +193,14 @@
     sqlMore: '加载更多', sqlNoConnections: '没有已保存且支持 SQL 或结构浏览的数据库连接。',
     sqlManageConnections: '前往连接',
     sqlResultNoKey: '无法验证结果行的来源或唯一标识，仅可查看。', sqlResultNoGrant: '当前权限仅允许查看结果。',
-    sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
+    sqlDraftPreview:'编辑预览', sqlResultUnavailable: '此结果不支持编辑。', sqlRetryView: '重新加载视图', sqlViewFallback: '此视图不可用，已切换为表格。',
     sqlDefaultDatabase: '连接默认数据库', sqlNoResults: '执行完成，未返回结果。',
     sqlAffected: '受影响行数', sqlTruncated: '仅显示部分结果', sqlCatalogOnly: '此产品支持结构浏览。',
     sqlNativeMode: '使用所选数据库账号执行。每次执行使用新会话，变更由数据库提交。',
     sqlResultWaiting: '执行中…', sqlName: '名称', sqlType: '类型', sqlNullable: '可为空',
     sqlDefault: '默认值', sqlComment: '注释', sqlViewDefinition: '视图定义',
+    WORKSPACE_RESULT_INVALID: '查询结果已过期或与当前会话不匹配，请重新查询。',
+    WORKSPACE_BATCH_INVALID: '请检查变更行数、主键、字段和数据类型。',
     SQL_WORKSPACE_INVALID: '请检查连接、数据库和 SQL。',
     SQL_WORKSPACE_BUSY: '执行节点正在处理其他 SQL，请稍后重试。',
     SQL_WORKSPACE_RESPONSE_LIMIT: '返回数据过大，请缩小查询范围或添加 LIMIT。',
@@ -244,12 +246,14 @@
     sqlManageConnections: 'Open Connections',
     sqlResultNoKey: 'Row origin or identity could not be verified. This result is read-only.',
     sqlResultNoGrant: 'Your permissions only allow viewing this result.',
-    sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
+    sqlDraftPreview:'Edit preview', sqlResultUnavailable: 'Editing is unavailable for this result.', sqlRetryView: 'Retry view', sqlViewFallback: 'View unavailable. Showing a table.',
     sqlDefaultDatabase: 'Connection default', sqlNoResults: 'Execution completed without a result set.',
     sqlAffected: 'Affected rows', sqlTruncated: 'Only part of the result is shown', sqlCatalogOnly: 'Catalog browsing is available for this product.',
     sqlNativeMode: 'Runs as the selected database account. Each execution opens a session and the database commits changes.',
     sqlResultWaiting: 'Running…', sqlName: 'Name', sqlType: 'Type', sqlNullable: 'Nullable',
     sqlDefault: 'Default', sqlComment: 'Comment', sqlViewDefinition: 'View definition',
+    WORKSPACE_RESULT_INVALID: 'The result expired or belongs to a different session. Run the query again.',
+    WORKSPACE_BATCH_INVALID: 'Check the row count, keys, columns and data types.',
     SQL_WORKSPACE_INVALID: 'Check the connection, database and SQL.',
     SQL_WORKSPACE_BUSY: 'This node is handling other SQL requests. Try again shortly.',
     SQL_WORKSPACE_RESPONSE_LIMIT: 'The result exceeds the response size limit. Narrow the query or add LIMIT.',
@@ -737,6 +741,32 @@
     return loadedViews.get(key);
   }
 
+  function attachDraft(host,result,signal) {
+    const endpoint=route('sql/preview');
+    const context={role:workspaceRole(),revision:selected.revision,database:controls.database.value};
+    let loading=false,dialog;
+    const open=async(row,column)=>{
+      if(loading||dialog?.open||signal.aborted)return;
+      loading=true;
+      try{
+        if(!window.RivomeshDraftDialog)await window.RivomeshLoadDraftView();
+        if(signal.aborted||!host.isConnected||!visible)return;
+        dialog=window.RivomeshDraftDialog(result,{row,column,signal,show:bridge.showManagedDialog,
+          preview:batch=>api(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
+            body:JSON.stringify({...context,...batch})})});
+      }catch{if(!signal.aborted)controls.error.textContent=t('sqlResultUnavailable');}
+      finally{loading=false;}
+    };
+    host.prepend(action(t('sqlDraftPreview'),()=>open()));
+    for(const cell of host.querySelectorAll('tbody td')){
+      if(!result.origin.columns[cell.cellIndex]?.writable)continue;
+      cell.tabIndex=0;
+      const edit=()=>open(cell.parentElement.sectionRowIndex,cell.cellIndex);
+      cell.ondblclick=edit;
+      cell.onkeydown=event=>{if(event.key==='F2'){event.preventDefault();edit();}};
+    }
+  }
+
   function mountView(result) {
     const host = node('div');
     const lifetime = new AbortController();
@@ -749,7 +779,11 @@
         try { render = await loadView(key); }
         catch { render = null; }
         if (lifetime.signal.aborted || current !== revision) return;
-        if (render) host.replaceChildren(render(model, lifetime.signal));
+        if (render) {
+          host.replaceChildren(render(model,lifetime.signal));
+          if (key==='TABLE' && model.references && model.origin && !model.origin.denial && !model.truncated
+              && !model.redactedColumns?.length) attachDraft(host,model,lifetime.signal);
+        }
         else {
           host.replaceChildren(label('p', 'sqlViewFallback', 'subtle'), grid(model.columns, model.rows, model));
           if (resultViews.has(key)) {
@@ -1583,9 +1617,9 @@
       if (!output.results.length) controls.results.append(label('p', 'sqlNoResults', 'subtle'));
       if (output.editActions?.length && output.editActions.every(item => item.denial)) {
         const reasons = new Set(output.editActions.map(item => item.denial));
-        const message = reasons.has('RESOURCE') || reasons.has('IDENTITY') ? 'sqlResultNoGrant'
+        const message = output.results.some(r=>r.references)?null:reasons.has('RESOURCE') || reasons.has('IDENTITY') ? 'sqlResultNoGrant'
           : reasons.has('OBJECT') ? 'sqlResultNoKey' : 'sqlResultUnavailable';
-        controls.results.append(label('p', message, 'subtle'));
+        if(message)controls.results.append(label('p', message, 'subtle'));
       }
       const renders = [];
       for (const result of output.results) {

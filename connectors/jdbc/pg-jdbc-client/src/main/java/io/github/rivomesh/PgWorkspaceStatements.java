@@ -115,10 +115,10 @@ final class PgWorkspaceStatements {
         if (change.operation() == Operation.INSERT) {
             var names = new ArrayList<String>();
             names.add(quote(spec.key()));
-            bindings.add(new BoundValue(spec.keyType(), change.key()));
+            bindings.add(new BoundValue(spec.key(), spec.keyType(), change.key()));
             for (String column : columns) {
                 names.add(quote(column));
-                bindings.add(new BoundValue(spec.fields().get(column), change.values().get(column)));
+                bindings.add(new BoundValue(column, spec.fields().get(column), change.values().get(column)));
             }
             sql = "INSERT INTO " + qualified(spec) + " (" + String.join(", ", names) + ") VALUES ("
                     + String.join(", ", bindings.stream().map(value -> parameter(value.type())).toList()) + ")";
@@ -131,15 +131,15 @@ final class PgWorkspaceStatements {
             for (String column : columns) {
                 Type type = spec.fields().get(column);
                 assignments.add(quote(column) + " = " + parameter(type));
-                bindings.add(new BoundValue(type, change.values().get(column)));
+                bindings.add(new BoundValue(column, type, change.values().get(column)));
             }
             predicates.add("q." + quote(spec.key()) + " OPERATOR(pg_catalog.=) " + parameter(spec.keyType()));
-            bindings.add(new BoundValue(spec.keyType(), change.key()));
+            bindings.add(new BoundValue(spec.key(), spec.keyType(), change.key()));
             if (!change.expected().keySet().containsAll(change.values().keySet())) throw rejected();
             for (String column : change.expected().keySet().stream().sorted().toList()) {
                 Type type = spec.fields().get(column);
                 predicates.add(oldValuePredicate(column, type));
-                bindings.add(new BoundValue(type, change.expected().get(column)));
+                bindings.add(new BoundValue(column, type, change.expected().get(column)));
             }
             String target = "ONLY " + qualified(spec) + " AS q";
             sql = (deleting ? "DELETE FROM " + target : "UPDATE " + target + " SET " + String.join(", ", assignments))
@@ -206,7 +206,7 @@ final class PgWorkspaceStatements {
         }
     }
 
-    record BoundValue(Type type, JsonNode value) {
+    record BoundValue(String column, Type type, JsonNode value) {
         Parameter parameter() {
             return new Parameter(type, value.isNull() ? null : value.asText());
         }

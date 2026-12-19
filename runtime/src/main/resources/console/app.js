@@ -7533,6 +7533,7 @@ function cancelModuleRequest(){
 }
 function installDeferredModules(){
  const downloads=new Map();
+ window.RivomeshLoadDraftView=()=>load('workspace-drafts');
  window.RivomeshLoadJsonView=()=>load('workspace-json');
  function load(name){
   if(!downloads.has(name)){

@@ -2724,3 +2724,11 @@ body:has(#login-dialog[open]) #session-loading { display: none; }
 .sql-tab button:focus-visible { outline-offset:-3px; }
 .sql-tab button + button { font-size:17px; padding-inline:8px; }
 #sql-discard-tab { margin-inline-start:10px; }
+
+.sql-draft-dialog { width:min(72rem,94vw); max-height:90vh; overflow:auto; }
+.sql-draft-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-block:1rem; }
+.sql-draft-toolbar button:last-child { margin-inline-start:auto; }
+.sql-draft-dialog .sql-grid-scroll { max-height:45vh; }
+.sql-draft-dialog td:focus { outline:2px solid currentColor; outline-offset:-2px; }
+.sql-draft-dialog td input:not([type=checkbox]) { min-width:14rem; }
+.sql-draft-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -47,6 +47,7 @@ public final class ConsoleServer implements AutoCloseable {
     private final ConnectionMetrics connectionMetrics;
     private final ConnectionQueryApi connectionQuery;
     private final NativeSqlWorkspace sqlWorkspace;
+    private final WorkspaceResultReferences workspaceResults = new WorkspaceResultReferences(java.time.Clock.systemUTC());
     private final OidcBrowserLogin oidc;
     private static final System.Logger AUTH_LOG = System.getLogger(OidcBrowserLogin.class.getName());
     private final ControlCipher ratisOidcCipher;
@@ -274,7 +275,7 @@ public final class ConsoleServer implements AutoCloseable {
                 String resource=switch(path) {
                     case "/" -> "index.html";
                     case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
-                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-json.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
+                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-json.js","/workspace-drafts.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
                          "/connector-catalog.json", "/brand/catalog/attribution.txt" -> path.substring(1);
                     default -> path.matches("/t/[a-z0-9][a-z0-9_-]{0,63}/tasks") ? "index.html" : null;
@@ -740,6 +741,7 @@ public final class ConsoleServer implements AutoCloseable {
                         switch (item[2]) {
                             case "sql" -> executeWorkspaceSql(exchange,item[1],actor);
                             case "sql/cancel" -> cancelWorkspaceSql(exchange,item[1],actor);
+                            case "sql/preview" -> previewWorkspaceBatch(exchange,item[1],actor);
                             case "sql/history" -> json(exchange,200,workspaceSqlHistory(exchange,item[1],actor));
                             default -> json(exchange,200,connectionCatalog(exchange,"/api/v1/"+parts[5],actor));
                         }
@@ -1314,6 +1316,10 @@ public final class ConsoleServer implements AutoCloseable {
                     data.put("probeExecutors", nodes.delegatedTaskExecutors(actor));
                     json(exchange, 200, data);
                 } else json(exchange, 200, page);
+                return;
+            }
+            if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/preview")) {
+                previewWorkspaceBatch(exchange,path.split("/")[4],principal);
                 return;
             }
             if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/cancel")) {
@@ -2006,6 +2012,7 @@ public final class ConsoleServer implements AutoCloseable {
                     ||io.github.rivomesh.cdc.BrokerMessageBindings.publicConfigurationCode(message)
                     ||io.github.rivomesh.cdc.MessageConnectors.configurationCode(message)
                     || MountedFileWorkspace.errorCode(message) || NativeSnapshotWorkspace.publicCode(message)
+                    || "WORKSPACE_BATCH_INVALID".equals(message) || "WORKSPACE_RESULT_INVALID".equals(message)
                     || "DATA_WORKSPACE_REQUEST_INVALID".equals(message) ? message : "REQUEST_INVALID");
         }
         catch(com.fasterxml.jackson.core.JsonProcessingException e){error(exchange,400,"CONFIG_INVALID");}
@@ -2740,7 +2747,7 @@ public final class ConsoleServer implements AutoCloseable {
         String nativeBase = prefix+"v1/connections";
         String nativeItem = nativeBase+"/[a-z0-9][a-z0-9._-]{0,63}/";
         if (method.equals("GET") && (path.matches(nativeBase) || path.matches(nativeItem+"(sql-databases|sql-catalog|sql-relation|sql/history)"))
-                || method.equals("POST") && path.matches(nativeItem+"sql(/cancel)?")) return true;
+                || method.equals("POST") && path.matches(nativeItem+"sql(/cancel|/preview)?")) return true;
         return method.equals("GET") && (path.matches(prefix+"query-connections")
                 || path.matches(item+"(query-profile|query-catalog|query/history)"))
                 || method.equals("POST") && path.matches(item+"query(/cancel)?");
@@ -3894,6 +3901,41 @@ public final class ConsoleServer implements AutoCloseable {
         return result;
     }
 
+    private WorkspaceResultReferences.Scope workspaceOwner(HttpExchange exchange, AccessControl.Principal actor,
+            String id, String database, String revision, String role) {
+        var tenant = actor.tenantScope;
+        if (tenant == null && (!actor.administers() || actor.tenantMode)) return null;
+        String authorization = singleHeader(exchange,"Authorization");
+        String session = authorization != null ? authorization :
+                sessions.cookieId(exchange.getRequestHeaders().get("Cookie"),exchange.directOrigin);
+        if (session == null || session.isBlank()) return null;
+        String binding = AuditStore.hash(io.github.rivomesh.cdc.Codec.encode(Arrays.asList(
+                tenant == null ? null : tenant.revision(),actor.authorizationRevision,role)));
+        return new WorkspaceResultReferences.Scope(tenant == null ? "@platform" : tenant.tenant(),actor.id,
+                AuditStore.hash(session),id,database,revision,binding);
+    }
+
+    private void previewWorkspaceBatch(HttpExchange exchange,String id,AccessControl.Principal principal) throws Exception {
+        var actor = requireSqlActor(principal,id);
+        var input = body(exchange);
+        String revision = WorkspaceBatchPreview.text(input,"revision");
+        String database = WorkspaceBatchPreview.text(input,"database");
+        var role = ConnectionRegistry.role(WorkspaceBatchPreview.text(input,"role"));
+        var owner = workspaceOwner(exchange,actor,id,database,revision,role.name());
+        if (owner == null) throw new SecurityException("FORBIDDEN");
+        var definition = connections.jdbcBinding(id,revision);
+        definition.roleSettings(role);
+        if (definition.archivedAt()!=null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        var planner = WorkspaceExtensions.local().planner(definition.product());
+        if (planner == null) throw new TaskService.Conflict("WORKSPACE_RESULT_INVALID");
+        auditConnectionVersion(id,revision);
+        var preview = workspaceResults.preview(owner,planner,input);
+        var current = requireSqlActor(actor,id);
+        if (!owner.equals(workspaceOwner(exchange,current,id,database,revision,role.name())))
+            throw new SecurityException("FORBIDDEN");
+        json(exchange,200,preview);
+    }
+
     private void executeWorkspaceSql(HttpExchange exchange, String id, AccessControl.Principal principal) throws Exception {
         var actor = requireSqlActor(principal,id);
         if (agentOnly || connections == null) throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
@@ -3941,6 +3983,10 @@ public final class ConsoleServer implements AutoCloseable {
             var current = tasks.currentPrincipal(actor);
             var actions = WorkspaceExtensions.local().editing(selected.product(),
                     current.administers() || current.workspaceWriterReadScope().contains(id), Set.of());
+            if (!actions.isEmpty() && database != null && !database.isBlank()) {
+                var owner = workspaceOwner(exchange,current,id,database,revision,role.name());
+                if (owner != null) result = workspaceResults.bind(result,owner);
+            }
             json(exchange, 200, result.withActions(actions));
         } catch (java.sql.SQLException failure) {
             boolean cancelled = cancellation.requested() && NativeSqlWorkspace.statementCancelled(selected.product(), failure);
@@ -4289,6 +4335,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
+        if (path.matches("/api/v1/connections/[^/]+/sql/preview")) return "PREVIEW_WORKSPACE_BATCH";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/history")) return "GET_WORKSPACE_HISTORY";
         if (path.equals("/api/v1/connections") || path.startsWith("/api/v1/connections/")) return method + "_CONNECTION_CATALOG";

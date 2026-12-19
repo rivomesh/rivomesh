@@ -290,7 +290,7 @@
       "id": "WS-05",
       "milestone": "M1",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-02",
         "WS-26"
@@ -306,7 +306,7 @@
         "zh-CN": "表浏览和完整键简单 SELECT 能定位行。缺键、聚合、JOIN、过期引用和伪造列被拒，空结果可按元数据新增。",
         "en": "Prove keys for table views and simple SELECT. Reject missing keys, aggregate edits, joins, stale handles and forged columns. Test insertion into empty tables."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / API",
       "checks": [
         "J",
@@ -317,7 +317,7 @@
       "id": "WS-06",
       "milestone": "M1",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-03",
         "WS-05"
@@ -333,7 +333,7 @@
         "zh-CN": "验证双击、键盘、复制、撤销、删除抵消、排序后定位、长整数、精度、NULL、默认值与裁剪字段保护。",
         "en": "Check double-click, keyboard, copy, undo, delete coalescing, sorting, numeric fidelity, NULL, defaults and clipped fields."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "UI",
       "checks": [
         "U",
@@ -344,7 +344,7 @@
       "id": "WS-07",
       "milestone": "M1",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-05",
         "WS-06"
@@ -360,7 +360,7 @@
         "zh-CN": "服务端生成新增、修改、删除及参数。预览零写入，改值、换库、超限或连接修订变化使旧计划失效。",
         "en": "Compile parameterized inserts, updates and deletes. Preview performs no writes. Reject modifications, wrong databases, oversized batches and stale revisions."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "GOV / SPI / UI",
       "checks": [
         "J",

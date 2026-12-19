@@ -1,0 +1,232 @@
+(() => {
+  'use strict';
+
+  // Missing insert fields mean DEFAULT. SQL NULL and an empty string remain distinct.
+  function draft(result) {
+    const {references,origin,rows}=result;
+    const invalid=()=>{throw new Error('WORKSPACE_DRAFT_INVALID');};
+    if (!references?.result || !origin || origin.denial || result.truncated || result.truncatedCells?.length
+        || references.rows.length!==rows.length || new Set(references.rows).size!==rows.length) invalid();
+    const originals=new Map(rows.map((row,i)=>[references.rows[i],row.slice()]));
+    const changes=new Map(), history=[];
+    let version=0, next=0;
+    function replace(id,change) {
+      const prior=changes.get(id);
+      if (!prior && !originals.has(id) && change?.action!=='INSERT') invalid();
+      if (change && !prior && changes.size>=200) invalid();
+      if (history.length===200) history.shift();
+      history.push([id,prior]);
+      apply(id,change);
+    }
+    function apply(id,change) {
+      if (change) changes.set(id,change);
+      else changes.delete(id);
+      version++;
+    }
+    function insert() {
+      const id='new-'+(++next);
+      if (originals.has(id)) invalid();
+      replace(id,{action:'INSERT',fields:new Map()});
+      return id;
+    }
+    function set(id,index,value) {
+      const col=origin.columns[index],prior=changes.get(id),creating=prior?.action==='INSERT';
+      if (!Number.isInteger(index) || !col || col.ordinal!==index || prior?.action==='DELETE'
+          || (!col.writable && !(creating && col.key)) || (!creating && (!originals.has(id)||col.key))
+          || (value===null && col.key)) invalid();
+      if (value!=null) {
+        if (typeof value!=='string' || value.length>8192 || value.includes('\0')) invalid();
+        if ([4,-5].includes(col.jdbcType)) {
+          if (!/^-?(0|[1-9][0-9]{0,18})$/.test(value)) invalid();
+          const n=BigInt(value);
+          if (BigInt.asIntN(col.jdbcType===4?32:64,n)!==n) invalid();
+        } else if (col.jdbcType!==12) invalid();
+      }
+      const fields=new Map(prior?.fields);
+      if (value===undefined || (!creating && originals.get(id)[index]===value)) fields.delete(index);
+      else fields.set(index,value);
+      replace(id,creating || fields.size ? {action:creating?'INSERT':'UPDATE',fields}:null);
+    }
+    function remove(id) {
+      replace(id,originals.has(id)?{action:'DELETE',fields:new Map()}:null);
+    }
+    function undo() {
+      if (history.length) apply(...history.pop());
+    }
+    function snapshot() {
+      return {result:references.result,version,changes:[...changes].map(([id,{action,fields}])=>({
+        action,...(action==='INSERT'?{temporaryId:id}:{row:id}),
+        fields:[...fields].map(([ordinal,value])=>({ordinal,value}))
+      }))};
+    }
+    return {insert,set,remove,undo,snapshot,restore:id=>replace(id,null),
+      read(id,index) {
+        const fields=changes.get(id)?.fields;
+        return fields?.has(index)?fields.get(index):originals.get(id)?.[index];
+      }};
+  }
+  window.RivomeshWorkspaceDraft=draft;
+})();
+
+(() => {
+  'use strict';
+  window.RivomeshDraftDialog=function(result,{preview,show,signal,row,column}) {
+    const english=document.documentElement.lang==='en';
+    const msg=(zh,en)=>english?en:zh;
+    function element(tag,text) {
+      const item=document.createElement(tag);
+      if(text!=null)item.textContent=text;
+      return item;
+    }
+    function button(title,run) {
+      const item=element('button',title);
+      item.type='button';
+      item.className='quiet';
+      item.onclick=run;
+      return item;
+    }
+    const model=window.RivomeshWorkspaceDraft(result);
+    const dialog=element('dialog'),strip=element('div'),scroll=element('div'),output=element('div');
+    dialog.className='sql-draft-dialog';
+    strip.className='sql-draft-toolbar';
+    scroll.className='sql-grid-scroll';
+    output.setAttribute('aria-live','polite');
+    const {origin,references}=result;
+    const selected=new Set();
+    let previewGeneration=0,sortColumn=null,ascending=true;
+    const title=msg('编辑预览','Edit preview')+' · '+[origin.database,origin.schema,origin.table].join('.');
+    dialog.setAttribute('aria-label',title);
+    const add=button(msg('新增行','Add row'),()=>change(()=>model.insert()));
+    const remove=button(msg('删除选中行','Delete selected'),()=>change(()=>{
+      for(const id of selected)model.remove(id);
+      selected.clear();
+    }));
+    const undo=button(msg('撤销','Undo'),()=>change(()=>model.undo()));
+    const save=button(msg('保存并预览 SQL','Save and preview SQL'),async()=>{
+      const {version,result:handle,changes}=model.snapshot();
+      if(!changes.length)return;
+      const attempt=++previewGeneration;
+      save.disabled=true;
+      output.textContent=msg('正在生成预览…','Preparing preview…');
+      try{
+        const plan=await preview({result:handle,changes});
+        if(!dialog.open || attempt!==previewGeneration || model.snapshot().version!==version)return;
+        output.replaceChildren();
+        for(const line of plan.lines){
+          const text=values=>values.map(v=>origin.columns[v.ordinal].name+' = '+JSON.stringify(v.value)).join(', ');
+          output.append(element('strong',line.action),element('pre',text(line.before)+' → '+text(line.after)),
+            element('pre',line.statement.template+'\n'+text(line.statement.parameters)));
+        }
+      }catch(error){
+        if(dialog.open && attempt===previewGeneration && model.snapshot().version===version)output.textContent=error.message;
+      }finally{if(dialog.open && attempt===previewGeneration && model.snapshot().version===version)save.disabled=false;}
+    });
+    const close=button(msg('关闭','Close'),leave);
+    function leave(){
+      previewGeneration++;
+      if(!model.snapshot().changes.length && !scroll.querySelector('td input:not([type=checkbox])'))return dialog.close();
+      output.replaceChildren(element('p',msg('放弃未保存的行变更？','Discard the pending changes?')),
+        button(msg('返回编辑','Keep editing'),()=>{
+          output.replaceChildren();
+          if(!scroll.querySelector('td input:not([type=checkbox])'))render();
+        }),
+        button(msg('放弃并关闭','Discard and close'),()=>dialog.close()));
+    }
+    function change(fn){
+      try{fn();output.replaceChildren();render();}
+      catch{output.textContent=msg('请检查字段类型、数值范围和变更行数。','Check the field type, range and row count.');}
+    }
+    function render(){
+      const {changes}=model.snapshot();
+      add.disabled=undo.disabled=false;
+      save.disabled=!changes.length;
+      const states=new Map(changes.map(c=>[c.row??c.temporaryId,c.action]));
+      const ids=[...references.rows,...changes.filter(c=>c.action==='INSERT').map(c=>c.temporaryId)];
+      if(sortColumn!==null){
+        const column=origin.columns[sortColumn];
+        const numeric=[4,-5].includes(column.jdbcType);
+        const order=value=>value===undefined?0:value===null?1:2;
+        ids.sort((a,b)=>{
+          const x=model.read(a,sortColumn),y=model.read(b,sortColumn);
+          const comparison=order(x)-order(y) || (x===y?0:numeric?(BigInt(x)<BigInt(y)?-1:1):x.localeCompare(y));
+          return ascending?comparison:-comparison;
+        });
+      }
+      for(const id of selected)if(!ids.includes(id)||states.get(id)==='DELETE')selected.delete(id);
+      remove.disabled=!selected.size;
+      const table=element('table');
+      table.className='sql-result-grid';
+      const head=table.createTHead().insertRow();
+      head.append(element('th',msg('选择','Select')));
+      for(const [index,name] of result.columns.entries()){
+        const th=element('th'),sorted=sortColumn===index;
+        if(sorted)th.setAttribute('aria-sort',ascending?'ascending':'descending');
+        const sort=button(name+(sorted?(ascending?' ↑':' ↓'):''),()=>{
+          ascending=sorted?!ascending:true;
+          sortColumn=index;
+          render();
+        });
+        sort.title=msg('仅排序当前结果','Sort loaded rows only');
+        th.append(sort);head.append(th);
+      }
+      head.append(element('th',msg('操作','Actions')));
+      const body=table.createTBody();
+      for(const [n,id] of ids.entries()){
+        const tr=body.insertRow(),state=states.get(id),check=element('input');
+        check.type='checkbox';
+        check.checked=selected.has(id);
+        check.disabled=state==='DELETE';
+        check.setAttribute('aria-label',msg('选择行 ','Select row ')+(n+1));
+        check.onchange=()=>{if(check.checked)selected.add(id);else selected.delete(id);remove.disabled=!selected.size;};
+        tr.insertCell().append(check);
+        for(const col of origin.columns){
+          const td=tr.insertCell(),v=model.read(id,col.ordinal);
+          td.textContent=v===undefined?'DEFAULT':v===null?'NULL':JSON.stringify(v);
+          td.oncopy=event=>{
+            if(event.target!==td || td.querySelector('input') || !event.clipboardData)return;
+            event.preventDefault();
+            event.clipboardData.setData('text/plain',v===undefined?'DEFAULT':v===null?'NULL':v);
+          };
+          if(state==='DELETE'||!(col.writable||state==='INSERT'&&col.key))continue;
+          td.tabIndex=0;
+          const edit=()=>{
+            previewGeneration++;
+            const editing=scroll.querySelector('td input:not([type=checkbox])');
+            if(editing){editing.focus();return;}
+            for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
+            output.replaceChildren();
+            const field=element('input');
+            field.value=v??'';
+            field.setAttribute('aria-label',col.name);
+            const commit=()=>change(()=>model.set(id,col.ordinal,field.value));
+            field.oninput=()=>{save.disabled=true;output.replaceChildren();};
+            field.onkeydown=e=>{
+              if(e.isComposing)return;
+              if(e.key==='Enter')commit();
+              if(e.key==='Escape'){e.preventDefault();render();}
+            };
+            td.replaceChildren(field,button(msg('应用','Apply'),commit),button(msg('取消','Cancel'),render));
+            if(!col.key)td.append(button('NULL',()=>change(()=>model.set(id,col.ordinal,null))));
+            if(state==='INSERT'&&!col.key)td.append(button('DEFAULT',()=>change(()=>model.set(id,col.ordinal,undefined))));
+            field.focus();field.select();
+          };
+          td.ondblclick=edit;
+          td.onkeydown=e=>{if(e.key==='F2'){e.preventDefault();edit();}};
+        }
+        const tools=tr.insertCell();
+        if(state)tools.append(element('span',state),button(msg('还原','Restore'),()=>change(()=>model.restore(id))));
+      }
+      scroll.replaceChildren(table);
+    }
+    strip.append(add,remove,undo,save,close);
+    dialog.append(element('h2',title),element('p',msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,scroll,output);
+    dialog.oncancel=e=>{e.preventDefault();leave();};
+    const dispose=()=>dialog.close();
+    signal.addEventListener('abort',dispose,{once:true});
+    dialog.onclose=()=>{signal.removeEventListener('abort',dispose);dialog.remove();};
+    document.body.append(dialog);
+    render();show(dialog);
+    if(row!=null)scroll.querySelector('tbody').rows[row]?.cells[column+1]?.ondblclick?.();
+    return dialog;
+  };
+})();

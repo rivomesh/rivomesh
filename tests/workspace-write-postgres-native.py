@@ -322,6 +322,31 @@ def exercise(args, home, pg_port, root, sql, report, writer_credential, ddl_cred
             assert status == 201, (status, saved)
             revision = saved["revision"]
             api = "/api/v1/connections/" + connection_id
+            if args.verify_result_preview:
+                sql(f"""
+CREATE ROLE sync_login LOGIN PASSWORD '{connection_credential}';
+CREATE TABLE business.grid_preview(id bigint PRIMARY KEY, note text);
+INSERT INTO business.grid_preview VALUES (9223372036854775807, NULL);
+GRANT USAGE ON SCHEMA business TO sync_login;
+GRANT SELECT ON business.grid_preview TO sync_login;
+""")
+                context = {"revision": revision, "role": "SINK", "database": "postgres"}
+                status, page = request(api + "/sql", context | {"sql": "SELECT * FROM business.grid_preview", "limit": 10})
+                assert status == 200, (status, page.get("code"))
+                refs = page["results"][0]["references"]
+                batch = context | {"result": refs["result"], "changes": [
+                    {"row": refs["rows"][0], "action": "UPDATE", "fields": [{"ordinal": 1, "value": "private draft"}]},
+                    {"temporaryId": "new-1", "action": "INSERT", "fields": [{"ordinal": 0, "value": "42"}]}]}
+                status, plan = request(api + "/sql/preview", batch)
+                assert status == 200, (status, plan.get("code"))
+                assert [line["action"] for line in plan["lines"]] == ["UPDATE", "INSERT"]
+                assert "private draft" not in plan["lines"][0]["statement"]["template"]
+                assert request(api + "/sql/preview", batch, actor=reviewer)[0] in (400, 403, 409)
+                assert request(api + "/sql/preview", batch | {"sql": "client supplied"})[0] == 400
+                assert sql("SELECT count(*) FROM business.grid_preview WHERE note IS NULL;").strip() == "1"
+                assert sql("SELECT count(*) FROM business.grid_preview;").strip() == "1"
+                sql("DROP TABLE business.grid_preview; REVOKE USAGE ON SCHEMA business FROM sync_login; DROP ROLE sync_login;")
+                report["checks"].append("Result preview is scoped to the requesting principal and does not execute SQL")
             profiles = api + "/write-profile"
             intents = api + "/write-intents"
             profile_input = {"expectedRevision": revision, "expectedProfileRevision": None, "login": "workspace_writer",
@@ -2252,6 +2277,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workspace-tls", choices=("deployment-ca", "connection-ca", "no-ca"),
                         default="deployment-ca", help="TLS configuration of the standalone write fixture")
+    parser.add_argument("--verify-result-preview", action="store_true", help="Verify read-only result batch previews")
     parser.add_argument("--verify-ddl", action="store_true", help="Also check the separately configured nullable-column profile")
     parser.add_argument("--verify-ratis", action="store_true", help="Also verify writes routed through three controllers")
     parser.add_argument("--csv-provider", type=Path, help="Verify routed CSV preview with this plugin on two fixture nodes")

@@ -85,24 +85,24 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-05 · Result provenance
 
-- [ ] T-WS-05 · M1 · P0 · Depends on WS-02, WS-26 · SPI / API · J D
-  - [ ] WS-05a Describe columns and read-only reasons for table browsing
-  - [ ] WS-05b Issue expiring row handles with identity, original evidence and scope
-  - [ ] WS-05c Classify simple SELECT and reject missing keys, joins and forgery. Test empty results
+- [x] T-WS-05 · M1 · P0 · Depends on WS-02, WS-26 · SPI / API · J D
+  - [x] WS-05a Describe columns and read-only reasons for table browsing
+  - [x] WS-05b Issue expiring row handles with identity, original evidence and scope
+  - [x] WS-05c Classify simple SELECT and reject missing keys, joins and forgery. Test empty results
 
 ## WS-06 · Typed grid
 
-- [ ] T-WS-06 · M1 · P0 · Depends on WS-03, WS-05 · UI · U D
-  - [ ] WS-06a Test draft coalescing, undo and insert-delete cancellation
-  - [ ] WS-06b Wire double-click, F2, types, selection, restore and reasons
-  - [ ] WS-06c Verify sorting, long integers, NULL, defaults and clipping
+- [x] T-WS-06 · M1 · P0 · Depends on WS-03, WS-05 · UI · U D
+  - [x] WS-06a Test draft coalescing, undo and insert-delete cancellation
+  - [x] WS-06b Wire double-click, F2, types, selection, restore and reasons
+  - [x] WS-06c Verify sorting, long integers, NULL, defaults and clipping
 
 ## WS-07 · Mixed batch preview
 
-- [ ] T-WS-07 · M1 · P0 · Depends on WS-05, WS-06 · GOV / SPI / UI · J U D
-  - [ ] WS-07a Reject empty, duplicated, mixed-table, oversized or SQL-bearing plan input
-  - [ ] WS-07b Compile ordered templates and parameters with zero preview writes
-  - [ ] WS-07c Render row diffs and invalidate changed plans without executing on save
+- [x] T-WS-07 · M1 · P0 · Depends on WS-05, WS-06 · GOV / SPI / UI · J U D
+  - [x] WS-07a Reject empty, duplicated, mixed-table, oversized or SQL-bearing plan input
+  - [x] WS-07b Compile ordered templates and parameters with zero preview writes
+  - [x] WS-07c Render row diffs and invalidate changed plans without executing on save
 
 ## WS-08 · Authorization and receipts
 

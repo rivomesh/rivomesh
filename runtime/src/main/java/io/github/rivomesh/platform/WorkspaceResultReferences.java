@@ -1,0 +1,137 @@
+package io.github.rivomesh.platform;
+
+import io.github.rivomesh.api.WorkspaceExtension.Column;
+import io.github.rivomesh.api.WorkspaceExtension.Origin;
+import io.github.rivomesh.api.WorkspaceExtension.Value;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.*;
+
+/** Node-local snapshots. Only Ticket is sent to the browser. Reauthorize before each lookup. */
+final class WorkspaceResultReferences {
+    record Scope(String tenant, String actor, String session, String connection, String database,
+                 String revision, String authorizationRevision) {
+        Scope {
+            if (List.of(tenant, actor, session, connection, database, revision, authorizationRevision)
+                    .stream().anyMatch(String::isBlank)) throw invalid();
+        }
+    }
+    record Ticket(String result, List<String> rows, long expiresAt) {}
+    private record Snapshot(Scope owner, Origin origin, long expiresAt, Map<String,List<Value>> rows) {}
+    private static final int MAX_RESULTS = 64, MAX_ROWS = 500, MAX_COLUMNS = 64, MAX_CHARS = 262144;
+    private final Map<String,Snapshot> results = new LinkedHashMap<>();
+    private final Map<String,Plan> previews = new LinkedHashMap<>();
+    record Plan(String planId, int version, long expiresAt, String product, int capabilityVersion,
+                String database, String schema, String table, List<WorkspaceBatchPreview.Line> lines,
+                List<String> availableActions) {}
+    private final Clock clock;
+
+    WorkspaceResultReferences(Clock clock) { this.clock = Objects.requireNonNull(clock); }
+
+    NativeSqlWorkspace.Execution bind(NativeSqlWorkspace.Execution execution, Scope scope) {
+        if (execution.moreResults() || execution.results().size()!=1) return execution;
+        var result = execution.results().getFirst();
+        var origin = result.origin();
+        if (origin == null || origin.denial()!=null || result.truncated() || !result.truncatedCells().isEmpty()
+                || result.columns().size()!=origin.columns().size()) return execution;
+        for (int i=0; i<result.columns().size(); i++)
+            if (!result.columns().get(i).equals(origin.columns().get(i).name())) return execution;
+        var originals = new ArrayList<List<Value>>();
+        for (var row : result.rows()) {
+            var values = new ArrayList<Value>();
+            for (int i=0; i<row.size(); i++) values.add(new Value(i,row.get(i)));
+            originals.add(values);
+        }
+        try {
+            var bound = result.describe(origin,issue(scope,origin,originals));
+            return new NativeSqlWorkspace.Execution(List.of(bound),execution.elapsedMillis(),false,
+                    execution.automaticLimit(),execution.editActions());
+        } catch (IllegalArgumentException invalid) {
+            return execution;
+        }
+    }
+
+    synchronized Ticket issue(Scope owner, Origin origin, List<List<Value>> originals) {
+        if (origin.denial() != null || !owner.database().equals(origin.database())
+                || origin.schema().isBlank() || origin.table().isBlank() || originals.size() > MAX_ROWS
+                || origin.columns().size() > MAX_COLUMNS
+                || origin.columns().stream().filter(Column::key).count() != 1) throw invalid();
+        int key = -1;
+        var names = new HashSet<String>();
+        for (int i = 0; i < origin.columns().size(); i++) {
+            var column = origin.columns().get(i);
+            if (column.ordinal() != i || column.name().isBlank() || !names.add(column.name())) throw invalid();
+            if (column.key()) {
+                if (column.writable()) throw invalid();
+                key = i;
+            }
+        }
+        var keys = new HashSet<String>();
+        var rows = new LinkedHashMap<String,List<Value>>();
+        int remaining = MAX_CHARS;
+        for (var original : originals) {
+            var row = List.copyOf(original);
+            if (row.size() != origin.columns().size()) throw invalid();
+            for (int i = 0; i < row.size(); i++) {
+                var value = row.get(i);
+                if (value.ordinal() != i) throw invalid();
+                if (value.value() != null && (remaining -= value.value().length()) < 0) throw invalid();
+            }
+            var identity = row.get(key).value();
+            if (identity == null || !keys.add(identity)) throw invalid();
+            rows.put(UUID.randomUUID().toString(), row);
+        }
+        long now = clock.millis();
+        results.values().removeIf(r -> r.expiresAt() <= now);
+        if (results.size() >= MAX_RESULTS) results.remove(results.keySet().iterator().next());
+        previews.keySet().retainAll(results.keySet());
+        String result = UUID.randomUUID().toString();
+        long expires = now + Duration.ofMinutes(5).toMillis();
+        results.put(result, new Snapshot(owner, origin, expires, Map.copyOf(rows)));
+        return new Ticket(result, List.copyOf(rows.keySet()), expires);
+    }
+
+    synchronized Origin origin(Scope current, String result) {
+        var snapshot = results.get(result);
+        if (snapshot == null || snapshot.expiresAt() <= clock.millis() || !snapshot.owner().equals(current))
+            throw invalid();
+        return snapshot.origin();
+    }
+
+    synchronized List<Value> resolve(Scope current, Origin verified, String result, String row) {
+        var snapshot = results.get(result);
+        if (snapshot == null || snapshot.expiresAt() <= clock.millis() || !snapshot.owner().equals(current)
+                || !snapshot.origin().equals(verified) || row == null || !snapshot.rows().containsKey(row)) throw invalid();
+        return snapshot.rows().get(row);
+    }
+
+    synchronized Plan preview(Scope scope, io.github.rivomesh.api.WorkspaceExtension.Planner planner,
+                              com.fasterxml.jackson.databind.JsonNode input) {
+        var preview = WorkspaceBatchPreview.compile(this,scope,planner,input);
+        String result = input.get("result").textValue();
+        var prior = previews.get(result);
+        var descriptor = planner.descriptor();
+        var plan = new Plan(UUID.randomUUID().toString(),prior==null?1:Math.incrementExact(prior.version()),
+                results.get(result).expiresAt(),descriptor.product(),descriptor.version(),
+                preview.database(),preview.schema(),preview.table(),preview.lines(),List.of());
+        previews.put(result,plan);
+        return plan;
+    }
+
+    synchronized Plan requirePlan(Scope scope,String result,String planId,int version) {
+        origin(scope,result);
+        var plan = previews.get(result);
+        if (plan==null || !plan.planId().equals(planId) || plan.version()!=version) throw invalid();
+        return plan;
+    }
+
+    synchronized void revoke(Scope scope) {
+        results.values().removeIf(r -> r.owner().equals(scope));
+        previews.keySet().retainAll(results.keySet());
+    }
+
+    private static IllegalArgumentException invalid() {
+        return new IllegalArgumentException("WORKSPACE_RESULT_INVALID");
+    }
+}
