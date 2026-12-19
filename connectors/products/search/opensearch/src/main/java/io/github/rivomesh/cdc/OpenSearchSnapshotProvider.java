@@ -44,8 +44,8 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
                                 "OpenSearch REST 地址",
                                 "OpenSearch REST endpoint")),
                         entry("workspaceHelp", new LocalizedText(
-                                "OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {\"operation\":\"search\",\"index\":\"索引名\"} 预览文档。",
-                                "OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {\"operation\":\"search\",\"index\":\"name\"} to preview documents."))),
+                                "OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {\"operation\":\"search\",\"index\":\"索引名\"} 预览文档。mapping 查看字段，search 支持单字段 term 和从 0 开始的 from 偏移。",
+                                "OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {\"operation\":\"search\",\"index\":\"name\"} to preview documents. Use mapping for fields or search with a single-field term and zero-based from offset."))),
                 Map.ofEntries(
                         entry("OPENSEARCH_TARGET_DOCUMENT_TABLE_REQUIRED", new LocalizedText(
                                 "目标需要两个字段，doc_id（文本主键）和 document（非空 JSONB 对象）。",
@@ -159,22 +159,57 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
     }
 
     @Override public Preview query(Login login, JsonNode request, int limit) throws Exception {
-        if (!request.isObject()) throw invalid();
-        for (var fields = request.fieldNames(); fields.hasNext();) {
-            String field = fields.next();
-            if (!"operation".equals(field) && !"index".equals(field)) throw invalid();
-        }
+        if (!request.isObject() || limit < 1 || limit > 200) throw invalid();
         String operation = argument(request, "operation");
         var server = server(login);
-        server.cluster();
-        if ("indices".equals(operation) && request.size() == 1)
+        if ("indices".equals(operation) && request.size() == 1) {
+            server.cluster();
             return preview(List.of("index"), server.indices(true).stream().limit(limit + 1L).map(List::of).toList(), limit);
+        }
+        String index = argument(request, "index");
+        if (!OpenSearchHttp.index(index)) throw invalid();
+        if ("mapping".equals(operation) && request.size()==2) {
+            server.cluster();
+            var mapping = server.json("GET", "/" + index + "/_mapping", null);
+            if (!mapping.isObject() || mapping.size()!=1)
+                throw OpenSearchHttp.failure("OPENSEARCH_RESPONSE_INVALID",false);
+            var properties = mapping.elements().next().path("mappings").path("properties");
+            var rows = new ArrayList<List<String>>();
+            for (var entries=properties.fields(); entries.hasNext() && rows.size()<=limit;) {
+                var entry=entries.next();
+                rows.add(List.of(Preview.clipCell(entry.getKey()), entry.getValue().path("type").asText("object")));
+            }
+            return preview(List.of("field","type"),rows,limit);
+        }
         if (!"search".equals(operation)) throw invalid();
-        int page = Math.min(20, limit);
+        io.github.rivomesh.api.DataWorkspaceProvider.allowFields(request,"operation","index","term","from");
+        int page = Math.min(20,limit);
+        int from = request.path("from").asInt(0);
+        if (request.has("from") && (!request.get("from").isIntegralNumber() || !request.get("from").canConvertToInt()
+                || from < 0 || from > 1000)) throw invalid();
+        Map<String,?> query = Map.of("match_all",Map.of());
+        if (request.has("term")) {
+            var term = request.get("term");
+            if (!term.isObject() || term.size()!=1) throw invalid();
+            var entry = term.fields().next();
+            var value = entry.getValue();
+            if (!entry.getKey().matches("[A-Za-z][A-Za-z0-9_.]{0,127}") || !(value.isBoolean()
+                    || value.isIntegralNumber() && value.canConvertToLong()
+                    || value.isTextual() && value.textValue().length()<=512)) throw invalid();
+            query = Map.of("term",Map.of(entry.getKey(),value));
+        }
+        server.cluster();
+        var hits = server.search(index,page+1,from,query);
         var rows = new ArrayList<List<String>>();
-        for (var hit : server.search(argument(request, "index"), page + 1))
-            rows.add(List.of(hit.path("_id").asText(), bounded(hit.path("_source").toString())));
-        return preview(List.of("_id", "_source"), rows, page);
+        boolean clipped = false;
+        for (var hit : hits) {
+            if (rows.size()==page) { clipped=true; break; }
+            String source=hit.path("_source").toString();
+            String display=Preview.clipCell(source);
+            clipped |= !source.equals(display);
+            rows.add(List.of(hit.path("_id").asText(),display));
+        }
+        return new Preview(List.of("_id","_source"),List.copyOf(rows),clipped);
     }
 
     @Override public boolean validObject(String name) { return OpenSearchHttp.index(name); }

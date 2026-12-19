@@ -295,6 +295,22 @@ GRANT SELECT ON business.stock TO source_login;
                 assert request(api + "/write-profile", profile_input, "PUT", expect=409
                                )["code"] == "WORKSPACE_WRITE_PROFILE_REJECTED"
                 gsql("DROP TABLE business.unapproved;")
+                gsql("ALTER TABLE business.stock ALTER COLUMN available SET DEFAULT TRUE;")
+                assert request(api + "/write-profile", profile_input, "PUT", expect=409
+                               )["code"] == "WORKSPACE_WRITE_PROFILE_REJECTED"
+                gsql("ALTER TABLE business.stock ALTER COLUMN available DROP DEFAULT;")
+                gsql("""
+CREATE OR REPLACE FUNCTION business.ws_guard() RETURNS TRIGGER AS $$
+BEGIN
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER ws_change BEFORE UPDATE ON business.stock FOR EACH ROW EXECUTE PROCEDURE business.ws_guard();
+""")
+                assert request(api + "/write-profile", profile_input, "PUT", expect=409
+                               )["code"] == "WORKSPACE_WRITE_PROFILE_REJECTED"
+                gsql("DROP TRIGGER ws_change ON business.stock; DROP FUNCTION business.ws_guard();")
+                accepted("Controlled profiles reject column defaults and user triggers")
                 profile = request(api + "/write-profile", profile_input, "PUT")
                 assert profile["active"] and profile["maxRows"] == 4
                 assert request(api + "/write-ddl-profile?" + urlencode({"revision": connection["revision"]}), expect=409

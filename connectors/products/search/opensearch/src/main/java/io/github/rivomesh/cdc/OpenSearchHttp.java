@@ -80,9 +80,14 @@ public final class OpenSearchHttp {
     }
 
     public JsonNode search(String index, int limit) throws Exception {
+        return search(index,limit,0,Map.of("match_all",Map.of()));
+    }
+
+    JsonNode search(String index, int limit, int from, Map<String,?> query) throws Exception {
         if (!index(index)) throw new IllegalArgumentException("OPENSEARCH_INDEX_INVALID");
         var result = json("POST", "/" + index + "/_search?allow_partial_search_results=false",
-                Map.of("size", limit, "sort", List.of("_doc"), "query", Map.of("match_all", Map.of())));
+                Map.of("size", limit, "from", from, "sort", List.of("_doc"), "query", query,
+                        "timeout", "3s", "track_total_hits", false));
         completeSearch(result);
         return result.path("hits").path("hits");
     }
