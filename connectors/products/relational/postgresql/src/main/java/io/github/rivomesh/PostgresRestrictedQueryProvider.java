@@ -181,6 +181,11 @@ public final class PostgresRestrictedQueryProvider implements RestrictedJdbcQuer
 
     @Override public Dialect dialect() { return this; }
 
+    @Override public List<String> queryDatabases(Connection connection) throws SQLException {
+        prepare(connection, statement -> statement.setQueryTimeout(3));
+        return PgWorkspaceCatalog.readableDatabases(connection);
+    }
+
     @Override public List<String> querySchemas(Connection connection) throws SQLException {
         prepare(connection, statement -> statement.setQueryTimeout(3));
         var schemas = new ArrayList<String>();

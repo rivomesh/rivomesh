@@ -182,8 +182,11 @@
     || entry.write.actions?.includes('WORKSPACE_WRITE_DIRECT')));
   const mayWrite = entry => maySubmit(entry) || mayExecuteDirect(entry);
   const simpleIdentifier = /^[a-z_][a-z0-9_]{0,62}$/i;
-  let queryProfile, authorizedRelations = [];
-  let authorizedSchemas = null;
+  let queryProfile, restrictedDefault;
+  const readCatalogs = new Map();
+  function readDatabase(database) {
+    return database && database !== restrictedDefault ? {database} : {};
+  }
   let visible = false;
   let directory = new Map();
   let products = new Map();
@@ -360,6 +363,7 @@
 
   function completionChoices() {
     const database=controls.database.value;
+    const authorizedRelations = readCatalogs.get(database)?.relations ?? [];
     if (restricted()) return [
       ...authorizedRelations.filter(table => simpleIdentifier.test(table.schema) && simpleIdentifier.test(table.name))
         .map(table => ({label: table.name, value: table.schema + '.' + table.name})),
@@ -490,7 +494,7 @@
     renderExecutionHistory();
     $('sql-generate').disabled = controls.execute.disabled || !currentScope || nativeData || Boolean(readOnly && !queryFields().length);
     controls.connection.disabled = changingContext || !directory.size;
-    controls.database.disabled = waitingForDatabase || !selected || Boolean(readOnly);
+    controls.database.disabled = waitingForDatabase || !selected || (readOnly && controls.database.options.length < 2);
     $('sql-reload').disabled = changingContext;
     window.RivomeshConnections?.decorateProduct(controls.connection, {
       compact: true, omitEmpty: true, searchLabel: 'sqlSearchConnections', emptyLabel: 'sqlNoMatchingConnections'
@@ -659,8 +663,8 @@
     nativeDefaultDatabase = '';
     fileCatalogReady = false;
     queryProfile = null;
-    authorizedRelations = [];
-    authorizedSchemas = null;
+    readCatalogs.clear();
+    restrictedDefault = null;
     $('sql-parameters').value = '';
     clearRelation();
     clearResult();
@@ -724,9 +728,10 @@
         const catalog = await api(route('query-catalog') + '?' + scope);
         if (!current(ticket)) return;
         queryProfile = profile;
-        authorizedRelations = catalog.relations;
-        authorizedSchemas = catalog.schemas ?? null;
-        listing = {databases: catalog.database ? [catalog.database] : []};
+        restrictedDefault = catalog.database;
+        readCatalogs.set(catalog.database, catalog);
+        listing = {currentDatabase: catalog.database,
+          databases: [...new Set([catalog.database, ...(catalog.databases ?? [])].filter(Boolean))]};
       } else {
         listing = await api(route('sql-databases') + '?' + params());
       }
@@ -791,15 +796,22 @@
   }
 
   async function restrictedChildren(scope, ticket) {
+    const query = new URLSearchParams({revision: selected.revision, ...readDatabase(scope.catalog)});
+    let catalog = readCatalogs.get(scope.catalog);
+    if (!catalog) {
+      catalog = await api(route('query-catalog') + '?' + query);
+      if (!current(ticket)) return;
+      readCatalogs.set(scope.catalog, catalog);
+    }
     if (!scope.schema) {
-      const schemas = authorizedSchemas ?? [...new Set(authorizedRelations.map(table => table.schema))];
+      const schemas = catalog.schemas ?? [...new Set(catalog.relations.map(table => table.schema))];
       return {kind: 'SCHEMA', items: schemas.map(name => ({name}))};
     }
-    if (!authorizedSchemas)
-      return {kind: 'TABLE', items: authorizedRelations.filter(table => table.schema === scope.schema)};
-    const query = new URLSearchParams({revision: selected.revision, schema: scope.schema});
+    if (!catalog.schemas)
+      return {kind: 'TABLE', items: catalog.relations.filter(table => table.schema === scope.schema)};
+    query.set('schema', scope.schema);
     const {relations} = await api(route('query-catalog') + '?' + query);
-    if (current(ticket)) authorizedRelations.push(...relations);
+    if (current(ticket)) catalog.relations.push(...relations);
     return {kind: 'TABLE', items: relations};
   }
 
@@ -852,7 +864,7 @@
     try {
       let relation;
       if (restricted()) {
-        const query = new URLSearchParams({revision: selected.revision, schema: scope.schema, table: scope.table});
+        const query = new URLSearchParams({revision: selected.revision, ...readDatabase(scope.catalog), schema: scope.schema, table: scope.table});
         const metadata = await api(route('query-catalog') + '?' + query);
         relation = {...metadata, catalog: scope.catalog, nativeSchema: scope.schema, table: scope.table,
           columns: metadata.columns.map((column, index) => ({...column, position: index + 1})),
@@ -1253,8 +1265,9 @@
       }
       const hex = bridge.requestId().slice(3);
       const queryId = hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
-      execution = {id: queryId, route: route('query/cancel'), revision: selected.revision, cancelling: false};
-      const query = JSON.stringify({expectedRevision: selected.revision, queryId, sql, limit: queryProfile.maxRows ?? 32});
+      const selection = readDatabase(controls.database.value);
+      execution = {id: queryId, ...selection, route: route('query/cancel'), revision: selected.revision, cancelling: false};
+      const query = JSON.stringify({expectedRevision: selected.revision, ...selection, queryId, sql, limit: queryProfile.maxRows ?? 32});
       body = query.slice(0, -1) + ',"parameters":' + parameters + '}';
     } else if(products.get(selected.product)?.nativeSqlCancel){
       payload.executionId=bridge.requestId();
@@ -1352,8 +1365,8 @@
     showChangeReceipt();
     $('sql-parameters').value = '';
     queryProfile = null;
-    authorizedRelations = [];
-    authorizedSchemas = null;
+    readCatalogs.clear();
+    restrictedDefault = null;
     completion.hide();
     $('sql-format').hidden=true;
     renderHighlight();
@@ -1404,7 +1417,7 @@
     renderControls();
     try{
       const result=await api(attempt.route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
-        body:JSON.stringify(attempt.revision ? {expectedRevision: attempt.revision, queryId: attempt.id} : {executionId:attempt.id})});
+        body:JSON.stringify(attempt.revision ? {expectedRevision: attempt.revision, database: attempt.database, queryId: attempt.id} : {executionId:attempt.id})});
       if(execution===attempt)setLabel($('sql-elapsed'),(result.requested??result.cancelled)?'sqlCancelRequested':'sqlCancelNotRunning');
     }catch(error){if(execution===attempt)controls.error.textContent=error.message;}
     finally{if(execution===attempt){attempt.cancelling=false;renderControls();}}

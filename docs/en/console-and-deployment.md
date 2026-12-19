@@ -244,7 +244,9 @@ ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified
 
 Grant Workspace read access on the selected connection to run restricted queries with its saved database login. No connection management or write grant, sync role or business schema is required. This applies to supported PostgreSQL, GaussDB, openGauss, MySQL and SQL Server connections with valid credentials, trust settings and database privileges.
 
-Access includes supported tables and columns in the connected database, including synchronization metadata. Check what the login can read before granting access. An existing independent profile still enforces its table, column and masking rules. A stale profile must be updated and never falls back to the saved login.
+PostgreSQL, GaussDB and openGauss open the configured database by default. Members can switch to other non-template databases where the saved login has CONNECT privileges. The object browser and read-only SQL use the selected database. Restricted reads on MySQL and SQL Server continue to use the configured database.
+
+Access includes supported tables and columns, including synchronization metadata. Check what the login can read before granting access. An existing independent profile still enforces its table, column and masking rules. A stale profile must be updated and never falls back to the saved login.
 
 Members with only `WORKSPACE_READ` use the restricted query endpoint. PostgreSQL, GaussDB and openGauss accept a single SELECT such as
 

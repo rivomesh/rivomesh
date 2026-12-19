@@ -28,6 +28,20 @@ public enum PgWorkspaceCatalog implements CatalogDialect {
     private static final Set<String> TEMPLATE_DATABASES = Set.of("template0", "template1");
     private static final Set<String> SYSTEM_SCHEMAS = Set.of("pg_catalog", "pg_toast", "information_schema");
 
+    public static java.util.List<String> readableDatabases(java.sql.Connection connection) throws java.sql.SQLException {
+        var names = new java.util.ArrayList<String>();
+        try (var statement = connection.prepareStatement(DATABASE_LIST_SQL)) {
+            statement.setQueryTimeout(3);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String name = rows.getString(1);
+                    if (visibleCatalog(name) && name.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}")) names.add(name);
+                }
+            }
+        }
+        return names;
+    }
+
     public static boolean visibleCatalog(String name) {
         return !TEMPLATE_DATABASES.contains(name);
     }

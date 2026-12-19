@@ -38,9 +38,9 @@ final class ConnectionQueryApi implements AutoCloseable {
     }
 
     Object catalog(AccessControl.Principal actor, String id, String revision, String profileRevision,
-                   String schema, String table) {
+                   String schema, String table, String database) {
         if (schema == null && table != null) throw invalid();
-        var scope = new ConnectionQuery.Scope(actor.id, actor.role, id, revision, nodeId, profileRevision);
+        var scope = new ConnectionQuery.Scope(actor.id, actor.role, id, revision, nodeId, profileRevision, database);
         return table == null ? profiles.catalog(scope, schema) : profiles.relation(scope, schema, table);
     }
 
@@ -90,7 +90,8 @@ final class ConnectionQueryApi implements AutoCloseable {
 
     Map<String, Object> execute(AccessControl.Principal actor, String id, JsonNode input, String profileRevision,
                                 Runnable authorizeResult, String historyScope, TenantInFlight.Permit permit) {
-        fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit");
+        if (input.has("database")) fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit", "database");
+        else fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit");
         ConnectionQuery.Scope scope = scope(actor, id, input, profileRevision);
         if (!input.path("limit").isIntegralNumber() || !input.path("limit").canConvertToInt()) throw invalid();
         var result = query.execute(scope, queryId(input), required(input, "sql", 4096),
@@ -105,12 +106,14 @@ final class ConnectionQueryApi implements AutoCloseable {
     }
 
     boolean cancel(AccessControl.Principal actor, String id, JsonNode input, String profileRevision) {
-        fields(input, "expectedRevision", "queryId");
+        if (input.has("database")) fields(input, "expectedRevision", "queryId", "database");
+        else fields(input, "expectedRevision", "queryId");
         return query.cancel(scope(actor, id, input, profileRevision), queryId(input), actor.auditDisplayName);
     }
 
     private ConnectionQuery.Scope scope(AccessControl.Principal actor, String id, JsonNode input, String profileRevision) {
-        return new ConnectionQuery.Scope(actor.id, actor.role, id, revision(input, "expectedRevision"), nodeId, profileRevision);
+        return new ConnectionQuery.Scope(actor.id, actor.role, id, revision(input, "expectedRevision"), nodeId, profileRevision,
+                input.has("database") ? required(input, "database", 63) : null);
     }
 
     private static UUID queryId(JsonNode input) {

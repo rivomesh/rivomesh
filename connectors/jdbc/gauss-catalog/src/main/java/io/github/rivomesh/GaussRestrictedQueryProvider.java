@@ -46,6 +46,11 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
     protected abstract Driver driver();
     @Override public boolean supportsSavedQueries() { return true; }
 
+    @Override public List<String> queryDatabases(Connection connection) throws SQLException {
+        prepare(connection, statement -> statement.setQueryTimeout(3));
+        return PgWorkspaceCatalog.readableDatabases(connection);
+    }
+
     @Override public List<String> querySchemas(Connection connection) throws SQLException {
         prepare(connection, statement -> statement.setQueryTimeout(3));
         try (var statement = connection.prepareStatement("SELECT DISTINCT n.nspname " + FROM_CATALOG

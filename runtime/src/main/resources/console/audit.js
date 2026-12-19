@@ -19,7 +19,7 @@ bridge.register({
  auditApply:'应用筛选',auditClear:'清除筛选',auditFilteredExport:'导出本页筛选结果',
  auditSqlOnly:'只看 SQL 执行',auditWorkspaceChanges:'数据变更',auditWorkspaceTable:'变更表',auditWorkspacePlannedRows:'计划行数',auditContinueScan:'继续查找',auditSqlEmpty:'没有找到 SQL 执行记录。',
  auditSqlMore:'这一页未找到 SQL 执行记录。可以继续查找更早的记录。',
- auditSql:'已保存的脱敏 SQL 摘要',auditFilteredWindow:'筛选结果',auditPageCount:'本页条数',auditRetentionAdvanced:'保留窗口已前移，部分较早记录可能已清理。',auditSqlReturned:'返回行数',
+ auditSql:'已保存的脱敏 SQL 摘要',auditFilteredWindow:'筛选结果',auditPageCount:'本页条数',auditRetentionAdvanced:'保留窗口已前移，部分较早记录可能已清理。',auditSqlDatabase:'数据库',auditSqlReturned:'返回行数',
  auditSqlAffected:'影响行数',auditSqlTruncated:'结果已截断'
 },{
  auditFilter:'Filter audit events',auditFrom:'Start time',auditTo:'End time',auditFilterActor:'Account ID',
@@ -28,7 +28,7 @@ bridge.register({
  auditApply:'Apply filters',auditClear:'Clear filters',auditFilteredExport:'Export filtered page',
  auditSqlOnly:'SQL executions only',auditWorkspaceChanges:'Data changes',auditWorkspaceTable:'Target table',auditWorkspacePlannedRows:'Planned rows',auditContinueScan:'Keep searching',auditSqlEmpty:'No SQL executions found.',
  auditSqlMore:'No SQL executions on this page. Keep searching to check older records.',
- auditSql:'Saved redacted SQL summary',auditFilteredWindow:'Filtered results',auditPageCount:'Events on this page',auditRetentionAdvanced:'Retention advanced. Some earlier events may have been removed.',auditSqlReturned:'Rows returned',
+ auditSql:'Saved redacted SQL summary',auditFilteredWindow:'Filtered results',auditPageCount:'Events on this page',auditRetentionAdvanced:'Retention advanced. Some earlier events may have been removed.',auditSqlDatabase:'Database',auditSqlReturned:'Rows returned',
  auditSqlAffected:'Rows affected',auditSqlTruncated:'Results truncated'
 });
 
@@ -413,7 +413,7 @@ function sqlDetails(sql,expanded,statementExpanded){
  const details=node('details','');
  details.open=expanded;
  details.append(node('summary',t('auditExecutionSummary')));
- const lines=[sql.executor,sql.role,sql.outcome?labeled('auditStatus_'+sql.outcome,sql.outcome):null,sql.elapsedMillis==null?null:sql.elapsedMillis+' ms',
+ const lines=[sql.executor,sql.role,sql.database?t('auditSqlDatabase')+' · '+sql.database:null,sql.outcome?labeled('auditStatus_'+sql.outcome,sql.outcome):null,sql.elapsedMillis==null?null:sql.elapsedMillis+' ms',
   sql.returnedRows==null?null:t('auditSqlReturned')+' · '+sql.returnedRows,
   sql.affectedRows==null?null:t('auditSqlAffected')+' · '+sql.affectedRows,
   sql.truncated?t('auditSqlTruncated'):null,sql.sqlState?'SQLSTATE '+sql.sqlState:null];

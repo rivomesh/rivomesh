@@ -9992,6 +9992,55 @@ test('a submit-only connection explains a rejected or stale query directory in t
  }finally{ui.dom.window.close();}
 });
 
+test('GaussDB read-only workspace keeps catalogs and execution scoped to the selected database',async()=>{
+ const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
+ const connection={id:'gauss',name:'Gauss',revision:'r1',product:'GAUSSDB'};
+ const reply=data=>({ok:true,status:200,json:async()=>data});
+ const queries=[];
+ ui.w.eval(sqlWorkspaceScript);
+ ui.w.fetch=async(path,options)=>{
+  if(path.startsWith('/api/query-connections'))return reply({connections:[connection]});
+  if(path.startsWith('/api/connections/gauss/query-profile?'))
+   return reply({profile:{state:'ACTIVE',connectionRevision:'r1',profileRevision:'r1'}});
+  if(path.startsWith('/api/connections/gauss/query-catalog?')){
+   const params=new URL(path,'http://localhost').searchParams;
+   const database=params.get('database')||'db_dsjpteq';
+   if(params.has('schema'))return reply({database,relations:[{schema:'public',name:database+'_report',columns:[]}]});
+   return reply({database,databases:['another','db_dsjpteq'],schemas:['public'],relations:[]});
+  }
+  if(path==='/api/connections/gauss/query'){
+   queries.push(JSON.parse(options.body));
+   return reply({columns:[{name:'id'}],rows:[['2']]});
+  }
+  const response=await fallback(path,options);
+  if(path==='/api/session'&&response.ok)return reply({...await response.json(),managedNavigation:true,
+   permissions:['WORKSPACE_READ'],connectionQueryAvailable:true});
+  return response;
+ };
+ try{
+  await login(ui);
+  const el=id=>ui.d.getElementById(id),database=el('sql-database');
+  assert.equal(database.disabled,false);
+  assert.equal(database.value,'db_dsjpteq');
+  assert.equal(database.options.length,2);
+  for(const name of ['another','db_dsjpteq']){
+   database.value=name;
+   database.dispatchEvent(new ui.w.Event('change'));
+   await flush();
+   const root=el('sql-object-tree').querySelector('[data-sql-name='+name+']');
+   const schema=root.querySelector('[data-sql-kind=SCHEMA]');
+   schema.open=true;
+   schema.dispatchEvent(new ui.w.Event('toggle'));
+   await flush();
+   assert.ok(root.querySelector('[data-sql-name='+name+'_report]'));
+   el('sql-input').value='SELECT id FROM public.report';
+   el('sql-execute').click();
+   await flush();
+  }
+  assert.deepEqual(queries.map(item=>item.database),['another',undefined]);
+ }finally{ui.dom.window.close();}
+});
+
 test('the PostgreSQL workspace loads tables independently for every discovered schema',async()=>{
  const ui=setup([],'MEMBER'),fallback=ui.w.fetch;
  const connection={id:'pg-target',name:'PG destination',revision:'revision',product:'POSTGRESQL'};

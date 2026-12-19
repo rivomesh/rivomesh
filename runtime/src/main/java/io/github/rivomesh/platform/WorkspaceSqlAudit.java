@@ -11,7 +11,18 @@ import java.util.regex.Pattern;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record WorkspaceSqlAudit(String statement, String connectionRevision, String executor, String role,
                          String outcome, Long elapsedMillis, Long returnedRows, Long affectedRows,
-                         Boolean truncated, String sqlState) {
+                         Boolean truncated, String sqlState, String database) {
+    WorkspaceSqlAudit(String statement, String connectionRevision, String executor, String role, String outcome,
+                      Long elapsedMillis, Long returnedRows, Long affectedRows, Boolean truncated, String sqlState) {
+        this(statement, connectionRevision, executor, role, outcome, elapsedMillis, returnedRows, affectedRows,
+                truncated, sqlState, null);
+    }
+
+    WorkspaceSqlAudit withDatabase(String name) {
+        return new WorkspaceSqlAudit(statement, connectionRevision, executor, role, outcome, elapsedMillis,
+                returnedRows, affectedRows, truncated, sqlState, name);
+    }
+
     private static final int PREVIEW_LIMIT=768;
     private static final int INPUT_LIMIT=8192;
     private static final Set<String> KEYWORDS=Set.of(
@@ -29,7 +40,7 @@ record WorkspaceSqlAudit(String statement, String connectionRevision, String exe
 
     WorkspaceSqlAudit finished(String result,long millis,Long returned,Long affected,Boolean limited,String state) {
         return new WorkspaceSqlAudit(statement,connectionRevision,executor,role,result,millis,returned,affected,limited,
-                state!=null&&state.matches("[A-Za-z0-9]{5}")?state:null);
+                state!=null&&state.matches("[A-Za-z0-9]{5}")?state:null,database);
     }
 
     WorkspaceSqlAudit finished(NativeSqlWorkspace.Execution execution) {

@@ -104,8 +104,10 @@ final class ConnectionQueryProfiles {
     record CatalogColumn(String name, String type, boolean redacted) {}
     record Catalog(String database, List<CatalogTable> relations,
                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                   List<String> schemas) {
-        Catalog(String database, List<CatalogTable> relations) { this(database, relations, null); }
+                   List<String> schemas,
+                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                   List<String> databases) {
+        Catalog(String database, List<CatalogTable> relations) { this(database, relations, null, List.of()); }
     }
 
     record Relation(String type, String comment, List<ColumnDetail> columns, Map<String, List<String>> indexes) {}
@@ -117,6 +119,11 @@ final class ConnectionQueryProfiles {
         Address(String product, String host, int port, String database, String transport,
                 boolean allowPublicKeyRetrieval, boolean trustServerCertificate) {
             this(product, host, port, database, transport, allowPublicKeyRetrieval, trustServerCertificate, null, false, null);
+        }
+
+        Address withDatabase(String name) {
+            return new Address(product, host, port, name, transport, allowPublicKeyRetrieval, trustServerCertificate,
+                    certificatePath, explicitTransport, managedTrust);
         }
 
         String fingerprint() {
@@ -392,16 +399,17 @@ final class ConnectionQueryProfiles {
     ConnectionQuery.Profile resolve(ConnectionQuery.Scope request) {
         Active current = active(request);
         if (current == null) return null;
-        var address = current.address();
         var stored = current.stored();
         if (request.profileRevision() != null && !request.profileRevision().equals(stored.profileRevision())) return null;
+        var selected = selectedDatabase(current, request.database());
+        var address = selected.address();
         var tables = tables(stored.tables());
         var provider = NativeQueryProfile.provider(address.product());
         return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
             return openConnection(provider, address, stored);
         }, current.usesConnectionCredential(), current.usesConnectionCredential()
-                ? table -> connectionTables(current, table.schema(), table.name()).get(table) : null);
+                ? table -> connectionTables(selected, table.schema(), table.name()).get(table) : null);
     }
 
     private java.sql.Connection openConnection(RestrictedJdbcQueryProvider provider, Address address, Stored stored)
@@ -444,8 +452,9 @@ final class ConnectionQueryProfiles {
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         if (profile.usesConnectionCredential() && schema == null) {
             var schemas = connectionCatalog(profile, (provider, connection) -> provider.querySchemas(connection));
+            var databases = scope.database() == null ? databases(profile) : List.<String>of();
             requireActive(scope, profile.stored().profileRevision());
-            return new Catalog(profile.address().database(), List.of(), schemas);
+            return new Catalog(profile.address().database(), List.of(), schemas, databases);
         }
         if (profile.usesConnectionCredential()) {
             var relations = connectionTables(profile, schema, null)
@@ -548,12 +557,24 @@ final class ConnectionQueryProfiles {
         }
     }
 
-    private synchronized Active catalogProfile(ConnectionQuery.Scope scope) {
+    private List<String> databases(Active profile) {
+        return connectionCatalog(profile, (provider, connection) -> provider.queryDatabases(connection));
+    }
+
+    private Active selectedDatabase(Active profile, String database) {
+        if (profile == null || database == null) return profile;
+        if (!profile.usesConnectionCredential()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
+        if (database.equals(profile.address().database())) return profile;
+        if (!databases(profile).contains(database)) throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
+        return new Active(profile.stored(), profile.address().withDatabase(database));
+    }
+
+    private Active catalogProfile(ConnectionQuery.Scope scope) {
         Active current = active(scope);
         if (current == null || scope.profileRevision() != null
                 && !scope.profileRevision().equals(current.stored().profileRevision()))
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
-        return current;
+        return selectedDatabase(current, scope.database());
     }
 
     private static String catalogPattern(String value, String escape) {

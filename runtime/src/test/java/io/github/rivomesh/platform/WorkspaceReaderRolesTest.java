@@ -209,6 +209,51 @@ final class WorkspaceReaderRolesTest {
         return revision;
     }
 
+    // Isolated PG-compatible fixture with public.report in postgres and second_db and no CONNECT on private_db.
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="RIVOMESH_TEST_MULTI_DATABASE_PORT", matches="[0-9]+")
+    void connectionReadGrantFollowsSelectedDatabase() throws Exception {
+        var config = PlatformTest.config(directory);
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks)) {
+            server.start();
+            var accounts = call(server, "GET", "/api/accounts", ADMIN, null, 200);
+            accounts = call(server, "POST", "/api/accounts", ADMIN, Map.of(
+                    "expectedRevision", accounts.path("revision").asText(), "id", "analyst",
+                    "role", "MEMBER", "enabled", true, "token", READER), 201);
+            String endpoint = "jdbc:postgresql://127.0.0.1:" + System.getenv("RIVOMESH_TEST_MULTI_DATABASE_PORT") + "/postgres";
+            var saved = call(server, "POST", "/api/connections", ADMIN, Map.of(
+                    "id", "pg", "name", "Reporting", "product", System.getenv().getOrDefault("RIVOMESH_TEST_MULTI_DATABASE_PRODUCT", "POSTGRESQL"),
+                    "endpoint", endpoint, "username", "report_reader", "credential", "Fixture_Reader@741"), 201);
+            String revision = saved.path("revision").asText();
+            call(server, "PUT", "/api/accounts/roles/readers", ADMIN, Map.of(
+                    "expectedRevision", accounts.path("revision").asText(), "name", "Readers",
+                    "members", List.of("analyst"), "grants", List.of(Map.of("permission", "WORKSPACE_READ",
+                            "scope", "SELECTED", "resourceIds", List.of("pg")))), 200);
+            String catalog = "/api/connections/pg/query-catalog?revision=" + revision;
+            var roots = call(server, "GET", catalog, READER, null, 200);
+            var databases = Model.JSON.convertValue(roots.path("databases"), List.class);
+            assertTrue(databases.containsAll(List.of("postgres", "second_db")), roots::toString);
+            assertFalse(databases.contains("private_db"));
+            assertFalse(databases.contains("template1"));
+            call(server, "GET", catalog + "&database=private_db", READER, null, 403);
+            call(server, "GET", catalog + "&database=second_db&schema=public&table=report", READER, null, 200);
+            String route = "/api/connections/pg/query";
+            var body = new java.util.HashMap<>(query(revision, "SELECT id FROM public.report"));
+            assertEquals("1", call(server, "POST", route, READER, body, 200).at("/rows/0/0").asText());
+            body.put("database", "second_db");
+            body.put("queryId", UUID.randomUUID().toString());
+            assertEquals("2", call(server, "POST", route, READER, body, 200).at("/rows/0/0").asText());
+            body.put("database", "private_db");
+            body.put("queryId", UUID.randomUUID().toString());
+            call(server, "POST", route, READER, body, 403);
+            body.put("database", "second_db");
+            body.put("queryId", UUID.randomUUID().toString());
+            body.put("sql", "DELETE FROM public.report");
+            assertEquals("CONNECTION_QUERY_READ_ONLY", call(server, "POST", route, READER, body, 403).path("code").asText());
+        }
+    }
+
     @Test void openGaussUsesTheSavedSourceLoginOnlyForRoleScopedReads() throws Exception {
         var config = PlatformTest.config(directory);
         config.accessMode = PlatformConfig.AccessMode.MANAGED;

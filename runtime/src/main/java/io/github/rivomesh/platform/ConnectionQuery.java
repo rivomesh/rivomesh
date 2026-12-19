@@ -44,8 +44,13 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     record Scope(String actor, PlatformConfig.Role actorRole, String connectionId, String revision, String executor,
-                 String profileRevision) {
+                 String profileRevision, String database) {
+        Scope(String actor, PlatformConfig.Role actorRole, String connectionId, String revision, String executor,
+              String profileRevision) {
+            this(actor, actorRole, connectionId, revision, executor, profileRevision, null);
+        }
         Scope {
+            if (database != null && !database.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}")) throw new Failure(Code.INVALID);
             if (!identifier(actor) || actorRole == null || !identifier(connectionId) || !identifier(revision) || !identifier(executor)
                     || profileRevision != null && !identifier(profileRevision)) {
                 throw new Failure(Code.INVALID);
@@ -70,6 +75,7 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     interface Profile {
+        default String database() { return null; }
         BoundedSelect parse(String sql, List<?> parameters, int limit);
         Connection open() throws SQLException;
         void secure(Connection connection, Attempt attempt, BoundedSelect query) throws SQLException;
@@ -132,6 +138,7 @@ final class ConnectionQuery implements AutoCloseable {
             if (closed.get()) throw new Failure(Code.PROFILE_UNAVAILABLE);
             Profile profile = profiles.resolve(scope);
             if (profile == null) throw new Failure(Code.PROFILE_UNAVAILABLE);
+            summary = summary.withDatabase(profile.database());
             BoundedSelect query = profile.parse(sql, parameters, limit);
             parsed = true;
             result = run(key, profile, query, authorizeResult, permit);
@@ -288,7 +295,7 @@ final class ConnectionQuery implements AutoCloseable {
         if (scope == null || queryId == null) throw new Failure(Code.INVALID);
         // Administrators can cancel their in-flight queries even after the profile is replaced.
         if (scope.actorRole() == PlatformConfig.Role.ADMIN && scope.profileRevision() != null)
-            scope = new Scope(scope.actor(), scope.actorRole(), scope.connectionId(), scope.revision(), scope.executor(), null);
+            scope = new Scope(scope.actor(), scope.actorRole(), scope.connectionId(), scope.revision(), scope.executor(), null, scope.database());
         return new Key(scope, queryId);
     }
 

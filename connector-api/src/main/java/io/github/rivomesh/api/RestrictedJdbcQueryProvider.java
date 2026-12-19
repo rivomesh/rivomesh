@@ -131,6 +131,9 @@ public interface RestrictedJdbcQueryProvider {
         throw new java.sql.SQLFeatureNotSupportedException("Saved credential query is unavailable");
     }
 
+    /** Additional databases available to connection-scoped reads. Empty keeps the configured database only. */
+    default List<String> queryDatabases(Connection connection) throws SQLException { return List.of(); }
+
     default List<String> querySchemas(Connection connection) throws SQLException {
         throw new java.sql.SQLFeatureNotSupportedException("Saved connection schema discovery is unavailable");
     }

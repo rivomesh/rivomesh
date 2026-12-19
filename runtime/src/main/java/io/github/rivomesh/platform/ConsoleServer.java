@@ -3442,15 +3442,15 @@ public final class ConsoleServer implements AutoCloseable {
         }
         if (action.equals("query-catalog")) {
             if (!method.equals("GET")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
-            var selection = pageQuery(exchange.getRequestURI().getRawQuery(), 320, "CONNECTION_QUERY_INVALID",
-                    List.of("revision", "schema", "table"));
+            var selection = pageQuery(exchange.getRequestURI().getRawQuery(), 420, "CONNECTION_QUERY_INVALID",
+                    List.of("revision", "schema", "table", "database"));
             String revision = selection.get("revision");
             if (revision == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
             var profile = queryCatalogProfile(principal, id, revision, reader);
             Object catalog;
             try (var permit = tasks.reserveTenantWork(principal,tenant,TenantDirectory.Quota.CONCURRENT_QUERIES)) {
                 catalog = connectionQuery.catalog(principal,id,revision,profile.profileRevision(),
-                        selection.get("schema"),selection.get("table"));
+                        selection.get("schema"),selection.get("table"),selection.get("database"));
             }
             var current = tasks.currentPrincipal(principal);
             requireQueryNode(current);

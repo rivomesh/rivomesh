@@ -106,6 +106,8 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
 
     @Override public boolean timedOut(SQLException failure) { return provider.queryTimedOut(failure); }
 
+    @Override public String database() { return database; }
+
     @Override public BoundedSelect parse(String sql, List<?> parameters, int limit) {
         return BoundedSelect.parse(sql, parameters, limit, lookup, dialect.supportsPgSelect());
     }
