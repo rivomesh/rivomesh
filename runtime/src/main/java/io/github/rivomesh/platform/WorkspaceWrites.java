@@ -217,13 +217,24 @@ final class WorkspaceWrites {
         return seen;
     }
 
-    private Map<String, Notice> inbox;
+    private record ScopedNotice(Notice item, String gridTenant) {}
+
+    private static String gridTenant(TenantDirectory.SessionScope scope) {
+        return scope == null ? "@platform" : scope.tenant();
+    }
+
+    private static String gridTenant(AccessControl.Principal principal) {
+        return gridTenant(principal.writeScope == null ? principal.tenantScope : principal.writeScope);
+    }
+
+    private Map<String, ScopedNotice> inbox;
     private volatile long inboxRevision;
     long inboxRevision() { return inboxRevision; }
 
-    private Notice notice(Intent intent) {
-        return new Notice(intent.id(), intent.connectionId(), intent.proposer().id(), state(intent),
+    private ScopedNotice notice(Intent intent) {
+        var item = new Notice(intent.id(), intent.connectionId(), intent.proposer().id(), state(intent),
                 intent.proposedAt(), intent.expiresAt());
+        return new ScopedNotice(item, intent.plan()==null ? null : gridTenant(intent.proposer().writeScope()));
     }
 
     private synchronized void remember(Intent intent) {
@@ -239,7 +250,7 @@ final class WorkspaceWrites {
     synchronized List<Notice> notifications(AccessControl.Principal actor, String connection) throws IOException {
         if (!actor.node(executor)) return List.of();
         if (inbox == null) {
-            var loaded = new HashMap<String, Notice>();
+            var loaded = new HashMap<String, ScopedNotice>();
             for (var key : store.list("intent-", "intent-")) {
                 var item = store.read(key, Intent.class);
                 if (item != null && !item.direct() && !item.operation().ddl()) loaded.put(item.id(), notice(item));
@@ -247,7 +258,10 @@ final class WorkspaceWrites {
             inbox = loaded;
         }
         var now = clock.instant();
-        return inbox.values().stream().filter(item -> connection == null || connection.equals(item.connectionId()))
+        return inbox.values().stream()
+            .filter(entry -> entry.gridTenant()==null || entry.gridTenant().equals(gridTenant(actor)))
+            .map(ScopedNotice::item)
+            .filter(item -> connection == null || connection.equals(item.connectionId()))
             .filter(item -> actor.id.equals(item.proposer())
                 ? canWriteSql(actor, item.connectionId(), WORKSPACE_WRITE_SUBMIT) && item.state() != State.PROPOSED
                 : item.state() == State.PROPOSED && canWriteSql(actor, item.connectionId(), WORKSPACE_WRITE_APPROVE))
@@ -270,9 +284,10 @@ final class WorkspaceWrites {
     io.github.rivomesh.api.WorkspaceExtension.Planner gridPlanner(WorkspaceResultReferences.Scope scope,
             String id, AccessControl.Principal principal) throws IOException {
         var actor = participant(actor(principal).proof(),id,false);
-        var tenant = actor.tenantScope == null ? actor.writeScope : actor.tenantScope;
+        if (actor.tenantMode && (actor.writeScope == null || !actor.writeScope.equals(actor.tenantScope)))
+            throw new SecurityException("FORBIDDEN");
         if (!id.equals(scope.connection()) || !actor.id.equals(scope.actor())
-                || !scope.tenant().equals(tenant == null ? "@platform" : tenant.tenant())
+                || !scope.tenant().equals(gridTenant(actor))
                 || WorkspacePlanAdmission.paths(actor,id,true).isEmpty()) throw new SecurityException("FORBIDDEN");
         var planner = WorkspaceExtensions.local().planner(connection(id,scope.revision()).product());
         if (planner == null) throw changed();
@@ -473,8 +488,7 @@ final class WorkspaceWrites {
             WorkspaceResultReferences.Scope scope, String result, WorkspaceResultReferences.Plan preview,
             AccessControl.Principal principal, boolean compatibleOwner, ConnectionRegistry.ProbeGuard guard) throws IOException {
         var actor = current(actor(principal).proof());
-        if (!scope.actor().equals(actor.id) || !scope.tenant().equals(actor.tenantScope == null
-                ? "@platform" : actor.tenantScope.tenant())) throw new SecurityException("FORBIDDEN");
+        if (!scope.actor().equals(actor.id) || !scope.tenant().equals(gridTenant(actor))) throw new SecurityException("FORBIDDEN");
         String id = scope.connection();
         var candidate = snapshots.requirePlan(scope,result,preview.planId(),preview.version());
         if (candidate.profileRevision()!=null) throw changed();
@@ -521,8 +535,7 @@ final class WorkspaceWrites {
         boolean direct = path == WorkspacePlanAdmission.Path.DIRECT;
         var permission = direct ? WORKSPACE_WRITE_DIRECT : WORKSPACE_WRITE_SUBMIT;
         var actor = actor(principal);
-        if (!scope.actor().equals(actor.id()) || !scope.tenant().equals(principal.tenantScope == null
-                ? "@platform" : principal.tenantScope.tenant())) throw new SecurityException("FORBIDDEN");
+        if (!scope.actor().equals(actor.id()) || !scope.tenant().equals(gridTenant(principal))) throw new SecurityException("FORBIDDEN");
         if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")) throw invalid();
         Intent started;
         ConnectionQueryProfiles.Address address;
@@ -823,6 +836,7 @@ final class WorkspaceWrites {
     }
 
     private static boolean visible(Intent intent, AccessControl.Principal principal) {
+        if (intent.plan()!=null && !gridTenant(intent.proposer().writeScope()).equals(gridTenant(principal))) return false;
         if (principal.administers()) return true;
         if (intent.direct()) return principal.id.equals(intent.proposer().id())
                 && principal.grants.scope(WORKSPACE_WRITE_DIRECT).contains(intent.connectionId());
@@ -924,7 +938,7 @@ final class WorkspaceWrites {
             } finally {
                 synchronized (this) {
                     executing.remove(id);
-                    if (inbox != null && inbox.containsKey(id) && inbox.get(id).state() == State.EXECUTING) {
+                    if (inbox != null && inbox.containsKey(id) && inbox.get(id).item().state() == State.EXECUTING) {
                         inbox = null;
                         inboxRevision++;
                     }

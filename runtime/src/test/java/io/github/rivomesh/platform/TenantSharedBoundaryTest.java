@@ -109,6 +109,7 @@ class TenantSharedBoundaryTest {
                             "GET query-connections", "GET connections/owned/query-catalog",
                             "GET connections/owned/query/history", "POST connections/owned/query/cancel",
                             "GET workspace-write-connections", "GET v1/connections/owned/write-intents",
+                            "POST v1/connections/owned/sql/preview", "POST v1/connections/owned/sql/submit",
                             "POST v1/connections/owned/write-intents", "POST v1/connections/owned/write-direct")) {
                         assertClosed(node, route, revision);
                     }

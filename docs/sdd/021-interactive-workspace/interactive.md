@@ -122,3 +122,9 @@ The first profile was rejected because the fixture writer held unrelated table p
 The separate ledger test actually changes the connection endpoint after approval. Execution rejects the stale revision and both final tables retain their expected values. Draft pagination, stable sorting and filtering operate on the loaded result only. A 101-row test edits the last page, changes sort order and filters the modified row. This does not implement server-side cursors.
 
 Final combined report on 2026-12-20 passed 53 checks including the Ratis grid scenario. The later connection rebind case also passed independently with --verify-grid-ledger. The targeted Java suite passed 20 tests. The three Node suites passed 481 tests including the pagination change, which was made after packaging the cluster fixture.
+
+### WS-08 tenant scope · 2026-12-20
+
+隔离验收开关下，已有原生 SQL 权限的租户管理员通过租户写入身份复核连接归属、信任和写权限。普通成员仍走受限查询。模拟两个租户持有相同连接标识时，修复前另一租户审批人收到通知。修复后，通知、历史和单条回执均按计划租户隔离，重开账本后仍有效。普通成员受限查询生成可编辑结果的链路待完成。
+
+The packaged PostgreSQL fixture with --verify-grid-ledger --verify-result-preview passed using synthetic tenant roles and a real isolated database. It verified denial for read-only and approval-only actors at snapshot issuance, submit-only actions for the writer, independent approval and tenant isolation after reopening the ledger. TenantSharedBoundaryTest verifies the two HTTP routes stay closed on an unverified shared directory. The Java group passed 21 tests. Positive tenant HTTP and cross-node tenant acceptance remain open. The prior 53 checks predate this change.

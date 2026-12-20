@@ -742,6 +742,11 @@ public final class ConsoleServer implements AutoCloseable {
                             case "sql" -> executeWorkspaceSql(exchange,item[1],actor);
                             case "sql/cancel" -> cancelWorkspaceSql(exchange,item[1],actor);
                             case "sql/preview" -> previewWorkspaceBatch(exchange,item[1],actor);
+                            case "sql/submit" -> {
+                                try (var work = tasks.reserveTenantWork(principal,parts[3],null)) {
+                                    submitWorkspaceBatch(exchange,item[1],actor);
+                                }
+                            }
                             case "sql/history" -> json(exchange,200,workspaceSqlHistory(exchange,item[1],actor));
                             default -> json(exchange,200,connectionCatalog(exchange,"/api/v1/"+parts[5],actor));
                         }
@@ -2751,7 +2756,7 @@ public final class ConsoleServer implements AutoCloseable {
         String nativeBase = prefix+"v1/connections";
         String nativeItem = nativeBase+"/[a-z0-9][a-z0-9._-]{0,63}/";
         if (method.equals("GET") && (path.matches(nativeBase) || path.matches(nativeItem+"(sql-databases|sql-catalog|sql-relation|sql/history)"))
-                || method.equals("POST") && path.matches(nativeItem+"sql(/cancel|/preview)?")) return true;
+                || method.equals("POST") && path.matches(nativeItem+"sql(/cancel|/preview|/submit)?")) return true;
         return method.equals("GET") && (path.matches(prefix+"query-connections")
                 || path.matches(item+"(query-profile|query-catalog|query/history)"))
                 || method.equals("POST") && path.matches(item+"query(/cancel)?");
@@ -3919,15 +3924,23 @@ public final class ConsoleServer implements AutoCloseable {
                 AuditStore.hash(session),id,database,revision,binding);
     }
 
-    // Opt-in for isolated acceptance only. Tenant actors remain on the preview-only path.
+    // Isolated acceptance only. This path never grants access to native SQL.
     private boolean gridValidation(String id, AccessControl.Principal actor) throws Exception {
-        return Boolean.getBoolean("rivomesh.grid.validation") && actor.administers() && !actor.tenantMode
-                && actor.tenantScope == null && workspaceWrites != null
-                && (nodes.workspaceWriteRouting() ? nodes.workspaceWriteOwner(id)!=null : standaloneAuthorization);
+        if (!Boolean.getBoolean("rivomesh.grid.validation") || workspaceWrites == null) return false;
+        if (actor.tenantScope == null) {
+            if (actor.tenantMode || !actor.administers()) return false;
+        } else if (!tasks.workspaceActor(actor,actor.tenantScope).workspaceWriterReadScope().contains(id)) return false;
+        return nodes.workspaceWriteRouting() ? nodes.workspaceWriteOwner(id)!=null : standaloneAuthorization;
     }
 
     private JsonNode gridCommand(String id, AccessControl.Principal actor, WorkspaceWriteRequest command) throws Exception {
         if (!gridValidation(id,actor)) throw new SecurityException("FORBIDDEN");
+        var scope = actor.tenantScope;
+        if (scope != null) {
+            actor = tasks.workspaceActor(actor,scope);
+            connections.requireWriteTrust(id,tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),scope.revision()));
+            if (!actor.workspaceWriterReadScope().contains(id)) throw new SecurityException("FORBIDDEN");
+        }
         if (nodes.workspaceWriteRouting()) return nodes.routedWorkspaceWrite(id,command,actor);
         nodes.requireUnroutedWorkspaceWrite(id);
         return command.run(workspaceWrites,id,actor,()->nodes.requireUnroutedWorkspaceWrite(id));

@@ -15,6 +15,14 @@ public class BatchLedgerProbe {
         return copy.run(ledger,"grid",actor,()->{});
     }
 
+    private static AccessControl.Principal member(String id,String tenant,AccountGrants.Permission permission) {
+        var scope=new TenantDirectory.SessionScope(tenant,TenantDirectory.Login.TOKEN,"rev-"+id);
+        var grants=new AccountGrants.Effective(List.of(new AccountGrants.Grant(permission,
+                AccountGrants.Scope.SELECTED,List.of("grid"))));
+        var user=new AccessControl.Principal(id,PlatformConfig.Role.MEMBER,null,"v1",null,grants,id,null,id,true,scope);
+        return new AccessControl.Principal(user,AccountGrants.ResourceScope.EMPTY,scope,grants);
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Path.of(args[0]);
         var alice = new AccessControl.Principal("alice",PlatformConfig.Role.ADMIN,null,"v1");
@@ -245,6 +253,42 @@ public class BatchLedgerProbe {
             var id=submitted.path("id").asText();
             var approved=writes.decide("grid",id,Model.JSON.valueToTree(Map.of("action","APPROVE",
                     "expectedVersion",submitted.path("version").asLong())),bob,()->{});
+            var submitter=member("submitter","north",AccountGrants.Permission.WORKSPACE_WRITE_SUBMIT);
+            var approver=member("approver","north",AccountGrants.Permission.WORKSPACE_WRITE_APPROVE);
+            var outsider=member("outsider","south",AccountGrants.Permission.WORKSPACE_WRITE_APPROVE);
+            var reader=member("reader","north",AccountGrants.Permission.WORKSPACE_READ);
+            for(var user:List.of(submitter,approver,outsider,reader))actors.put(user.id,user);
+            var north=new WorkspaceResultReferences.Scope("north","submitter","s","grid","postgres",rev,"auth");
+            var originals=new WorkspaceGridProtocol.Rows(origin,List.of(List.of(new Value(0,"4"),new Value(1,"direct"))));
+            for(var user:List.of(approver,reader)){
+                var own=new WorkspaceResultReferences.Scope("north",user.id,"s","grid","postgres",rev,"auth");
+                try{
+                    route(writes,own,WorkspaceWriteRequest.Kind.GRID_BIND,originals,null,user);
+                    throw new AssertionError("non-writer snapshot");
+                }catch(SecurityException expected){}
+            }
+            var ticket=route(writes,north,WorkspaceWriteRequest.Kind.GRID_BIND,originals,null,submitter);
+            var edit=update.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edit).set("result",ticket.get("result"));
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edit.at("/changes/0")).set("row",ticket.at("/rows/0"));
+            var preview=route(writes,north,WorkspaceWriteRequest.Kind.GRID_PREVIEW,edit,null,submitter);
+            if(!preview.path("availableActions").toString().equals("[\"SUBMIT\"]"))throw new AssertionError("tenant grant");
+            var proposal=route(writes,north,WorkspaceWriteRequest.Kind.GRID_SUBMIT,Map.of("planId",preview.get("planId"),
+                    "version",preview.get("version"),"action","SUBMIT","reason","tenant"),"tenant_submit_01",submitter);
+            String tenantId=proposal.path("id").asText();
+            var restarted=ledger.get();
+            if(restarted.notifications(outsider).stream().anyMatch(n->n.id().equals(tenantId)))
+                throw new AssertionError("foreign notice after restart");
+            if(restarted.page("grid","",50,WorkspaceWrites.History.ALL,outsider).intents().stream()
+                    .anyMatch(item->item.id().equals(tenantId)))throw new AssertionError("foreign history");
+            if(writes.notifications(outsider).stream().anyMatch(n->n.id().equals(tenantId)))throw new AssertionError("foreign notice");
+            if(writes.notifications(approver).stream().noneMatch(n->n.id().equals(tenantId)))throw new AssertionError("missing notice");
+            try {
+                writes.intent("grid",tenantId,outsider);
+                throw new AssertionError("foreign intent");
+            }catch(NoSuchElementException expected){}
+            writes.decide("grid",tenantId,Model.JSON.valueToTree(Map.of("action","APPROVE",
+                    "expectedVersion",proposal.path("version").asLong())),approver,()->{});
             var replacement=registry.save("grid",Model.JSON.valueToTree(Map.of("expectedRevision",rev,"name","grid",
                     "endpoint","jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/grid_other","username","grid_reader",
                     "credential",UUID.randomUUID().toString(),"roles",Map.of("SINK",Map.of()))));
