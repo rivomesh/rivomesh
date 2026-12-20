@@ -656,7 +656,7 @@
       "id": "WS-16",
       "milestone": "M3",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-02",
         "WS-03",
@@ -673,7 +673,7 @@
         "zh-CN": "验证索引权限、映射、受限 DSL、查询预算、分页、原始文档与截断提示。",
         "en": "Verify index scope, mappings, bounded DSL, paging, original documents and clipping."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / UI",
       "checks": [
         "U",
@@ -686,7 +686,7 @@
       "id": "WS-17",
       "milestone": "M4",
       "priority": "P2",
-      "status": "NEW",
+      "status": "PARTIAL",
       "dependsOn": [
         "WS-08",
         "WS-10",

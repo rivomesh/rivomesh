@@ -192,6 +192,7 @@ final class RatisOwnerQueries implements AutoCloseable {
                                                           AccessControl.Principal actor) throws Exception {
         var owner = workspaceWriteRoutes.owner(connection);
         if (owner == null) throw new TaskService.Conflict("WORKSPACE_WRITE_OWNER_REQUIRED");
+        if (operation.grid()) workspaceWriteRoutes.planRoute(connection);
         var request = TaskRequest.of(TaskRequest.Kind.WORKSPACE_WRITE, connection);
         var recipient = RatisReplyRecipient.create();
         request.workspaceWrite = operation;
@@ -355,7 +356,13 @@ final class RatisOwnerQueries implements AutoCloseable {
         if (write) {
             var operation = request.workspaceWrite;
             ConnectionRegistry.ProbeGuard executionGuard = guard;
-            if (operation.kind()==WorkspaceWriteRequest.Kind.DECIDE
+            if (operation.grid()) {
+                var proof = workspaceWriteRoutes.planRoute(request.taskId);
+                executionGuard = () -> {
+                    workspaceWriteRoutes.checkPlanRoute(request.taskId,proof);
+                    guard.check();
+                };
+            } else if (operation.kind()==WorkspaceWriteRequest.Kind.DECIDE
                     && ("APPROVE".equals(operation.input().path("action").asText())
                         || "EXECUTE".equals(operation.input().path("action").asText()))) {
                 guard.check();

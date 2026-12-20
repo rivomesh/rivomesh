@@ -5243,7 +5243,8 @@ function wizardCatalogue(connections,profiles,browse,capabilities=additionalSour
 
 test('Native snapshot wizard uses the advertised peer and only permits full loads',async()=>{
  const localized=(zh,en)=>({zh,en});
- const nativeSnapshotUi={errorPrefix:'OPENSEARCH',hints:{
+ const nativeSnapshotUi={errorPrefix:'OPENSEARCH',examples:[
+  {label:localized('字段映射','Mapping'),query:'{"operation":"mapping","index":"demo"}'}],hints:{
   endpointExample:'https://replacement.example:9443',endpointPrefixes:['https://'],
   workspaceExample:'{ "operation": "indices" }',tablesOnly:true,mappingPattern:'[a-z][a-z0-9]{0,30}',mappingError:'OPENSEARCH_TARGET_PREFIX_REQUIRED',
   labels:{sourceEndpoint:localized('索引端点','Index endpoint'),sourceRequirements:localized('<b>目录检查</b>','Check indexes'),
@@ -5315,6 +5316,13 @@ test('Native snapshot wizard uses the advertised peer and only permits full load
   ui.w.eval(sqlWorkspaceScript);ui.w.RivomeshSqlWorkspace.setVisible(true);await flush();
   assert.equal(ui.root('sql-input').placeholder,'{ "operation": "indices" }');
   assert.equal(ui.root('sql-execution-mode').textContent,'查询目录里的索引');
+  const load=()=>ui.root('workspace-examples').querySelector('button');
+  assert.equal(load().textContent,'字段映射');
+  load().click();
+  assert.equal(ui.root('sql-input').value,'{"operation":"mapping","index":"demo"}');
+  ui.root('sql-input').value='unfinished draft';
+  load().click();
+  assert.equal(ui.root('sql-input').value,'unfinished draft');
  }finally{ui.dom.window.close();}
 });
 

@@ -739,6 +739,7 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
                 launch = ["-cp", os.pathsep.join(map(str, (args.artifact.resolve(), args.csv_provider.resolve()))),
                           "io.github.rivomesh.Main"]
         processes[node] = subprocess.Popen([args.java_home / "bin/java", "-Xmx192m", "-XX:ActiveProcessorCount=2",
+                                            *(["-Drivomesh.grid.validation=true"] if args.verify_grid_ledger else []),
                                             *launch, "serve", config], env=env, stdout=logs[node], stderr=logs[node])
 
     def stop(node):
@@ -777,6 +778,14 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
     def check(node, path, body=None, method=None, actor=None, status=200, request_id=None, anonymous=False):
         value, payload, headers = request(node, path, body, method, actor, request_id, anonymous)
         code = payload.get("code") if isinstance(payload, dict) else None
+        # A read can race the owner slot release after restart. Never retry a write here.
+        if body is None and method in (None,"GET") and "/write-" in path:
+            for delay in (0.25,0.5,1):
+                if value != 409 or code != "WORKSPACE_WRITE_BUSY":
+                    break
+                time.sleep(delay)
+                value,payload,headers = request(node,path,body,method,actor,request_id,anonymous)
+                code = payload.get("code") if isinstance(payload,dict) else None
         # Only replay an explicitly idempotent proposal, with the exact same key and body.
         if request_id and path.endswith("/write-intents") and body is not None:
             for delay in (0.25, 0.5, 1):
@@ -1165,6 +1174,70 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
                         "credential": writer_credential, "table": {"schema": "business", "table": "stock", "key": "id",
                         "keyType": "BIGINT", "fields": {"note": "TEXT", "available": "BOOLEAN"}}}
         assert check("a", base + "/write-profile", profile_body, "PUT", status=409)[0]["code"] == "WORKSPACE_WRITE_PROFILE_LOCAL_REQUIRED"
+        def browser_actor(token):
+            session, headers = check("c", "/api/session", {}, actor=token)
+            return {"Cookie": headers["Set-Cookie"].split(";", 1)[0], "X-CSRF-Token": session["csrfToken"]}
+
+        approval_browser, writer_browser = browser_actor(reviewer), browser_actor(writer)
+
+        def live(node, actor):
+            query = Request(f"http://127.0.0.1:{controllers[node]}/api/realtime",
+                            headers={**actor, "Origin": origin})
+            with opener.open(query, timeout=30) as response:
+                frame = json.loads(response.readline().decode().removeprefix("data: "))
+                assert frame.get("ready") and "inbox" in frame, list(frame)
+                for notice in frame["inbox"]:
+                    assert set(notice) <= {"id", "connectionId", "state", "proposedAt", "expiresAt", "proposer"}
+                return frame
+
+        if args.verify_grid_ledger:
+            grid_secret = secrets.token_hex(24)
+            sql(f"""CREATE ROLE grid_routed_writer LOGIN PASSWORD '{grid_secret}';
+                GRANT USAGE ON SCHEMA business TO grid_routed_writer;
+                CREATE TABLE business.routed_grid(id bigint PRIMARY KEY, note text);
+                INSERT INTO business.routed_grid VALUES (1,'initial');
+                GRANT SELECT ON business.routed_grid TO routed_sync_login;
+                GRANT SELECT,INSERT,UPDATE ON business.routed_grid TO grid_routed_writer;""")
+            grid = profile_body | {"login":"grid_routed_writer","credential":grid_secret,"table": dict(profile_body["table"],table="routed_grid",fields={"note":"TEXT"})}
+            bound, _ = check("b",base+"/write-profile",grid,"PUT")
+            context = {"role":"SOURCE","revision":revision,"database":"postgres"}
+            def editable_page():
+                return check("a",base+"/sql",context | {"sql":"SELECT * FROM business.routed_grid","limit":10})[0]
+            page = wait_for(editable_page,lambda page:"references" in page["results"][0],
+                            "No editable result while waiting for compatible voters")
+            refs = page["results"][0]["references"]
+            plan,_ = check("c",base+"/sql/preview",context | {"result":refs["result"],"changes":[
+                {"action":"UPDATE","row":refs["rows"][0],"fields":[{"ordinal":1,"value":"grid-private-update"}]}]})
+            assert "SUBMIT" in plan["availableActions"]
+            path = base+"/sql/submit?"+urlencode(context)
+            submission = {"planId":plan["planId"],"version":plan["version"],"action":"SUBMIT","reason":"cluster grid"}
+            receipt,_ = check("a",path,submission,request_id="cluster_grid_001")
+            assert receipt["executor"]=="b" and receipt["state"]=="PROPOSED"
+            assert check("c",path,submission,request_id="cluster_grid_001")[0]==receipt
+            decision = base+"/write-intents/"+receipt["id"]
+            assert sum(n["id"]==receipt["id"] for n in live("c",approval_browser)["inbox"])==1
+            approved,_ = check("b",decision,{"action":"APPROVE","expectedVersion":receipt["version"]},actor=reviewer)
+            stop("b")
+            offline,_,_=request("a",decision,{"action":"EXECUTE","expectedVersion":approved["version"]})
+            assert offline in (409,503)
+            assert sql("SELECT note FROM business.routed_grid;")=="initial"
+            start("b")
+            ready("b")
+            wait_for(lambda:request("a",decision),lambda response: response[0]==200 and response[1]==approved,
+                     "Grid approval did not survive owner restart")
+            committed,_ = check("c",decision,{"action":"EXECUTE","expectedVersion":approved["version"]})
+            assert committed["state"]=="COMMITTED" and committed["affectedRows"]==1
+            check("a",decision,{"action":"EXECUTE","expectedVersion":approved["version"]},status=409)
+            assert sql("SELECT note FROM business.routed_grid;")=="grid-private-update"
+            audit_path="/api/cluster/audit?"+urlencode({"type":"SQL_EXECUTION","request":receipt["id"]})
+            grid_events=wait_for(lambda:check("a",audit_path)[0]["events"],bool,"Missing grid audit")
+            assert grid_events[0]["originNodeId"]=="b" and "grid-private-update" not in json.dumps(grid_events)
+            check("c",audit_path,actor=reviewer,status=403)
+            check("b",base+"/write-profile",{"expectedRevision":revision,
+                    "expectedProfileRevision":bound["profileRevision"]},"DELETE")
+            sql("DROP TABLE business.routed_grid; REVOKE USAGE ON SCHEMA business FROM grid_routed_writer; DROP ROLE grid_routed_writer;")
+            report["checks"].append("Ratis grid snapshot, preview, idempotent proposal, approval and PostgreSQL commit")
+
         def stage_profile():
             status, present, _ = request("b", base + "/write-profile?" + urlencode({"revision": revision}))
             if status != 200 or present:
@@ -1194,22 +1267,6 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         check("c", intents, submit_update | {"expectedProfileRevision": profile["profileRevision"]},
               actor=reviewer, status=403)
         assert intent["executor"] == "b"
-
-        def browser_actor(token):
-            session, headers = check("c", "/api/session", {}, actor=token)
-            return {"Cookie": headers["Set-Cookie"].split(";", 1)[0], "X-CSRF-Token": session["csrfToken"]}
-
-        approval_browser, writer_browser = browser_actor(reviewer), browser_actor(writer)
-
-        def live(node, actor):
-            query = Request(f"http://127.0.0.1:{controllers[node]}/api/realtime",
-                            headers={**actor, "Origin": origin})
-            with opener.open(query, timeout=30) as response:
-                frame = json.loads(response.readline().decode().removeprefix("data: "))
-                assert frame.get("ready") and "inbox" in frame, list(frame)
-                for notice in frame["inbox"]:
-                    assert set(notice) <= {"id", "connectionId", "state", "proposedAt", "expiresAt", "proposer"}
-                return frame
 
         key = intent["id"] + "@PROPOSED"
         pending = live("c", approval_browser)

@@ -109,6 +109,15 @@ public interface NativeSnapshotProvider {
     /** Product paired with the declared role when building a native snapshot task. */
     default String peerProduct(ConnectorCapability.Role role) { return null; }
 
+    /** Optional editor templates. The browser never executes them automatically. */
+    record WorkspaceExample(LocalizedText label, String query) {
+        public WorkspaceExample {
+            if (label == null || query == null || query.isBlank() || query.length()>4096)
+                throw new IllegalArgumentException("INVALID_WORKSPACE_EXAMPLE");
+        }
+    }
+    default List<WorkspaceExample> workspaceExamples() { return List.of(); }
+
     default ConsoleHints consoleHints() { return null; }
     default ConsoleBrand consoleBrand() { return null; }
     default List<IntegerTargetOption> integerTargetOptions() { return List.of(); }

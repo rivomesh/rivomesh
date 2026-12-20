@@ -35,6 +35,14 @@ final class WorkspaceResultReferences {
     WorkspaceResultReferences(Clock clock) { this.clock = Objects.requireNonNull(clock); }
 
     NativeSqlWorkspace.Execution bind(NativeSqlWorkspace.Execution execution, Scope scope) {
+        try { return bind(execution,rows->issue(scope,rows.origin(),rows.originals())); }
+        catch (RuntimeException failure) { throw failure; }
+        catch (Exception failure) { throw new IllegalStateException(failure); }
+    }
+
+    interface Issuer { Ticket issue(WorkspaceGridProtocol.Rows rows) throws Exception; }
+
+    NativeSqlWorkspace.Execution bind(NativeSqlWorkspace.Execution execution, Issuer issuer) throws Exception {
         if (execution.moreResults() || execution.results().size()!=1) return execution;
         var result = execution.results().getFirst();
         var origin = result.origin();
@@ -49,7 +57,7 @@ final class WorkspaceResultReferences {
             originals.add(values);
         }
         try {
-            var bound = result.describe(origin,issue(scope,origin,originals));
+            var bound = result.describe(origin,issuer.issue(new WorkspaceGridProtocol.Rows(origin,originals)));
             return new NativeSqlWorkspace.Execution(List.of(bound),execution.elapsedMillis(),false,
                     execution.automaticLimit(),execution.editActions());
         } catch (IllegalArgumentException invalid) {

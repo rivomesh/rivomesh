@@ -90,3 +90,35 @@ The isolated openGauss native fixture passed including defaults, user triggers, 
 编辑器、写入工作流和控制台共 480 个 Node 用例通过。收藏和对比仅保留在本次标签页内，对比按返回行序进行，不证明全表一致性。
 
 The three Node suites sql-editor, workspace-writes and console passed 480 tests. Favorites and comparison stay in tab memory. Comparison uses returned row order and cannot certify table consistency.
+
+## WS-16 / WS-17a · 2026-12-20
+
+OpenSearch 2.19.3 在一次性 Docker 实例启用权限插件。受限账号可以读取 fixture，查询 privatefixture 的映射与文档必须返回 OPENSEARCH_PERMISSION_DENIED。验证索引及字段视图、精确匹配、分页上限、文档截断与模拟超时。模板由连接器提供，点击仅填入空编辑器。未连接业务环境。
+
+Run the packaged application fixture with JDK 23 and a locally available opensearchproject/opensearch:2.19.3 image. The initial fixture without the security plugin only checked hidden names. The restricted account run passed both explicit denial checks, mapping, exact terms, offset, clipping and a synthetic timeout. The temporary container and its volumes are removed on exit. No cluster-wide index enumeration grant is assigned to this reader.
+
+```sh
+python3 -B tests/fixtures/workspace/search.py runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+node --test --test-name-pattern='Native snapshot wizard' tests/ui/console.test.mjs
+```
+
+WorkspacePlanAdmissionTest and WorkspaceExtensionsTest verify SQL direct access does not enable publishing, offset changes or native administration. Native mutation execution is still disabled.
+
+## WS-08 / WS-10 / WS-18b · 2026-12-20
+
+验证环境使用 JDK 23、PostgreSQL 17 和本机三个隔离的 Ratis 进程。测试脚本在临时目录内建立专用库、账号和节点，退出时释放。未对开发环境启用写入。当前仅隔离验证模式允许非租户管理员使用新表格提交路由，租户仍只预览。单独的账本测试覆盖成员授权和撤销。混合版本的真实滚动升级与强制切主尚未验收。
+
+Run the packaged PostgreSQL fixture with the options below. PG_BIN points to the PostgreSQL binaries. Both scripts and reports must stay outside active data directories.
+
+```sh
+python3 tests/workspace-write-postgres-native.py --artifact runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar \
+  --pg-bin "$PG_BIN" --psql "$(command -v psql)" --java-home "$JAVA_HOME" \
+  --verify-result-preview --verify-grid-ledger --verify-ratis --output "target/ws-$(date +%s)"
+node --test tests/ui/workspace-writes.test.mjs
+```
+
+The first profile was rejected because the fixture writer held unrelated table privileges. A dedicated role fixed the setup. The first committed receipt lacked affectedRows. Grid success now reports the batch size after enforcing one affected row per change. The cluster scenario submits from A, replays the same request through C, verifies one notification, approves on B and attempts execution with B offline. No row changes until B rejoins. Execution through C commits one row and A rejects replay. The audit summary identifies B and omits the private value. The reviewer cannot read the audit. Transient contention was observed on a subsequent profile read. Only read-only checks retry that condition.
+
+The separate ledger test actually changes the connection endpoint after approval. Execution rejects the stale revision and both final tables retain their expected values. Draft pagination, stable sorting and filtering operate on the loaded result only. A 101-row test edits the last page, changes sort order and filters the modified row. This does not implement server-side cursors.
+
+Final combined report on 2026-12-20 passed 53 checks including the Ratis grid scenario. The later connection rebind case also passed independently with --verify-grid-ledger. The targeted Java suite passed 20 tests. The three Node suites passed 481 tests including the pagination change, which was made after packaging the cluster fixture.

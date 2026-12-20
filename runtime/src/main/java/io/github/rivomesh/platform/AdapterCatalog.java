@@ -226,8 +226,14 @@ public final class AdapterCatalog {
                     var logo = NativeSnapshots.logoUrl(product);
                     if (logo != null) snapshot.put("logo", logo);
                     var hints = provider.consoleHints();
-                    if (hints != null)
-                        view.put("nativeSnapshotUi", Map.of("hints", hints, "errorPrefix", provider.profile().errorPrefix()));
+                    if (hints != null) {
+                        var ui = new LinkedHashMap<String,Object>();
+                        ui.put("hints",hints);
+                        ui.put("errorPrefix",provider.profile().errorPrefix());
+                        var examples = provider.workspaceExamples().stream().limit(8).toList();
+                        if (!examples.isEmpty()) ui.put("examples",examples);
+                        view.put("nativeSnapshotUi",ui);
+                    }
                 }
                 view.put("nativeSnapshot", snapshot);
             }

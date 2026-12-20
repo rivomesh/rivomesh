@@ -1,4 +1,7 @@
 """Search test data is seeded exclusively inside the disposable Docker service."""
+import base64
+import os
+import secrets
 import json
 import subprocess
 import sys
@@ -10,18 +13,25 @@ from nosql import instance
 
 
 def main(jar):
-    options = ("-e","discovery.type=single-node","-e","DISABLE_SECURITY_PLUGIN=true",
-               "-e","DISABLE_INSTALL_DEMO_CONFIG=true","-e","OPENSEARCH_JAVA_OPTS=-Xms256m -Xmx256m -XX:ActiveProcessorCount=2")
-    with instance("opensearchproject/opensearch:2.19.3",9200,options=options) as (_,port):
+    password = "Aa1!" + secrets.token_hex(20)
+    user_password = "Bb2!" + secrets.token_hex(20)
+    options = ("-e","discovery.type=single-node","-e","OPENSEARCH_INITIAL_ADMIN_PASSWORD",
+               "-e","plugins.security.ssl.http.enabled=false",
+               "-e","OPENSEARCH_JAVA_OPTS=-Xms256m -Xmx256m -XX:ActiveProcessorCount=2")
+    with instance("opensearchproject/opensearch:2.19.3",9200,options=options,
+                  env=os.environ|{"OPENSEARCH_INITIAL_ADMIN_PASSWORD":password}) as (_,port):
         url = "http://127.0.0.1:"+port
+        headers = {"Authorization":"Basic "+base64.b64encode(("admin:"+password).encode()).decode(),
+                   "Content-Type":"application/json"}
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         def put(path, data):
             request = urllib.request.Request(url+path, data=json.dumps(data).encode(), method="PUT",
-                                             headers={"Content-Type":"application/json"})
-            with urllib.request.urlopen(request, timeout=10) as response:
+                                             headers=headers)
+            with opener.open(request, timeout=10) as response:
                 return json.load(response)
         for _ in range(90):
             try:
-                with urllib.request.urlopen(url,timeout=3):
+                with opener.open(urllib.request.Request(url,headers=headers),timeout=3):
                     break
             except OSError:
                 time.sleep(1)
@@ -29,12 +39,19 @@ def main(jar):
             raise RuntimeError("OpenSearch fixture unavailable")
         put("/fixture",{"settings":{"number_of_shards":1,"number_of_replicas":0},
                         "mappings":{"properties":{"label":{"type":"keyword"}}}})
+        put("/privatefixture",{"settings":{"number_of_shards":1,"number_of_replicas":0}})
+        security = "/_plugins/_security/api/"
+        put(security+"roles/fixture_read",{"cluster_permissions":["cluster:monitor/main"],
+                "index_permissions":[{"index_patterns":["fixture"],"allowed_actions":["read","indices:admin/mappings/get"]}]})
+        put(security+"internalusers/fixture_reader",{"password":user_password})
+        put(security+"rolesmapping/fixture_read",{"users":["fixture_reader"]})
         for i,label in enumerate(["match","match","large"]):
             put(f"/fixture/_doc/{i}?refresh=true",{"label":label,"text":"a"*9000 if i==2 else "short"})
         with tempfile.TemporaryDirectory() as out:
             source = Path(__file__).with_name("SearchBrowseProbe.java")
             subprocess.run(["javac","--release","21","-cp",jar,"-d",out,source],check=True)
-            subprocess.run(["java","-cp",out+":"+jar,"SearchBrowseProbe",url],check=True,timeout=45)
+            subprocess.run(["java","-cp",out+":"+jar,"SearchBrowseProbe",url],check=True,timeout=45,
+                           env=os.environ|{"RM_SEARCH_PASSWORD":user_password})
 
 
 if __name__ == "__main__":

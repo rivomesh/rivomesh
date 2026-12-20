@@ -107,9 +107,9 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 ## WS-08 · Authorization and receipts
 
 - [ ] T-WS-08 · M1 · P0 · Depends on WS-07 · GOV / API / UI · J U D
-  - [ ] WS-08a Add plan routes without relaxing legacy checks
+  - [x] WS-08a Add plan routes without relaxing legacy checks
   - [x] WS-08b Persist intent and claim once. Reject self-review and proxy execution
-  - [ ] WS-08c Wire receipts, history and notifications. Test revocation, rebind, tampering and expiry
+  - [x] WS-08c Wire receipts, history and notifications. Test revocation, rebind, tampering and expiry
 
 ## WS-09 · PostgreSQL transaction
 
@@ -122,7 +122,7 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 - [ ] T-WS-10 · M1 · P0 · Depends on WS-08, WS-09 · GOV / TEST · J P D
   - [ ] WS-10a Pin plans to ledger owner and directory. Reject incompatible versions
-  - [ ] WS-10b Submit, approve and execute across three peers. Check audit and notifications
+  - [x] WS-10b Submit, approve and execute across three peers. Check audit and notifications
   - [ ] WS-10c Test election, owner loss and duplicate requests against stored rows
 
 ## WS-19 · Performance and release
@@ -176,15 +176,15 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 ## WS-16 · OpenSearch browsing
 
-- [ ] T-WS-16 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
-  - [ ] WS-16a Add index and mapping views to OpenSearch preview
+- [x] T-WS-16 · M3 · P1 · Depends on WS-02, WS-03, WS-24 · SPI / UI · U J R D
+  - [x] WS-16a Add index and mapping views to OpenSearch preview
   - [x] WS-16b Limit DSL operations, budget and page results
-  - [ ] WS-16c Test inaccessible indices, clipped documents and timeout
+  - [x] WS-16c Test inaccessible indices, clipped documents and timeout
 
 ## WS-17 · Native mutations
 
 - [ ] T-WS-17 · M4 · P2 · Depends on WS-08, WS-10, WS-14, WS-15, WS-16 · SPI / GOV · J R D
-  - [ ] WS-17a Keep native administration outside SQL grants
+  - [x] WS-17a Keep native administration outside SQL grants
   - [ ] WS-17b Test conditional document and key writes with stale versions and expiry
   - [ ] WS-17c Verify uncertain delivery and partial search outcomes with item receipts
 
@@ -192,5 +192,5 @@ Complete M0 before WS-03 and WS-05. WS-27 can run in parallel after WS-26.
 
 - [ ] T-WS-18 · M4 · P2 · Depends on WS-04, WS-06 · UI / API · U J R D
   - [x] WS-18a Validate pasted rows without splitting batches silently
-  - [ ] WS-18b Separate page filtering, stable server paging and whole-set operations
+  - [x] WS-18b Separate page filtering, stable server paging and whole-set operations
   - [ ] WS-18c Check plans, favorites, comparisons and permission changes

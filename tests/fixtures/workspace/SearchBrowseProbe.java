@@ -5,10 +5,23 @@ import java.util.*;
 public class SearchBrowseProbe {
     public static void main(String[] args) throws Exception {
         var provider = new OpenSearchSnapshotProvider();
-        var login = new Login(args[0],null,null,null);
+        var login = new Login(args[0],"fixture_reader",System.getenv("RM_SEARCH_PASSWORD"),null);
+        if(provider.workspaceExamples().size()!=4)throw new AssertionError("editor templates");
+        for(var example:provider.workspaceExamples()){
+            var request=Codec.JSON.readTree(example.query().replace("example","fixture"));
+            if(request.has("index")) provider.query(login,request,10);
+        }
         var input = Codec.JSON.createObjectNode().put("operation","mapping").put("index","fixture");
         if(provider.query(login,input,20).rows().stream().noneMatch(r->r.get(0).equals("label") && r.get(1).equals("keyword")))
             throw new AssertionError("mapping");
+        for(String op:List.of("mapping","search")){
+            try {
+                provider.query(login,input.deepCopy().put("operation",op).put("index","privatefixture"),20);
+                throw new AssertionError("restricted index returned");
+            }catch(io.github.rivomesh.SyncFailure denied){
+                if(!"OPENSEARCH_PERMISSION_DENIED".equals(denied.code))throw denied;
+            }
+        }
         input.put("operation","search");
         input.putObject("term").put("label","match");
         var page = provider.query(login,input,1);
@@ -30,6 +43,6 @@ public class SearchBrowseProbe {
             OpenSearchHttp.completeSearch(Codec.JSON.readTree("{\"timed_out\":true,\"_shards\":{\"failed\":0},\"hits\":{\"hits\":[]}}"));
             throw new AssertionError("timeout");
         }catch(io.github.rivomesh.SyncFailure expected){}
-        System.out.println("PASS mapping, term, paging, clipping, hidden index and synthetic timeout");
+        System.out.println("PASS restricted credentials, templates, mapping, term, paging, clipping, hidden index and synthetic timeout");
     }
 }

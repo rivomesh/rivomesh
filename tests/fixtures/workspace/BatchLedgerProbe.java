@@ -8,6 +8,13 @@ import java.time.Clock;
 import java.util.*;
 
 public class BatchLedgerProbe {
+    private static com.fasterxml.jackson.databind.JsonNode route(WorkspaceWrites ledger, WorkspaceResultReferences.Scope scope,
+            WorkspaceWriteRequest.Kind kind, Object input, String key, AccessControl.Principal actor) throws Exception {
+        var request = WorkspaceGridProtocol.request(kind,scope,Model.JSON.valueToTree(input),key);
+        var copy = Model.JSON.readValue(Model.JSON.writeValueAsBytes(request), WorkspaceWriteRequest.class);
+        return copy.run(ledger,"grid",actor,()->{});
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Path.of(args[0]);
         var alice = new AccessControl.Principal("alice",PlatformConfig.Role.ADMIN,null,"v1");
@@ -54,19 +61,25 @@ public class BatchLedgerProbe {
                 db.setReadOnly(true);
                 try(var rows=query.executeQuery("SELECT id,note FROM business.grid_test")){
                     if(!rows.next() || rows.getLong(1)!=1 || !"other".equals(rows.getString(2)))throw new AssertionError();
-                    var snapshot=refs.issue(second,otherOrigin,List.of(List.of(new Value(0,"1"),new Value(1,rows.getString(2)))));
+                    var original=new WorkspaceGridProtocol.Rows(otherOrigin,List.of(List.of(new Value(0,"1"),new Value(1,rows.getString(2)))));
+                    var snapshot=Model.JSON.treeToValue(route(writes,second,WorkspaceWriteRequest.Kind.GRID_BIND,
+                            original,null,alice),WorkspaceResultReferences.Ticket.class);
                     var update=Model.JSON.readTree("""
                             {"role":"SINK","database":"grid_other","revision":"%s","result":"%s","changes":[
                               {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"approved"}]}]}
                             """.formatted(rev,snapshot.result(),snapshot.rows().getFirst()));
-                    var preview=refs.preview(second,provider,update);
-                    var blocked=writes.authorizePlan(refs,second,snapshot.result(),preview,alice,true,()->{});
+                    try {
+                        route(writes,second,WorkspaceWriteRequest.Kind.GRID_PREVIEW,update,null,bob);
+                        throw new AssertionError("foreign actor accepted");
+                    } catch(SecurityException expected) {}
+                    var blocked=Model.JSON.treeToValue(route(writes,second,WorkspaceWriteRequest.Kind.GRID_PREVIEW,
+                            update,null,alice),WorkspaceResultReferences.Plan.class);
                     if(!blocked.availableActions().isEmpty())throw new AssertionError("cross-database write offered");
                     for(String action:List.of("SUBMIT","DIRECT")){
                         var attempt=Model.JSON.createObjectNode().put("planId",blocked.planId()).put("version",blocked.version())
                                 .put("action",action).put("reason","test");
                         try{
-                            writes.submitPlan(refs,second,attempt,"cross_db_test",alice,()->{});
+                            route(writes,second,WorkspaceWriteRequest.Kind.GRID_SUBMIT,attempt,"cross_db_test",alice);
                             throw new AssertionError("cross-database submission");
                         }catch(IllegalArgumentException expectedFailure){}
                     }
@@ -74,12 +87,15 @@ public class BatchLedgerProbe {
                     for (int cycle=0;cycle<3;cycle++) {
                         String grant = writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
                                 null,rights,alice,()->{});
-                        var draft=refs.preview(second,provider,update);
-                        var plan=writes.authorizePlan(refs,second,snapshot.result(),draft,alice,true,()->{});
+                        var plan=Model.JSON.treeToValue(route(writes,second,WorkspaceWriteRequest.Kind.GRID_PREVIEW,
+                                update,null,alice),WorkspaceResultReferences.Plan.class);
                         if(!List.copyOf(plan.availableActions()).equals(List.of("SUBMIT")))throw new AssertionError("rights");
                         var request=Model.JSON.createObjectNode().put("planId",plan.planId()).put("version",plan.version())
                                 .put("action","SUBMIT").put("reason","explicit database grant");
-                        var intent=writes.submitPlan(refs,second,request,"other_db_"+cycle,alice,()->{});
+                        var receipt=route(writes,second,WorkspaceWriteRequest.Kind.GRID_SUBMIT,request,"other_db_"+cycle,alice);
+                        var intent=writes.intent("grid",receipt.path("id").asText(),alice);
+                        if(!receipt.equals(route(writes,second,WorkspaceWriteRequest.Kind.GRID_SUBMIT,request,
+                                "other_db_"+cycle,alice))) throw new AssertionError("retry changed receipt");
                         var approve=Model.JSON.valueToTree(Map.of("expectedVersion",intent.version(),"action","APPROVE"));
                         var approved=writes.decide("grid",intent.id(),approve,bob,()->{});
                         var execute=Model.JSON.valueToTree(Map.of("expectedVersion",approved.version(),"action","EXECUTE"));
@@ -216,6 +232,29 @@ public class BatchLedgerProbe {
                 }
                 var expected=conflict||constraint?WorkspaceWrites.State.ROLLED_BACK:WorkspaceWrites.State.COMMITTED;
                 if (intent.state()!=expected) throw new AssertionError(mode+" "+intent.state()+" "+intent.code());
+            }
+            var snapshot=writes.gridResults.issue(scope,origin,List.of(List.of(new Value(0,"4"),new Value(1,"direct"))));
+            var update=Model.JSON.readTree("""
+                    {"role":"SINK","database":"postgres","revision":"%s","result":"%s","changes":[
+                      {"action":"UPDATE","row":"%s","fields":[{"ordinal":1,"value":"must not commit"}]}]}
+                    """.formatted(rev,snapshot.result(),snapshot.rows().getFirst()));
+            var draft=route(writes,scope,WorkspaceWriteRequest.Kind.GRID_PREVIEW,update,null,alice);
+            var submitted=route(writes,scope,WorkspaceWriteRequest.Kind.GRID_SUBMIT,Map.of(
+                    "planId",draft.get("planId"),"version",draft.get("version"),"action","SUBMIT","reason","rebind"),
+                    "grid_rebind_001",alice);
+            var id=submitted.path("id").asText();
+            var approved=writes.decide("grid",id,Model.JSON.valueToTree(Map.of("action","APPROVE",
+                    "expectedVersion",submitted.path("version").asLong())),bob,()->{});
+            var replacement=registry.save("grid",Model.JSON.valueToTree(Map.of("expectedRevision",rev,"name","grid",
+                    "endpoint","jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/grid_other","username","grid_reader",
+                    "credential",UUID.randomUUID().toString(),"roles",Map.of("SINK",Map.of()))));
+            if(rev.equals(replacement.get("revision")))throw new AssertionError("unchanged revision");
+            try {
+                writes.decide("grid",id,Model.JSON.valueToTree(Map.of("action","EXECUTE","expectedVersion",approved.version())),
+                        alice,()->{});
+                throw new AssertionError("executed after rebind");
+            }catch(TaskService.Conflict expected){
+                if(!expected.getMessage().contains("CHANGED"))throw expected;
             }
             if(events.stream().noneMatch(e->e.plannedRows()!=null&&e.plannedRows()==3))throw new AssertionError("audit");
         }

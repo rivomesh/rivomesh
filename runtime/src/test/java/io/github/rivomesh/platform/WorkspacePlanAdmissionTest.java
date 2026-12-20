@@ -22,6 +22,19 @@ class WorkspacePlanAdmissionTest {
         assertTrue(paths(member(WORKSPACE_WRITE_DIRECT),"orders",false).isEmpty());
     }
 
+    @Test void directSqlCannotRequestNativeOperations() throws Exception {
+        var actor = member(WORKSPACE_WRITE_DIRECT);
+        assertEquals(Set.of(Path.DIRECT), paths(actor,"orders",true));
+        var refs = new WorkspaceResultReferences(java.time.Clock.systemUTC());
+        var scope = new WorkspaceResultReferences.Scope("tenant","user","session","orders","db","rev","acl");
+        for (String action : List.of("PUBLISH","OPERATE","RESET_OFFSET","PURGE","DELETE_INDEX","UPDATE_DOCUMENT")) {
+            var body = io.github.rivomesh.Model.JSON.createObjectNode().put("planId","unknown").put("version",1)
+                    .put("action",action).put("reason","test");
+            // The SQL path parser must reject the action before attempting plan lookup.
+            assertEquals("WORKSPACE_BATCH_INVALID", assertThrows(IllegalArgumentException.class,()->resolve(refs,scope,body)).getMessage());
+        }
+    }
+
     @Test void sealedClaimSurvivesRestartAndForbidsChangingPathOrRequest(@TempDir java.nio.file.Path home) throws Exception {
         var scope = new WorkspaceResultReferences.Scope("tenant","user","session","orders","db","revision","grant");
         var plan = new WorkspaceResultReferences.Plan("plan",1,Long.MAX_VALUE,"TEST",1,"db","public","orders",

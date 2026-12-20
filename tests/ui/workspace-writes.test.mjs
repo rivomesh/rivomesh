@@ -537,3 +537,29 @@ test('plan review only sends the allowed decision and freezes unknown outcomes',
     assert.equal(dialog.querySelector('[aria-label=note]'),null);
   }finally{dom.window.close();}
 });
+
+test('grid pages retain row identity and filter only loaded rows',async()=>{
+ const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const rows=Array.from({length:101},(_,i)=>[String(i),'same']);
+  const input={references:{result:'r',rows:rows.map(([key])=>'row'+key)},origin:{columns:[
+   {ordinal:0,name:'id',jdbcType:-5,key:true,writable:false},{ordinal:1,name:'note',jdbcType:12,writable:true}
+  ]},columns:['id','note'],rows};
+  const dialog=w.RivomeshDraftDialog(input,{signal:new w.AbortController().signal,row:100,column:1,
+   show:d=>{d.open=true;},preview:()=>{throw Error('unexpected query');}});
+  const click=name=>[...dialog.querySelectorAll('button')].find(b=>b.textContent===name).click();
+  const visible=()=>dialog.querySelectorAll('tbody tr');
+  assert.equal(visible().length,1);
+  dialog.querySelector('[aria-label=note]').value='changed';
+  click('Apply');click('Previous page');
+  assert.equal(visible().length,100);
+  click('note');click('note ↑');click('Next page');
+  assert.match(visible()[0].textContent,/changed/);
+  const filter=dialog.querySelector('input[type=search]');
+  filter.value='changed';filter.dispatchEvent(new w.Event('input'));
+  assert.equal(visible().length,1);
+  assert.match(visible()[0].textContent,/100/);
+ }finally{dom.window.close();}
+});

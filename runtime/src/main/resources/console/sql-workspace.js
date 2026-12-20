@@ -712,6 +712,24 @@
     controls.execute.dataset.sqlI18n = nativeData ? 'dataWorkspaceRun' : 'sqlRun';
     controls.execute.textContent = t(controls.execute.dataset.sqlI18n);
     const native=bridge.nativeSnapshotUi?.(selected?.product);
+    const examples=$('workspace-examples');
+    examples.replaceChildren();
+    if(nativeData && Array.isArray(native?.examples)) {
+      const key=draftKey;
+      for(const item of native.examples.slice(0,8)){
+        const title=document.documentElement.lang.startsWith('en')?item.label?.en:item.label?.zh;
+        if(!title || typeof item.query!=='string' || item.query.length>4096)continue;
+        const load=action(title,()=>{
+          if(key!==draftKey || running || controls.input.value || controls.input.disabled)return;
+          controls.input.value=item.query;
+          controls.input.dispatchEvent(new Event('input',{bubbles:true}));
+          controls.input.focus();
+        });
+        load.disabled=Boolean(controls.input.value||running||directoryLoading);
+        examples.append(load);
+      }
+    }
+    examples.hidden=!examples.childElementCount;
     controls.input.placeholder = !nativeData ? '' : product.fileConnector ? native?.workspaceExample ?? fileExample
       : native?.workspaceExample ?? window.RivomeshLegacyMessages?.dataProducts?.[selected.product]?.workspaceExample ?? '';
     const changingContext = running || directoryLoading;
@@ -793,7 +811,7 @@
   }
 
   function attachDraft(host,result,signal) {
-    const endpoint=route('sql/preview');
+    const endpoint=route('sql/preview'),submission=route('sql/submit');
     const context={role:workspaceRole(),revision:selected.revision,database:controls.database.value};
     let loading=false,dialog;
     const open=async(row,column)=>{
@@ -803,6 +821,9 @@
         if(!window.RivomeshDraftDialog)await window.RivomeshLoadDraftView();
         if(signal.aborted||!host.isConnected||!visible)return;
         dialog=window.RivomeshDraftDialog(result,{row,column,signal,show:bridge.showManagedDialog,
+          requestId:()=>bridge.requestId(),
+          submit:(plan,id)=>api(submission+'?'+new URLSearchParams(context),{method:'POST',
+            headers:{'Content-Type':'application/json','X-Request-ID':id},body:JSON.stringify(plan)}),
           preview:batch=>api(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':bridge.requestId()},
             body:JSON.stringify({...context,...batch})})});
       }catch{if(!signal.aborted)controls.error.textContent=t('sqlResultUnavailable');}

@@ -24,6 +24,15 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
         return new ConsoleBrand("OpenSearch", "SEARCH", "https://opensearch.org/", "META-INF/rivomesh/opensearch.png", false);
     }
 
+    @Override public List<WorkspaceExample> workspaceExamples() {
+        return List.of(
+                new WorkspaceExample(new LocalizedText("索引列表","List indexes"), "{\"operation\":\"indices\"}"),
+                new WorkspaceExample(new LocalizedText("字段映射","Mapping"), "{\"operation\":\"mapping\",\"index\":\"example\"}"),
+                new WorkspaceExample(new LocalizedText("文档分页","Document page"), "{\"operation\":\"search\",\"index\":\"example\",\"from\":0}"),
+                new WorkspaceExample(new LocalizedText("精确匹配","Exact match"),
+                        "{\"operation\":\"search\",\"index\":\"example\",\"term\":{\"status\":\"active\"}}"));
+    }
+
     @Override public ConsoleHints consoleHints() {
         return new ConsoleHints("https://opensearch.example:9200", List.of("http://", "https://"), true,
                 OpenSearchSnapshotSink.PREFIX_PATTERN, "OPENSEARCH_TARGET_PREFIX_REQUIRED", "{ \"operation\": \"indices\" }",

@@ -9,19 +9,22 @@ import java.io.IOException;
 /** Commands that can transit the cluster. Profile credentials stay on the local endpoint. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode input, String requestId) {
-    enum Kind { NOTICES, PROFILE, DDL_PROFILE, PAGE, INTENT, SUBMIT, SUBMIT_DDL, DECIDE, EXECUTE_DIRECT }
+    enum Kind { NOTICES, PROFILE, DDL_PROFILE, PAGE, INTENT, SUBMIT, SUBMIT_DDL, DECIDE, EXECUTE_DIRECT, GRID_BIND, GRID_PREVIEW, GRID_SUBMIT }
+
+    boolean grid() { return kind == Kind.GRID_BIND || kind == Kind.GRID_PREVIEW || kind == Kind.GRID_SUBMIT; }
 
     @Override public String toString() { return "WorkspaceWriteRequest[" + kind + "]"; }
 
     void validate() {
         if (kind == null) throw invalid();
-        boolean submitted = kind == Kind.SUBMIT || kind == Kind.SUBMIT_DDL || kind == Kind.EXECUTE_DIRECT;
-        boolean hasBody = submitted || kind == Kind.DECIDE;
+        boolean submitted = kind == Kind.GRID_SUBMIT || kind == Kind.SUBMIT || kind == Kind.SUBMIT_DDL || kind == Kind.EXECUTE_DIRECT;
+        boolean hasBody = grid() || submitted || kind == Kind.DECIDE;
         if (kind != Kind.PAGE && hasBody != (input != null) || input != null && (!input.isObject() || input.toString().length() > 16384))
             throw invalid();
         if (submitted && (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")))
             throw new IllegalArgumentException("REQUEST_ID_REQUIRED");
         if (!submitted && requestId != null) throw invalid();
+        if (grid()) { WorkspaceGridProtocol.validate(this); return; }
         switch (kind) {
             case SUBMIT -> WorkspaceWrites.proposalFields(input);
             case SUBMIT_DDL -> WorkspaceWrites.fields(input, "expectedRevision", "expectedProfileRevision");
@@ -42,8 +45,10 @@ record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode in
 
     JsonNode run(WorkspaceWrites writes, String connection, AccessControl.Principal principal,
                  ConnectionRegistry.ProbeGuard guard) throws IOException {
+        if (grid()) validate();
         guard.check();
         Object result = switch (kind) {
+            case GRID_BIND, GRID_PREVIEW, GRID_SUBMIT -> WorkspaceGridProtocol.dispatch(this,writes,connection,principal,guard);
             case PROFILE -> writes.profile(connection, reference, principal);
             case DDL_PROFILE -> writes.ddlProfile(connection, reference, principal);
             case NOTICES -> writes.notifications(principal, connection);

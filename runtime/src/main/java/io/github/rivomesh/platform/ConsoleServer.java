@@ -1318,6 +1318,10 @@ public final class ConsoleServer implements AutoCloseable {
                 } else json(exchange, 200, page);
                 return;
             }
+            if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/submit")) {
+                submitWorkspaceBatch(exchange,path.split("/")[4],principal);
+                return;
+            }
             if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/preview")) {
                 previewWorkspaceBatch(exchange,path.split("/")[4],principal);
                 return;
@@ -3915,6 +3919,39 @@ public final class ConsoleServer implements AutoCloseable {
                 AuditStore.hash(session),id,database,revision,binding);
     }
 
+    // Opt-in for isolated acceptance only. Tenant actors remain on the preview-only path.
+    private boolean gridValidation(String id, AccessControl.Principal actor) throws Exception {
+        return Boolean.getBoolean("rivomesh.grid.validation") && actor.administers() && !actor.tenantMode
+                && actor.tenantScope == null && workspaceWrites != null
+                && (nodes.workspaceWriteRouting() ? nodes.workspaceWriteOwner(id)!=null : standaloneAuthorization);
+    }
+
+    private JsonNode gridCommand(String id, AccessControl.Principal actor, WorkspaceWriteRequest command) throws Exception {
+        if (!gridValidation(id,actor)) throw new SecurityException("FORBIDDEN");
+        if (nodes.workspaceWriteRouting()) return nodes.routedWorkspaceWrite(id,command,actor);
+        nodes.requireUnroutedWorkspaceWrite(id);
+        return command.run(workspaceWrites,id,actor,()->nodes.requireUnroutedWorkspaceWrite(id));
+    }
+
+    private void submitWorkspaceBatch(HttpExchange exchange,String id,AccessControl.Principal principal) throws Exception {
+        var actor = requireSqlActor(principal,id);
+        if (!gridValidation(id,actor)) throw new SecurityException("FORBIDDEN");
+        var query = pageQuery(exchange.getRequestURI().getRawQuery(),512,"WORKSPACE_WRITE_REQUEST_INVALID",
+                List.of("revision","role","database"));
+        if (query.size()!=3) throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        var role = ConnectionRegistry.role(query.get("role"));
+        var revision = query.get("revision");
+        var binding = connections.jdbcBinding(id,revision);
+        binding.roleSettings(role);
+        if (binding.archivedAt()!=null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
+        var owner = workspaceOwner(exchange,actor,id,query.get("database"),revision,role.name());
+        if (owner == null) throw new SecurityException("FORBIDDEN");
+        auditConnectionVersion(id,revision);
+        var command = WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_SUBMIT,owner,
+                body(exchange),singleHeader(exchange,"X-Request-ID"));
+        json(exchange,200,gridCommand(id,actor,command));
+    }
+
     private void previewWorkspaceBatch(HttpExchange exchange,String id,AccessControl.Principal principal) throws Exception {
         var actor = requireSqlActor(principal,id);
         var input = body(exchange);
@@ -3929,7 +3966,9 @@ public final class ConsoleServer implements AutoCloseable {
         var planner = WorkspaceExtensions.local().planner(definition.product());
         if (planner == null) throw new TaskService.Conflict("WORKSPACE_RESULT_INVALID");
         auditConnectionVersion(id,revision);
-        var preview = workspaceResults.preview(owner,planner,input);
+        Object preview = gridValidation(id,actor)
+                ? gridCommand(id,actor,WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_PREVIEW,owner,input,null))
+                : workspaceResults.preview(owner,planner,input);
         var current = requireSqlActor(actor,id);
         if (!owner.equals(workspaceOwner(exchange,current,id,database,revision,role.name())))
             throw new SecurityException("FORBIDDEN");
@@ -3985,7 +4024,18 @@ public final class ConsoleServer implements AutoCloseable {
                     current.administers() || current.workspaceWriterReadScope().contains(id), Set.of());
             if (!actions.isEmpty() && database != null && !database.isBlank()) {
                 var owner = workspaceOwner(exchange,current,id,database,revision,role.name());
-                if (owner != null) result = workspaceResults.bind(result,owner);
+                if (owner != null) {
+                    try {
+                        if (gridValidation(id,current)) {
+                            result = workspaceResults.bind(result, rows -> Model.JSON.treeToValue(gridCommand(id,current,
+                                    WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_BIND,owner,
+                                            Model.JSON.valueToTree(rows),null)),WorkspaceResultReferences.Ticket.class));
+                        } else result = workspaceResults.bind(result,owner);
+                    } catch (TaskService.Conflict unavailable) {
+                        // An unavailable ledger must not invalidate an otherwise successful read.
+                        actions = List.of();
+                    }
+                }
             }
             json(exchange, 200, result.withActions(actions));
         } catch (java.sql.SQLException failure) {
@@ -4335,6 +4385,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
+        if (path.matches("/api/v1/connections/[^/]+/sql/submit")) return "SUBMIT_WORKSPACE_BATCH";
         if (path.matches("/api/v1/connections/[^/]+/sql/preview")) return "PREVIEW_WORKSPACE_BATCH";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/history")) return "GET_WORKSPACE_HISTORY";

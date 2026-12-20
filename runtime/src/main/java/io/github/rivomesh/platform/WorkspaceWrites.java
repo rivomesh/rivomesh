@@ -265,6 +265,20 @@ final class WorkspaceWrites {
     private final CredentialGuard credentialGuard;
     private final Accounts accounts;
     private final Audit audit;
+    final WorkspaceResultReferences gridResults = new WorkspaceResultReferences(Clock.systemUTC());
+
+    io.github.rivomesh.api.WorkspaceExtension.Planner gridPlanner(WorkspaceResultReferences.Scope scope,
+            String id, AccessControl.Principal principal) throws IOException {
+        var actor = participant(actor(principal).proof(),id,false);
+        var tenant = actor.tenantScope == null ? actor.writeScope : actor.tenantScope;
+        if (!id.equals(scope.connection()) || !actor.id.equals(scope.actor())
+                || !scope.tenant().equals(tenant == null ? "@platform" : tenant.tenant())
+                || WorkspacePlanAdmission.paths(actor,id,true).isEmpty()) throw new SecurityException("FORBIDDEN");
+        var planner = WorkspaceExtensions.local().planner(connection(id,scope.revision()).product());
+        if (planner == null) throw changed();
+        return planner;
+    }
+
     private final Clock clock;
     private final WorkspaceWriter writer;
     private final Semaphore slots = new Semaphore(2);
@@ -927,7 +941,9 @@ final class WorkspaceWrites {
         State outcome = State.valueOf(result.state().name());
         Integer count = result.statement() == null ? null : result.statement().affectedRows();
         Intent completed = started.transition(outcome, started.approver(), result.code(),
-                started.reviewedSql() != null && outcome == State.COMMITTED ? count : null, result.failure());
+                outcome != State.COMMITTED ? null : started.plan() != null
+                        ? Integer.valueOf(started.changes().size()) : started.reviewedSql() != null ? count : null,
+                result.failure());
         Long affected = started.operation().ddl() ? null : switch (outcome) {
             case COMMITTED -> started.reviewedSql() == null ? Long.valueOf(started.changes().size())
                     : count == null ? null : Long.valueOf(count);

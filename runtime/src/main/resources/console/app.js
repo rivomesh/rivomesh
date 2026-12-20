@@ -285,7 +285,8 @@ function analyticalLabel(product,key){
 }
 function nativeSnapshotUi(product){
  const row=capabilities.find(row=>row.id===product&&(row.nativeSnapshotUi||row.fileSnapshotUi||row.dataWorkspaceUi||row.catalogSnapshot?.hints));
- return (row?.nativeSnapshotUi||row?.fileSnapshotUi||row?.dataWorkspaceUi||row?.catalogSnapshot)?.hints;
+ const ui=row?.nativeSnapshotUi||row?.fileSnapshotUi||row?.dataWorkspaceUi||row?.catalogSnapshot;
+ return ui?.examples?.length ? {...ui.hints,examples:ui.examples} : ui?.hints;
 }
 function nativeLabel(product,field){
  return nativeSnapshotUi(product)?.labels?.[field]?'connector.'+product+'.'+field:null;

@@ -134,14 +134,27 @@
     filter.type='search';
     filter.placeholder=msg('筛选当前结果','Filter loaded results');
     filter.setAttribute('aria-label',filter.placeholder);
-    filter.oninput=()=>{selected.clear();render();};
-    const add=button(msg('新增行','Add row'),()=>change(()=>{filter.value='';model.insert();}));
+    const pageSize=100;
+    let page=Math.floor((row??0)/pageSize);
+    const move=delta=>{page+=delta;selected.clear();render();scroll.scrollTop=0;};
+    const previous=button(msg('上一页','Previous page'),()=>move(-1));
+    const next=button(msg('下一页','Next page'),()=>move(1));
+    const position=element('span');
+    position.setAttribute('aria-live','polite');
+    filter.oninput=()=>{page=0;selected.clear();render();};
+    function revealAdded(){
+      filter.value='';
+      sortColumn=null;
+      page=Number.MAX_SAFE_INTEGER;
+      selected.clear();
+    }
+    const add=button(msg('新增行','Add row'),()=>change(()=>{model.insert();revealAdded();}));
     const paste=button(msg('批量粘贴','Paste rows'),()=>{
       const area=element('textarea'),warning=element('p');
       area.rows=5;
       area.setAttribute('aria-label',msg('粘贴制表符分隔的行','Paste tab-separated rows'));
       const apply=button(msg('添加到草稿','Add to draft'),()=>{
-        try{model.paste(area.value);filter.value='';pastePanel.replaceChildren();output.replaceChildren();render();}
+        try{model.paste(area.value);revealAdded();pastePanel.replaceChildren();output.replaceChildren();render();}
         catch(e){warning.textContent=(e.row?msg('第 '+e.row+' 行 · ','Row '+e.row+' · '):'')+
           msg('请检查列数、类型、重复主键或行数上限。未添加任何行。','Check column count, types, duplicate keys or row limit. No rows added.');}
       });
@@ -256,7 +269,14 @@
           return ascending?comparison:-comparison;
         });
       }
-      for(const id of selected)if(!ids.includes(id)||states.get(id)==='DELETE')selected.delete(id);
+      const pages=Math.max(1,Math.ceil(ids.length/pageSize));
+      page=Math.max(0,Math.min(page,pages-1));
+      const start=page*pageSize,visible=ids.slice(start,start+pageSize);
+      previous.hidden=next.hidden=position.hidden=pages===1;
+      previous.disabled=page===0;
+      next.disabled=page===pages-1;
+      position.textContent=msg('已加载结果 · ','Loaded rows · ')+(page+1)+' / '+pages;
+      for(const id of selected)if(!visible.includes(id)||states.get(id)==='DELETE')selected.delete(id);
       remove.disabled=!selected.size;
       const table=element('table');
       table.className='sql-result-grid';
@@ -267,7 +287,7 @@
         if(sorted)th.setAttribute('aria-sort',ascending?'ascending':'descending');
         const sort=button(name+(sorted?(ascending?' ↑':' ↓'):''),()=>{
           ascending=sorted?!ascending:true;
-          sortColumn=index;
+          page=0;selected.clear();sortColumn=index;
           render();
         });
         sort.title=msg('仅排序当前结果','Sort loaded rows only');
@@ -275,12 +295,12 @@
       }
       head.append(element('th',msg('操作','Actions')));
       const body=table.createTBody();
-      for(const [n,id] of ids.entries()){
+      for(const [n,id] of visible.entries()){
         const tr=body.insertRow(),state=states.get(id),check=element('input');
         check.type='checkbox';
         check.checked=selected.has(id);
         check.disabled=state==='DELETE';
-        check.setAttribute('aria-label',msg('选择行 ','Select row ')+(n+1));
+        check.setAttribute('aria-label',msg('选择行 ','Select row ')+(start+n+1));
         check.onchange=()=>{if(check.checked)selected.add(id);else selected.delete(id);remove.disabled=!selected.size;};
         tr.insertCell().append(check);
         for(const col of origin.columns){
@@ -325,7 +345,7 @@
       }
       scroll.replaceChildren(table);
     }
-    strip.append(filter,count,add,paste,remove,undo,save,close);
+    strip.append(filter,count,previous,position,next,add,paste,remove,undo,save,close);
     dialog.append(element('h2',title),element('p',submit?msg('请核对变更后再选择操作。','Review changes before choosing an action.'):msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
     dialog.oncancel=e=>{e.preventDefault();leave();};
     const dispose=()=>dialog.close();
@@ -333,7 +353,7 @@
     dialog.onclose=()=>{signal.removeEventListener('abort',dispose);dialog.remove();};
     document.body.append(dialog);
     render();show(dialog);
-    if(row!=null)scroll.querySelector('tbody').rows[row]?.cells[column+1]?.ondblclick?.();
+    if(row!=null)scroll.querySelector('tbody').rows[row%pageSize]?.cells[column+1]?.ondblclick?.();
     return dialog;
   };
 })();
