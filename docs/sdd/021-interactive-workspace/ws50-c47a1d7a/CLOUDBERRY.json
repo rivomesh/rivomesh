@@ -1,0 +1,25 @@
+{
+  "product": "CLOUDBERRY",
+  "version": "2.2.0-incubating sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "single host, 2 segments",
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "recovery"
+  ],
+  "assertions": [
+    "PASS grid crash after approval and after commit, initiator execution and durable readback",
+    "PASS distributed repeatable read, rollback and committed deletes across 2 segments",
+    "PASS CLOUDBERRY snapshot, ordered insert/update/delete, resume and gap"
+  ],
+  "visibility_sha256": "5aef010d275eebda98d94a5f336086ab34365f2cc1a9f036a7f1c83bd5cae451",
+  "conflict_sha256": "a410c5a9f41536f4400720029160c73d8c91a43f6f09c9cd846bf877eb11dcd5",
+  "fixture": "connection-workspace-greenplum-native.py",
+  "script_sha256": "1c590d78bc1752f8157b0b514ad530b3ba700d980e8ec02b33d1d06b9a807603",
+  "outbox_sha256": "1b5aea40f36c79f610841981b246957b8ad12602a478728138a9929a2ccc54f1"
+}

@@ -3,14 +3,22 @@
     {
       "role": "SOURCE",
       "status": "VERIFIED",
-      "note": "CE 4.3.5.6 MySQL-mode user tenant. Strong, repeatable-read snapshots to OceanBase and PostgreSQL verified. Source supports full loads.",
-      "noteZh": "CE 4.3.5.6 MySQL 模式业务租户，已验证强一致、可重复读全量到 OceanBase 和 PostgreSQL。源端支持仅全量。",
+      "note": "Full loads read the business table. The outbox route requires one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged writes cannot be captured. Outbox tests cover CE 4.4.2.1 MySQL mode. Explicit OBCDC_V1 uses experimental libobcdc capture.",
+      "noteZh": "全量读取业务表。事务变更表路径请选择单库单表，需在业务事务中维护 rm_cdc_head 和 rm_cdc_表名，无法自动捕获未记录的写入。该路径验证版本为 CE 4.4.2.1 MySQL 模式。也可显式选择实验性 OBCDC_V1，通过 libobcdc 采集。",
       "profiles": [
         {
           "version": "4.3.5.6",
           "topology": "CE_SINGLE_OBSERVER_MYSQL",
           "modes": [
             "SNAPSHOT"
+          ]
+        },
+        {
+          "version": "4.4.2.1",
+          "topology": "CE_SINGLE_OBSERVER_MYSQL",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
           ]
         }
       ],
@@ -19,8 +27,8 @@
     {
       "role": "SINK",
       "status": "VERIFIED",
-      "note": "CE 4.3.5.6 MySQL-mode user tenant. Native target delivery, saved SQL workspace, external journal restart and writer fencing verified. Oracle mode and clustered profiles need qualification.",
-      "noteZh": "CE 4.3.5.6 MySQL 模式业务租户已验证目标投递、保存连接的 SQL 工作区、外部日志重开和旧写入者拒绝。Oracle 模式及集群待验收。",
+      "note": "Verified full loads, incremental inserts, updates and deletes, external journal recovery and fencing on OceanBase CE 4.3.5.6 MySQL tenant. Oracle mode and clusters await qualification.",
+      "noteZh": "OceanBase CE 4.3.5.6 MySQL 模式业务租户已验证全量、增量增删改、外部日志恢复和旧写入者拒绝。Oracle 模式及集群待验收。",
       "profiles": [
         {
           "version": "4.3.5.6",

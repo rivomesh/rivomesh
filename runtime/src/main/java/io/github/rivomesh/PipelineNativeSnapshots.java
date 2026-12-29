@@ -21,6 +21,17 @@ final class PipelineNativeSnapshots {
                 || NativeSnapshots.supports(config.effectiveSourceType());
     }
 
+    // FD-04: the legacy peer is a single cross-product projection. Same-product
+    // providers must also declare the pair explicitly, before inspecting actual resources.
+    private static boolean matches(NativeSnapshotProvider provider,String legacy,String product) {
+        if (legacy!=null && legacy.equals(product)) return true;
+        var profile=provider.profile();
+        if (!profile.product().equals(product)) return false;
+        var scope=new io.github.rivomesh.api.FidelityProvider.Scope(product,profile.id(),"PAIR","SINGLE",profile.id(),"1");
+        return io.github.rivomesh.api.FidelityProvider.lookup(provider,scope)
+                .filter(d -> d.root().shape().equals("PAIR") && product.equals(d.root().parameters().get("peer"))).isPresent();
+    }
+
     static void validateSource(PipelineConfig config) {
         var provider = NativeSnapshots.require(config.effectiveSourceType());
         var source = config.source;
@@ -34,10 +45,13 @@ final class PipelineNativeSnapshots {
         provider.validateSource(sourceSettings(config));
         provider.validateEndpoint(source.jdbc.url);
         String peer = NativeSnapshots.peerProduct(config.effectiveSourceType(), Role.SOURCE);
-        if (!config.onlySnapshots() || config.targets.stream().anyMatch(target -> target == null
-                || !peer.equals(target.productId()) || target.reuseBusinessStructure()))
+        if ((!config.onlySnapshots() && provider.changeProtocol()==null)
+                || config.targets.stream().filter(java.util.Objects::nonNull).map(PipelineConfig.Target::productId).distinct().count()>1
+                || config.targets.stream().anyMatch(target -> target == null
+                || !matches(provider,peer,target.productId()) || target.reuseBusinessStructure()))
             throw new IllegalArgumentException(provider.sourceAdmissionError() == null
                     ? errorPrefix + NativeSnapshots.sourceAdmissionSuffix(peer) : provider.sourceAdmissionError());
+        if (!config.onlySnapshots()) provider.validateChanges(sourceSettings(config));
         if (!NativeSnapshots.legacy(config.effectiveSourceType())) source.connectorKind = NativeSnapshotProvider.KIND;
     }
 
@@ -47,8 +61,10 @@ final class PipelineNativeSnapshots {
             throw new IllegalArgumentException("TARGET_CONNECTOR_KIND_INVALID");
         String peer = NativeSnapshots.peerProduct(target.productId(), Role.SINK);
         if (peer == null) throw new IllegalArgumentException("NATIVE_SNAPSHOT_TARGET_UNSUPPORTED");
-        if (!peer.equals(config.effectiveSourceType())
-                || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
+        if (!matches(provider,peer,config.effectiveSourceType())
+                || (target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
+                    && (target.effectiveSyncMode()!=PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL
+                        || provider.sinkChangeProtocol()==null))
                 || target.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS || target.reuseBusinessStructure()
                 || target.explicitTablesOnly || target.tableRoutes != null && !target.tableRoutes.isEmpty()
                 || config.journal.managedWriter || config.journal.splitStoreHandoff || config.journal.replicateLocalJournal)
@@ -61,12 +77,17 @@ final class PipelineNativeSnapshots {
     private static NativeSnapshotProvider.SourceSettings sourceSettings(PipelineConfig config) {
         var source = config.source;
         return new NativeSnapshotProvider.SourceSettings(NativeSnapshots.login(source.jdbc.url, source.username, source.password),
-                source.clusterId, source.expectedVersion, config.databases, config.sourceTables);
+                source.clusterId, source.expectedVersion, config.databases, config.sourceTables,
+                !config.targets.isEmpty() && config.targets.stream().allMatch(t -> t!=null && config.effectiveSourceType().equals(t.productId())));
     }
 
     static SourceAdapter openSource(PipelineConfig config) throws Exception {
         var provider = NativeSnapshots.require(config.effectiveSourceType());
-        var source = provider.openSource(sourceSettings(config));
+        var settings = sourceSettings(config);
+        var source = config.onlySnapshots() ? provider.openSource(settings)
+                : config.source.captureRouteId == null ? provider.openChanges(settings)
+                : provider.openCapture(config.source.captureRouteId,new io.github.rivomesh.api.CaptureProvider.Context(
+                        settings,config.journal.namespace,config.maxTransactionRows));
         if (source == null || !provider.profile().product().equals(source.type()) || !source.hasRelationalSnapshot()) {
             try (source) { throw new IllegalStateException("NATIVE_SNAPSHOT_SOURCE_ADAPTER_INVALID"); }
         }

@@ -1,0 +1,48 @@
+{
+  "product": "MARIADB",
+  "role": "SOURCE",
+  "routeId": "TRANSACTION_LOG",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "11.4.13",
+  "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "binlog_live.py",
+    "scope": "ROW FULL to PostgreSQL 17.12",
+    "variant": [
+      "MARIADB"
+    ],
+    "version": "11.4.13",
+    "result": "PASS",
+    "assertions": [
+      "PASS MARIADB snapshot insert rollback readback",
+      "PASS MARIADB offline transaction replay update delete restart",
+      "PASS MARIADB identity rejected",
+      "PASS MariaDB checkpoint and row events across rotation",
+      "PASS MariaDB stored checkpoint resumes across offline rotations and rollback",
+      "PASS MARIADB purged log rejected"
+    ],
+    "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+    "outputSha256": "a5c5626de1919c8895ef6fbd0b13132c2c254d7938835e482f9977d7b53e7941"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "jarSha256": "80eea7e1376ba80cf45adf20ecaac9a3ff64d5fe04dd106a7cf7f5a0df9ab2cd",
+  "input": "SIMULATED Db2",
+  "journal": "JdbcJournal LOCAL H2",
+  "liveDb2": false,
+  "checks": {
+    "boundaries": "PASS 64 partitions, idle, close, schema, future cursor, growing head, gap, overlap, chain, stalled page, receiver failure",
+    "crash": "exit 81",
+    "resume": "PASS resume from 7/1 journal=2 delivered=1",
+    "tail": "PASS tail from 7/7 journal=2 delivered=0"
+  }
+}

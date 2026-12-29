@@ -1,0 +1,13 @@
+2026-12-29  FD-14/MONGODB/CHANGE_STREAM/MONGODB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/check-pairs.sh target/fd7/nine.jar mongo
+BSON 类型、缺失与 null、唯一索引
+事务回滚和 I/U/D 后保留正确文档及 9007199254740993，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[dual-mongo]
+PASS search/vector/Redis guards
+CUT bsonpair journal
+CUT bsonpair commit
+CUT bsonpair commit
+COMPAT bsonpair old journal -> candidate commit -> old replay
+PASS MongoDB a8887e1e1087532c614b0719d039657013407c41ecb29b99d88d8cbf88b59bdd

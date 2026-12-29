@@ -22,14 +22,17 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
     private final Map<String, TableIndex> tables = new HashMap<>();
     private String root;
 
-    private record TableIndex(String index, String alias, String uuid) { }
-    private record Document(String id, JsonNode body, String ndjson) { }
+    private record TableIndex(String index, String alias, String uuid, SearchDefinition definition) { }
+    private record Document(String id, Map<String,String> identity, JsonNode body, String ndjson) { }
 
     OpenSearchSnapshotSink(SinkSettings target, PublicationStore store) throws Exception {
+        this(target,store,new OpenSearchHttp(target.login().endpoint(), target.login().username(), target.login().credential()));
+    }
+
+    OpenSearchSnapshotSink(SinkSettings target, PublicationStore store, OpenSearchHttp server) throws Exception {
         this.target = target;
         this.store = store;
-        var login = target.login();
-        server = new OpenSearchHttp(login.endpoint(), login.username(), login.credential());
+        this.server=server;
         prefix = target.mappings().values().iterator().next();
         control = "rivo-os-" + prefix + "-receipts";
         owner = hash(store.pipelineId(), store.generation(), target.subscriptionId(), target.fingerprint());
@@ -55,10 +58,10 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
 
     @Override public Checkpoint activate(long epoch) throws Exception {
         var checkpoint = store.activate(epoch);
-        if (checkpoint.sequence != 0) throw blocked("OPENSEARCH_SNAPSHOT_ONLY");
+        if (!target.incremental() && checkpoint.sequence != 0) throw blocked("OPENSEARCH_SNAPSHOT_ONLY");
         String cluster = server.cluster().uuid();
         String pinned = store.progress();
-        JsonNode index = ensureIndex(control, owner, pinned == null, true);
+        JsonNode index = ensureIndex(control, owner, pinned == null, true,null);
         root = "OPENSEARCH_SNAPSHOT_V1:" + cluster + ":" + indexUuid(index);
         if (pinned != null && !pinned.equals(root)) throw blocked("OPENSEARCH_TARGET_ORIGIN_CHANGED");
         store.identity(epoch, root);
@@ -76,7 +79,9 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
         String receiptId = hash("schema", table.id);
         String recorded = receipt(receiptId);
         if (store.schemaPrepared(table) && recorded == null) throw blocked("OPENSEARCH_TARGET_RECEIPT_MISSING");
-        JsonNode data = ensureIndex(index, scope, recorded == null, false);
+        var definition=SearchDefinition.from(table);
+        JsonNode data = ensureIndex(index, scope, recorded == null, false,definition);
+        if (definition!=null) definition.verify(data);
         String uuid = indexUuid(data);
         if (recorded != null && !recorded.equals(uuid))
             throw blocked("OPENSEARCH_TARGET_INDEX_CHANGED");
@@ -84,10 +89,11 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
             throw blocked("OPENSEARCH_TARGET_ALIAS_IN_USE");
         confirm(receiptId, uuid);
         store.schemaPrepared(epoch, table);
-        tables.put(table.id, new TableIndex(index, alias, uuid));
+        publication.register(table);
+        tables.put(table.id, new TableIndex(index, alias, uuid,definition));
     }
 
-    private JsonNode ensureIndex(String index, String expectedOwner, boolean mayCreate, boolean receiptIndex) throws Exception {
+    private JsonNode ensureIndex(String index, String expectedOwner, boolean mayCreate, boolean receiptIndex, SearchDefinition definition) throws Exception {
         var read = server.request("GET", "/" + index, null, 200, 404);
         if (read.status() == 404) {
             if (!mayCreate) throw blocked("OPENSEARCH_TARGET_INDEX_CHANGED");
@@ -96,7 +102,7 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
                               "properties", Map.of("value", Map.of("type", "keyword", "index", false)))
                     : Map.of("_meta", Map.of("rivomesh_owner", expectedOwner));
             var created = server.request("PUT", "/" + index,
-                    Map.of("settings", Map.of("number_of_shards", 1, "number_of_replicas", 0), "mappings", mappings), 200, 400);
+                    definition!=null?definition.create(expectedOwner):Map.of("settings", Map.of("number_of_shards", 1, "number_of_replicas", 0), "mappings", mappings), 200, 400);
             if (created.status() == 400 && !"resource_already_exists_exception".equals(created.body().path("error").path("type").asText()))
                 throw blocked("OPENSEARCH_TARGET_CREATE_REJECTED");
             read = server.request("GET", "/" + index, null, 200);
@@ -155,7 +161,10 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
         var batch = new ArrayList<Document>();
         int bytes = 0;
         for (var row : rows) {
-            String id = row.get(idColumn).value;
+            var identity=SearchDefinition.identity(binding(table).definition,row.get(idColumn).value);
+            String id=identity.get("_id");
+            var action=new java.util.HashMap<>(identity);
+            action.put("_index",index);
             String document = row.get(documentColumn).value;
             if (id == null || id.isEmpty() || id.getBytes(StandardCharsets.UTF_8).length > 512 || document == null)
                 throw blocked("OPENSEARCH_TARGET_DOCUMENT_INVALID");
@@ -164,14 +173,14 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
             String body = Codec.encode(parsed);
             if (body.getBytes(StandardCharsets.UTF_8).length > MAX_DOCUMENT_BYTES)
                 throw blocked("OPENSEARCH_DOCUMENT_LIMIT");
-            String payload = Codec.encode(Map.of("create", Map.of("_index", index, "_id", id))) + "\n" + body + "\n";
+            String payload = Codec.encode(Map.of("create",action)) + "\n" + body + "\n";
             int length = payload.getBytes(StandardCharsets.UTF_8).length;
             if (bytes + length > MAX_BULK_BYTES || batch.size() == 64) {
                 bulk(epoch, index, batch);
                 batch.clear();
                 bytes = 0;
             }
-            batch.add(new Document(id, parsed, payload));
+            batch.add(new Document(id, identity, parsed, payload));
             bytes += length;
         }
         if (!batch.isEmpty()) bulk(epoch, index, batch);
@@ -197,7 +206,7 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
             else throw blocked("OPENSEARCH_BULK_DOCUMENT_REJECTED");
         }
         if (conflicts.isEmpty()) return;
-        var prior = server.json("POST", "/" + index + "/_mget", Map.of("ids", conflicts.stream().map(Document::id).toList()))
+        var prior = server.json("POST", "/" + index + "/_mget", Map.of("docs", conflicts.stream().map(Document::identity).toList()))
                 .path("docs");
         if (!prior.isArray() || prior.size() != conflicts.size())
             throw OpenSearchHttp.failure("OPENSEARCH_BULK_RESPONSE_INVALID", true);
@@ -223,11 +232,11 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
         String recorded = receipt(ready);
         if (recorded != null && !recorded.equals(seal)) throw blocked("OPENSEARCH_TARGET_RECEIPT_CHANGED");
         if ("COMPLETE".equals(cp.state)) {
-            if (recorded == null || !writeBlocked(state) || !aliasExists(data.index, data.alias))
+            if (recorded == null || target.incremental() == writeBlocked(state) || !aliasExists(data.index, data.alias))
                 throw blocked("OPENSEARCH_TARGET_RECEIPT_MISSING");
             return;
         }
-        if (!writeBlocked(state)) {
+        if (!target.incremental() && !writeBlocked(state)) {
             var locked = server.json("PUT", "/" + data.index + "/_block/write", null);
             if (!locked.path("acknowledged").asBoolean()
                     || !writeBlocked(requireIndex(data))) throw OpenSearchHttp.failure("OPENSEARCH_SEAL_RETRY", true);
@@ -239,8 +248,15 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
         store.check(epoch);
         confirm(ready, seal);
         if (!aliasExists(data.index, data.alias)) {
-            var added = server.json("POST", "/_aliases", Map.of("actions", List.of(Map.of("add",
-                    Map.of("index", data.index, "alias", data.alias, "is_write_index", false)))));
+            var actions=new ArrayList<Object>();
+            actions.add(Map.of("add",Map.of("index",data.index,"alias",data.alias,"is_write_index",false)));
+            if (data.definition!=null) for (String alias:data.definition.aliases()) {
+                String destination=prefix+"__"+alias;
+                if (server.request("GET","/_alias/"+destination,null,200,404).status()!=404)
+                    throw blocked("OPENSEARCH_TARGET_ALIAS_IN_USE");
+                actions.add(Map.of("add",Map.of("index",data.index,"alias",destination,"is_write_index",false)));
+            }
+            var added = server.json("POST", "/_aliases", Map.of("actions",actions));
             if (!added.path("acknowledged").asBoolean() || !aliasExists(data.index, data.alias))
                 throw OpenSearchHttp.failure("OPENSEARCH_SEAL_RETRY", true);
         }
@@ -268,6 +284,7 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
     private JsonNode requireIndex(TableIndex table) throws Exception {
         var value = server.json("GET", "/" + table.index, null).path(table.index);
         if (!table.uuid.equals(indexUuid(value))) throw blocked("OPENSEARCH_TARGET_INDEX_CHANGED");
+        if (table.definition!=null) table.definition.verify(value);
         return value;
     }
 
@@ -299,8 +316,40 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
 
     private static String hash(Object... values) { return Codec.sha256(Codec.encode(List.of(values))); }
     private static IllegalStateException blocked(String code) { return new IllegalStateException(code); }
-    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) {
-        throw new UnsupportedOperationException("OPENSEARCH_SNAPSHOT_ONLY");
+    private final io.github.rivomesh.cdc.KeyedPublication publication = new io.github.rivomesh.cdc.KeyedPublication();
+
+    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) throws Exception {
+        if (!target.incremental()) throw new UnsupportedOperationException("OPENSEARCH_SNAPSHOT_ONLY");
+        publication.apply(store, epoch, sequence, transaction, (digest, rows) -> {
+            confirm(hash("intent",sequence),digest);
+            for (var row : rows) {
+                var data = binding(row.schema());
+                if (writeBlocked(requireIndex(data)) || !aliasExists(data.index,data.alias))
+                    throw blocked("OPENSEARCH_TARGET_INDEX_CHANGED");
+                var identity=new java.util.HashMap<>(SearchDefinition.identity(data.definition,row.key().getFirst().value));
+                identity.put("_index",data.index);
+                String id=identity.get("_id");
+                if (id.isEmpty() || id.getBytes(StandardCharsets.UTF_8).length > 512)
+                    throw blocked("OPENSEARCH_TARGET_DOCUMENT_INVALID");
+                String action = row.image()==null ? "delete" : "index";
+                String body = Codec.encode(Map.of(action,identity))+"\n";
+                if (row.image()!=null) {
+                    String raw = row.image().get(row.schema().column("document")).value;
+                    if (raw==null || raw.getBytes(StandardCharsets.UTF_8).length>MAX_DOCUMENT_BYTES)
+                        throw blocked("OPENSEARCH_TARGET_DOCUMENT_INVALID");
+                    var doc = Codec.JSON.readTree(raw);
+                    if (!doc.isObject()) throw blocked("OPENSEARCH_TARGET_DOCUMENT_INVALID");
+                    body += Codec.encode(doc)+"\n";
+                }
+                store.check(epoch);
+                var result = server.bulk("/_bulk?wait_for_active_shards=all&refresh=true",body).path("items").path(0).path(action);
+                int status = result.path("status").asInt();
+                if (!id.equals(result.path("_id").asText()) || !data.index.equals(result.path("_index").asText())
+                        || result.has("error") || !(status==200 || status==201 || row.image()==null && status==404
+                        && "not_found".equals(result.path("result").asText())))
+                    throw OpenSearchHttp.failure("OPENSEARCH_APPLY_UNCONFIRMED",true);
+            }
+        });
     }
     @Override public Map<String, Object> diagnostics() {
         return Map.of("id", id(), "consistency", consistency().name());

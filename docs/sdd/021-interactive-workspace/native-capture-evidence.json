@@ -1,0 +1,217 @@
+{
+  "artifactSha256": "2510d7856c420cd71386b3e40076d6965480aad788150538633622ed101cf4d6",
+  "cases": [
+    {
+      "task": "WS-68/70/73",
+      "scope": "simulation",
+      "script": "log_boundaries.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-74",
+      "scope": "admission",
+      "script": "capture_selection.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-67",
+      "scope": "source and JDBC mirror",
+      "script": "ticdc_lab.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-69",
+      "scope": "source to PostgreSQL",
+      "script": "redis_psync_source.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-69",
+      "scope": "protocol",
+      "script": "psync_recovery.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-71",
+      "scope": "source and protocol",
+      "script": "age_logical.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-71",
+      "scope": "source to PostgreSQL",
+      "script": "vendor_logical.py",
+      "variant": [
+        "kingbase"
+      ],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-71",
+      "scope": "source to PostgreSQL",
+      "script": "vendor_logical.py",
+      "variant": [
+        "gbase8c"
+      ],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-68",
+      "scope": "vendor log replay",
+      "script": "oceanbase_cdc.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-72",
+      "scope": "committed rows and LSN replay",
+      "script": "gbase8s_cdc.py",
+      "variant": [
+        "--records"
+      ],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-72",
+      "scope": "archive SQL evidence",
+      "script": "dm_log_probe.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-72",
+      "scope": "catalog",
+      "script": "oscar_matrix.py",
+      "variant": [
+        "--log-catalog"
+      ],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-73",
+      "scope": "coordinator settings",
+      "script": "gbase8a_log.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-73",
+      "scope": "negative control",
+      "script": "clickhouse_mutation.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-72",
+      "scope": "catalog and outbox",
+      "script": "hana_matrix.py",
+      "variant": [],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-70",
+      "scope": "SDK synthetic frame",
+      "script": "db2_native_log.py",
+      "variant": [
+        "--layout-only"
+      ],
+      "result": "PASS"
+    },
+    {
+      "task": "WS-68",
+      "scope": "SDK tenant and row replay",
+      "script": "oceanbase_cdc.py",
+      "variant": [],
+      "result": "PASS"
+    }
+  ],
+  "releaseQualified": false,
+  "coverage": {
+    "TIDB": {
+      "scope": "source and JDBC mirror",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "OCEANBASE": {
+      "scope": "SDK tenant and row replay",
+      "probe": "PASS",
+      "nextCheck": "multi-tenant isolation and native task"
+    },
+    "IBM_DB2": {
+      "scope": "simulation",
+      "probe": "PASS",
+      "nextCheck": "vendor capture"
+    },
+    "REDIS": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "APACHE_AGE": {
+      "scope": "source and protocol",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "KINGBASE": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "GBASE_8C": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "GBASE_8S": {
+      "scope": "committed rows and LSN replay",
+      "probe": "PASS",
+      "nextCheck": "retention gap and task integration"
+    },
+    "DM": {
+      "scope": "archive SQL evidence",
+      "probe": "PASS",
+      "nextCheck": "transaction boundaries"
+    },
+    "OSCAR": {
+      "scope": "catalog",
+      "probe": "PASS",
+      "nextCheck": "subscription"
+    },
+    "SAP_HANA": {
+      "scope": "catalog and outbox",
+      "probe": "PASS",
+      "nextCheck": "supported log export"
+    },
+    "CLICKHOUSE": {
+      "scope": "negative control",
+      "probe": "PASS",
+      "nextCheck": "row change feed"
+    },
+    "DORIS": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "version and retention"
+    },
+    "STARROCKS": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "shard recovery"
+    },
+    "HIVE": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "transaction log"
+    },
+    "GBASE_8A": {
+      "scope": "coordinator settings",
+      "probe": "PASS",
+      "nextCheck": "row feed and shard recovery"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "product": "OSCAR",
+    "logoPath": "/brand/connections/oscar.png",
+    "connection": {
+      "name": "Oscar",
+      "website": "https://shentongdata.com/",
+      "endpointExample": "jdbc:oscar://oscar.example:2003/OSRDB",
+      "targetEndpointExample": "jdbc:oscar://oscar.example:2003/OSRDB",
+      "endpointPrefix": "jdbc:oscar://",
+      "catalogProtocol": "BOUND",
+      "reviewedTransactions": false
+    },
+    "sqlRoleStatus": "VERIFIED"
+  }
+]

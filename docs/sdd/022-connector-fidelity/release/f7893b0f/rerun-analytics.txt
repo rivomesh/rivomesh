@@ -1,0 +1,25 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+FD_PREVIOUS_JAR=target/fd11/candidate.jar bash tests/fidelity/analytics/check.sh target/fd13/candidate.jar CLICKHOUSE CLOUDBERRY
+analytics exit=0
+PASS GREENPLUM snapshot, I/U/D, post-merge counts and model guards
+PASS CLOUDBERRY snapshot, I/U/D, post-merge counts and model guards
+PASS CLICKHOUSE snapshot, I/U/D, post-merge counts and model guards
+PASS DORIS snapshot, I/U/D, post-merge counts and model guards
+PASS STARROCKS snapshot, I/U/D, post-merge counts and model guards
+PASS HIVE snapshot, I/U/D, post-merge counts and model guards
+PASS GBASE_8A snapshot, I/U/D, post-merge counts and model guards
+PASS SIMULATED GREENPLUM typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLOUDBERRY typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLICKHOUSE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED DORIS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED STARROCKS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED HIVE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED GBASE_8A typed SQL, 3 rows, cursor 1, one receipt
+COMPAT CLICKHOUSE native rows old -> candidate -> old -> candidate
+PASS CLICKHOUSE old reader independently verified candidate output
+PASS ClickHouse MergeTree 3/3 and ReplacingMergeTree 2/3 rejected
+PASS CLOUDBERRY incompatible range partition rejected before write
+COMPAT CLOUDBERRY native rows old -> candidate -> old -> candidate
+PASS CLOUDBERRY old reader independently verified candidate output
+PASS CLOUDBERRY 2.2.0-incubating distributed snapshot and independent readback

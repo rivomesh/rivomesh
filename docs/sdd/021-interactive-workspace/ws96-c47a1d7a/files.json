@@ -1,0 +1,33 @@
+{
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "csv-native.py",
+      "variant": [],
+      "scope": "local mount with PostgreSQL 17.12",
+      "result": "PASS",
+      "assertions": [
+        "CSV_NATIVE_SNAPSHOTS_ACCEPTED c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4"
+      ],
+      "manifestSha256": "4e36a3c307920a52e8b8d75b0da3082471a30aff060f5246f9e975c8980ddbaa",
+      "outputSha256": "c9385e0d4a5b250b17baef550fa6afe35f881a0fd74dd1d5080f39f4ffe5cedc",
+      "providerSha256": "9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f"
+    },
+    {
+      "task": "WS-90",
+      "script": "parquet-relational-native.py",
+      "variant": [],
+      "scope": "local mount with PostgreSQL 17.12",
+      "result": "PASS",
+      "assertions": [
+        "PARQUET_RELATIONAL_SNAPSHOT_ACCEPTED artifact=c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4"
+      ],
+      "manifestSha256": "d2ff87091a3e282d2fed399e93697a1c7465aa1e49bb732862fe0e80775697cd",
+      "outputSha256": "658e9b5938d4361bdbc205da905af35a75cb909224563dd5274b208a98736d7a",
+      "providerSha256": null
+    }
+  ]
+}

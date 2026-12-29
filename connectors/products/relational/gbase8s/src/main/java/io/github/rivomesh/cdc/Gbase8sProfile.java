@@ -45,7 +45,8 @@ public final class Gbase8sProfile implements JdbcSqlTarget {
             throw new IllegalArgumentException("GBASE8S_ONE_LOGGED_DATABASE_REQUIRED");
     }
     @Override public void validateMappings(TaskScope.Target scope, String metadata, Collection<String> business) {
-        if (!"MYSQL".equals(scope.sourceProduct()) || !metadata.matches("[a-z][a-z0-9_]{0,62}"))
+        boolean supported = "MYSQL".equals(scope.sourceProduct()) || "GBASE_8S".equals(scope.sourceProduct());
+        if (!supported || !metadata.matches("[a-z][a-z0-9_]{0,62}"))
             throw new IllegalArgumentException("GBASE8S_ONE_LOGGED_DATABASE_REQUIRED");
         validateNamespaces(metadata, business);
     }
@@ -228,7 +229,8 @@ public final class Gbase8sProfile implements JdbcSqlTarget {
     }
 
     @Override public void validateTable(TableSchema table, List<PlannedIndex> indexes) {
-        if (!"InnoDB".equals(table.sourceEngine) || table.name.toLowerCase(Locale.ROOT).startsWith(LEGACY_RECEIPT_PREFIX))
+        boolean supported = "InnoDB".equals(table.sourceEngine) || "GBASE_8S".equals(table.sourceEngine);
+        if (!supported || reservedReceiptName(table.name))
             throw new IllegalArgumentException("GBASE8S_SOURCE_OR_TABLE_UNSUPPORTED");
         for (TableSchema.Column column : table.columns) columnType(column);
         List<String> identity = table.primaryKey.isEmpty() ? table.identityKey : table.primaryKey;

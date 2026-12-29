@@ -6,7 +6,23 @@ import io.github.rivomesh.transport.artemis.ArtemisTransport;
 import java.util.List;
 import java.util.Map;
 
-public final class ArtemisSourceProvider implements MessageSourceProvider {
+public final class ArtemisSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        var saved = profile(settings.login(), settings.sourceId(), settings.options());
+        ArtemisCdcSource.validateConnection(saved);
+        if (request.kind()!=Kind.ROOT && (request.kind()!=Kind.QUEUE || request.offset()!=0
+                || !request.name().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,254}")))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        try (var admin = new io.github.rivomesh.transport.artemis.ArtemisTransport(
+                ArtemisCdcSource.transportSettings(saved),null)) {
+            var names = admin.directoryNames();
+            if (request.kind()==Kind.ROOT)
+                return Page.of(request,names.stream().map(n->new Item(Kind.QUEUE,n,true,Map.of())).toList());
+            if (!names.contains(request.name())) throw new Failure(Problem.UNAVAILABLE);
+            return Page.of(request,List.of(new Item(Kind.QUEUE,request.name(),false,admin.directoryStats(request.name()))));
+        }
+    }
+
     @Override public String product() { return "ACTIVEMQ_ARTEMIS"; }
 
     @Override public void validateLogin(Login login) {

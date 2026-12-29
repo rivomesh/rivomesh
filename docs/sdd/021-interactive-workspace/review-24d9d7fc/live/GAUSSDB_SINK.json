@@ -1,0 +1,41 @@
+{
+  "product": "GAUSSDB",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release",
+  "topology": "MySQL 8.4.13 to single Huawei GaussDB Developer standalone (B compatibility), persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "GAUSSDB"
+    ],
+    "scope": "MySQL 8.4.13 to GAUSSDB",
+    "result": "PASS",
+    "assertions": [
+      "PASS GAUSSDB packaged snapshot insert crash offline update delete readback",
+      "PASS GAUSSDB target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release",
+    "image": "sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74",
+    "driverSha256": "bundled",
+    "outputSha256": "97931fcf4446562167d76ba60dd6ac3cc3571ddac05b20cd5a56a45617af4842"
+  }
+}

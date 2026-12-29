@@ -1,5 +1,6 @@
 """Verify artifact discovery and developer refresh argument handling without Docker."""
 
+import hashlib
 import io
 import json
 import os
@@ -16,7 +17,30 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "build"))
 
 from runtime_artifact import packaged_artifact
-from verify import checkpoint_comparison, checkpoint_wait_seconds, verify
+from verify import checkpoint_comparison, checkpoint_wait_seconds, verify, verify_matrix
+
+
+class MatrixTest(unittest.TestCase):
+    def test_route_coverage_and_stale_evidence(self):
+        scope = dict(version='1', topology='single', sha256='report', missing=[])
+        row = dict(product='fixture', role='SOURCE', routeId='log', scopes=[scope])
+        matrix = dict(artifactSha256='build', routes=[row])
+        result = dict(version='1', topology='single', artifactSha256='build',
+                      reportSha256='report', status='VERIFIED')
+        routes = {'log': dict(buildScopes=[result])}
+        api = [dict(id='fixture', role='SOURCE', replicationReview=dict(routes=routes))]
+        self.assertEqual(verify_matrix(matrix, api, 'build'), 1)
+        with self.assertRaises(RuntimeError):
+            verify_matrix(matrix, api * 2, 'build')
+        for key in result:
+            with self.subTest(key=key), patch.dict(result, {key: 'different'}), self.assertRaises(RuntimeError):
+                verify_matrix(matrix, api, 'build')
+        scope['missing'] = ['REPLAY']
+        result['status'] = 'PARTIALLY_VERIFIED'
+        self.assertEqual(verify_matrix(matrix, api, 'build'), 0)
+        routes.clear()
+        with self.assertRaises(RuntimeError):
+            verify_matrix(matrix, api, 'build')
 
 
 class RuntimeArtifactTest(unittest.TestCase):
@@ -211,6 +235,23 @@ fi
             self.assertEqual((self.repo / "observed.jar").read_bytes(), jar.read_bytes())
         subprocess.run([str(script)], cwd=self.repo, env=env, check=True)
         self.assertIn("build rivomesh", (self.repo / "docker.log").read_text())
+
+    def test_refresh_pins_only_matching_matrix(self):
+        script, env = self.set_up_refresh()
+        self.jar.parent.mkdir()
+        self.jar.write_bytes(b"fixture")
+        matrix = self.repo / "release matrix.json"
+        env["RIVOMESH_DEV_MATRIX"] = str(matrix)
+        matrix.write_text(json.dumps({"artifactSha256": "0" * 64}))
+        result = subprocess.run([script, "--artifact"], cwd=self.repo, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match", result.stderr)
+        self.assertFalse((self.repo / "observed.jar").exists())
+        matrix.write_text(json.dumps({"artifactSha256": hashlib.sha256(self.jar.read_bytes()).hexdigest()}))
+        subprocess.run([script, "--artifact"], cwd=self.repo, env=env, check=True)
+        log = (self.repo / "docker.log").read_text()
+        self.assertIn("development-qualified", log)
+        self.assertIn("MATRIX_SHA256=" + hashlib.sha256(matrix.read_bytes()).hexdigest(), log)
 
     def test_refresh_checks_missing_artifact_before_docker(self):
         script, env = self.set_up_refresh()

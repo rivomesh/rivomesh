@@ -27,11 +27,35 @@ public interface WorkspaceExtension {
                 throws Exception;
     }
 
-    record Column(int ordinal, String name, int jdbcType, boolean key, boolean writable) {}
-    record Origin(String database, String schema, String table, List<Column> columns, String denial) {
+    record Column(int ordinal, String name, int jdbcType, boolean key, boolean writable,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                  boolean insertOnly) {
+        public Column(int ordinal, String name, int jdbcType, boolean key, boolean writable) {
+            this(ordinal,name,jdbcType,key,writable,false);
+        }
+        public Column {
+            if (insertOnly && (key || writable)) throw new IllegalArgumentException("INVALID_COLUMN");
+        }
+    }
+    record Origin(String database, String schema, String table, List<Column> columns, String denial,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  JdbcWorkspaceWriteProvider.Identity identity) {
+        public Origin(String database, String schema, String table, List<Column> columns, String denial) {
+            this(database, schema, table, columns, denial, null);
+        }
         public Origin { columns = List.copyOf(columns); }
     }
+    /** Return a non-executing estimate statement for a verified projection, or null to decline. */
+    interface Estimate extends WorkspaceExtension {
+        String estimate(String sql);
+    }
+
     interface Lineage extends WorkspaceExtension {
+        /** The bounded reader may cast or cap columns. Only its product can prove that projection. */
+        default Origin inspectRestricted(Connection connection, RestrictedJdbcQueryProvider.Select projection,
+                                         String sql) throws SQLException {
+            return new Origin(null, null, null, List.of(), "UNVERIFIED_RESULT");
+        }
         default Origin inspect(Connection connection, ResultSetMetaData metadata) throws SQLException {
             return new Origin(null, null, null, List.of(), "UNVERIFIED_RESULT");
         }

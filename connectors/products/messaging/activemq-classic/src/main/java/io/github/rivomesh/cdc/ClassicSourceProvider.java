@@ -6,7 +6,20 @@ import io.github.rivomesh.transport.classic.ClassicTransport;
 import java.util.List;
 import java.util.Map;
 
-public final class ClassicSourceProvider implements MessageSourceProvider {
+public final class ClassicSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        var saved = profile(settings.login(), settings.sourceId(), settings.options());
+        ClassicCdcSource.validateConnection(saved);
+        var admin = new ClassicAdminClient(saved.adminUrl(), saved.username(), saved.password(),
+                saved.brokerName(), 3000, 4000, saved.ca());
+        try {
+            return admin.directory(request);
+        } catch (io.github.rivomesh.transport.classic.ClassicTransport.Failure denied) {
+            if ("CLASSIC_ADMIN_AUTHORIZATION_REJECTED".equals(denied.code)) throw new Failure(Problem.AUTHORIZATION);
+            throw denied;
+        }
+    }
+
     @Override public String product() { return "ACTIVEMQ_CLASSIC"; }
 
     @Override public void validateLogin(Login login) {

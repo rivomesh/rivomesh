@@ -1,0 +1,46 @@
+{
+  "product": "OCEANBASE",
+  "role": "SOURCE",
+  "routeId": "OBCDC_V1",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "4.4.2.1",
+  "topology": "OceanBase CE 4.4.2.1 MySQL tenant, retained libobcdc prefix to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "ob_live.py",
+    "variant": [],
+    "task": "WS-78",
+    "scope": "OceanBase CE 4.4.2.1 MySQL tenant, retained libobcdc prefix to PostgreSQL 17.12",
+    "result": "PASS",
+    "version": "4.4.2.1",
+    "image": "sha256:8e9c9b91bff288ca574ed414c047356744a645c0a2f149c711c18faebf5ef4ae",
+    "rpmSha256": "b388f90b86617a4b51c65f85925863845e92f3f96d4a9d8f262175d540b15594",
+    "assertions": [
+      "PASS OceanBase SCN baseline and rollback exclusion",
+      "PASS OceanBase offline update delete and committed insert",
+      "PASS OceanBase SDK follow recovery",
+      "PASS OceanBase changed epoch rejected",
+      "PASS OceanBase rewritten prefix rejected"
+    ],
+    "outputSha256": "7b16e33d9bd404f3f57894a13fc62c85823d7f6aed7032f547868b1a5da1ae30"
+  }
+}

@@ -48,9 +48,9 @@ public final class Gbase8cWorkspaceProvider implements JdbcWorkspaceProvider {
     @Override public CatalogEvidence jdbcCatalogEvidence(Role role) {
         return switch (role) {
             case SOURCE -> new CatalogEvidence(Status.VERIFIED,
-                    "V6_S1.3.0B19 PG/UTF8 native JDBC full loads to PostgreSQL verified.",
-                    "V6_S1.3.0B19 PG/UTF8 模式已验证原生 JDBC 按表全量到 PostgreSQL。",
-                    List.of(new Profile("V6_S1.3.0B19", "PG_UTF8", List.of(Mode.SNAPSHOT))));
+                    "V6_S1.3.0B19 PG/UTF8 native JDBC full loads to PostgreSQL and scoped member reads verified. Legacy capture uses the transactional outbox. Optional mppdb_decoding logical capture requires a dedicated slot, one fixed primary-key table, full replica identity and int4/varchar columns.",
+                    "V6_S1.3.0B19 PG/UTF8 模式已验证原生 JDBC 按表全量到 PostgreSQL 和成员受限读取。兼容路径沿用事务变更表。可选 mppdb_decoding 逻辑复制，需要专用槽、固定单表、主键及完整行标识，限 int4 和 varchar 列。",
+                    List.of(new Profile("V6_S1.3.0B19", "PG_UTF8", List.of(Mode.SNAPSHOT, Mode.INCREMENTAL))));
             case SINK -> new CatalogEvidence(Status.AVAILABLE,
                     "V6_S1.3.0B19 PG/UTF8: MySQL, PostgreSQL and Oracle delivery and original-cut restart validated.",
                     "V6_S1.3.0B19 PG/UTF8 已验证来自 MySQL、PostgreSQL 和 Oracle 的投递及原位点重启。原生外部日志已验证重开和旧写入者隔离。",

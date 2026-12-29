@@ -1,0 +1,31 @@
+{
+  "product": "PARQUET",
+  "role": "SOURCE",
+  "routeId": "SNAPSHOT",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "bundled 5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "topology": "local mount with PostgreSQL 17.12, local and external journals",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "parquet-relational-native.py",
+    "variant": [],
+    "scope": "local mount with PostgreSQL 17.12",
+    "result": "PASS",
+    "assertions": [
+      "PARQUET_RELATIONAL_SNAPSHOT_ACCEPTED artifact=5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847"
+    ],
+    "manifestSha256": "1331549e5364db1e808d70e829f3cd0d0f23e326ba89217d048d0d4caed1301a",
+    "outputSha256": "3b2513036874e4a0a04d57d78cb3cabe5d646d6933050c2b4bc32f99a07a5159",
+    "providerSha256": null
+  }
+}

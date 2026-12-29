@@ -17,6 +17,10 @@ final class SavedConnectionV1 {
 
     private SavedConnectionV1() {}
 
+    static String encodeCluster(Definition definition) throws IOException {
+        return encode(definition.withWorkspaceAccess(null));
+    }
+
     static String encode(Definition definition) throws IOException {
         var document = Model.JSON.valueToTree(definition);
         String membersField = DatabaseSources.savedSourceMembersField(definition.product());

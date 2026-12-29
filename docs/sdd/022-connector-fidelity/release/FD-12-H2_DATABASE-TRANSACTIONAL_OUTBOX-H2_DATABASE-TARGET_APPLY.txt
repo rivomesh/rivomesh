@@ -1,0 +1,18 @@
+2026-12-29  FD-12/H2_DATABASE/TRANSACTIONAL_OUTBOX/H2_DATABASE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+bash tests/fidelity/sql/check.sh target/fd7/nine.jar target/fd6/verified.jar target/fd8/sql && bash tests/fidelity/release/h2.sh target/fd7/nine.jar target/fd6/verified.jar
+UUID、数组、JSON null、带偏移时间
+行接口回读一致，过时镜像拒绝。两版交替重启后目标一行、回执一份
+[sql]
+PASS H2_DATABASE -> H2_DATABASE SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+CUT after journal
+CUT after commit before receipt
+PASS resume one committed row and one receipt
+PASS verify one committed row and one receipt
+[h2]
+CUT after journal
+CUT after commit before receipt
+PASS resume one committed row and one receipt
+PASS verify one committed row and one receipt
+COMPAT H2 previous -> candidate -> previous -> candidate

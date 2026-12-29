@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import tempfile
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -20,6 +21,7 @@ def main():
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--driver", type=Path, required=True)
     parser.add_argument("--java", type=Path, required=True)
+    parser.add_argument("--outbox",action="store_true")
     args = parser.parse_args()
     project = "rvm-dm-workspace-" + secrets.token_hex(5)
     token = secrets.token_hex(24)
@@ -70,6 +72,15 @@ def main():
         runtime = None
         try:
             run("up", "--pull", "never", "-d", "--wait", "--wait-timeout", "120", "dm", timeout=130)
+            if args.outbox:
+                for probe in ("JdbcTableProbe.java","JdbcConflictProbe.java","OutboxProbe.java","JdbcDeliveryProbe.java"):
+                    subprocess.run([args.java,"-cp",os.pathsep.join(map(str,(args.artifact,args.driver))),
+                                    Path(__file__).parent/"fixtures/workspace"/probe,"DM",
+                                    f"jdbc:dm://127.0.0.1:{port}","SYSDBA"],
+                                   env=os.environ|dict(OUTBOX_PASSWORD="Sync@Test123"),check=True,timeout=80)
+                subprocess.run([sys.executable,Path(__file__).parent/"fixtures/workspace/table_approval.py",
+                                args.artifact,args.driver,"DM",f"jdbc:dm://127.0.0.1:{port}"],
+                               env=os.environ|dict(OUTBOX_PASSWORD="Sync@Test123"),check=True,timeout=80)
             process = run("exec", "-T", "dm", "sh", "-ec",
                 r'exec /opt/dmdbms/bin/disql -S "SYSDBA/\"$SYSDBA_PWD\"@127.0.0.1:5236"', data=f"""
 CREATE USER RM_READER IDENTIFIED BY "Dm8!{reader}";
@@ -101,6 +112,22 @@ EXIT;
                 assert code == 200, result
                 code, result = execute(source, "SELECT ID, NOTE FROM RM_WRITER.EVENTS ORDER BY ID")
                 assert code == 200 and result["results"][0]["rows"] == [["2", "allowed"]], result
+                def rows(statement):
+                    code, result = execute(source, statement)
+                    assert code == 200, result
+                    return result["results"][0]["rows"]
+
+                table = "RM_WRITER.EVENTS"
+                assert execute(target, f"INSERT INTO {table} VALUES (3,NULL)")[0] == 200
+                page = f"SELECT ID, NOTE FROM {table} ORDER BY ID OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY"
+                assert rows(page) == [["3", None]]
+                assert execute(source, f"UPDATE {table} SET NOTE='denied' WHERE ID=3")[0] == 422
+                assert execute(target, f"UPDATE {table} SET NOTE='更新' WHERE ID=3 AND NOTE IS NULL")[0] == 200
+                assert execute(target, f"DELETE FROM {table} WHERE ID=3 AND NOTE IS NULL")[0] == 200
+                assert rows(page) == [["3", "更新"]]
+                assert execute(source, f"DELETE FROM {table} WHERE ID=3")[0] == 422
+                assert execute(target, f"DELETE FROM {table} WHERE ID=3 AND NOTE='更新'")[0] == 200
+                assert rows(f"SELECT ID, NOTE FROM {table}") == [["2", "allowed"]]
                 print("DAMENG_SAVED_ROLE_NATIVE_CATALOG_SQL_WRITE_AND_PERMISSION_REFUSAL_OK", flush=True)
         finally:
             if runtime is not None:

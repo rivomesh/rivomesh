@@ -13,6 +13,11 @@
   <dependencies>
     <dependency>
       <groupId>io.github.rivomesh</groupId>
+      <artifactId>rivomesh-pgjdbc-client</artifactId>
+      <version>${rivomesh.connector-api.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rivomesh</groupId>
       <artifactId>rivomesh-connector-api</artifactId>
       <version>${rivomesh.connector-api.version}</version>
       <scope>provided</scope>

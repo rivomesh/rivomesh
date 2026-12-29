@@ -1,0 +1,41 @@
+{
+  "product": "TIDB",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "8.0.11-TiDB-v8.5.4",
+  "topology": "H2 TCP to single TiDB UniStore, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "TIDB"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS TIDB packaged snapshot insert crash offline update delete readback",
+      "PASS TIDB target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "8.0.11-TiDB-v8.5.4",
+    "image": "sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+    "driverSha256": "bundled",
+    "outputSha256": "fba08c8e7ec167d57cc011a5e268d9aef4326c25d2ce1a1ddb96801452351284"
+  }
+}

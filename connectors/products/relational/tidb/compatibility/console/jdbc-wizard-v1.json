@@ -3,10 +3,12 @@
     "legacyTarget": true,
     "consoleText": {
       "zh": {
-        "connectionTidbEndpointHelp": "使用 TiDB 的 MySQL 协议 SQL 端口，通常为 4000。目标写入和同步日志使用悲观事务。"
+        "connectionTidbEndpointHelp": "使用 TiDB 的 MySQL 协议 SQL 端口，通常为 4000。目标写入和同步日志使用悲观事务。",
+        "tidbOutboxRequirements": "全量读取业务表。增量请选择单库单表，需在业务事务中维护 rm_cdc_head 和 rm_cdc_表名，无法自动捕获未记录的写入。"
       },
       "en": {
-        "connectionTidbEndpointHelp": "Use the TiDB SQL port, commonly 4000. Destination writes and journals use pessimistic transactions."
+        "connectionTidbEndpointHelp": "Use the TiDB SQL port, commonly 4000. Destination writes and journals use pessimistic transactions.",
+        "tidbOutboxRequirements": "Full loads read the business table. Incremental tasks require one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged writes cannot be captured."
       }
     },
     "legacyCatalog": {
@@ -22,6 +24,8 @@
       "endpointHelp": "connectionTidbEndpointHelp",
       "endpointPrefix": "jdbc:mysql://",
       "identifierQuote": "`"
-    }
+    },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
+    "changeRequirements": "tidbOutboxRequirements"
   }
 }

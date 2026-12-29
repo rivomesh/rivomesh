@@ -19,7 +19,10 @@ record WorkspaceWriteRequest(Kind kind, String reference, int limit, JsonNode in
         if (kind == null) throw invalid();
         boolean submitted = kind == Kind.GRID_SUBMIT || kind == Kind.SUBMIT || kind == Kind.SUBMIT_DDL || kind == Kind.EXECUTE_DIRECT;
         boolean hasBody = grid() || submitted || kind == Kind.DECIDE;
-        if (kind != Kind.PAGE && hasBody != (input != null) || input != null && (!input.isObject() || input.toString().length() > 16384))
+        // Only the internal query-to-owner snapshot carries the full result and per-cell ordinals.
+        // Preview and submission still use opaque handles and the original command budget.
+        int maxChars = kind == Kind.GRID_BIND ? 1024 * 1024 : 16384;
+        if (kind != Kind.PAGE && hasBody != (input != null) || input != null && (!input.isObject() || input.toString().length() > maxChars))
             throw invalid();
         if (submitted && (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,128}")))
             throw new IllegalArgumentException("REQUEST_ID_REQUIRED");

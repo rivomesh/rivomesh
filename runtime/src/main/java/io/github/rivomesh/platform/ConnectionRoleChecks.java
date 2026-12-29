@@ -44,7 +44,8 @@ final class ConnectionRoleChecks {
 
     static boolean supports(String product) {
         var source = io.github.rivomesh.cdc.DatabaseSources.find(product);
-        return source != null && source.topologyReadiness() != null || !sourceReadiness(product).isEmpty() || snapshotOnlyJdbc(product);
+        return source != null && source.topologyReadiness() != null || !sourceReadiness(product).isEmpty() || snapshotOnlyJdbc(product)
+                || io.github.rivomesh.cdc.DatabaseSources.transactionalOutbox(product);
     }
 
     private static boolean snapshotOnlyJdbc(String product) {
@@ -104,6 +105,8 @@ final class ConnectionRoleChecks {
             }
             if (scopeObserved && topologyReview != null) {
                 checks.addAll(topologyReview.source(read, connectionProfile));
+            } else if (scopeObserved && io.github.rivomesh.cdc.DatabaseSources.transactionalOutbox(product)) {
+                checks.add(notChecked("SOURCE_CDC", "JDBC_TRANSACTIONAL_OUTBOX", "CHECK_TRANSACTIONAL_OUTBOX"));
             } else if (scopeObserved && snapshotOnlyJdbc(product)) {
                 checks.add(notChecked("SOURCE_CDC", "JDBC_SOURCE_SNAPSHOT_ONLY", "SELECT_SNAPSHOT_ONLY_MODE"));
             } else if (checks.stream().anyMatch(check -> check.status() == Status.FAILED)) {

@@ -1,0 +1,9 @@
+2026-12-29  FD-09/TIDB/TRANSACTIONAL_OUTBOX/TIDB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+python3 tests/fidelity/sql/variants.py target/fd7/nine.jar target/fd8/variants TIDB
+新建和复用、NULL、回滚、收窄
+变更表快照和 U/D/I 回放通过，收窄拒绝，客户端回读一致
+[pair-TIDB]
+PASS TIDB outbox snapshot and full U/D/I replay
+PASS TIDB create, reuse, null, rollback, replay, narrowing

@@ -1,0 +1,27 @@
+{
+  "artifactSha256": "8b483988f703945effd7f1cbff8515e94e131dd42d5ebdf1f212eeaa4911783d",
+  "build": "Isolated publisher class replacement on f325f33b, not a full release build",
+  "releaseQualified": false,
+  "product": "RABBITMQ_STREAM",
+  "role": "SINK",
+  "source": "PostgreSQL 17.12",
+  "fixture": "tests/rabbit-stream-target-native.py",
+  "results": [
+    {
+      "version": "4.1.8",
+      "image": "sha256:b6d12658b1cd9624c48bdeb1383fa09606c1f219426e673e012c7c2e8fb3eed3",
+      "assertions": [
+        "RABBITMQ_SHARED_AMQP_INDEPENDENT_ROLE_LOGINS_OK",
+        "POSTGRESQL 17.12: RABBITMQ_STREAM_INCREMENTAL_RECOVERY_OK (current position)"
+      ]
+    },
+    {
+      "version": "4.3.8",
+      "image": "sha256:986e8018d73bf6eb25e50281f385d76d362500ad7ce1f056373d75710a3ef45e",
+      "assertions": [
+        "RABBITMQ_SHARED_AMQP_INDEPENDENT_ROLE_LOGINS_OK",
+        "POSTGRESQL 17.12: RABBITMQ_STREAM_INCREMENTAL_RECOVERY_OK (current position)"
+      ]
+    }
+  ]
+}

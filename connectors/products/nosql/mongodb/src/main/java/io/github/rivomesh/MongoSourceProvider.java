@@ -40,7 +40,7 @@ public final class MongoSourceProvider implements DatabaseSourceProvider<Databas
 
     @Override
     public SourceAdapter open(NativeSettings settings, Context context) throws SyncFailure {
-        return new MongoSnapshotSource(nativeSettings(settings, context.maximumRows()), context.generation());
+        return new MongoSnapshotSource(nativeSettings(settings, context.maximumRows()), context.generation(),context.sameProduct());
     }
 
     private static Settings nativeSettings(NativeSettings settings, int maximumRows) {
@@ -117,6 +117,18 @@ public final class MongoSourceProvider implements DatabaseSourceProvider<Databas
     }
 
     @Override public Preview query(Login login, JsonNode input, int limit) {
+        return queryScoped(login, input, limit, java.util.Set.of());
+    }
+
+    @Override public java.util.Set<ReadSurface> readSurfaces() {
+        return java.util.Set.of(ReadSurface.DOCUMENT_INDEXES_V1, ReadSurface.DOCUMENT_GROUPS_V1);
+    }
+
+    @Override public Preview queryScoped(Login login, JsonNode input, int limit, java.util.Set<ReadSurface> enabled) {
+        String op = DataWorkspaceProvider.requiredText(input, "operation");
+        if (op.equals("indexes") && !enabled.contains(ReadSurface.DOCUMENT_INDEXES_V1)
+                || op.equals("groupSample") && !enabled.contains(ReadSurface.DOCUMENT_GROUPS_V1))
+            throw new SecurityException("FORBIDDEN");
         var result = MongoWorkspace.query(login, input, limit);
         return new Preview(result.columns(), result.rows(), result.truncated());
     }
@@ -140,7 +152,7 @@ public final class MongoSourceProvider implements DatabaseSourceProvider<Databas
             throw new IllegalArgumentException("MONGODB_SOURCE_BASELINE_REQUIRED");
         if (!scope.snapshotOnly() && scope.maximumRows() < 1)
             throw new IllegalArgumentException("MONGODB_SOURCE_CONFIGURATION_INVALID");
-        if (scope.targets().stream().anyMatch(target -> target == null || !"POSTGRESQL".equals(target.engine())))
+        if (scope.targets().stream().anyMatch(target -> target == null || !java.util.Set.of("POSTGRESQL","MONGODB").contains(target.engine())) || scope.targets().stream().map(TaskScope.Target::engine).distinct().count()>1)
             throw new IllegalArgumentException("MONGODB_SOURCE_POSTGRESQL_TARGET_REQUIRED");
     }
 }

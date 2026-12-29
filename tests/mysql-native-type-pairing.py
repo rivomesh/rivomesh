@@ -17,7 +17,7 @@ def run(*args, env, check=True):
 
 
 def wait_for(label, ready, log=None):
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + (180 if label.endswith(" ready") else 60)
     while time.monotonic() < deadline:
         if ready():
             return
@@ -33,11 +33,16 @@ def stop(worker):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extended",action="store_true")
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--baseline-artifact", type=Path)
     parser.add_argument("--java", default="java")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--rollback-check", action="store_true", help="Replay new writes on the baseline, then upgrade again")
+    parser.add_argument("--snapshot-cuts", action="store_true", help="Interrupt the test Worker before delivery and before ACK")
     args = parser.parse_args()
+    if args.rollback_check and (not args.baseline_artifact or args.baseline_artifact.samefile(args.artifact)):
+        parser.error("--rollback-check requires a separate --baseline-artifact")
     secret = secrets.token_hex(20)
     env = dict(os.environ, MYSQL_ROOT_PASSWORD=secret, MYSQL_PWD=secret)
     cli = (args.java, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar")
@@ -156,6 +161,49 @@ def main():
                 cleanup.callback(stop, worker)
                 return worker
 
+            if args.extended:
+                shape = ("(id binary(4) PRIMARY KEY, u bigint unsigned, n decimal(20,6), b bit(3), "
+                         "e enum('low','high'), labels set('A','B'), title varchar(20), dt datetime(6)) "
+                         "ENGINE=InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs")
+                src("CREATE TABLE sample.typed"+shape+"; INSERT INTO sample.typed VALUES "
+                    "(X'AB',18446744073709551615,12.340000,b'101','high','A,B','中文','2026-01-01 01:02:03.123456'),"
+                    "(X'FF',NULL,NULL,NULL,NULL,NULL,NULL,NULL); CREATE TABLE sample.duplicates(x INT);"
+                    "INSERT INTO sample.duplicates VALUES(1),(1)")
+                dst("CREATE DATABASE typed_old; CREATE TABLE typed_old.typed"+shape)
+                profile2 = {"nativeTypeProfile":"mysql-scalar-v2"}
+                cfg=task("typed",[target("typed_new",**profile2),target("typed_old",businessStructurePolicy="USE_EXISTING",**profile2)],
+                         93203,("typed",))
+                result=check(cfg)
+                assert result.returncode==0,result.stderr
+                dst("ALTER TABLE typed_old.typed MODIFY title varchar(20) COLLATE utf8mb4_0900_ai_ci")
+                bad=check(cfg)
+                assert bad.returncode!=0 and "TARGET_COLUMN_TYPE_MISMATCH" in bad.stderr,bad.stderr
+                dst("ALTER TABLE typed_old.typed MODIFY title varchar(20) COLLATE utf8mb4_0900_as_cs")
+                bad=check(task("duplicate",[target("dupes",**profile2)],93204,("duplicates",)))
+                assert bad.returncode!=0,bad
+                def typed():
+                    sql="SELECT HEX(id),u,n,b+0,e,labels,HEX(title),dt FROM {}.typed ORDER BY id"
+                    rows=src(sql.format("sample"))
+                    wait_for("typed mismatch "+rows,lambda:all(dst(sql.format(d),False)==rows for d in ("typed_old","typed_new")),cfg.with_suffix(".log"))
+                active=start(cfg,args.artifact)
+                typed()
+                definition = ("SELECT COLUMN_NAME,COLUMN_TYPE,CHARACTER_SET_NAME,COLLATION_NAME,IS_NULLABLE,COLUMN_KEY "
+                              "FROM information_schema.columns WHERE table_schema='{}' AND table_name='typed' "
+                              "ORDER BY ordinal_position")
+                expected = src(definition.format("sample"))
+                assert expected and all(dst(definition.format(d)) == expected for d in ("typed_old","typed_new"))
+                src("BEGIN; DELETE FROM sample.typed; ROLLBACK; BEGIN; UPDATE sample.typed SET b=b'011',e='low',labels='B',"
+                    "dt='2026-01-01 01:02:03.000009' WHERE id=X'AB000000'; DELETE FROM sample.typed WHERE id=X'FF000000';"
+                    "INSERT INTO sample.typed VALUES (X'88',1,-0.000001,0,'high','','A',NULL); COMMIT")
+                typed()
+                stop(active)
+                src("UPDATE sample.typed SET labels='A' WHERE id=X'88000000'")
+                active=start(cfg,args.artifact)
+                typed()
+                stop(active)
+                assert cfg.with_suffix(".log").read_text().count("PIPELINE_STAGE SNAPSHOT_COMPLETE ") == 1
+                accepted("v2 native BIT, ENUM, SET, collation, keyless guard, DATETIME(6) snapshot, CDC and resume")
+
             def read(query, database, check_rows=True, trim_legacy_padding=False):
                 fixed = "TRIM(TRAILING X'00' FROM fixed_bytes)" if trim_legacy_padding else "fixed_bytes"
                 return query(f"SELECT id,tiny,small,medium,medium_u,large,money,HEX({fixed}),HEX(variable_bytes),"
@@ -181,6 +229,9 @@ def main():
                 wait_for(label, lambda: all(dst(select.format(name), check=False) == expected
                                             for name in ("native_copy", "existing_copy")), native.with_suffix(".log"))
 
+            if args.snapshot_cuts:
+                from fidelity.release.snapshot_cuts import exercise
+                exercise(args.artifact, native, java=args.java, env=env)
             native_worker = start(native, args.artifact)
             legacy_worker = start(legacy, args.baseline_artifact or args.artifact)
             synchronized("native snapshot", native, "native_copy", "existing_copy")
@@ -224,7 +275,7 @@ def main():
             src("START TRANSACTION; UPDATE sample.items SET small=32768,medium_u=16777215,note='重启 ' WHERE id=3; "
                 "UPDATE sample.binary_keys SET amount=23 WHERE id=CAST(X'91' AS BINARY(4)); COMMIT;")
             start(native, args.artifact)
-            start(legacy, args.artifact)
+            legacy_worker = start(legacy, args.artifact)
             synchronized("native restart", native, "native_copy", "existing_copy")
             binary_keys_synced("binary primary key restart")
             synchronized("legacy restart", legacy, "legacy_copy", trim_legacy_padding=True)
@@ -236,6 +287,16 @@ def main():
                 log = config.with_suffix(".log").read_text()
                 assert log.count("PIPELINE_STAGE SNAPSHOT_COMPLETE ") == tables, log[-5000:]
             accepted("forced restart retains fingerprints, generations and receipt sequence without a new snapshot")
+            if args.rollback_check:
+                for number, version in enumerate((args.baseline_artifact, args.artifact), 1):
+                    prior = receipt("legacy_copy")
+                    stop(legacy_worker)
+                    src(f"UPDATE sample.items SET small={number} WHERE id=3")
+                    legacy_worker = start(legacy, version)
+                    synchronized("version switch", legacy, "legacy_copy", trim_legacy_padding=True)
+                    now = receipt("legacy_copy")
+                    assert prior[:2] == now[:2] and now[2] == prior[2] + 1 and now[3] != prior[3]
+                print("COMPAT MySQL default previous -> candidate -> previous -> candidate")
             report["status"] = "PASS"
     finally:
         args.output.parent.mkdir(parents=True, exist_ok=True)

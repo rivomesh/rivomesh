@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Mounted Apache Parquet document snapshots and typed relational exports. */
-public final class ParquetSnapshotProvider implements SnapshotFileProvider {
+public final class ParquetSnapshotProvider implements SnapshotFileProvider, SnapshotFileProvider.Inspector {
     private static final int WORKSPACE_CELL_LIMIT = 8_192;
 
     @Override public Profile profile() {
@@ -83,13 +83,13 @@ public final class ParquetSnapshotProvider implements SnapshotFileProvider {
     }
 
     @Override public void validateLegacySourceTask(TaskScope.Source scope) {
-        if (!scope.snapshotOnly() || scope.targets().stream().anyMatch(target ->
-                !"POSTGRESQL".equals(target.engine()) || target.reuseBusinessStructure()))
+        if (scope.targets().stream().map(TaskScope.Target::product).distinct().count()>1 || !scope.snapshotOnly() || scope.targets().stream().anyMatch(target ->
+                !java.util.Set.of("POSTGRESQL","PARQUET").contains(target.product()) || target.reuseBusinessStructure()))
             throw new IllegalArgumentException("PARQUET_SOURCE_POSTGRESQL_FULL_REQUIRED");
     }
 
     @Override public void validateLegacyTargetTask(TaskScope.Target scope) {
-        if (!"POSTGRESQL".equals(scope.sourceProduct()) || scope.mode() != TaskScope.Mode.SNAPSHOT_ONLY
+        if (!java.util.Set.of("POSTGRESQL","PARQUET").contains(scope.sourceProduct()) || scope.mode() != TaskScope.Mode.SNAPSHOT_ONLY
                 || !scope.downgradeBusinessUnique() || scope.reuseBusinessStructure() || scope.hasCustomRoutes()
                 || scope.managedJournal())
             throw new IllegalArgumentException("PARQUET_TARGET_SNAPSHOT_ONLY");
@@ -109,6 +109,29 @@ public final class ParquetSnapshotProvider implements SnapshotFileProvider {
     @Override public boolean supportsScopedSelect() { return true; }
 
     @Override public boolean selectableFile(String file) { return ParquetFiles.fileIdentifier(file); }
+
+    @Override public Description describe(String endpoint, String name) throws Exception {
+        var file = ParquetFiles.file(ParquetFiles.directory(endpoint),name);
+        String version = ParquetFiles.digest(file);
+        long bytes = Files.size(file);
+        var fields = new ArrayList<Field>();
+        try (var engine = ParquetFiles.engine(); var statement = engine.createStatement()) {
+            String path = ParquetFiles.literal(file);
+            try (var columns = statement.executeQuery("DESCRIBE SELECT * FROM read_parquet("+path+")")) {
+                while (columns.next()) {
+                    if (fields.size()>=256) throw new IllegalArgumentException("PARQUET_WORKSPACE_COLUMN_LIMIT");
+                    fields.add(new Field(columns.getString(1), columns.getString(2)));
+                }
+            }
+            try (var metadata = statement.executeQuery("SELECT num_row_groups FROM parquet_file_metadata("+path+")")) {
+                if (!metadata.next()) throw new IllegalStateException("PARQUET_FILE_NOT_VISIBLE");
+                long groups = metadata.getLong(1);
+                if (metadata.next() || !version.equals(ParquetFiles.digest(file)))
+                    throw new IllegalStateException("PARQUET_FILE_CHANGED");
+                return new Description(version,bytes,groups,fields);
+            }
+        }
+    }
 
     @Override public Preview preview(String endpoint, String name, int maxRows) throws Exception {
         if (!selectableFile(name)) throw new IllegalArgumentException("PARQUET_WORKSPACE_INDEX_REQUIRED");

@@ -1,0 +1,47 @@
+{
+  "product": "OPENGAUSS",
+  "role": "SOURCE",
+  "routeId": "LOGICAL_REPLICATION",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "7.0.0-RC3",
+  "topology": "single primary logical slot to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "opengauss-source"
+    ],
+    "task": "WS-90",
+    "scope": "single primary logical slot to PostgreSQL 17.12",
+    "version": "7.0.0-RC3",
+    "image": "sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566",
+    "result": "PASS",
+    "assertions": [
+      "PASS openGauss exported snapshots preserve precision, nulls and identical keyless rows",
+      "PASS openGauss committed insert and rollback exclusion",
+      "PASS original source storage and Worker restart retain the replication position and existing snapshots",
+      "PASS openGauss foreign task binding rejected and unchanged receipt",
+      "PASS a missing slot stops capture without creating a replacement or advancing the target"
+    ],
+    "outputSha256": "a9245054a99c666803955ec960df777f5740181779756e293b3c24ac5cbae2d4"
+  }
+}

@@ -1,0 +1,25 @@
+FD-06/GAUSSDB/POSTGRESQL
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+507.0.T1 PG → PostgreSQL 17.12 Gauss JDBC + pgJDBC
+python3 tests/fidelity/release/gauss_cross.py target/fd11/candidate.jar
+numeric(20,6), nvarchar2(8), clob, bytea, text[], jsonb, timestamptz
+gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74 sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v varchar 8,0
+fd_dest large_text text 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS strict, driver type, narrowing and nullability drift refused
+PASS cross native image

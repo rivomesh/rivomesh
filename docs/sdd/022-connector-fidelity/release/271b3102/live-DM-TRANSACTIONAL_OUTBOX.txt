@@ -1,0 +1,13 @@
+2026-12-29 FD-12/DM/TRANSACTIONAL_OUTBOX/DM/TARGET_APPLY
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+FD_UPDATES_ONLY=1 python3 tests/fidelity/release/vendor_recovery.py target/fd11/candidate.jar target/fd7/nine.jar DM
+SYSDBA.ORDERS，INT 主键和 INT 值，事务表提交前后镜像，独立目标 JDBC 查询。
+DM 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8 DmJdbcDriver18-8.1.3.140.jar 9af4ff4d6ed15948507f528a18ab9b7196b3600d9169ad7998c19869031a3c6f
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+8.1.4.80 DAMENG
+CUT journal exit 81 snapshot 5c787f72-abe3-4c44-9481-1f982537839e rows 1
+CUT commit exit 82 snapshot 5c787f72-abe3-4c44-9481-1f982537839e rows 1
+PASS DM independent readback 11 receipt 1
+PASS DM independent readback 12 receipt 2
+PASS DM independent readback 13 receipt 3
+COMPAT DM candidate -> previous -> candidate; stable fingerprint and generation

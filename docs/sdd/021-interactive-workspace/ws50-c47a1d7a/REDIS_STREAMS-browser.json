@@ -1,0 +1,22 @@
+{
+  "product": "REDIS_STREAMS",
+  "version": "redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node, Chrome",
+  "reference": "REDIS_STREAMS-browser.json",
+  "actions": [
+    "export"
+  ],
+  "fixture": "native_export.py",
+  "assertions": [
+    "PASS exact native CSV download REDIS_STREAMS"
+  ],
+  "hashes": {
+    "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+    "sources": "632594d67eb69c1770fb497e43fff68fbf70a30dff01093958c219149a585b31",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "dcb0ee23f0a419aeb4e621ac662522a56989f9cd9ec08f387316a41f71aed765"
+}

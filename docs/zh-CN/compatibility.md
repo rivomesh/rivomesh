@@ -60,6 +60,7 @@ Rivomesh 处于首版开发阶段。实库验收记录的是具体候选包、�
 | `NATS_JETSTREAM` 2.11.8 | `VERIFIED` | 文件持久化 Limits Stream 使用专用持久 Pull 消费者，实测同时落库 PostgreSQL 17.12 和转发 Kafka 3.9.2。Kafka 独立增量订阅发送 RivoMesh V1 事件信封，补投可用稳定事件 ID 去重。已验证先落日志再确认、重投、保留期拒绝、两端原数据卷重启和新 Worker 续传。 | [NATS 源指南](nats-jetstream-source.md)、[原生转发验收](../../tests/nats-ingress-run.py) |
 | `OPENGAUSS` 7.0.0-RC3 | `AVAILABLE` | PG/UTF8 单主，导出快照与 pgoutput，原逻辑槽续传。 | [配置](pipeline.md#opengauss-源与恢复) |
 | `GAUSSDB` 507.0.T1 | `AVAILABLE` | 构建 abb74b87，B 兼容单机，仅全量源端。开发版内核禁用 WAL 采集。 | [V1 样例](../../config/gaussdb-source-v1.yml) |
+| `GAUSSDB` 集中式和分布式 | `AVAILABLE` | 集中式逻辑复制槽、分布式 CN CSN 和直连 DN 支持实验性增量。集中式 B 和 CN 可全量接增量，需按版本、拓扑和目标验证。 | [增量配置](pipeline.md#集中式-gaussdb-增量实验档案) |
 | `DM` 8.1.4.80 | `AVAILABLE` | 原生 UTF-8，已验证 JDBC 按表全量和重启恢复。所有目标须设为「仅全量」。 | [达梦源端配置](dm.md) |
 | `KINGBASE` V009R001C001B0025 | `AVAILABLE` | 金仓 PG/UTF-8，已验证 JDBC 按表全量和重启恢复。所有目标须设为「仅全量」。 | [金仓源端配置](kingbase.md) |
 | `OSCAR` | `PLANNED` | 通过厂商驱动提供原生 JDBC 连接、目录查询及 SQL 工作区。全量、增量采集、目标投递和外部日志库档案待实库验收。 | [连接范围](connector-roadmap.md#连接参数与恢复验收) |

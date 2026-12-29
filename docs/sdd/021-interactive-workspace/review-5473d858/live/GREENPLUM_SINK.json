@@ -1,0 +1,41 @@
+{
+  "product": "GREENPLUM",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "6.25.3",
+  "topology": "PostgreSQL 17.12 to two primaries GREENPLUM, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "GREENPLUM"
+    ],
+    "scope": "PostgreSQL 17.12 to two primaries",
+    "result": "PASS",
+    "assertions": [
+      "PASS GREENPLUM packaged snapshot insert crash offline update delete readback",
+      "PASS GREENPLUM target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "6.25.3",
+    "image": "sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+    "driverSha256": "bundled",
+    "outputSha256": "fd784924c11441d602c88ceab36b3f9c268da5591a6e44d03be89b5e6ed5816e"
+  }
+}

@@ -64,7 +64,10 @@ public final class MongoSnapshotSource implements SourceAdapter {
             throw new IllegalArgumentException("MONGODB_SOURCE_EXPLICIT_COLLECTIONS_REQUIRED");
     }
 
-    public MongoSnapshotSource(Settings settings, String generation) throws SyncFailure {
+    private final boolean original;
+    public MongoSnapshotSource(Settings settings,String generation) throws SyncFailure { this(settings,generation,false); }
+    MongoSnapshotSource(Settings settings,String generation,boolean original) throws SyncFailure {
+        this.original=original;
         this.settings = settings;
         this.generation = generation;
         streaming = settings.streaming;
@@ -118,6 +121,9 @@ public final class MongoSnapshotSource implements SourceAdapter {
         if (item == null || !"collection".equals(item.getString("type").getValue()) || !item.containsKey("info")
                 || !item.getDocument("info").containsKey("uuid"))
             throw new IllegalStateException("MONGODB_SOURCE_COLLECTION_UNAVAILABLE");
+        if (original && !java.util.Set.of("changeStreamPreAndPostImages").containsAll(
+                item.getDocument("options",new BsonDocument()).keySet()))
+            throw new IllegalStateException("MONGODB_NATIVE_OPTIONS_UNSUPPORTED");
         if (streaming && !item.getDocument("options", new BsonDocument())
                 .getDocument("changeStreamPreAndPostImages", new BsonDocument())
                 .getBoolean("enabled", BsonBoolean.FALSE).getValue())
@@ -144,6 +150,8 @@ public final class MongoSnapshotSource implements SourceAdapter {
         document.nullable = false;
         table.columns.addAll(List.of(key, document));
         table.primaryKey.add(key.name);
+        var indexes=original?io.github.rivomesh.cdc.MongoNativeDocument.indexes(db(control).getCollection(name,BsonDocument.class)):List.<String>of();
+        if (!indexes.isEmpty()) table.properties.put("mongodb.indexes",Codec.encode(indexes));
         table.validate();
         return table;
     }
@@ -201,7 +209,7 @@ public final class MongoSnapshotSource implements SourceAdapter {
                                     break;
                                 }
                                 var data = cursor.next();
-                                pending = row(data);
+                                pending = row(data,original);
                                 pendingBytes = pending.getLast().value.getBytes(StandardCharsets.UTF_8).length;
                             }
                             if (bytes + pendingBytes > MAX_BATCH_BYTES) break;
@@ -224,14 +232,16 @@ public final class MongoSnapshotSource implements SourceAdapter {
         }
     }
 
-    static String documentKey(BsonValue id) {
+    public static String documentKey(BsonValue id) {
         if (id == null) throw new IllegalStateException("MONGODB_SOURCE_DOCUMENT_ID_REQUIRED");
         return Codec.sha256(new BsonDocument("_id", id).toJson(BSON_JSON));
     }
 
-    static List<Cell> row(BsonDocument data) {
+    static List<Cell> row(BsonDocument data) { return row(data,false); }
+    static List<Cell> row(BsonDocument data,boolean original) {
         String key = documentKey(data.get("_id"));
         String encoded = data.toJson(BSON_JSON);
+        if(original) encoded=io.github.rivomesh.cdc.MongoNativeDocument.encode(data,encoded);
         if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_DOCUMENT_BYTES)
             throw new IllegalStateException("MONGODB_SOURCE_DOCUMENT_TOO_LARGE");
         return List.of(Cell.value(key), Cell.value(encoded));
@@ -290,7 +300,7 @@ public final class MongoSnapshotSource implements SourceAdapter {
             var db = db(client);
             if (!identity.equals(observe(db).position())) throw changed();
             return new MongoChangeStream(identity, generation, client, db, collectionIds, this::tableId,
-                    start, settings.maximumTransactionRows, receiver);
+                    start, settings.maximumTransactionRows, receiver,original);
         } catch (RuntimeException failure) {
             client.close();
             if (failure instanceof MongoException mongo) throw MongoChangeStream.classified(mongo);

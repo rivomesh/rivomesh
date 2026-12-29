@@ -16,6 +16,12 @@ import java.util.regex.Pattern;
 /** Read-only catalog and bounded previews for locally mounted files. */
 final class MountedFileWorkspace {
     private static final String STEM = "[a-z_][a-z0-9_]{0,63}";
+    // Flat mount convention. Never interpret a partition label as a path.
+    private static final Pattern PARTITIONS = Pattern.compile(
+            "\\s*SHOW\\s+PARTITIONS\\s+FROM\\s+\\\"(" + STEM + ")\\\"(?:\\s+OFFSET\\s+([0-9]{1,8}))?\\s*;?\\s*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MEMBER = Pattern.compile("([a-z][a-z0-9_]*)__part_([a-z0-9_]+)");
+    private static final Pattern DESCRIBE = Pattern.compile(
+            "\\s*DESCRIBE\\s+\"(" + STEM + ")\"(?:\\s+OFFSET\\s+([0-9]{1,3}))?(?:\\s+VERSION\\s+([a-f0-9]{64}))?\\s*;?\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern SELECT = Pattern.compile(
             "\\s*SELECT\\s+\\*\\s+FROM\\s+(?:(" + STEM + ")|\"(" + STEM + ")\")"
                     + "(?:\\s+LIMIT\\s+([1-9][0-9]{0,8}))?\\s*;?\\s*", Pattern.CASE_INSENSITIVE);
@@ -70,7 +76,44 @@ final class MountedFileWorkspace {
             var provider = SnapshotFiles.require(definition.product()).provider();
             SnapshotFileProvider.Preview preview;
             int page;
-            if (provider.supportsScopedSelect()) {
+            var describe = DESCRIBE.matcher(input);
+            var partitions = PARTITIONS.matcher(input);
+            if (partitions.matches() && provider instanceof SnapshotFileProvider.Inspector) {
+                String file = partitions.group(1);
+                var member = MEMBER.matcher(file);
+                var catalog = files(definition);
+                if (!member.matches() || !catalog.contains(file))
+                    throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+                int offset = partitions.group(2)==null ? 0 : Integer.parseInt(partitions.group(2));
+                page = limit;
+                var rows = catalog.stream().map(MEMBER::matcher)
+                        .filter(m -> m.matches() && m.group(1).equals(member.group(1)))
+                        .skip(offset).limit(page+1L).map(m -> List.of(m.group(1),m.group(2),m.group())).toList();
+                preview = new SnapshotFileProvider.Preview(List.of("dataset","partition","file"),rows);
+            } else if (describe.matches()) {
+                if (!(provider instanceof SnapshotFileProvider.Inspector inspector))
+                    throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+                String name = describe.group(1);
+                int offset = describe.group(2)==null ? 0 : Integer.parseInt(describe.group(2));
+                if (offset>=COLUMN_LIMIT || !files(definition).contains(name))
+                    throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED");
+                var info = inspector.describe(definition.endpoint(),name);
+                if (info.fields().isEmpty() || info.fields().size()>COLUMN_LIMIT
+                        || !info.version().matches("[a-fA-F0-9]{64}") || info.bytes()<0
+                        || info.rowGroups()!=null && info.rowGroups()<0)
+                    throw new IllegalArgumentException("SNAPSHOT_FILE_WORKSPACE_RESPONSE_INVALID");
+                if (describe.group(3) != null && !info.version().equalsIgnoreCase(describe.group(3)))
+                    throw new IllegalStateException("SNAPSHOT_FILE_VERSION_CHANGED");
+                page = limit;
+                var rows = new ArrayList<List<String>>();
+                for (int i=offset; i<info.fields().size() && rows.size()<=page; i++) {
+                    var field = info.fields().get(i);
+                    rows.add(List.of(Integer.toString(i+1),field.name(),field.type(),Long.toString(info.bytes()),
+                            info.rowGroups()==null ? "—" : info.rowGroups().toString(),info.version()));
+                }
+                preview = new SnapshotFileProvider.Preview(
+                        List.of("ordinal","column","type","file_bytes","row_groups","sha256"),rows);
+            } else if (provider.supportsScopedSelect()) {
                 var scoped = WorkspaceSelectLimit.scopedSelect(input, limit + 1,
                         definition.product(), provider::selectableFile);
                 page = limit;

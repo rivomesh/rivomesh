@@ -46,7 +46,7 @@ final class PipelineFileSnapshots {
                 || !entry.peers(Role.SOURCE).contains(target.productId())))
             throw incompatiblePeer(entry, Role.SOURCE);
         if (entry.declaresPeers(Role.SOURCE)) {
-            for (var target : config.targets) JdbcTargets.require(target.productId());
+            for (var target : config.targets) if (!entry.profile().product().equals(target.productId())) JdbcTargets.require(target.productId());
         }
         validateJournal(config);
         entry.provider().validateConnection(source.jdbc.url);
@@ -93,7 +93,7 @@ final class PipelineFileSnapshots {
         String sourceProduct = config.effectiveSourceType();
         if (!entry.peers(Role.SINK).contains(sourceProduct)
                 || target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY
-                || !DatabaseSourceV1.ownsOptions(sourceProduct) && !DatabaseSources.externalNative(sourceProduct))
+                || !sourceProduct.equals(target.productId()) && !DatabaseSourceV1.ownsOptions(sourceProduct) && !DatabaseSources.externalNative(sourceProduct))
             throw incompatiblePeer(entry, Role.SINK);
         validateJournal(config);
         entry.provider().validateConnection(target.url);
@@ -133,7 +133,8 @@ final class PipelineFileSnapshots {
 
     private static SnapshotFileProvider.SourceSettings sourceSettings(PipelineConfig config, String namespace) {
         return new SnapshotFileProvider.SourceSettings(config.source.jdbc.url, config.source.clusterId,
-                config.sourceTables.get(namespace));
+                config.sourceTables.get(namespace), !config.targets.isEmpty() && config.targets.stream()
+                        .allMatch(t -> t!=null && config.effectiveSourceType().equals(t.productId())));
     }
 
     static SourceAdapter openSource(PipelineConfig config) throws Exception {

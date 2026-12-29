@@ -1,0 +1,43 @@
+{
+  "product": "STARROCKS",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "3.5.8-88ffb18",
+  "topology": "single FE and BE, single replica OLAP, separate single-row update and delete transactions, PostgreSQL 17.12 peer, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "analytical_live.py",
+    "variant": [
+      "STARROCKS",
+      "SINK"
+    ],
+    "scope": "single FE and BE, single replica OLAP, separate single-row update and delete transactions, PostgreSQL 17.12 peer, persistent local journal",
+    "version": "3.5.8-88ffb18",
+    "result": "PASS",
+    "image": "sha256:cfaa01a31b3fc2f59f3a36751e348786fd62548eacd57490a9533d53e324e952",
+    "driverSha256": "d77962877d010777cff997015da90ee689f0f4bb76848340e1488f2b83332af5",
+    "assertions": [
+      "snapshot ok",
+      "insert ok",
+      "replay ok"
+    ],
+    "outputSha256": "d2f9b7d11ccffc28a362c1995f555da83a4c1b95813b657bf50a35a1db20f2c5"
+  }
+}

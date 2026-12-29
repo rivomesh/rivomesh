@@ -1,0 +1,22 @@
+{
+  "status": "SIMULATED",
+  "releaseQualified": false,
+  "baseJarSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "sourceOverlay": true,
+  "sourceSha256": {
+    "connectors/products/relational/ibm-db2/src/main/java/io/github/rivomesh/cdc/Db2DmsDecoder.java": "6ffe443c80cd7c7638e2ffc6e5bfc3e80393fdbd824c398663d5ab0a94166da4",
+    "connectors/products/relational/ibm-db2/src/main/java/io/github/rivomesh/cdc/Db2LogReader.java": "d05cec5bc26e3bccf4ae44aed547c3bce1ab53f8bd7c50209b35b0e9295ff1af",
+    "tests/fixtures/workspace/Db2Range.java": "fe6a53967b67f4e35b52105ba3bdc861009de9ab5ca89b67e1beea76352ac729",
+    "tests/fixtures/workspace/NativeDelivery.java": "c5e4efe79083588e6201957e62a0fff0e1ed2c871089ed2a1544d80b6d28da7c",
+    "tests/fixtures/workspace/db2_images.py": "9ebedb0179676a1b4e1dae2c2c21676cbbff125fb8622745f499ac7bc50b10e2",
+    "tests/fixtures/workspace/db2_records.h": "4456e9edafdbc54cc6dea6f0a90701f1f0996c47cec8771eade057dd344e03d0"
+  },
+  "checks": [
+    "SIMULATED insert=162 delete=161 overlay=True",
+    "PASS Db2 DMS images, update rollback, delete and mirror resume",
+    "PASS Db2 malformed, truncated, compressed and unrelated table images rejected",
+    "SIMULATED insert=165 delete=164 overlay=True",
+    "PASS Db2 DMS images, update rollback, delete and mirror resume",
+    "PASS Db2 malformed, truncated, compressed and unrelated table images rejected"
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "artifactSha256": "ae90f7d2486ceede1fef27a2e28fc333b3a7ed0839ef1aed7073407a480a82a4",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "scope": "GBase 8s smart blob with packaged reader",
+      "outputSha256": "714228254c68164b2133f7555b6047baa12a353ae4c89e85961cdd88e49f6606",
+      "assertions": [
+        "PASS GBase 8s full-row logging, open, startcapture, activation, deactivation and close",
+        "PASS GBase 8s committed row images",
+        "PASS GBase 8s rollback excluded during replay",
+        "PASS GBase 8s JDBC reconnect and LSN replay",
+        "PASS GBase 8s invalid LSN rejection",
+        "PASS GBase live smart blob reconnect and unacknowledged update redelivery"
+      ],
+      "fixtureDigests": {
+        "GbaseLiveDelivery.java": "17e71d21a363404b2c93873a93dc04fccd3ebdaa214a0eed5a12f1095fd63da3",
+        "gbase8s_cdc.py": "2e64d45295017966f8463bdf97429245aba5622ba9e74350b2f5fe3da3afe4c9"
+      }
+    },
+    {
+      "scope": "DM8 rev288894 four archives, SQL probe only",
+      "outputSha256": "306c0767e90667aa9fb38983c9808bd6c55acdf751d2aae17fb58df4fcc1e00b",
+      "assertions": [
+        "PASS DM8 LogMiner package present, archive mode off",
+        "PASS DM8 XID rollback, commit SCN resume and isolated target readback",
+        "PASS DM8 archived log row operations"
+      ],
+      "fixtureDigests": {
+        "dm_log_probe.py": "059af811a644a64e0c20529b254ce32c75b6a77a1a10b91cea235fd06204dccf"
+      }
+    },
+    {
+      "scope": "OceanBase CE 4.4.2.1 replay and ongoing delivery",
+      "outputSha256": "5ebaa88aa0b14b154a90ee6eadf5d6cd47723ddcca06fdda81858ef2dc01d2dc",
+      "assertions": [
+        "PASS OceanBase commit SCN before and after images",
+        "PASS OceanBase capture SCN snapshot, partial commit, restart and prefix rejection",
+        "PASS OceanBase follow live update and delete after overlap",
+        "PASS OceanBase SDK tenant and row replay"
+      ],
+      "fixtureDigests": {
+        "oceanbase_sdk.cc": "aee13e786598a89c8f5173975e8870dc9fc6b89414e8c7cc990b6ac0a6cb9e3b",
+        "oceanbase_cdc.py": "3c533cb0a6ba30fa62fc4c738d41344625304d4d28ed6db3b8d3d488d3689dbc",
+        "OceanBaseLogProbe.java": "5a54e6dc9dd941cbb1061b4274e56e09c101a38e65f5dca425c0f2dbfc567d35"
+      },
+      "sdkSha256": "ace4c65fbe6198dd5d52c90e6f77dd304624fcbd9f923871f7ee31f99a942096",
+      "previousFailure": "Reader exit 139 after overlap with concurrent fixture account DDL. Cause unconfirmed.",
+      "previousOutputSha256": "3125866d4e5d3f5ec3d39fc9dd2c28d5554b01c1681c81960f991271854e7661",
+      "followPassed": true
+    }
+  ]
+}

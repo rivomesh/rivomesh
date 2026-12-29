@@ -1,0 +1,44 @@
+{
+  "product": "IBM_DB2",
+  "role": "SOURCE",
+  "routeId": "DB2_READ_LOG_V1",
+  "artifactSha256": "cf4cb0ecbabd4a255a69fc8f350b2916e4f02661e03fd486472bc0a7b39efc78",
+  "version": "11.5.9.0",
+  "topology": "Db2 LUW dedicated single table, db2ReadLog launcher to Redis 7.4.2, LOCAL journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "db2_log_live.py",
+    "variant": [
+      "IBM_DB2"
+    ],
+    "version": "11.5.9.0",
+    "scope": "Db2 LUW dedicated single table, db2ReadLog launcher to Redis 7.4.2, LOCAL journal",
+    "result": "PASS",
+    "assertions": [
+      "PASS live insert and rollback",
+      "PASS offline update delete after reopen",
+      "PASS source identity and missing log rejection",
+      "PASS Db2 SDK live task, committed insert and rollback",
+      "PASS Db2 LOCAL restart, offline update delete and Redis Streams readback"
+    ],
+    "targetImage": "sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+    "outputSha256": "e7a8e798dd6edfe15bbe607dbf380f500202dd9c42a5760374895bda8b0df6dd"
+  }
+}

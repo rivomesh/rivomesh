@@ -1,0 +1,12 @@
+{
+  "artifactSha256": "cded8520aa3e39b127d6fd0574498a9fb87216181eb96cdff91e6d5b1d5cdd81",
+  "source": "SIMULATED_DB2_DMS",
+  "target": "PostgreSQL 17.12",
+  "receiver": "test JDBC receiver",
+  "releaseQualified": false,
+  "checks": [
+    "rollback on process halt",
+    "reopen persisted cursor",
+    "no duplicate after second restart"
+  ]
+}

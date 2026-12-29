@@ -45,6 +45,7 @@
     writingViewResult: ['查看执行记录', 'View execution record'],
     writingExecutionTarget: ['执行账号', 'Execution account'],
     writingSqlTargetMismatch: ['当前数据库与保存的写入目标不同。请选择连接的默认数据库后重试。', 'The selected database differs from the saved write target. Select the default database and retry.'],
+    writingSyncImpact: ['源端变更可能同步到目标，目标端修改可能被覆盖。修改同步管理表可能影响断点。','Source changes may propagate and destination edits may be overwritten. Editing synchronization metadata can affect checkpoints.'],
     writingCheckScope: ['请核对目标连接、表、字段和影响范围。', 'Check the target connection, table, columns and scope.'],
     writingHistoryView: ['记录范围', 'Record scope'],
     writingHistoryAll: ['全部可见记录', 'All visible records'],
@@ -116,7 +117,7 @@
     WORKSPACE_WRITE_ROW_CHANGED: ['主键对应的行已变更或不存在。数据库未提交。', 'The row changed or is missing. The database did not commit.'],
     WORKSPACE_WRITE_CONSTRAINT_FAILED: ['数据库约束未通过，变更已回滚。', 'A database constraint failed and the change rolled back.'],
     WORKSPACE_WRITE_REAUTHORIZATION_FAILED: ['审批、权限或连接已变化。变更已回滚。', 'Authorization or the connection changed. The change rolled back.'],
-    WORKSPACE_WRITE_DESTINATION_CHANGED: ['此旧申请的目标表已变化。请核对后从 SQL 编辑器重新提交。', 'The target table for this legacy request changed. Check it and submit a new request in the SQL editor.'],
+    WORKSPACE_WRITE_DESTINATION_CHANGED: ['目标表已变化。请重新查询并核对后再提交。', 'The target table changed. Query it again and review before submitting.'],
     WORKSPACE_WRITE_TIMEOUT: ['数据库暂时无法获得写入锁或操作超时。此次变更未提交。', 'The lock or statement deadline elapsed. The change did not commit.'],
     WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED: ['需要另一位有审批权限的账号批准。', 'Another account with review permission must approve this request.'],
     WORKSPACE_WRITE_OUTCOME_UNKNOWN: ['请核对数据库中的执行结果，系统不会自动重试。', 'Check the result in the database. RivoMesh will not retry automatically.'],
@@ -276,6 +277,11 @@
       const roleLabel = {SOURCE: 'sqlRoleSource', SINK: 'sqlRoleSink', SQL: 'sqlRoleSql'}[target.role];
       body.append(element('p', t('writingDatabase') + ' · ' + target.database, 'subtle'));
       if (roleLabel) body.append(element('p', [t('writingExecutionTarget'), t(roleLabel), target.username].filter(Boolean).join(' · '), 'subtle'));
+      const warning=caption('p','writingSyncImpact');
+      warning.className='warning';
+      const tasks=bridge.workspaceSyncUsers?.(connection.id)??[];
+      if(tasks.length)warning.append(element('strong',' · '+tasks.join(', ')));
+      body.append(warning);
       body.append(caption('p', direct ? 'writingCheckScope' : 'writingEditorPreviewHelp'), element('pre', sql, 'workspace-reviewed-sql'));
       const finish = accepted => {
         if (cancelEditorPreview !== cancel) return;

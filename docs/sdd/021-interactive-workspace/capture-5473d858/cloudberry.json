@@ -1,0 +1,181 @@
+{
+  "product": "CLOUDBERRY",
+  "version": "2.2.0-incubating",
+  "image": "sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+  "nodes": {
+    "coordinator": {
+      "connection": [
+        "1"
+      ],
+      "settings": [
+        "max_replication_slots|10|",
+        "wal_level|logical|{minimal,replica,logical}"
+      ],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/4983C20",
+        "end": "0/4983CF0",
+        "records": [
+          "rmgr: Transaction len (rec/tot):     62/    62, tx:          0, lsn: 0/04983C20, prev 0/04983BF8, desc: DISTRIBUTED_COMMIT distributed commit 2026-12-27 15:03:53.662069 UTC gxid = 11",
+          "rmgr: Transaction len (rec/tot):     34/    34, tx:          0, lsn: 0/04983C60, prev 0/04983C20, desc: DISTRIBUTED_FORGET distributed forget gxid = 11",
+          "rmgr: Transaction len (rec/tot):     62/    62, tx:          0, lsn: 0/04983C88, prev 0/04983C60, desc: DISTRIBUTED_COMMIT distributed commit 2026-12-27 15:03:53.695710 UTC gxid = 10",
+          "rmgr: Transaction len (rec/tot):     34/    34, tx:          0, lsn: 0/04983CC8, prev 0/04983C88, desc: DISTRIBUTED_FORGET distributed forget gxid = 10"
+        ]
+      },
+      "events": {
+        "error": "ERROR:  unexpected RM_XACT_ID record type: 112 (decode.c:329)\n"
+      }
+    },
+    "0": {
+      "connection": [
+        "1"
+      ],
+      "settings": [
+        "max_replication_slots|10|",
+        "wal_level|logical|{minimal,replica,logical}"
+      ],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/4986408",
+        "end": "0/4987160",
+        "records": [
+          "rmgr: Transaction len (rec/tot):     46/    46, tx:        867, lsn: 0/049864E8, prev 0/049864A8, desc: ABORT 2026-12-27 15:03:53.474871 UTC",
+          "rmgr: Transaction len (rec/tot):    258/   258, tx:        869, lsn: 0/04986998, prev 0/04986958, desc: PREPARE at = 2026-12-27 15:03:53.661301 UTC; gid = 11",
+          "rmgr: Transaction len (rec/tot):     69/    69, tx:          0, lsn: 0/04986AA0, prev 0/04986998, desc: COMMIT_PREPARED 869: 2026-12-27 15:03:53.662517 UTC gxid = 11",
+          "rmgr: Transaction len (rec/tot):    309/   309, tx:        868, lsn: 0/04986F20, prev 0/04986ED8, desc: PREPARE at = 2026-12-27 15:03:53.694840 UTC; gid = 10",
+          "rmgr: Transaction len (rec/tot):     69/    69, tx:          0, lsn: 0/04987058, prev 0/04986F20, desc: COMMIT_PREPARED 868: 2026-12-27 15:03:53.696444 UTC gxid = 10"
+        ]
+      },
+      "events": [
+        "0/4986598|869|BEGIN 869",
+        "0/4986598|869|table public.rm_wal_orders: INSERT: id[integer]:2 n[integer]:2",
+        "0/4986618|869|table public.rm_wal_orders: INSERT: id[integer]:3 n[integer]:3",
+        "0/4986698|869|table public.rm_wal_orders: INSERT: id[integer]:4 n[integer]:4",
+        "0/4986718|869|table public.rm_wal_orders: INSERT: id[integer]:6 n[integer]:6",
+        "0/4986798|869|table public.rm_wal_orders: INSERT: id[integer]:7 n[integer]:7",
+        "0/4986818|869|table public.rm_wal_orders: INSERT: id[integer]:8 n[integer]:8",
+        "0/4986898|869|table public.rm_wal_orders: INSERT: id[integer]:9 n[integer]:9",
+        "0/4986918|869|table public.rm_wal_orders: INSERT: id[integer]:10 n[integer]:10",
+        "0/4986AE8|869|COMMIT 869",
+        "0/4986518|868|BEGIN 868",
+        "0/4986518|868|table public.rm_wal_orders: INSERT: id[integer]:13 n[integer]:13",
+        "0/4986AE8|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:13 n[integer]:13 new-tuple: id[integer]:13 n[integer]:63",
+        "0/4986B40|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:2 n[integer]:2 new-tuple: id[integer]:2 n[integer]:52",
+        "0/4986B98|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:3 n[integer]:3 new-tuple: id[integer]:3 n[integer]:53",
+        "0/4986BF0|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:4 n[integer]:4 new-tuple: id[integer]:4 n[integer]:54",
+        "0/4986C48|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:6 n[integer]:6 new-tuple: id[integer]:6 n[integer]:56",
+        "0/4986CA0|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:7 n[integer]:7 new-tuple: id[integer]:7 n[integer]:57",
+        "0/4986CF8|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:8 n[integer]:8 new-tuple: id[integer]:8 n[integer]:58",
+        "0/4986D50|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:9 n[integer]:9 new-tuple: id[integer]:9 n[integer]:59",
+        "0/4986DA8|868|table public.rm_wal_orders: UPDATE: old-key: id[integer]:10 n[integer]:10 new-tuple: id[integer]:10 n[integer]:60",
+        "0/4986E00|868|table public.rm_wal_orders: DELETE: id[integer]:13 n[integer]:63",
+        "0/4986E48|868|table public.rm_wal_orders: DELETE: id[integer]:2 n[integer]:52",
+        "0/4986E90|868|table public.rm_wal_orders: DELETE: id[integer]:3 n[integer]:53",
+        "0/4986ED8|868|table public.rm_wal_orders: DELETE: id[integer]:4 n[integer]:54",
+        "0/49870A0|868|COMMIT 868"
+      ]
+    },
+    "1": {
+      "connection": [
+        "1"
+      ],
+      "settings": [
+        "max_replication_slots|10|",
+        "wal_level|logical|{minimal,replica,logical}"
+      ],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/4986528",
+        "end": "0/4986D28",
+        "records": [
+          "rmgr: Transaction len (rec/tot):    258/   258, tx:        868, lsn: 0/04986728, prev 0/049866E8, desc: PREPARE at = 2026-12-27 15:03:53.661241 UTC; gid = 11",
+          "rmgr: Transaction len (rec/tot):     69/    69, tx:          0, lsn: 0/04986830, prev 0/04986728, desc: COMMIT_PREPARED 868: 2026-12-27 15:03:53.662577 UTC gxid = 11",
+          "rmgr: Transaction len (rec/tot):    274/   274, tx:        869, lsn: 0/04986B08, prev 0/04986AC0, desc: PREPARE at = 2026-12-27 15:03:53.694852 UTC; gid = 10",
+          "rmgr: Transaction len (rec/tot):     69/    69, tx:          0, lsn: 0/04986C20, prev 0/04986B08, desc: COMMIT_PREPARED 869: 2026-12-27 15:03:53.696500 UTC gxid = 10"
+        ]
+      },
+      "events": [
+        "0/4986528|868|BEGIN 868",
+        "0/4986528|868|table public.rm_wal_orders: INSERT: id[integer]:1 n[integer]:1",
+        "0/49865A8|868|table public.rm_wal_orders: INSERT: id[integer]:5 n[integer]:5",
+        "0/4986628|868|table public.rm_wal_orders: INSERT: id[integer]:11 n[integer]:11",
+        "0/49866A8|868|table public.rm_wal_orders: INSERT: id[integer]:12 n[integer]:12",
+        "0/4986878|868|COMMIT 868",
+        "0/4986878|869|BEGIN 869",
+        "0/4986878|869|table public.rm_wal_orders: UPDATE: old-key: id[integer]:0 n[integer]:0 new-tuple: id[integer]:0 n[integer]:50",
+        "0/49868D0|869|table public.rm_wal_orders: UPDATE: old-key: id[integer]:1 n[integer]:1 new-tuple: id[integer]:1 n[integer]:51",
+        "0/4986928|869|table public.rm_wal_orders: UPDATE: old-key: id[integer]:5 n[integer]:5 new-tuple: id[integer]:5 n[integer]:55",
+        "0/4986980|869|table public.rm_wal_orders: UPDATE: old-key: id[integer]:11 n[integer]:11 new-tuple: id[integer]:11 n[integer]:61",
+        "0/49869D8|869|table public.rm_wal_orders: UPDATE: old-key: id[integer]:12 n[integer]:12 new-tuple: id[integer]:12 n[integer]:62",
+        "0/4986A30|869|table public.rm_wal_orders: DELETE: id[integer]:0 n[integer]:50",
+        "0/4986A78|869|table public.rm_wal_orders: DELETE: id[integer]:1 n[integer]:51",
+        "0/4986AC0|869|table public.rm_wal_orders: DELETE: id[integer]:5 n[integer]:55",
+        "0/4986C68|869|COMMIT 869"
+      ]
+    }
+  },
+  "topology": [
+    "-1|1|5432|p|u",
+    "0|2|5434|p|u",
+    "1|3|5435|p|u"
+  ],
+  "snapshot": [
+    "1|0|0"
+  ],
+  "overlap": true,
+  "expected": [
+    "6|56",
+    "7|57",
+    "8|58",
+    "9|59",
+    "10|60",
+    "11|61",
+    "12|62"
+  ],
+  "distributed": [],
+  "localCommitPositions": {
+    "0": "0/49870A0",
+    "1": "0/4986C68"
+  },
+  "scope": "bounded two-primary 2PC WAL, isolated quiesced snapshot, int4 fixture only",
+  "recovery": [
+    {
+      "gid": "11",
+      "decision": "0/04983C20",
+      "positions": {
+        "0": "0/4986AE8",
+        "1": "0/4986878"
+      }
+    },
+    {
+      "gid": "10",
+      "decision": "0/04983C88",
+      "positions": {
+        "0": "0/49870A0",
+        "1": "0/4986C68"
+      }
+    }
+  ],
+  "splitAckChecked": true
+}

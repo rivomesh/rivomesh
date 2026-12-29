@@ -42,12 +42,29 @@ def main(jar):
         put("/privatefixture",{"settings":{"number_of_shards":1,"number_of_replicas":0}})
         security = "/_plugins/_security/api/"
         put(security+"roles/fixture_read",{"cluster_permissions":["cluster:monitor/main"],
-                "index_permissions":[{"index_patterns":["fixture"],"allowed_actions":["read","indices:admin/mappings/get"]}]})
+                "index_permissions":[{"index_patterns":["fixture"],"allowed_actions":["read","indices:admin/mappings/get","indices:admin/get","indices:monitor/stats"]}]})
         put(security+"internalusers/fixture_reader",{"password":user_password})
         put(security+"rolesmapping/fixture_read",{"users":["fixture_reader"]})
         for i,label in enumerate(["match","match","large"]):
             put(f"/fixture/_doc/{i}?refresh=true",{"label":label,"text":"a"*9000 if i==2 else "short"})
+        put("/fixture/_alias/visible",{"filter":{"term":{"label":"match"}}})
         with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["java","-cp",jar,Path(__file__).with_name("SearchAliasProbe.java"),url],
+                           env=os.environ|{"SEARCH_FIXTURE_SECRET":password},check=True,timeout=40)
+        from snapshot_read_http import verify
+        verify(jar,"OPENSEARCH",url,[
+            (dict(operation="resolve",index="fixture"),"uuid"),
+            (dict(operation="document",index="fixture",id="0"),"_primary_term")],"fixture_reader",user_password)
+        editor_password = "Cc3!" + secrets.token_hex(20)
+        put(security+"roles/fixture_edit",{"cluster_permissions":["indices:data/write/bulk"],
+            "index_permissions":[{"index_patterns":["fixture"],"allowed_actions":["read","write","indices:admin/get"]}]})
+        put(security+"internalusers/fixture_editor",{"password":editor_password})
+        put(security+"rolesmapping/fixture_edit",{"users":["fixture_editor"]})
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["javac","--release","21","-proc:none","-cp",jar,"-d",out,
+                            Path(__file__).with_name("SearchChangeProbe.java")],check=True)
+            subprocess.run(["java","-cp",out+":"+jar,"io.github.rivomesh.cdc.SearchChangeProbe",url],
+                           env=os.environ|{"GRID_EDITOR":editor_password},check=True,timeout=40)
             source = Path(__file__).with_name("SearchBrowseProbe.java")
             subprocess.run(["javac","--release","21","-cp",jar,"-d",out,source],check=True)
             subprocess.run(["java","-cp",out+":"+jar,"SearchBrowseProbe",url],check=True,timeout=45,

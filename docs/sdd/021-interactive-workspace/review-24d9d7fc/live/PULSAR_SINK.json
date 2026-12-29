@@ -1,0 +1,38 @@
+{
+  "product": "PULSAR",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "4.0.14",
+  "topology": "PostgreSQL 17.12 WAL to PostgreSQL and standalone Pulsar",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "pulsar-target"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 WAL to PostgreSQL and standalone Pulsar",
+    "version": "4.0.14",
+    "image": "sha256:eefc3bbe50639ee3feea05f49700dcccf4de6d3bdfe05acdade091e388de047b",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PASS Pulsar retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+      "PASS Pulsar preserves the original LSN and groups all three changes of the two-schema commit",
+      "PASS Offline WAL resumes from the original slot with unchanged Pulsar positions and snapshot identifiers",
+      "PASS PostgreSQL progresses while Pulsar is offline and Pulsar resumes from its retained broker log"
+    ],
+    "outputSha256": "12ba3d10e35d0b93093c7b2457aca9b7a59012e9f2343cfa697946e4ef288abd"
+  }
+}

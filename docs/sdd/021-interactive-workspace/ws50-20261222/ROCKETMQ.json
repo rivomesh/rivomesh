@@ -1,0 +1,15 @@
+{
+  "product": "ROCKETMQ",
+  "version": "apache/rocketmq:5.5.0@sha256:5d03a8947780befd063f0ff37776f82e9f75fc8c8f2b1382f6afac4eb8fab761",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "ROCKETMQ.json",
+  "fixture": "broker_directory.py",
+  "sources_sha256": "5d06449613226f8dcfcab7fc803d8429be62634d8a264e53c1244f05b0d1bbcb",
+  "log_sha256": "8496470aa23fd08da2df004b92bba241c86eeaff487bb8279666ad5775c5cb19",
+  "marker": "PASS rocket /api/tenants/default/ connection ACL",
+  "assertions": [],
+  "actions": [
+    "query"
+  ]
+}

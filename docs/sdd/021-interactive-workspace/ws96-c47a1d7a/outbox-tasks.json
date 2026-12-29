@@ -1,0 +1,103 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "MARIADB"
+      ],
+      "version": "11.4.13-MariaDB-ubu2404",
+      "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+    },
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "TIDB"
+      ],
+      "version": "8.0.11-TiDB-v8.5.4",
+      "image": "sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+    },
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "KINGBASE"
+      ],
+      "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+      "image": "sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+    },
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "GBASE_8C"
+      ],
+      "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+      "image": "sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+    },
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "DM"
+      ],
+      "version": "8.1.4.80",
+      "image": "sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03",
+      "driverSha256": "9af4ff4d6ed15948507f528a18ab9b7196b3600d9169ad7998c19869031a3c6f"
+    }
+  ]
+}

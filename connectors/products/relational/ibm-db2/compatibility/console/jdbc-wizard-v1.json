@@ -24,6 +24,7 @@
       "SINK": "IBM Db2",
       "JOURNAL": "IBM Db2"
     },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
     "snapshotWizard": {
       "databaseLabel": "db2Database",
       "requirements": "db2SourceRequirements",
@@ -34,11 +35,11 @@
       "text": {
         "zh": {
           "db2Database": "Db2 数据库",
-          "db2SourceRequirements": "Db2 LUW 源端使用全量快照。选择具有源表读取权限的账号。"
+          "db2SourceRequirements": "Db2 LUW 源端使用全量快照。选择具有源表读取权限的账号。 增量需选择一个有主键的表，并在业务事务中维护变更表。未记录的写入不会同步。"
         },
         "en": {
           "db2Database": "Db2 database",
-          "db2SourceRequirements": "Db2 LUW sources use a full snapshot. Select an account with read access to the source tables."
+          "db2SourceRequirements": "Db2 LUW sources use a full snapshot. Select an account with read access to the source tables. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured."
         }
       }
     },

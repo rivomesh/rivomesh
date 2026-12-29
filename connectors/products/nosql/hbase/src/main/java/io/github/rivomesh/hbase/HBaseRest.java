@@ -80,10 +80,57 @@ final class HBaseRest {
     }
 
     private HttpResponse<byte[]> request(String method, String path, String body, int limit) throws Exception {
+        return request(method,path,body,limit,"text/xml");
+    }
+
+    void publish(String path,String key,String content) throws Exception {
+        put(path,key,content,false);
+    }
+
+    // Only the generation-scoped live projection is mutable. Receipts and history use publish().
+    void project(String path,String key,String content)throws Exception{
+        if(!key.matches("rm-[0-9a-f]{64}-[0-9a-f]{64}-[0-9a-f]{64}-live-[0-9a-f]{64}"))
+            throw new IllegalArgumentException("HBASE_TARGET_PROJECTION_INVALID");
+        if(content!=null){put(path,key,content,true);return;}
+        String resource=path+"/"+key;
+        var response=request("DELETE",resource,null,262144);
+        if(response.statusCode()!=404)require(response,200);
+        require(request("GET",resource,null,524288),404);
+    }
+
+    private void put(String path,String key,String content,boolean replace)throws Exception{
+        String column="cm06ZGF0YQ=="; // rm:data
+        var encoder=Base64.getEncoder();
+        String row=encoder.encodeToString(key.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes=content.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>262144)throw new IllegalArgumentException("HBASE_TARGET_ROW_TOO_LARGE");
+        String value=encoder.encodeToString(bytes);
+        String resource=path+"/"+key;
+        if(replace || !confirmed(resource,row,column,value)){
+            String json=Codec.encode(java.util.Map.of("Row",List.of(java.util.Map.of("key",row,
+                    "Cell",List.of(java.util.Map.of("column",column,"$",value))))));
+            require(request("PUT",resource,json,262144,"application/json"),200);
+            if(!confirmed(resource,row,column,value))throw new ResponseError(0);
+        }
+    }
+
+    private boolean confirmed(String path,String row,String column,String value)throws Exception{
+        var response=request("GET",path,null,524288);
+        if(response.statusCode()==404)return false;
+        require(response,200);
+        var rows=Codec.JSON.readTree(response.body()).path("Row");
+        var cells=rows.path(0).path("Cell");
+        if(rows.size()!=1 || !row.equals(rows.path(0).path("key").asText()) || cells.size()!=1
+                || !column.equals(cells.path(0).path("column").asText()) || !value.equals(cells.path(0).path("$").asText()))
+            throw new IllegalStateException("HBASE_TARGET_CONTENT_CHANGED");
+        return true;
+    }
+
+    private HttpResponse<byte[]> request(String method,String path,String body,int limit,String contentType)throws Exception {
         var request = HttpRequest.newBuilder(URI.create(endpoint + path)).timeout(Duration.ofSeconds(5))
                 .header("Accept", "application/json").method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(body));
-        if (body != null) request.header("Content-Type", "text/xml");
+        if (body != null) request.header("Content-Type", contentType);
         if (authorization != null) request.header("Authorization", authorization);
         var pending = HTTP.sendAsync(request.build(), ignored -> limitedBody(limit));
         try { return pending.get(5, TimeUnit.SECONDS); }

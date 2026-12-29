@@ -1,0 +1,30 @@
+{
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "managed_trigger.py",
+      "scope": "SAP_HANA row triggers plus single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "SAP_HANA"
+      ],
+      "version": "2.00.089.06.1792503220",
+      "image": "sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03",
+      "mechanism": "TRIGGER",
+      "management": "CONNECTOR_MANAGED",
+      "reader": "TRANSACTIONAL_OUTBOX",
+      "driverSha256": "2d6036b896e1a5d6a743ccb6b07c2a8cb1715b4f2b73dffab0020b47b0657010"
+    }
+  ]
+}

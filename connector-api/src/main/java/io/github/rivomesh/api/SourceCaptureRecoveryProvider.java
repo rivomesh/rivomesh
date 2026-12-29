@@ -61,6 +61,8 @@ public interface SourceCaptureRecoveryProvider {
 
         /** Optional non-secret decoder concurrency for a logical decoding worker. */
         default String decoderCountEnvironment() { return null; }
+        /** Optional deployment-only primary routing rules. */
+        default String primaryRouteEnvironment() { return null; }
 
         default TopologyAction topologyAction() { return null; }
         default Map<String,Object> decodeProgress(Task task) throws SQLException { return Map.of(); }

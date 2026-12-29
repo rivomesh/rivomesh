@@ -134,3 +134,17 @@ test('completion resolves aliases in the current flat SELECT only, including FRO
  assert.equal(source('select a.| from users a join persons a'),null);
  assert.equal(source('select * from users a; select a.| from orders a /* from users a */').table,'orders');
 });
+
+test('outer aliases of local CTEs never borrow catalog columns from a namesake',()=>{
+ const resolve=(sql,options={dialect:'POSTGRESQL'})=>{
+  const start=sql.indexOf('|');
+  return window.RivomeshSqlEditor.completionSource(sql.replace('|',''),start,options);
+ };
+ const local=resolve('with x as (select a.id, coalesce(a.n, 0) as amount, \'(\' as label from a) select b.| from x b');
+ assert.deepEqual([...local.localColumns].map(item=>item.value),['id','amount','label']);
+ assert.deepEqual([...resolve('with x as (select 1), y("A B",n) as (select 1,2 from x) select y.| from y').localColumns].map(item=>item.value),['"A B"','n']);
+ assert.deepEqual([...resolve('with x as (select * from t) select x.| from x').localColumns],[]);
+ assert.deepEqual({...resolve('with x as (select 1) select x.| from public.x')},{schema:'public',table:'x'});
+ assert.equal(resolve('with x as (select 1) select b.| from x b join t b'),null);
+ assert.deepEqual([...resolve('with x as (select id from t) select x.| from x',{dialect:'MYSQL'}).localColumns].map(item=>item.value),['id']);
+});

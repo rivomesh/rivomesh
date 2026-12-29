@@ -24,7 +24,10 @@ public interface SnapshotFileProvider {
         public CatalogEvidence { profiles = List.copyOf(profiles); }
     }
 
-    record SourceSettings(String endpoint, String clusterId, List<String> files) {
+    record SourceSettings(String endpoint, String clusterId, List<String> files, boolean sameFormat) {
+        public SourceSettings(String endpoint,String clusterId,List<String> files) {
+            this(endpoint,clusterId,files,false);
+        }
         public SourceSettings { files = List.copyOf(files); }
     }
 
@@ -34,6 +37,15 @@ public interface SnapshotFileProvider {
 
     /** Values are preview strings, with a Java null for a file-format NULL. */
     record Preview(List<String> columns, List<List<String>> rows) {}
+
+    /** Optional metadata only. Never include mount paths, statistics containing values or credentials. */
+    interface Inspector {
+        record Field(String name, String type) {}
+        record Description(String version, long bytes, Long rowGroups, List<Field> fields) {
+            public Description { fields = List.copyOf(fields); }
+        }
+        Description describe(String endpoint, String file) throws Exception;
+    }
 
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     Profile profile();

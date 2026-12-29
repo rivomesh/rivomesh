@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** Reusable ClickHouse HTTP/RowBinary protocol used by the built-in and packaged profiles. */
-public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvider {
+public final class ClickHouseTargetProvider implements ClickHouseRecoveryProvider, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final Wizard WIZARD = Wizard.fromResource(ClickHouseTargetProvider.class,
             "/META-INF/rivomesh/clickhouse/target-wizard.json");
 

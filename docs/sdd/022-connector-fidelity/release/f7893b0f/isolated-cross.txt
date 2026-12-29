@@ -1,0 +1,105 @@
+python3 tests/fidelity/release/gauss_cross.py target/fd13/candidate.jar target/fd11/candidate.jar
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74 sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a
+init 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+12月 29, 2026 5:07:28 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [774049da-2504-464c-87a2-af79f88916d1] Try to connect. IP: 127.0.0.1:54402
+12月 29, 2026 5:07:28 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [127.0.0.1:55424/127.0.0.1:54402] Connection is established. ID: 774049da-2504-464c-87a2-af79f88916d1
+12月 29, 2026 5:07:28 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: Connect complete. ID: 774049da-2504-464c-87a2-af79f88916d1
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v varchar 8,0
+fd_dest large_text text 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS strict, driver type, narrowing and nullability drift refused
+PASS initial insert
+update f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+12月 29, 2026 5:07:30 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [e9b50ea7-f322-4ca5-8284-179dae676ea9] Try to connect. IP: 127.0.0.1:54402
+12月 29, 2026 5:07:30 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [127.0.0.1:55444/127.0.0.1:54402] Connection is established. ID: e9b50ea7-f322-4ca5-8284-179dae676ea9
+12月 29, 2026 5:07:30 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: Connect complete. ID: e9b50ea7-f322-4ca5-8284-179dae676ea9
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v varchar 8,0
+fd_dest large_text text 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS strict, driver type, narrowing and nullability drift refused
+PASS upgraded update and readback
+delete 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+12月 29, 2026 5:07:31 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [ce26f108-c15a-4fdb-8c24-787a8a32923c] Try to connect. IP: 127.0.0.1:54402
+12月 29, 2026 5:07:32 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [127.0.0.1:55454/127.0.0.1:54402] Connection is established. ID: ce26f108-c15a-4fdb-8c24-787a8a32923c
+12月 29, 2026 5:07:32 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: Connect complete. ID: ce26f108-c15a-4fdb-8c24-787a8a32923c
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v varchar 8,0
+fd_dest large_text text 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS strict, driver type, narrowing and nullability drift refused
+PASS cross native image
+verify f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+12月 29, 2026 5:07:33 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [6794a91c-0728-4d31-b968-d54ce450ff34] Try to connect. IP: 127.0.0.1:54402
+12月 29, 2026 5:07:33 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: [127.0.0.1:55468/127.0.0.1:54402] Connection is established. ID: 6794a91c-0728-4d31-b968-d54ce450ff34
+12月 29, 2026 5:07:33 下午 io.github.rivomesh.gaussdb.jdbc.core.v3.ConnectionFactoryImpl openConnectionImpl
+信息: Connect complete. ID: 6794a91c-0728-4d31-b968-d54ce450ff34
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v varchar 8,0
+fd_dest large_text text 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS strict, driver type, narrowing and nullability drift refused
+PASS final empty source and destination

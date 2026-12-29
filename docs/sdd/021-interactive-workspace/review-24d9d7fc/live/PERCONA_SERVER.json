@@ -1,0 +1,46 @@
+{
+  "product": "PERCONA_SERVER",
+  "role": "SOURCE",
+  "routeId": "TRANSACTION_LOG",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "8.4.13-13",
+  "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "binlog_live.py",
+    "scope": "ROW FULL to PostgreSQL 17.12",
+    "variant": [
+      "PERCONA_SERVER"
+    ],
+    "version": "8.4.13-13",
+    "result": "PASS",
+    "assertions": [
+      "PASS PERCONA_SERVER snapshot insert rollback readback",
+      "PASS PERCONA_SERVER offline transaction replay update delete restart",
+      "PASS PERCONA_SERVER identity rejected",
+      "PASS PERCONA_SERVER purged log rejected"
+    ],
+    "image": "sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+    "outputSha256": "4344661fa30a12526c07e18c66b4d28241718868c3761e8d116f54fa31b9eeab"
+  }
+}

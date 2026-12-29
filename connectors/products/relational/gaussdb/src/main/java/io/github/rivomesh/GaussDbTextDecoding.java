@@ -12,7 +12,7 @@ final class GaussDbTextDecoding {
     private static final Pattern HEADER = Pattern.compile("table " + RELATION_PART + "(?:\\.| +)"
             + RELATION_PART + " +(INSERT|UPDATE|DELETE): *");
     private static final Pattern COLUMN = Pattern.compile("(\"(?:[^\"]|\"\")*\"|[\\p{L}_][\\p{L}\\p{N}_$]*)"
-            + "\\[([^\\[\\]\\r\\n]+)]:");
+            + "\\[([^\\[\\]\\r\\n]+(?:\\[\\])?)]:");
     private static final Pattern UNQUOTED = Pattern.compile("(?i)null|true|false|t|f|[-+]?[0-9]+(\\.[0-9]+)?(?:e[-+]?[0-9]+)?");
 
     private final String data;

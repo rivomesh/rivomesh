@@ -17,7 +17,7 @@ import java.util.TreeSet;
 
 import static io.github.rivomesh.cdc.AnalyticalTableStructure.*;
 
-public final class HiveTargetProvider implements AnalyticalOperations, AnalyticalSqlSession.Provider, AnalyticalCatalog.Provider {
+public final class HiveTargetProvider implements AnalyticalOperations, AnalyticalSqlSession.Provider, AnalyticalCatalog.Provider, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final String PREFIX = "HIVE_HDFS_BASELINE_";
 
     @Override public Profile profile() {

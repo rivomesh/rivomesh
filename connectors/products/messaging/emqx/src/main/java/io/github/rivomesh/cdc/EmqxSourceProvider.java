@@ -4,16 +4,29 @@ import io.github.rivomesh.api.MessageSourceProvider;
 
 import java.util.List;
 
-public final class EmqxSourceProvider implements MessageSourceProvider {
+public final class EmqxSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+    @Override public boolean directoryEndpoint(String endpoint) { return EmqxDirectory.management(endpoint); }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        if (!EmqxDirectory.management(settings.login().endpoint())) throw new Failure(Problem.ADMIN_ENDPOINT);
+        return new EmqxDirectory(settings.login()).read(request);
+    }
+
     @Override public String product() { return "EMQX"; }
 
     @Override public void validateLogin(Login login) {
+        if (EmqxDirectory.management(login.endpoint())) {
+            new EmqxDirectory(login);
+            return;
+        }
         EmqxMessagePublisher.validateConnection(login.endpoint(), login.username(), login.credential());
     }
 
-    @Override public String sourceAddressKey(String endpoint) { return EmqxMessagePublisher.address(endpoint); }
+    @Override public String sourceAddressKey(String endpoint) { return EmqxDirectory.management(endpoint) ? endpoint : EmqxMessagePublisher.address(endpoint); }
 
     @Override public void validate(Settings settings) {
+        if (EmqxDirectory.management(settings.login().endpoint()))
+            throw new IllegalArgumentException("EMQX_SOURCE_CONFIG_INVALID");
         String sourceId = settings.sourceId();
         int expiry = expiry(settings);
         int limit = limit(settings);
@@ -25,6 +38,10 @@ public final class EmqxSourceProvider implements MessageSourceProvider {
     }
 
     @Override public void probe(Login login) throws Exception {
+        if (EmqxDirectory.management(login.endpoint())) {
+            new EmqxDirectory(login).read(new Request(Kind.NODES,"nodes",0));
+            return;
+        }
         EmqxMessagePublisher.probe(login.endpoint(), login.username(), login.credential(), 2500, login.brokerCa());
     }
 

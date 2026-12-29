@@ -1,0 +1,46 @@
+{
+  "product": "MYSQL",
+  "role": "SOURCE",
+  "routeId": "TRANSACTION_LOG",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "5.7.44",
+  "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "binlog_live.py",
+    "scope": "ROW FULL to PostgreSQL 17.12",
+    "variant": [
+      "MYSQL57"
+    ],
+    "version": "5.7.44",
+    "result": "PASS",
+    "assertions": [
+      "PASS MYSQL57 snapshot insert rollback readback",
+      "PASS MYSQL57 offline transaction replay update delete restart",
+      "PASS MYSQL57 identity rejected",
+      "PASS MYSQL57 purged log rejected"
+    ],
+    "image": "sha256:5107333e08a87b836d48ff7528b1e84b9c86781cc9f1748bbc1b8c42a870d933",
+    "outputSha256": "8c17619685763599908b60244ba103c0094284b4455e7f38782938265d95a7ca"
+  }
+}

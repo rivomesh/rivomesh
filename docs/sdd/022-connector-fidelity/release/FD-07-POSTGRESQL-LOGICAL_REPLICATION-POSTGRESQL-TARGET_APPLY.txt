@@ -1,0 +1,14 @@
+2026-12-29  FD-07/POSTGRESQL/LOGICAL_REPLICATION/POSTGRESQL/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+bash tests/fidelity/sql/check.sh target/fd7/nine.jar target/fd6/verified.jar target/fd8/sql && python3 tests/postgres-native-type-pairing.py --artifact target/fd7/nine.jar --baseline-artifact target/fd6/verified.jar --rollback-check
+numeric、数组下界、enum、domain
+目录、pgoutput 前后镜像及独立 SQL 一致，类型漂移拒绝，默认和整数配置两版切换回执连续
+[sql]
+PASS PG native catalog, pgoutput before/after, generated, negative scale, bounds, enum/domain drift
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart
+PASS baseline default and integer-only targets resumed on the new artifact
+[switch-postgres]
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart
+PASS baseline default and integer-only targets resumed on the new artifact
+COMPAT PostgreSQL default and integer previous -> candidate -> previous -> candidate

@@ -1,0 +1,24 @@
+{
+  "product": "TIDB",
+  "version": "pingcap/tidb:v8.5.4@sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated UniStore, no TiKV",
+  "reference": "TIDB.json",
+  "fixture": "tidb.py",
+  "sources_sha256": "f4084551d59e33373983afcd097087e26d9918e846a4430d09f1523238cfc8c4",
+  "log_sha256": "9551e1a6c8e2020b8474a89802f57e57ce7421eb23ec2d9bd489222fdc72c990",
+  "marker": "PASS TIDB stale plan rejected",
+  "assertions": [
+    "PASS TIDB bounded SELECT, denied write and connection ACL revocation",
+    "PASS TIDB separate reviewer, approval and proposer execution",
+    "PASS TIDB stale plan rejected, mixed grid changes and atomic rollback"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

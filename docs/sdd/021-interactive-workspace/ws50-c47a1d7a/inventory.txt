@@ -1,0 +1,53 @@
+DM | SQL | catalog=LOCAL_DM | restrictedSQL=true | grid=true | directory=false
+GAUSSDB | SQL | catalog=LOCAL_GAUSSDB | restrictedSQL=true | grid=true | directory=false
+GBASE_8S | SQL | catalog=LOCAL_GBASE8S | restrictedSQL=true | grid=true | directory=false
+IBM_DB2 | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+MARIADB | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+MYSQL | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+OCEANBASE | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+OPENGAUSS | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+ORACLE | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+PERCONA_SERVER | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+POLARDB | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+SQLSERVER | SQL | catalog=LOCAL_JDBC | restrictedSQL=false | grid=true | directory=false
+TIDB | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+GBASE_8C | SQL | catalog=LOCAL_GBASE8C | restrictedSQL=true | grid=true | directory=false
+KINGBASE | SQL | catalog=LOCAL_KINGBASE | restrictedSQL=true | grid=true | directory=false
+POSTGRESQL | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+RABBITMQ | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+RABBITMQ_QUEUE | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+RABBITMQ_STREAM | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+IBM_MQ | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+EMQX | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+NATS_JETSTREAM | MESSAGE | catalog=LOCAL_NATS_STREAMS | restrictedSQL=false | grid=false | directory=true
+REDIS_STREAMS | MESSAGE | catalog=LOCAL_REDIS_STREAMS | restrictedSQL=false | grid=false | directory=true
+KAFKA | MESSAGE | catalog=LOCAL_KAFKA_TOPICS | restrictedSQL=false | grid=false | directory=true
+PULSAR | MESSAGE | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+ROCKETMQ | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+ACTIVEMQ_ARTEMIS | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+ACTIVEMQ_CLASSIC | DIRECTORY | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=true
+H2_DATABASE | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+OSCAR | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+SAP_HANA | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+APACHE_AGE | SQL | catalog=LOCAL_APACHE_AGE | restrictedSQL=true | grid=true | directory=false
+HBASE | DATA | catalog=LOCAL_HBASE | restrictedSQL=false | grid=false | directory=false
+OPENSEARCH | DATA | catalog=LOCAL_OPENSEARCH | restrictedSQL=false | grid=false | directory=false
+QDRANT | DATA | catalog=LOCAL_QDRANT | restrictedSQL=false | grid=false | directory=false
+PARQUET | FILE | catalog=LOCAL_PARQUET | restrictedSQL=false | grid=false | directory=false
+CLOUDBERRY | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+GBASE_8A | SQL | catalog=LOCAL_GBASE8A | restrictedSQL=true | grid=false | directory=false
+GREENPLUM | SQL | catalog=LOCAL_JDBC | restrictedSQL=true | grid=true | directory=false
+HIVE | SQL | catalog=LOCAL_HIVE | restrictedSQL=true | grid=false | directory=false
+CLICKHOUSE | SQL | catalog=LOCAL_CLICKHOUSE | restrictedSQL=true | grid=false | directory=false
+DORIS | SQL | catalog=LOCAL_DORIS | restrictedSQL=true | grid=false | directory=false
+STARROCKS | SQL | catalog=LOCAL_STARROCKS | restrictedSQL=true | grid=false | directory=false
+REDIS | DATA | catalog=UNAVAILABLE | restrictedSQL=false | grid=false | directory=false
+MONGODB | DATA | catalog=LOCAL_MONGODB | restrictedSQL=false | grid=false | directory=false
+ELASTICSEARCH | DATA | catalog=LOCAL_NATIVE_SNAPSHOT | restrictedSQL=false | grid=false | directory=false
+CSV | FILE | catalog=LOCAL_MOUNTED_FILES | restrictedSQL=false | grid=false | directory=false
+DATA (6) [ELASTICSEARCH, HBASE, MONGODB, OPENSEARCH, QDRANT, REDIS]
+DIRECTORY (8) [ACTIVEMQ_ARTEMIS, ACTIVEMQ_CLASSIC, EMQX, IBM_MQ, RABBITMQ, RABBITMQ_QUEUE, RABBITMQ_STREAM, ROCKETMQ]
+FILE (2) [CSV, PARQUET]
+GRID (22) [APACHE_AGE, CLOUDBERRY, DM, GAUSSDB, GBASE_8C, GBASE_8S, GREENPLUM, H2_DATABASE, IBM_DB2, KINGBASE, MARIADB, MYSQL, OCEANBASE, OPENGAUSS, ORACLE, OSCAR, PERCONA_SERVER, POLARDB, POSTGRESQL, SAP_HANA, SQLSERVER, TIDB]
+MESSAGE (4) [KAFKA, NATS_JETSTREAM, PULSAR, REDIS_STREAMS]
+SQL (5) [CLICKHOUSE, DORIS, GBASE_8A, HIVE, STARROCKS]

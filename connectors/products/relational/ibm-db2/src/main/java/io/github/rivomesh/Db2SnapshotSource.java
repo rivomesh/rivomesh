@@ -31,6 +31,18 @@ final class Db2SnapshotSource implements SourceAdapter {
         }
     }
 
+    Connection begin() throws SQLException {
+        var db=open();
+        try {
+            db.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            db.setAutoCommit(false);
+            return db;
+        } catch (SQLException ex) {
+            db.close();
+            throw ex;
+        }
+    }
+
     private Connection open() throws SQLException {
         var db = jdbc.open(Db2ConnectionProfile.DRIVER, settings.endpoint(), settings.source().username(),
                 settings.source().credential(), Map.of());

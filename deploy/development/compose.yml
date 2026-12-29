@@ -1,9 +1,10 @@
 services:
   rivomesh:
     image: rivomesh:dev-latest
-    entrypoint: ["java", "-cp", "/app/rivomesh.jar:/app/drivers/*", "io.github.rivomesh.Main"]
+    entrypoint: ["java", "-cp", "/app/ui:/app/rivomesh.jar:/app/drivers/*", "io.github.rivomesh.Main"]
     command: ["serve", "/app/config/platform.yml"]
     environment:
+      RIVOMESH_GAUSSDB_CDC_PRIMARY_ROUTES: "${RIVOMESH_GAUSSDB_CDC_PRIMARY_ROUTES:-}"
       RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM: "${RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM:-4}"
     mem_limit: 3g
     volumes:

@@ -1,0 +1,12 @@
+{
+  "image": "sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220",
+  "postgres": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "mechanism": "CREATE CDC BY PRIMARY KEY",
+  "checks": {
+    "install": "V8.0.251217 snapshot {1=10}",
+    "crash": "Interrupted after D before paired I",
+    "resume": "applied=5 target={3=21} events=[Change[sequence=2, operation=I, key=2, value=20], Change[sequence=3, operation=U, key=1, value=11], Change[sequence=4, operation=D, key=2, value=20], Change[sequence=4, operation=I, key=3, value=21], Change[sequence=5, operation=D, key=1, value=11]]",
+    "repeat": "applied=0 target={3=21} events=[Change[sequence=2, operation=I, key=2, value=20], Change[sequence=3, operation=U, key=1, value=11], Change[sequence=4, operation=D, key=2, value=20], Change[sequence=4, operation=I, key=3, value=21], Change[sequence=5, operation=D, key=1, value=11]]",
+    "reject": "Rejected changed identity, split pair and missing prefix. Fenced reverse commits 5 then 4. Rejected invisible PK-only mutation."
+  }
+}

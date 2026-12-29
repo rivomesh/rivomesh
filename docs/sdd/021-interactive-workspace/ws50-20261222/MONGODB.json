@@ -1,0 +1,15 @@
+{
+  "product": "MONGODB",
+  "version": "mongo:8.0@sha256:05831a100ee17699eac7d16a29b315dff3c43acf90ef91afe15c89a11209ab9a",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "MONGODB.json",
+  "fixture": "nosql.py",
+  "sources_sha256": "4e5eda3dcb2e0daf6e73f74e6cf525d4f1cde47ffadcff0b3477591997ffc376",
+  "log_sha256": "3e90e5f3eb1bc007cfbacca87d164b8032633286b1456736b85672cda8db5cf2",
+  "marker": "PASS MongoDB projection, canonical BSON, truncation, restricted collections",
+  "assertions": [],
+  "actions": [
+    "query"
+  ]
+}

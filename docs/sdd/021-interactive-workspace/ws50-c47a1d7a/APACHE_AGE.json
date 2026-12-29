@@ -1,0 +1,21 @@
+{
+  "product": "APACHE_AGE",
+  "version": "apache/age:release_PG16_1.6.0@sha256:eadb3df34d999111b266321c746cb51d6c43f4e2c53259ea77b7320c489f3a69",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "APACHE_AGE.json",
+  "fixture": "age_graph.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "243d48e8ca4ac18a779c85fa193293107d2d37db76c5c1348cd4e1b6db6d1f7d",
+  "marker": "PASS AGE tenant migration and member query isolation",
+  "assertions": [],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "metrics"
+  ]
+}

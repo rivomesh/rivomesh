@@ -1,0 +1,19 @@
+2026-12-29 FD-10/OPENGAUSS/LOGICAL_REPLICATION/OPENGAUSS/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar OPENGAUSS LOGICAL_REPLICATION
+int4, numeric(12,2), timestamp(6), empty varchar；JDBC 行接口，非原生日志采集。
+sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566
+fd_origin id int4 10,0
+fd_origin n numeric 12,2
+fd_origin t timestamp 29,6
+fd_origin v varchar 8,0
+fd_dest id int4 10,0
+fd_dest n numeric 12,2
+fd_dest t timestamp 29,6
+fd_dest v varchar 8,0
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS OPENGAUSS LOGICAL_REPLICATION init native JDBC equality 8 fields
+PASS PG empty string preserved and A mode rejected
+PASS OPENGAUSS LOGICAL_REPLICATION update native JDBC equality 8 fields
+PASS OPENGAUSS LOGICAL_REPLICATION delete native JDBC equality 4 fields
+PASS OPENGAUSS LOGICAL_REPLICATION verify native JDBC equality 4 fields

@@ -6,7 +6,20 @@ import io.github.rivomesh.SyncFailure;
 import java.util.List;
 import java.util.Map;
 
-public final class RocketSourceProvider implements MessageSourceProvider {
+public final class RocketSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        var saved = profile(settings.login(), settings.sourceId(), settings.options());
+        RocketMqCdcSource.validateConnection(saved);
+        if (request.kind()!=Kind.ROOT && (request.kind()!=Kind.TOPIC || request.offset()!=0
+                || !request.name().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,126}")))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        var rows = io.github.rivomesh.transport.rocketmq.RocketIngressTransport.directory(
+                String.join(";",RocketMqCdcSource.addresses(saved)),saved.cluster(),saved.broker(),
+                saved.username(),saved.password(),request.name());
+        return Page.of(request,rows.entrySet().stream().map(e->new Item(Kind.TOPIC,e.getKey(),
+                request.kind()==Kind.ROOT,e.getValue())).toList());
+    }
+
     @Override public String product() { return "ROCKETMQ"; }
 
     @Override public void validateLogin(Login login) {

@@ -996,12 +996,20 @@ class RatisRoutedCommandsTest {
         assertEquals(401, PlatformTest.http(first, "/api/session", "invalid-audit-token", "{}", login).status);
         String revision = get(second, "/api/accounts").path("revision").asText();
         String activation = "ratis_activate_accounts";
-        post(second, "/api/accounts/activate", Model.JSON.writeValueAsString(Map.of("expectedRevision", revision)), activation, 200);
+        // Local activation would fork the account directory on just one Ratis entry.
+        var denied = post(second, "/api/accounts/activate",
+                Model.JSON.writeValueAsString(Map.of("expectedRevision", revision)), activation, 409);
+        assertEquals("RATIS_SHARED_ACCOUNT_REQUIRED", denied.path("code").asText());
+        assertEquals(revision, get(second, "/api/accounts").path("revision").asText());
         String loginHash = AuditStore.hash(login);
         String activationHash = AuditStore.hash(activation);
         PlatformTest.await(() -> containsOriginAudit(get(second, "/api/cluster/audit"), loginHash, "HTTP_END", "b")
-                && containsOriginAudit(get(first, "/api/cluster/audit"), activationHash, "ACCOUNT_COMMITTED", "c"));
+                && containsOriginAudit(get(first, "/api/cluster/audit"), activationHash, "HTTP_END", "c"));
         var trail = get(first, "/api/cluster/audit");
+        for (var event : trail.path("events")) {
+            if (activationHash.equals(event.path("clientRequestHash").asText()))
+                assertFalse("ACCOUNT_COMMITTED".equals(event.path("kind").asText()));
+        }
         assertTrue(!trail.toString().contains("invalid-audit-token"));
         assertTrue(!trail.toString().contains(login));
     }

@@ -1,0 +1,9 @@
+2026-12-29 FD-16/HBASE/APPEND_FEED/HBASE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/routes/cells.py target/fd7/nine.jar
+二进制行、限定符、101/102/103 版本。原生插件独立构建，候选包用于同构 Worker 恢复。
+PASS HBase snapshot/append exact delete
+PASS HBase WAL version/range/family
+nine.jar 70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+wal.jar b9c275f42f065c68c707e598e6ac9dd512e56ccb530c6914d2a6aae4866f55fc
+BLOCKED APPEND_FEED ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: HBASE_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED'])

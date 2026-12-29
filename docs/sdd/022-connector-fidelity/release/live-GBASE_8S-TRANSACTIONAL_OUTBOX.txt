@@ -1,0 +1,10 @@
+2026-12-29 FD-12/GBASE_8S/TRANSACTIONAL_OUTBOX/GBASE_8S/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar GBASE_8S TRANSACTIONAL_OUTBOX
+SERIAL、MONEY、DATETIME、INTERVAL 的驱动类型名
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+Exception in thread "main" java.lang.IllegalArgumentException: NATIVE_ROW_UNKNOWN_TYPE

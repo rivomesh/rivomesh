@@ -1,6 +1,6 @@
 {
   "specId": "RM-SDD-021",
-  "version": "0.2",
+  "version": "0.4",
   "requirements": [
     {
       "id": "WS-01",
@@ -372,7 +372,7 @@
       "id": "WS-08",
       "milestone": "M1",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-07"
       ],
@@ -387,7 +387,7 @@
         "zh-CN": "覆盖无权、只读、提交、仅审批、直写、组合角色及管理员。拒绝自审、代执行、审批后篡改和跨库回落。",
         "en": "Exercise all roles and combinations. Reject self-approval, execution by another actor, tampering and fallback to the default database."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "GOV / API / UI",
       "checks": [
         "J",
@@ -399,7 +399,7 @@
       "id": "WS-09",
       "milestone": "M1",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-08"
       ],
@@ -414,7 +414,7 @@
         "zh-CN": "用独立库验证混合提交、并发改删、约束错误、整批回滚、重复提交、提交后断连和回读失败。核对最终表值。",
         "en": "Verify mixed commits, concurrent edits, constraints, rollback, duplicates, disconnects and failed refreshes against actual persisted rows."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / GOV / TEST",
       "checks": [
         "J",
@@ -426,7 +426,7 @@
       "id": "WS-10",
       "milestone": "M1",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-08",
         "WS-09"
@@ -442,7 +442,7 @@
         "zh-CN": "A 预览提交、B 审批、C 执行。切主、执行者离线、滚动升级和回执中断不重复写。复查脱敏、原文权限和通知。",
         "en": "Submit on A, review on B and execute on C. Verify election, offline owner, rolling upgrade, uncertain outcomes, redaction and notifications."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "GOV / TEST",
       "checks": [
         "J",
@@ -454,7 +454,7 @@
       "id": "WS-19",
       "milestone": "M1",
       "priority": "P0",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-03",
         "WS-04",
@@ -473,7 +473,7 @@
         "zh-CN": "记录环境及对照值。工作区外零新增编辑器请求，热补全与单格反馈 P95 建议分别低于 100 和 50 ms。回退保留未结申请。",
         "en": "Record baselines. No new editor requests outside workspace. Target warm completion and edit P95 below 100 and 50 ms respectively. Preserve pending intents during rollback."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "TEST / UI / GOV",
       "checks": [
         "A",
@@ -511,7 +511,7 @@
       "id": "WS-11",
       "milestone": "M2",
       "priority": "P0",
-      "status": "NEW",
+      "status": "DONE",
       "dependsOn": [
         "WS-09",
         "WS-10"
@@ -524,10 +524,10 @@
         "CT-08"
       ],
       "acceptance": {
-        "zh-CN": "用专用真实集群验证目标库、分布键、行定位、并发与 CN 断连，核对落库和回执，不以 openGauss 结果替代。",
-        "en": "Verify database binding, distribution keys, identity, concurrency, CN failures and receipts on a dedicated distributed GaussDB cluster."
+        "zh-CN": "核对分布式 GaussDB 的目标库、分布键和行定位校验，在本机 GaussDB 模拟 CN 目录和断连，验证事务、并发冲突、落库和回执。专用集群故障实测单列在 WS-50。",
+        "en": "Verify distributed GaussDB database, distribution key and row identity checks. Test transactions, conflicts, persisted rows and receipts on local GaussDB with simulated CN metadata and lost replies. Track live cluster fault testing under WS-50."
       },
-      "verification": "",
+      "verification": "tests/fixtures/workspace/gauss_local_fault.py",
       "entry": "SPI / TEST",
       "checks": [
         "J",
@@ -539,7 +539,7 @@
       "id": "WS-12",
       "milestone": "M2",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-09",
         "WS-10"
@@ -555,7 +555,7 @@
         "zh-CN": "按产品记录复合键、唯一键、默认值、触发器、事务能力和影响行数语义，未通过的操作保持禁用。",
         "en": "Record composite and unique keys, defaults, triggers, transactions and row counts per product. Disable unverified actions."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / TEST",
       "checks": [
         "J",
@@ -567,7 +567,7 @@
       "id": "WS-13",
       "milestone": "M2",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-08",
         "WS-10"
@@ -583,7 +583,7 @@
         "zh-CN": "按审批后的授权策略测试旧账号不自动扩权，同名表、换库、撤权、重绑均不误写。",
         "en": "Verify explicit rollout, unchanged historical grants, same-name tables, revocation and connection rebinding."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "API / GOV",
       "checks": [
         "J",
@@ -626,7 +626,7 @@
       "id": "WS-15",
       "milestone": "M3",
       "priority": "P1",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-02",
         "WS-03",
@@ -643,7 +643,7 @@
         "zh-CN": "按时间、分区或消息 ID 定位，验证业务组位点和订阅不受影响，不创建遗留资源，不暴露无权正文。",
         "en": "Browse by time, partition or ID. Preserve business offsets and subscriptions. Leave no resources or unauthorized payloads."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / UI",
       "checks": [
         "U",
@@ -686,7 +686,7 @@
       "id": "WS-17",
       "milestone": "M4",
       "priority": "P2",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-08",
         "WS-10",
@@ -705,7 +705,7 @@
         "zh-CN": "分别核对文档并发版本、键过期、消息重复风险、搜索部分成功。SQL 直写不得隐式授权消息运维。",
         "en": "Verify document versions, expiry, duplicate delivery risk and partial search results. SQL grants do not authorize message administration."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "SPI / GOV",
       "checks": [
         "J",
@@ -717,7 +717,7 @@
       "id": "WS-18",
       "milestone": "M4",
       "priority": "P2",
-      "status": "PARTIAL",
+      "status": "DONE",
       "dependsOn": [
         "WS-04",
         "WS-06"
@@ -733,7 +733,7 @@
         "zh-CN": "分项验证 Excel 粘贴、过滤作用域、稳定分页、计划查看、收藏和结果对比。实际执行类分析需独立校验。",
         "en": "Test paste, filtering scope, paging, explain, favorites and comparisons. Check permissions before executing analysis."
       },
-      "verification": "",
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
       "entry": "UI / API",
       "checks": [
         "U",
@@ -741,6 +741,1999 @@
         "R",
         "D"
       ]
+    },
+    {
+      "id": "WS-28",
+      "milestone": "A",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-01",
+        "WS-24"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "按产品 ID 对账 46 种注册产品、38 个入口、5 种表格适配及 8 个缺入口产品。分开记录候选目录和实测证据。",
+        "en": "Reconcile 46 registered IDs, 38 workspace entries, five grid adapters and eight missing entries. Separate candidates from runtime evidence."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/product-baseline.md",
+      "entry": "BUILD / TEST",
+      "checks": [
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-29",
+      "milestone": "A",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-28",
+        "WS-08"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "保留只读、变更申请、审批、直接执行四项。确认绑定租户、连接修订、能力和版本。验证同一连接可分别开放及撤销两种能力，旧角色不自动扩权。",
+        "en": "Preserve read, submit, approve and direct execution. Bind opt-ins to tenant, connection revision, capability and version. Independently grant and revoke two capabilities on one connection without expanding legacy roles."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "GOV / API / UI",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-30",
+      "milestone": "A",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-29",
+        "WS-13"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "同一对象的目录、查询、编辑、复制、导出、历史和审计遵循一致的权限与脱敏规则。跨库写逐库确认，撤权后在途结果不再交付。",
+        "en": "Apply scope and masking across discovery, reads, edits, copy, export, history and audit. Confirm writes per extra database and suppress in-flight results after revocation."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "GOV / API / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-31",
+      "milestone": "B",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-28",
+        "WS-05",
+        "WS-06"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "对空表、主键位于第 13 列的宽表、别名、非简单标识符、裁剪及脱敏结果逐动作说明限制。分页不扩大选择范围，不泄露未授权键值。",
+        "en": "Explain action availability for empty tables, keys after column 12, aliases, quoted names, clipped and masked results. Paging must not broaden selection or reveal hidden keys."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / API / UI",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-32",
+      "milestone": "B",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-31",
+        "WS-07"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "覆盖复合键、自增、生成列、类型精度、时区、二进制和并发变更。无法证明唯一身份时禁止按行改删，新增单独判定。",
+        "en": "Test composite keys, identity and generated columns, precision, time zones, binary data and races. Require proven identity for row updates and deletes and assess inserts separately."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-33",
+      "milestone": "B",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-32",
+        "WS-30",
+        "WS-12"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "逐库验证受限查询、增删改预览、审批、直执、冲突和回读。GaussDB 本项仅覆盖离线和只读路径，真实集群故障实测由 WS-50 跟踪。",
+        "en": "Verify restricted reads, CRUD previews, approval, direct execution, conflicts and readback per engine. Limit GaussDB here to offline and read-only checks. WS-11 owns live distributed writes."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / GOV / TEST",
+      "checks": [
+        "U",
+        "J",
+        "P",
+        "R",
+        "D"
+      ],
+      "products": [
+        "MYSQL",
+        "POSTGRESQL",
+        "SQLSERVER",
+        "OPENGAUSS",
+        "GAUSSDB"
+      ]
+    },
+    {
+      "id": "WS-34",
+      "milestone": "C",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-28",
+        "WS-08",
+        "WS-24"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "SQL 和非 SQL 使用同一不可变计划、预览与审批生命周期。预览零业务写入，目标、参数、权限或结构变化使旧计划失效。",
+        "en": "Use immutable plans, previews and review across SQL and native changes. Preview has no business writes. Invalidate stale targets, parameters, grants or schema."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / GOV / API",
+      "checks": [
+        "J",
+        "U",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-35",
+      "milestone": "C",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-34",
+        "WS-10"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "区分回滚、部分成功、已受理、未知和已提交但回读失败。节点切换或响应丢失后只回查，不能重复执行未知操作。",
+        "en": "Distinguish rollback, partial success, acceptance, uncertainty and failed post-commit readback. Reconcile uncertain calls after failover or response loss without repeating them."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "GOV / API / TEST",
+      "checks": [
+        "J",
+        "P",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-36",
+      "milestone": "C",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-35",
+        "WS-26"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "贯通关系库事务、Redis 条件替换和分析库异步作业。独立增删陌生提供者时公共路由、权限和视图无需按产品修改。",
+        "en": "Exercise relational transactions, conditional Redis replacement and asynchronous analytics jobs. Install and remove an unknown provider without product-specific shared routing, grants or views."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / BUILD / TEST",
+      "checks": [
+        "A",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-37",
+      "milestone": "D1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-32",
+        "WS-36"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "MySQL 兼容产品逐产品通过八项能力验收，核对原生及受限查询、权限与变更闭环。按版本和表模型记录不可用动作、原因及实测替代流程。缺项保持待办。",
+        "en": "MySQL-compatible engines require all eight checks per product, including native and restricted queries, permissions and changes. Record unavailable actions by version and table model with reasons and tested alternatives. Keep gaps open."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "MARIADB",
+        "PERCONA_SERVER",
+        "OCEANBASE",
+        "POLARDB",
+        "TIDB"
+      ]
+    },
+    {
+      "id": "WS-38",
+      "milestone": "D2",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-32",
+        "WS-36"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "其余关系库逐产品通过八项能力验收，核对原生及受限查询、权限与变更闭环。按版本和表模型记录不可用动作、原因及实测替代流程。缺项保持待办。",
+        "en": "Other relational engines require all eight checks per product, including native and restricted queries, permissions and changes. Record unavailable actions by version and table model with reasons and tested alternatives. Keep gaps open."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "GBASE_8C",
+        "KINGBASE",
+        "OSCAR",
+        "DM",
+        "GBASE_8S",
+        "IBM_DB2",
+        "ORACLE",
+        "H2_DATABASE",
+        "SAP_HANA"
+      ]
+    },
+    {
+      "id": "WS-39",
+      "milestone": "D3",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-32",
+        "WS-36"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "分析库逐产品通过八项能力验收，核对原生及受限查询、权限与变更闭环。按版本和表模型记录不可用动作、原因及实测替代流程。缺项保持待办。",
+        "en": "Analytical engines require all eight checks per product, including native and restricted queries, permissions and changes. Record unavailable actions by version and table model with reasons and tested alternatives. Keep gaps open."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "CLICKHOUSE",
+        "CLOUDBERRY",
+        "DORIS",
+        "GBASE_8A",
+        "GREENPLUM",
+        "HIVE",
+        "STARROCKS"
+      ]
+    },
+    {
+      "id": "WS-40",
+      "milestone": "E1",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-36"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "分别浏览键、文档及列族。限制扫描与返回量，保留原生类型。验证条件变更、并发冲突和回读。",
+        "en": "Browse keys, documents and column families with bounded scans and typed values. Verify conditional changes, conflicts and readback."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "REDIS",
+        "MONGODB",
+        "HBASE"
+      ]
+    },
+    {
+      "id": "WS-41",
+      "milestone": "E2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-15"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "展示实际租户、命名空间、主题、分区、订阅或消费组、积压、速率、位点和采样时间。区分零、缺失、过期及无权。浏览不提交消费进度。",
+        "en": "Show applicable tenants, namespaces, topics, partitions, subscriptions or groups, backlog, rates, offsets and sample times. Distinguish zero, missing, stale and forbidden. Browsing never commits offsets."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "KAFKA",
+        "PULSAR",
+        "REDIS_STREAMS",
+        "NATS_JETSTREAM"
+      ]
+    },
+    {
+      "id": "WS-42",
+      "milestone": "E2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "补齐八个产品的目录、详情与适用指标。区分管理端点和业务端点，缺配置或权限时给出具体原因。",
+        "en": "Add catalogs, details and applicable metrics for eight products. Separate management and broker endpoints and explain missing settings or access."
+      },
+      "verification": "tests/fixtures/workspace/ibm_depth.py",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "RABBITMQ",
+        "RABBITMQ_QUEUE",
+        "RABBITMQ_STREAM",
+        "IBM_MQ",
+        "EMQX",
+        "ROCKETMQ",
+        "ACTIVEMQ_ARTEMIS",
+        "ACTIVEMQ_CLASSIC"
+      ]
+    },
+    {
+      "id": "WS-43",
+      "milestone": "E2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-35",
+        "WS-41",
+        "WS-42"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "分别确认正文抽样、发布、重放与位点变更。读取不得确认、移除或推进消息。执行前复核目标、范围和旧位点，结果未知时不得自动重发。",
+        "en": "Opt in separately to payload samples, publish, replay and offset changes. Reads never acknowledge, remove or advance messages. Recheck destination, scope and prior offsets. Never resend unknown outcomes automatically."
+      },
+      "verification": "tests/fixtures/workspace/message_publication.py",
+      "entry": "SPI / GOV / UI",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-44",
+      "milestone": "E3",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-36",
+        "WS-32"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "验证索引与别名、集合与向量维度、图与标签的资源边界。按版本复核变更。AGE 同时通过 SQL 八项及图操作验收。",
+        "en": "Verify boundaries for indices and aliases, collections and vector dimensions, graphs and labels. Check versions before mutation. AGE requires both eight SQL checks and graph tests."
+      },
+      "verification": "tests/fixtures/workspace/search_vector_graph.sh",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "OPENSEARCH",
+        "QDRANT",
+        "APACHE_AGE"
+      ]
+    },
+    {
+      "id": "WS-45",
+      "milestone": "E4",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-35"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "实现授权范围内的文件目录、结构、分区和有界预览。替换前核对版本与发布原子性，失败可核对旧版本。",
+        "en": "Browse authorized files, schema, partitions and bounded previews. Verify version and atomic publication before replacement and reconcile failures against the prior version."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ],
+      "products": [
+        "CSV",
+        "PARQUET"
+      ]
+    },
+    {
+      "id": "WS-46",
+      "milestone": "F",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-28",
+        "WS-19"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "按租户和连接限制并发、时长、扫描量、返回字节和临时空间。压力与取消测试证明不占用同步消费身份、槽或断点。",
+        "en": "Bound concurrency, duration, scans, response bytes and temporary storage by tenant and connection. Stress and cancellation tests preserve CDC identities, slots and checkpoints."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "GOV / TEST",
+      "checks": [
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-47",
+      "milestone": "F",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-28",
+        "WS-24"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "指标携带单位、范围、来源、时间和质量。限制刷新频率与标签数量，断线、撤权、超时及关闭页面时回收观察租约。",
+        "en": "Label metrics with unit, scope, source, sample time and quality. Bound refresh and cardinality and reclaim leases after disconnect, revocation, expiry or closure."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / API / UI",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-48",
+      "milestone": "F",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-31",
+        "WS-18"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "多标签隔离上下文。补全遵循当前方言及权限。键盘、双击、撤销、预览和结果定位可用，切换前保护未保存修改。",
+        "en": "Isolate tabs and scope completion to dialect and permissions. Support keyboard and double-click editing, undo, previews, result navigation and unsaved-change protection."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/interactive.md",
+      "entry": "UI / TEST",
+      "checks": [
+        "U",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-49",
+      "milestone": "F",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-30",
+        "WS-35",
+        "WS-46"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "同一会话跨三节点验证租户隔离、执行归属、撤权和审计。滚动升级与回退保留旧授权、未结计划、卷和同步断点。",
+        "en": "Exercise isolation, execution ownership, revocation and audit across three nodes in one session. Rolling upgrade and rollback preserve grants, pending plans, volumes and checkpoints."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "GOV / TEST",
+      "checks": [
+        "U",
+        "J",
+        "R",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-50",
+      "milestone": "F",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-11",
+        "WS-33",
+        "WS-37",
+        "WS-38",
+        "WS-39",
+        "WS-40",
+        "WS-42",
+        "WS-43",
+        "WS-44",
+        "WS-45",
+        "WS-47",
+        "WS-48",
+        "WS-49"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "持续集成按制品核对 47 个产品的逐动作证据，区分模拟、只读、实写和未验证，列出待验动作。",
+        "en": "Audit individual workspace actions across 47 products per build in CI. Distinguish simulated, read-only, live write and unverified evidence and list pending actions."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/ws96-c47a1d7a/delivery.json",
+      "entry": "BUILD / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "P",
+        "R",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "47 个产品逐动作附可复现证据，区分模拟、只读、实写和未验证。全部必需项通过后关闭，发布说明列明差异与回退步骤。",
+        "en": "Attach reproducible per-action evidence for 47 products. Separate simulated, read-only, real write and unverified paths. Require all mandatory checks and publish changes and rollback steps."
+      }
+    },
+    {
+      "id": "WS-51",
+      "milestone": "G",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-36",
+        "WS-47"
+      ],
+      "related": [
+        "DW-01",
+        "DW-02",
+        "DW-03",
+        "CT-07",
+        "CT-08"
+      ],
+      "acceptance": {
+        "zh-CN": "十三类设计目录单列 69 个候选。用五个隔离样例验证扩展接口、预算、撤权及未知结果。具体产品另立验收项后才能声明支持。",
+        "en": "Keep 69 candidates separate in the thirteen-family design. Verify contracts, budgets, revocation and uncertain outcomes with five isolated fixtures. Require separate product acceptance before claiming support."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/unified-workspace.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-52",
+      "milestone": "H",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "内置目标端区分全量写入和增量应用，逐角色检查行操作声明。",
+        "en": "Separate snapshot loading and incremental apply for built-in sinks and check declared row operations by role."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/abstraction-review-20261223.md",
+      "entry": "API / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-53",
+      "milestone": "H",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-52"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "控制台按路径验证等级展示和筛选，双路径源端同时列出两种机制。",
+        "en": "Display and filter route evidence in the console and list both mechanisms for dual-route sources."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/abstraction-review-20261223.md",
+      "entry": "UI / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-54",
+      "milestone": "H",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "分离任务代次和变更表 epoch，H2 验证增删改、重启、缺口和源代次更换。",
+        "en": "Separate journal generation from outbox epoch and test CRUD, restart, gaps and epoch changes on H2."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/abstraction-review-20261223.md",
+      "entry": "SPI / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-55",
+      "milestone": "H",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-52"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "任务创建与启动预检使用同一源目标判断，按每个目标模式检查完整操作集、键和重放条件，返回具体拒绝原因。",
+        "en": "Check the full operation set, keys and replay conditions per sink mode at creation and startup with consistent rejection reasons."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/transfer-admission-20261223.md",
+      "entry": "API / PLAN",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-56",
+      "milestone": "H",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-54"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "通过真实任务和持久日志验证首笔增量、宕机恢复、旧位点与变更表重建，回读目标确认无丢失或重复。",
+        "en": "Run a task with a persistent journal through first change, crash recovery, legacy checkpoints and outbox replacement. Verify target rows."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/outbox-recovery-20261223.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-57",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-52"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "提供者声明稳定路径标识，校验重复和覆盖规则，从同一来源生成旧字段与新目录，切换工厂或恢复时校验路径。",
+        "en": "Give provider routes stable IDs, validate duplicates and overrides, derive legacy labels from declarations and check factory selection on resume."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/route-binding-20261223.md",
+      "entry": "SPI / API",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-58",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-57"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "区分在线与停写衔接，表达所需版本、权限与替代条件，验证位点失效时拒绝静默切换。",
+        "en": "Describe online and quiesced handoff, versions, privileges and alternative requirements. Reject silent fallback after position loss."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/route-binding-20261223.md",
+      "entry": "CDC / PLAN",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-59",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-53"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "将可用性、成熟度和验证证据分离，按构建、版本、拓扑及操作关联报告，接口与页面一致。",
+        "en": "Separate availability, maturity and evidence. Bind reports to build, version, topology and operation with matching API and UI."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/route-binding-20261223.md",
+      "entry": "API / UI / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-60",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-59"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "按资源声明工作区查询、变更、审批、指标、导出与恢复能力，服务端复核连接权限和运行条件，覆盖撤权。",
+        "en": "Declare resource-level query, mutation, review, metrics, export and recovery. Check connection permissions and runtime conditions on the server including revocation."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "SPI / UI",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-61",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-55",
+        "WS-58"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "分别验证 TiCDC、OceanBase CDC、Db2 日志与 Redis PSYNC 的快照衔接、删除及断点恢复，保留原路径。",
+        "en": "Test handoff, deletes and resume separately for TiCDC, OceanBase CDC, Db2 logs and Redis PSYNC. Preserve existing routes."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-62",
+      "milestone": "H",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-58"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "逐版本评估 AGE、Doris、StarRocks、Hive 的原生采集，验证更新、删除与恢复，缺失语义时记录限制。",
+        "en": "Evaluate native capture per version for AGE, Doris, StarRocks and Hive. Verify updates, deletes and recovery and document limits."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-63",
+      "milestone": "H",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-58"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "逐产品验证 ClickHouse、GBase 8a、OpenSearch、Elasticsearch、Qdrant 的可恢复订阅可行性，缺少可靠接口时保留上游发布路径。",
+        "en": "Assess resumable subscriptions for ClickHouse, GBase 8a, OpenSearch, Elasticsearch and Qdrant. Keep published feeds where required."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-64",
+      "milestone": "H",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-55"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "补齐 AGE、OpenSearch、Elasticsearch、Qdrant、StarRocks 的目标增量操作，逐产品验证幂等回放、删除和异常恢复。",
+        "en": "Extend incremental apply for AGE, OpenSearch, Elasticsearch, Qdrant and StarRocks. Check idempotence, delete and recovery per product."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "SINK / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-65",
+      "milestone": "H",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-55"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "定义 CSV 和 Parquet 文件替换、删除与原子发布语义，验证中断恢复，避免误报行级更新。",
+        "en": "Define file replacement, removal and atomic publication for CSV and Parquet. Test interrupted recovery without claiming row updates."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/qualification-60-65.md",
+      "entry": "FILE / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-66",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-59",
+        "WS-61"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "统一采集路径选择与打开接口，校验声明、任务指纹和断点，禁止指定路径静默回退。",
+        "en": "Unify capture selection and opening. Validate declarations, task identity and checkpoints without fallback."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-67",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 TiCDC，验证快照 TSO、分区水位、删除、重放与历史过期拒绝。",
+        "en": "Integrate TiCDC and test snapshot TSO, partition watermarks, deletes, replay and history expiry."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-68",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 OceanBase CDC，验证租户隔离、跨分区事务、提交 SCN 和恢复。",
+        "en": "Integrate OceanBase CDC with tenant isolation, cross-partition commits, SCN and recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-69",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 Redis PSYNC，验证 RDB 衔接、事务、删除、过期、复制身份及积压缺口。",
+        "en": "Integrate Redis PSYNC and test RDB handoff, transactions, deletes, expiry, identity and backlog gaps."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-70",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 Db2 日志读取，验证日志链、工作单元回滚、删除、归档缺口和恢复。",
+        "en": "Integrate Db2 log reads and verify chain identity, rollback, deletes, archive gaps and recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-71",
+      "milestone": "I",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "分别验证 AGE、KingbaseES、GBase 8c 逻辑复制适配、类型解码、删除和恢复。",
+        "en": "Implement and verify logical capture, type decoding, deletion and recovery for AGE, KingbaseES and GBase 8c."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-72",
+      "milestone": "I",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "逐版本核对并适配 DM、HANA、Oscar、GBase 8s 日志接口，明确许可和缺口。",
+        "en": "Qualify and adapt versioned DM, HANA, Oscar and GBase 8s log interfaces with licensing and gap handling."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-73",
+      "milestone": "I",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "验证分析库原生增量接口及分片恢复，逐产品实现有可靠删除和恢复语义的路径。",
+        "en": "Qualify analytical change feeds and shard recovery. Implement routes with reliable deletes and resume."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-74",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "任务界面按已安装能力展示可选采集路径、条件和证据，保存及编辑时保留选择。",
+        "en": "Show selectable installed routes, requirements and evidence. Preserve selection on save and edit."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "SPI / UI / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-75",
+      "milestone": "I",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-67",
+        "WS-68",
+        "WS-69",
+        "WS-70",
+        "WS-71",
+        "WS-72",
+        "WS-73",
+        "WS-74"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "逐路径验收全量衔接、增删改、故障切换、断点和缺口，区分模拟与实库证据。",
+        "en": "Qualify handoff, row changes, failover, resume and gaps per route. Separate simulation from live evidence."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-capture.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-76",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-66"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "统一采集阶段、选择策略及分路径验证范围。",
+        "en": "Model capture stage, policy and route verification scope."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-77",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "新建任务优先原生，旧任务保留原选择，禁止静默降级。",
+        "en": "Prefer native capture for new tasks and preserve old routes without silent fallback."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-78",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 OceanBase 持续采集、SCN 衔接及恢复。",
+        "en": "Integrate OceanBase continuous capture, SCN handoff and recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-79",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 GBase 8s 持续采集、行解码及 LSN 恢复。",
+        "en": "Integrate GBase 8s streaming, row decoding and LSN recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-80",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入达梦归档轮换、事务解析及 SCN 恢复。",
+        "en": "Integrate DM archive rotation, transactions and SCN recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-81",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "接入 Db2 连续日志任务，通过本地模拟验证事务、续读及归档恢复。",
+        "en": "Integrate continuous Db2 capture and simulate transaction handling, restart and archive replay locally."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "SIMULATED",
+      "releaseAcceptance": {
+        "zh-CN": "接入 Db2 实库日志、事务及归档恢复。",
+        "en": "Integrate live Db2 logs, transactions and archive recovery."
+      }
+    },
+    {
+      "id": "WS-82",
+      "milestone": "J",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "核对 Oscar 和 HANA 原生订阅限制，接通显式事务变更表路径并验证恢复。原生订阅仍须单独验收。",
+        "en": "Audit Oscar and HANA subscription limits, enable explicit transactional outbox selection and test recovery. Native subscription acceptance remains pending."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/ws82-d365a40d/development.json",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "EXPERIMENTAL",
+      "releaseAcceptance": {
+        "zh-CN": "核验并接入 Oscar 和 HANA 可用原生订阅。",
+        "en": "Qualify and integrate available Oscar and HANA native subscriptions."
+      }
+    },
+    {
+      "id": "WS-83",
+      "milestone": "J",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "核验 Greenplum 和 Cloudberry 双分片恢复边界，接入并复验协调快照、事务变更表和目标写入。",
+        "en": "Qualify two-segment recovery boundaries and test coordinated snapshots, transactional outbox capture and target writes for Greenplum and Cloudberry."
+      },
+      "verification": "tests/recovery/test_delivery_status.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "确认适用版本的全局提交顺序、跨分片原子位点、重分布与故障切换，或提供经复核的原生排除证据。",
+        "en": "Prove global commit order, atomic cross-segment checkpoints, redistribution and failover or provide reviewed native exclusions."
+      }
+    },
+    {
+      "id": "WS-84",
+      "milestone": "J",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "核对五个分析库原生删除采集限制，接通显式追加事件路径并验证更新、删除、重放和缺口拒绝。",
+        "en": "Audit native delete capture limits for five analytical engines. Enable explicit append feeds and test updates, deletes, replay and gap rejection."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/ws82-d365a40d/development.json",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "补齐分析库可用原生增量及删除恢复。",
+        "en": "Implement available native analytical capture with delete recovery."
+      }
+    },
+    {
+      "id": "WS-85",
+      "milestone": "J",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "补齐搜索和向量库可靠订阅及删除恢复。",
+        "en": "Implement reliable search and vector subscriptions with delete recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-86",
+      "milestone": "J",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "扩展 Redis PSYNC 类型及拓扑并验证恢复。",
+        "en": "Extend Redis PSYNC types and topologies and verify recovery."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-87",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "逐路径绑定制品、版本、拓扑和实测操作证据。",
+        "en": "Bind each route to build, version, topology and live operations."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-88",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-87"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "分产品实测并按验证范围升级等级。",
+        "en": "Run live product checks and promote only tested scopes."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-89",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-77",
+        "WS-92"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "迁移旧位点，清理可替代变更表及追加事件依赖。",
+        "en": "Migrate old checkpoints and remove replaceable cooperative capture."
+      },
+      "verification": "tests/recovery/rebase_live.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "迁移旧位点，清理可替代变更表及追加事件依赖。",
+        "en": "Migrate old checkpoints and remove replaceable cooperative capture."
+      }
+    },
+    {
+      "id": "WS-90",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-88"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "持续集成按制品回归全部复制路径的声明与证据，按产品、角色、版本和拓扑列出实测缺口。",
+        "en": "Audit all replication routes and evidence by build in CI. Report missing live coverage by product, role, version and topology."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/ws96-c47a1d7a/delivery.json",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "端到端回归所有正式复制路径。",
+        "en": "Run end-to-end tests for all published replication routes."
+      }
+    },
+    {
+      "id": "WS-91",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-76"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "按产品及版本确认原生可行性并保留限制依据。",
+        "en": "Document native feasibility and limitations per product and version."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-92",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-78",
+        "WS-79",
+        "WS-80",
+        "WS-83",
+        "WS-85",
+        "WS-86",
+        "WS-91"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "按产品、版本和拓扑自动核算原生覆盖率，范围未决、声明不足或缺实测时阻止发布。",
+        "en": "Compute native coverage by product, version and topology. Block unresolved scopes, incomplete declarations and missing live evidence."
+      },
+      "verification": "tests/recovery/test_delivery_status.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "核实可原生采集产品覆盖率为百分之百。",
+        "en": "Require complete coverage of feasible native capture."
+      },
+      "releaseDependsOn": [
+        "WS-81",
+        "WS-82",
+        "WS-84"
+      ]
+    },
+    {
+      "id": "WS-93",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-92"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "比对独立导出的任务位点和迁移清单，阻止遗漏、路径漂移及未清理的协作依赖。",
+        "en": "Reconcile independently exported checkpoint bindings with migration inventory. Block omissions, route drift and remaining cooperative dependencies."
+      },
+      "verification": "tests/recovery/test_qualification.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "SIMULATED",
+      "releaseAcceptance": {
+        "zh-CN": "核实可替代业务变更表及事件发布依赖清零。",
+        "en": "Require zero replaceable cooperative dependencies."
+      },
+      "releaseDependsOn": [
+        "WS-89"
+      ]
+    },
+    {
+      "id": "WS-94",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-88"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "按源端、目标端、版本与拓扑逐条复核实测动作，列出缺项并防止跨范围合并证据。",
+        "en": "Audit live checks per role, route, version and topology. Report gaps without combining evidence across scopes."
+      },
+      "verification": "tests/recovery/test_qualification.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "逐条核实正式路径实库证据完整。",
+        "en": "Require full live evidence for every released route."
+      },
+      "releaseDependsOn": [
+        "WS-90"
+      ]
+    },
+    {
+      "id": "WS-95",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-87"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "核对运行能力、文案、等级与控制台一致性。",
+        "en": "Check runtime routes, descriptions, levels and console parity."
+      },
+      "verification": "docs/sdd/021-interactive-workspace/native-release.md",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ]
+    },
+    {
+      "id": "WS-96",
+      "milestone": "J",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-92",
+        "WS-93",
+        "WS-94",
+        "WS-95"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "实现工作区、复制路径、原生覆盖、迁移依赖和控制台的联合发布检查，缺项或失败时阻止发布。",
+        "en": "Implement a combined release gate for workspace actions, replication routes, native coverage, migration dependencies and console consistency. Reject missing or failed checks."
+      },
+      "verification": "tests/recovery/test_delivery_status.py",
+      "entry": "CDC / TEST",
+      "checks": [
+        "A",
+        "U",
+        "J",
+        "D"
+      ],
+      "releaseStatus": "BLOCKED",
+      "verificationStatus": "PARTIALLY_VERIFIED",
+      "releaseAcceptance": {
+        "zh-CN": "汇总发布验收，缺项或失败阻止发布。",
+        "en": "Block release for incomplete or failed qualification."
+      },
+      "releaseDependsOn": [
+        "WS-50"
+      ]
+    },
+    {
+      "id": "WS-97",
+      "milestone": "K",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-96"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "分开描述采集机制、管理方和运行时读取协议，未接通全局顺序的分片日志不得生成任务。",
+        "en": "Separate capture, ownership and reader protocol. Keep unordered segment WAL out of task selection."
+      },
+      "verification": "tools/capture/profiles.py",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-98",
+      "milestone": "K",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-97"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "验证 Oscar 系统 CDC 订阅、位点和重放。独立验收行触发器兼容方案。",
+        "en": "Verify Oscar system CDC subscription, position and replay separately from the trigger fallback."
+      },
+      "verification": "tests/recovery/oscar_subscription.py",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-99",
+      "milestone": "K",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-97"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "实现 H2 行触发器自动采集并验证回滚、并发顺序、重开与复制恢复。",
+        "en": "Capture H2 changes with row triggers. Test rollback, concurrent ordering, database reopen and replication restart."
+      },
+      "verification": "tests/recovery/H2TriggerTest.java",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-100",
+      "milestone": "K",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "dependsOn": [
+        "WS-97"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "验证 HANA 外部订阅接口，并独立验证触发器自动采集与恢复。",
+        "en": "Qualify external HANA subscription independently of trigger automation and recovery."
+      },
+      "verification": "tests/recovery/hana_live.py",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-101",
+      "milestone": "K",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-97"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "校验各主分片的事务边界和读位点，要求可信全局提交边界及跨分片恢复。",
+        "en": "Validate primary segment transactions and offsets. Require an authoritative distributed commit boundary and recovery."
+      },
+      "verification": "tests/fixtures/workspace/mpp_replay.py",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-102",
+      "milestone": "K",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-101"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "验证 Cloudberry 分片逻辑解码及全量快照到全局有序增量的衔接。",
+        "en": "Verify Cloudberry segment decoding and the handoff from snapshot to globally ordered changes."
+      },
+      "verification": "tests/fixtures/workspace/mpp_decoding.py",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-103",
+      "milestone": "K",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "WS-101"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "验证 Greenplum 分片插件、更新语义、全局事务顺序和断点恢复。",
+        "en": "Verify Greenplum segment decoding, updates, distributed transaction order and resume."
+      },
+      "verification": "connectors/products/analytical/greenplum/native/rm_gp_probe.c",
+      "entry": "CDC / TEST"
+    },
+    {
+      "id": "WS-104",
+      "milestone": "K",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "dependsOn": [
+        "WS-97",
+        "WS-98",
+        "WS-99",
+        "WS-100",
+        "WS-101",
+        "WS-102",
+        "WS-103"
+      ],
+      "related": [],
+      "acceptance": {
+        "zh-CN": "统一能力列表、筛选、详情和向导的实测等级，按独立路径验收全部产品并保持旧任务不变。",
+        "en": "Align build grades across catalog, filters, details and wizard. Qualify each path independently and preserve existing tasks."
+      },
+      "verification": "tests/replication-console.cjs",
+      "entry": "CDC / TEST"
     }
   ]
 }

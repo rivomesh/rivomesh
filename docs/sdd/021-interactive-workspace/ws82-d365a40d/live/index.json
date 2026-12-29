@@ -1,0 +1,24 @@
+[
+  {
+    "product": "OSCAR",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "d365a40d7075f73ac4013d6047b80499135d82df5e5244f58d0554c928c53ea4",
+    "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "OSCAR_OUTBOX.json",
+    "sha256": "8fcab1198cd115560417e596f274538a1b6bb8ee8dcec7bc42a5d932f4c94e62"
+  },
+  {
+    "product": "CLICKHOUSE",
+    "role": "SOURCE",
+    "routeId": "APPEND_FEED",
+    "artifactSha256": "d365a40d7075f73ac4013d6047b80499135d82df5e5244f58d0554c928c53ea4",
+    "version": "25.3.14.14",
+    "topology": "single node two-part published feed to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "CLICKHOUSE.json",
+    "sha256": "9bb18de437b5db25b61821debf02a6e9a0c03fefcd7544851c53ce3da379aa3b"
+  }
+]

@@ -26,6 +26,16 @@ def main():
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--accept-ibm-developer-license", action="store_true", required=True)
     args = parser.parse_args()
+    # Docker can already hold the exact release under its minor-series tag.
+    for tag in ("mysql:8.4.13", "mysql:8.4"):
+        inspect = subprocess.run(["docker", "image", "inspect", tag], capture_output=True, text=True)
+        if inspect.returncode == 0:
+            info = json.loads(inspect.stdout)[0]
+            if any(value.startswith("MYSQL_VERSION=8.4.13-") for value in info["Config"]["Env"]):
+                mysql_image = info["Id"]
+                break
+    else:
+        parser.error("requires local MySQL 8.4.13")
     run = "rvm-ibm-pipe-" + secrets.token_hex(5)
     broker, mysql, postgres, ldap, volume, network = (
         f"{run}-{name}" for name in ("mq", "mysql", "postgres", "ldap", "mq-data", "network"))
@@ -160,7 +170,7 @@ def main():
             docker("run", "-d", "--pull", "never", "--name", mysql, "--memory", "1200m",
                    "--tmpfs", "/var/lib/mysql:rw,size=600m",
                    "-p", f"127.0.0.1:{ports['mysql']}:3306", "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_ROOT_HOST=%",
-                   "mysql:8.4.13", "--server-id=44202", "--gtid-mode=ON", "--enforce-gtid-consistency=ON",
+                   mysql_image, "--server-id=44202", "--gtid-mode=ON", "--enforce-gtid-consistency=ON",
                    "--binlog-row-image=FULL", "--innodb-buffer-pool-size=64M")
             docker("run", "-d", "--pull", "never", "--name", postgres, "--memory", "512m",
                    "-p", f"127.0.0.1:{ports['pg']}:5432", "-e", "POSTGRES_PASSWORD", "postgres:17.12")

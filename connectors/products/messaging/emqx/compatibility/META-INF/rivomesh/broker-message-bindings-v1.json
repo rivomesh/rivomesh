@@ -75,7 +75,7 @@
     },
     "connectionSchemes": [
       "mqtt",
-      "mqtts"
+      "mqtts", "https", "http"
     ]
   }
 ]

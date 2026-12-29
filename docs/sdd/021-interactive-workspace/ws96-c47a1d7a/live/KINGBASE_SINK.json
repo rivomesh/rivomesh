@@ -1,0 +1,41 @@
+{
+  "product": "KINGBASE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+  "topology": "H2 TCP to single KINGBASE, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "KINGBASE"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS KINGBASE packaged snapshot insert crash offline update delete readback",
+      "PASS KINGBASE target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+    "image": "sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87",
+    "driverSha256": "bundled",
+    "outputSha256": "6437fb9d797aea206fd10c91d14af9d5db95ce4c879ef42de64c2b13ea6a2f6c"
+  }
+}

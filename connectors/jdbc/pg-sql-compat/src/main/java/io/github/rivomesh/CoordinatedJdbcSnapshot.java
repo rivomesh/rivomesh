@@ -57,6 +57,14 @@ public final class CoordinatedJdbcSnapshot implements SourceAdapter {
         }
     }
 
+    /** Reuse the snapshot transaction for the sequence head and business rows. */
+    public SourceAdapter withTransactionalOutbox(int maxRows) throws Exception {
+        JdbcOutboxSource.validateScope(settings.schemas(),settings.tables());
+        return new JdbcOutboxSource(this,settings.cluster(),maxRows,this::begin,
+                (db,t)->tables(db,t.database,List.of(t.name)).getFirst(),
+                JdbcSnapshotRows::quote,null,null,true);
+    }
+
     private Connection begin() throws SQLException {
         var db = open(settings.url(), settings.user(), settings.password());
         try {

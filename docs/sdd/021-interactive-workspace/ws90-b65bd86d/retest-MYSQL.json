@@ -1,0 +1,25 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "MYSQL"
+      ],
+      "version": "8.4.13",
+      "result": "PASS",
+      "assertions": [
+        "PASS MYSQL snapshot insert rollback readback",
+        "PASS MYSQL offline transaction replay update delete restart",
+        "PASS MYSQL identity rejected",
+        "PASS MYSQL purged log rejected"
+      ],
+      "image": "sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+      "outputSha256": "3441add8fb9c2e335e3a6ce97aae4e627c5574c137185ed55c4b4b89a5ddb6be"
+    }
+  ]
+}

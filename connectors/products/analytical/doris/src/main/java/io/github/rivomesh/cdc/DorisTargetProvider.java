@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-public final class DorisTargetProvider implements AnalyticalOperations {
+public final class DorisTargetProvider implements AnalyticalOperations, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final Wizard WIZARD = Wizard.fromResource(DorisTargetProvider.class,
             "/META-INF/rivomesh/doris/target-wizard.json");
 

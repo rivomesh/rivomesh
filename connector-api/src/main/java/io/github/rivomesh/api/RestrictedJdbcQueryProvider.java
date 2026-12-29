@@ -122,7 +122,9 @@ public interface RestrictedJdbcQueryProvider {
 
     default boolean available() { return true; }
 
-    /** Explicit opt-in for discovery and restricted SELECT using the saved connection login. */
+    /** Ignore legacy reader lists and use only connection-scoped roles. */
+    default boolean connectionRolesOnly() { return false; }
+
     default boolean supportsSavedQueries() { return false; }
 
     default boolean supportsIndependentProfile() { return true; }

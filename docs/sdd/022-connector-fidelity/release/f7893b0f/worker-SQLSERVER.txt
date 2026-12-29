@@ -1,0 +1,9 @@
+python3 tests/fidelity/release/log_worker.py target/fd13/candidate.jar target/fd11/candidate.jar
+sha256:3223804284a41012588f40a2078f0b996e19a0541a661b4e2926d665b24adfca
+17.0.5065.9
+SQLSERVER f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 mssql-jdbc-13.2.1.jre11.jar 2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5
+CUT journal exit 81 snapshot ca520dae-99ba-410e-aa6b-122452d9c7a3 rows 1
+CUT commit exit 82 snapshot ca520dae-99ba-410e-aa6b-122452d9c7a3 rows 1
+PASS insert 1:base,2:live receipt 2
+PASS change 1:changed receipt 4
+PASS resume 1:changed,3:next receipt 5

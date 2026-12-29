@@ -184,7 +184,59 @@
     return true;
   }
 
-  // Resolve only flat SELECT sources. Never use editor hints to authorize SQL.
+  // Use only names written in this statement. Never fetch a physical table for a CTE.
+  function projectedNames(body,name) {
+    if (body[0]?.value.toUpperCase()!=='SELECT') return [];
+    const names=[];
+    let depth=0, begin=1;
+    for (let i=1;i<=body.length;i++) {
+      const value=body[i]?.value.toUpperCase();
+      if (value==='(') depth++;
+      if (value===')') depth--;
+      if (depth || (value!==',' && value!=='FROM' && i<body.length)) continue;
+      const field=body.slice(begin,i);
+      const last=name(field.at(-1));
+      if (last && (field.length===1 || field.at(-2)?.value.toUpperCase()==='AS'
+          || (field.length===3 && name(field[0]) && field[1].value==='.'))) names.push(field.at(-1));
+      begin=i+1;
+      if (value==='FROM') break;
+    }
+    return names;
+  }
+
+  function cteSources(parts,name) {
+    const sources=new Map();
+    if (parts[0]?.value.toUpperCase()!=='WITH') return sources;
+    let i=1;
+    const group=()=>{
+      if (parts[i++]?.value!=='(') return null;
+      const begin=i;
+      let depth=1;
+      while (i<parts.length) {
+        const value=parts[i++].value;
+        if (value==='(') depth++;
+        if (value===')' && --depth===0) return parts.slice(begin,i-1);
+      }
+      return null;
+    };
+    do {
+      const key=name(parts[i++])?.toLowerCase();
+      if (!key || sources.has(key)) return null;
+      const explicit=parts[i]?.value==='(' ? group() : null;
+      if (parts[i++]?.value.toUpperCase()!=='AS') return null;
+      const body=group();
+      if (!body) return null;
+      if (explicit && (!(explicit.length%2) || explicit.some((t,n)=>n%2?t.value!==',':!name(t)))) return null;
+      const fields=explicit ? explicit.filter((_,n)=>n%2===0) : projectedNames(body,name);
+      sources.set(key,fields.map(token=>({label:name(token),value:token.value,identifier:true})));
+      if (parts[i]?.value!==',') break;
+      i++;
+    } while (i<parts.length);
+    parts.splice(0,i);
+    return sources;
+  }
+
+  // Resolve only flat outer SELECT sources. Never use editor hints to authorize SQL.
   function completionSource(script, start, options) {
     const {tokens,ambiguous}=lex(script,options);
     if (ambiguous) return null;
@@ -197,6 +249,8 @@
     }
     const name=t=>t?.kind==='identifier' ? t.value.slice(1,-1).replaceAll(t.value.at(-1).repeat(2),t.value.at(-1))
       : t?.kind==='text' && /^[\p{L}_][\p{L}\p{N}_$]*$/u.test(t.value) ? t.value : null;
+    const local=cteSources(parts,name);
+    if (!local) return null;
     const dot=parts.findIndex(t=>t.value==='.' && t.end===start);
     const qualifier=name(parts[dot-1]);
     if (!qualifier || parts[0]?.value.toUpperCase()!=='SELECT'
@@ -211,7 +265,10 @@
       const alias=name(parts[i+1])??table;
       if(alias.toLowerCase()===qualifier.toLowerCase()) matches.push({schema,table});
     }
-    return matches.length===1?matches[0]:null;
+    if (matches.length!==1) return null;
+    const source=matches[0];
+    const fields=!source.schema && local.get(source.table.toLowerCase());
+    return fields ? {localColumns:fields} : source;
   }
 
   function completionRange(script, position, options) {
@@ -263,7 +320,7 @@
     return {left,top,bottom:top+caret.height};
   }
 
-  function attachCompletion(input,list,{enabled,options,choices}) {
+  function attachCompletion(input,list,{enabled,options,choices,rangeFor=completionRange}) {
     let pending=null, selected=-1, composing=false, observers;
     const popover=typeof list.showPopover==='function';
     if (popover) list.setAttribute('popover','manual');
@@ -323,7 +380,7 @@
       hide();
       if (!enabled() || composing || input.selectionStart!==input.selectionEnd) return;
       const script=input.value, position=input.selectionStart;
-      const range=completionRange(script,position,options());
+      const range=rangeFor(script,position,options());
       if (!range || !explicit && !range.prefix && !range.identifierOnly && script[range.start-1]!=='.') return;
       const prefix=range.prefix.toLowerCase();
       const ticket=generation;

@@ -1,12 +1,37 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.api.MessageBrowse;
+import io.github.rivomesh.api.MessageDirectory;
+import io.github.rivomesh.transport.pulsar.PulsarWorkspaceReader;
 import io.github.rivomesh.transport.pulsar.PulsarTransport;
 
 import java.util.List;
 import java.util.Map;
 
-public final class PulsarSourceProvider implements MessageSourceProvider {
+public final class PulsarSourceProvider implements MessageSourceProvider, MessageBrowse.Factory, MessageDirectory {
+    public static PulsarTransport.Settings workspaceSettings(Settings settings) {
+        var source = profile(settings.login(),settings.sourceId(),settings.options());
+        PulsarCdcSource.validateConnection(source);
+        return PulsarCdcSource.profile(source);
+    }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        return io.github.rivomesh.transport.pulsar.PulsarWorkspaceDirectory.explore(workspaceSettings(settings),request);
+    }
+
+    @Override public MessageBrowse.Cursor example() {
+        return new MessageBrowse.Cursor("persistent://public/default/topic",0,"0:0",1);
+    }
+
+    @Override public MessageBrowse browser(Settings settings, MessageBrowse.Cursor cursor) {
+        if (!cursor.topic().matches("persistent://([a-zA-Z0-9_-][A-Za-z0-9_.-]{0,126}/){2}[a-zA-Z0-9_-][A-Za-z0-9_.-]{0,126}"))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        var transport = workspaceSettings(settings);
+        transport.topic = cursor.topic();
+        return new PulsarWorkspaceReader(transport);
+    }
+
     @Override public String product() { return "PULSAR"; }
 
     @Override public void validateLogin(Login login) {

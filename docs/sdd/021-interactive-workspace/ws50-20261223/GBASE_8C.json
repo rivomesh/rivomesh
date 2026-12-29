@@ -1,0 +1,25 @@
+{
+  "product": "GBASE_8C",
+  "version": "pgadapter-gbase8c-fixture:v6-s1.3.0b19@sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "GBASE_8C.json",
+  "fixture": "compatible_matrix.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "4628c705a84a93964a41131b09d7d9b68956789d7d73711162756cd00c20851d",
+  "marker": "PASS native SQL insert, conditional update, stale delete and cross-role readback",
+  "assertions": [
+    "PASS GBASE_8C scoped saved reader,",
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete",
+    "PASS NULL, Unicode, stale row and changed index refusal"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "product": "ACTIVEMQ_CLASSIC",
+  "version": "apache/activemq:5.19.12@sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "ACTIVEMQ_CLASSIC.json",
+  "fixture": "broker_directory.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "dd5db7481d60f34d1bf3ec723b9af4467b4c7f52e4a8ed2a708cebb1e673991c",
+  "marker": "PASS classic /api/tenants/default/ connection ACL",
+  "assertions": [],
+  "actions": [
+    "query"
+  ]
+}

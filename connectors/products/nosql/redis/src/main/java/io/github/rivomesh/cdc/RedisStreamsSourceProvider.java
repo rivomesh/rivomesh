@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.ConnectorCapability;
 import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.api.MessageBrowse;
 import io.github.rivomesh.api.NativeSnapshotProvider.CatalogEvidence;
 import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.platform.RedisStreamCatalog;
@@ -11,7 +12,28 @@ import redis.clients.jedis.exceptions.JedisDataException;
 import java.net.URI;
 import java.util.List;
 
-public final class RedisStreamsSourceProvider implements MessageSourceProvider {
+public final class RedisStreamsSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory.StreamProgress, MessageBrowse.Factory {
+    @Override public MessageBrowse.Cursor example() {
+        return new MessageBrowse.Cursor("orders", 0, "0-0", 10);
+    }
+
+    @Override public MessageBrowse browser(Settings settings, MessageBrowse.Cursor selected) {
+        validateLogin(settings.login());
+        return (cursor, guard) -> {
+            if (!selected.equals(cursor) || cursor.partition()!=0 || !validResourceName(cursor.topic()))
+                throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+            var start = RedisStreamPosition.Id.parse(cursor.position());
+            guard.require(cursor);
+            try (var client = RedisIngressStream.connect(settings.login())) {
+                return RedisIngressStream.positions(client,cursor,start,guard);
+            }
+        };
+    }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        return RedisStreamCatalog.progress(settings.login(), request);
+    }
+
     static final String PRODUCT = "REDIS_STREAMS";
 
     @Override public String product() { return PRODUCT; }

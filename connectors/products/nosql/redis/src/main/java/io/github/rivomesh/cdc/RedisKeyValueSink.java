@@ -38,6 +38,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
             if #deletes > 0 and not redis.acl_check_cmd('DEL',unpack(deletes)) then
                 return redis.error_reply('REDIS_TARGET_PERMISSION_DENIED')
             end
+            """ + RedisNativeKeys.STAGE + """
             redis.call('MSET',unpack(writes))
             if #deletes > 0 then redis.call('DEL',unpack(deletes)) end
             return 1
@@ -308,6 +309,11 @@ public final class RedisKeyValueSink implements SinkAdapter {
                 if (table == null || change.schemaVersion != table.version) throw state("REDIS_TARGET_SCHEMA_CHANGED");
                 if (checked.add(table.id) && !"COMPLETE".equals(requireTable(mutation, table).state))
                     throw state("REDIS_TARGET_SNAPSHOT_INCOMPLETE");
+                if(RedisNativeKeys.supports(table)){
+                    if(change.before!=null) mutation.reserve(mutation.nativeKeys.change(table,change.before,true));
+                    if(change.after!=null) mutation.reserve(mutation.nativeKeys.change(table,change.after,false));
+                    continue;
+                }
                 switch (change.operation) {
                     case INSERT -> insert(mutation, table, change.after, null);
                     case DELETE -> {
@@ -334,6 +340,10 @@ public final class RedisKeyValueSink implements SinkAdapter {
     }
 
     private void insert(Mutation mutation, TableSchema schema, List<Cell> row, ObjectNode previous) {
+        if(RedisNativeKeys.supports(schema)) {
+            mutation.reserve(mutation.nativeKeys.change(schema,row,false));
+            return;
+        }
         String key = rowKey(schema, row);
         if (mutation.read(key) != null) throw state("REDIS_TARGET_ROW_ALREADY_EXISTS");
         var after = Codec.JSON.createObjectNode();
@@ -366,6 +376,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
     }
 
     private final class Mutation {
+        final RedisNativeKeys nativeKeys=new RedisNativeKeys();
         final Map<String,String> original = new LinkedHashMap<>();
         final Map<String,String> fresh = new LinkedHashMap<>();
         private long payloadBytes;
@@ -400,7 +411,7 @@ public final class RedisKeyValueSink implements SinkAdapter {
                 args.add(!fresh.containsKey(key) ? "-" : after == null ? "0" : "1");
                 args.add(after == null ? "" : after);
             }
-            Object result = connection().eval(CAS, List.copyOf(original.keySet()), args);
+            Object result = nativeKeys.commit(connection(),CAS,prefix,original.keySet(),args);
             if (!Long.valueOf(1).equals(result)) throw retry("REDIS_TARGET_WRITE_CONFLICT", null);
         }
     }

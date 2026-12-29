@@ -1,0 +1,27 @@
+{
+  "product": "REDIS_STREAMS",
+  "version": "redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+  "artifact": "3eda33e83f52fc7486dc3c975a52c59fed50b1830f1f0f6da34239fbba9255c9",
+  "topology": "isolated single node",
+  "reference": "REDIS_STREAMS.json",
+  "fixture": "streams.py",
+  "sources_sha256": "2c695792ea214325a476b57aacf0c96d319aeaaf8c2a15aaf436a9612514756b",
+  "log_sha256": "017166a63a0698173c6a4a39ec55836ab82ac64d99e62f3ef3b6dea8ffb4273b",
+  "marker": "PASS Redis Streams directory",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "cancel",
+    "readback",
+    "recovery"
+  ],
+  "publication": {
+    "fixture": "stream_publish.py",
+    "log_sha256": "5cf866396ee8020c67a01be8e6abc117c4692381ac2d5cf17b27973f8b431556"
+  }
+}

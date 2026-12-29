@@ -1,0 +1,44 @@
+{
+  "product": "DORIS",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "doris-4.1.6-rc02-816200977",
+  "topology": "single ARM64 FE and BE, one bucket and replica, PostgreSQL 17.12 peer",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "doris_live.py",
+    "task": "WS-90",
+    "variant": [
+      "SINK"
+    ],
+    "scope": "single ARM64 FE and BE, one bucket and replica, PostgreSQL 17.12 peer",
+    "images": {
+      "fe": "sha256:72cc8d6e410432028799a2ef802a1611d554fad4905382829e371834758d4b25",
+      "be": "sha256:9bd34949d052c96792da27974415160b6134a6dc39dd9b4bf4e52e5e6c8873e0"
+    },
+    "version": "doris-4.1.6-rc02-816200977",
+    "assertions": [
+      "snapshot ok",
+      "insert ok",
+      "replay ok"
+    ],
+    "result": "PASS",
+    "outputSha256": "d2f9b7d11ccffc28a362c1995f555da83a4c1b95813b657bf50a35a1db20f2c5"
+  }
+}

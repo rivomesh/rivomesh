@@ -83,6 +83,13 @@ public final class DatabaseSources {
         return product == null ? null : PROVIDERS.get(product);
     }
 
+    public static boolean transactionalOutbox(String product) {
+        if (find(product) instanceof DatabaseSourceProvider.Configured<?> source) return source.transactionalOutbox();
+        if (AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP)) return true;
+        var compatible = compatibleSnapshot(product);
+        return compatible != null && "TRANSACTIONAL_OUTBOX_V1".equals(compatible.changeProtocol());
+    }
+
     public static RetainedCaptureArchive retainedArchive(String product) {
         var provider = find(product);
         return provider == null ? null : provider.retainedCaptureArchive();
@@ -336,7 +343,26 @@ public final class DatabaseSources {
     }
 
     public static SourceAdapter open(String product, Object settings, DatabaseSourceProvider.Context context) throws Exception {
-        var source = open(require(product), settings, context);
+        return open(product,settings,context,null);
+    }
+
+    public static SourceAdapter open(String product,Object settings,DatabaseSourceProvider.Context context,String route)throws Exception {
+        var provider=require(product);
+        SourceAdapter source;
+        if(route==null)source=open(provider,settings,context);
+        else {
+            var selected=settings instanceof io.github.rivomesh.api.CaptureProvider.DatabaseSelection d ? d : null;
+            if(!(provider instanceof io.github.rivomesh.api.CaptureProvider capture)
+                    || !((selected==null?settings:selected.source()) instanceof DatabaseSourceProvider.NativeSettings nativeSettings))
+                throw new IllegalArgumentException("CAPTURE_ROUTE_UNAVAILABLE");
+            validate(product,settings,context.maximumRows());
+            var login=new io.github.rivomesh.api.NativeSnapshotProvider.Login(selected==null ? nativeSettings.endpoint() : selected.endpoint(),
+                    nativeSettings.username(),nativeSettings.credential(),context.jdbc());
+            var selection=new io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings(login,
+                    nativeSettings.clusterId(),nativeSettings.expectedVersion(),nativeSettings.databases(),nativeSettings.tables(),context.sameProduct());
+            source=capture.openCapture(route,new io.github.rivomesh.api.CaptureProvider.Context(
+                    selection,context.pipelineId(),context.maximumRows(),selected==null?null:selected.database()));
+        }
         if (source == null || !product.equals(source.type())) {
             try (source) { throw new IllegalStateException("DATABASE_SOURCE_ADAPTER_INVALID"); }
         }

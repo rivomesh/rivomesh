@@ -19,7 +19,9 @@ import java.util.Set;
 
 /** Serializable per-table snapshots for native JDBC catalogs. */
 public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvider.Configured<JdbcCatalogSnapshotProvider.Settings> {
-    public record Settings(NativeSettings source, String database) {}
+    @Override public final boolean transactionalOutbox() { return true; }
+
+    public record Settings(NativeSettings source, String database) implements io.github.rivomesh.api.CaptureProvider.DatabaseSelection {}
 
     protected abstract String driver();
     protected abstract String endpointPrefix();
@@ -35,6 +37,11 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
     protected TableSchema.Column describeColumn(ResultSetMetaData metadata, int index) throws SQLException {
         return JdbcSnapshotRows.column(metadata, index, product());
     }
+
+    protected boolean qualifyChangeTables() { return true; }
+
+    protected void resolvePrimaryKey(Connection db, TableSchema table) throws SQLException {}
+    protected void verifyChangeKey(Connection db, TableSchema table) throws SQLException {}
 
     protected JdbcSnapshotRows.RowDecoder rowDecoder() { return null; }
 
@@ -52,7 +59,7 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
                 || !source.singlePrimary())
             throw new IllegalArgumentException(product() + "_SOURCE_CONFIGURATION_INVALID");
         if (!source.endpoint().startsWith(endpointPrefix())) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        if (source.streaming()) throw new IllegalArgumentException(product() + "_SOURCE_SNAPSHOT_ONLY");
+        JdbcOutboxSource.validate(source);
         return null;
     }
 
@@ -64,8 +71,9 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
                 product() + "_SOURCE_COLUMN_TYPE_UNSUPPORTED", product() + "_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED");
     }
 
-    @Override public SourceAdapter open(Settings settings, Context context) throws SQLException {
-        return new SnapshotSource(settings, context.jdbc());
+    @Override public SourceAdapter open(Settings settings, Context context) throws Exception {
+        var catalog = new SnapshotSource(settings, context.jdbc());
+        return JdbcOutboxSource.bind(settings.source(), context.maximumRows(), catalog, catalog::begin, rowDecoder(), qualifyChangeTables());
     }
 
     @Override public Connection openInspection(Settings settings, JdbcAccess jdbc) throws SQLException {
@@ -125,9 +133,14 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
 
         private List<TableSchema> tables(Connection connection, String schema, List<String> selected) throws SQLException {
             checkScope(connection, schema);
-            return JdbcSnapshotRows.catalogTables(connection, tablesSql(), baseline, schema, selected,
+            var result = JdbcSnapshotRows.catalogTables(connection, tablesSql(), baseline, schema, selected,
                     (name, nativeId, id) -> JdbcSnapshotRows.describe(connection, type(), schema, name, id, false,
                             JdbcCatalogSnapshotProvider.this::describeColumn));
+            for (var table : result) {
+                resolvePrimaryKey(connection, table);
+                if (settings.source().streaming()) verifyChangeKey(connection, table);
+            }
+            return result;
         }
 
         @Override public Snapshot snapshot(TableSchema table) throws Exception {

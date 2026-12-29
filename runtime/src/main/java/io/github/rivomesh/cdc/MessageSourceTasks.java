@@ -123,7 +123,7 @@ public final class MessageSourceTasks {
         identity.put(fields.get("start"), configured.start);
     }
 
-    private static MessageSourceProvider.Settings v1Settings(Config.Source source) {
+    public static MessageSourceProvider.Settings v1Settings(Config.Source source) {
         var login = login(source);
         var configured = source.messageSource(source.type);
         var options = new HashMap<String, String>();

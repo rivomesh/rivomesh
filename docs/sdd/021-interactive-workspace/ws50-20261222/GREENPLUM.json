@@ -1,0 +1,17 @@
+{
+  "product": "GREENPLUM",
+  "version": "6.25.3 sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "single host, 2 segments",
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ],
+  "conflict_sha256": "4a046c52350fecff2cb278d80896f128053860ebf56fc39ee2075da388ab463f",
+  "fixture": "connection-workspace-greenplum-native.py",
+  "script_sha256": "0b306f5fa763f79f59f984ee7ca323b38d45b112f1b8875061774a2e31bb7b80"
+}

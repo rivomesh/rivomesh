@@ -1,6 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.MessageSourceProvider.Login;
+import io.github.rivomesh.api.MessageBrowse;
 import io.github.rivomesh.SyncFailure;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.Protocol.Command;
@@ -121,6 +122,38 @@ final class RedisIngressStream {
         if (streams.size() != 1 || result.size() != 2 || !Arrays.equals(binary(stream), bytes(result.getFirst())))
             throw invalid();
         return entries(result.get(1));
+    }
+
+    // XRANGE has no consumer or pending state. Preserve duplicate fields and count raw bytes.
+    static List<MessageBrowse.Item> positions(Jedis client, MessageBrowse.Cursor cursor, Id start,
+                                              MessageBrowse.Guard guard) {
+        guard.require(cursor);
+        var rows = client.xrange(binary(cursor.topic()),binary(start.toString()),binary("+"),cursor.limit());
+        var result = new ArrayList<MessageBrowse.Item>();
+        for (Object row : list(rows)) {
+            guard.require(cursor);
+            var entry = list(row);
+            if (entry.size()!=2) throw invalid();
+            var id = Id.parse(ascii(entry.getFirst()));
+            var fields = list(entry.get(1));
+            if (fields.isEmpty() || fields.size()%2!=0) throw invalid();
+            int length = 0;
+            for (Object field : fields) length = Math.addExact(length,bytes(field).length);
+            var access=guard.require(cursor);
+            String sample=null;
+            if (access==MessageBrowse.Access.BODY) {
+                var buffer=new java.io.ByteArrayOutputStream(Math.min(length,6000));
+                for (Object field : fields) {
+                    var part=bytes(field);
+                    buffer.write(part,0,Math.min(part.length,6000-buffer.size()));
+                    if (buffer.size()==6000) break;
+                }
+                sample=java.util.Base64.getEncoder().encodeToString(buffer.toByteArray());
+            }
+            result.add(new MessageBrowse.Item(id.toString(),id.time()<0 ? -1 : id.time(),length,sample,
+                    sample!=null && length>6000));
+        }
+        return List.copyOf(result);
     }
 
     private static List<Entry> entries(Object value) {

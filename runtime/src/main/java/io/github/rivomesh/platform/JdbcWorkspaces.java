@@ -37,7 +37,11 @@ final class JdbcWorkspaces {
         try {
             var provider = find(product);
             var hints = provider == null ? null : provider.completionProfile();
-            return hints != null && hints.version() == 1 ? hints : null;
+            if (hints == null) {
+                var snapshot = io.github.rivomesh.cdc.NativeSnapshots.find(product);
+                if (snapshot != null) hints = snapshot.workspaceCompletionProfile();
+            }
+            return hints != null && hints.version() == 1 ? hints : SqlEditorProfiles.find(product).hints();
         } catch (RuntimeException | LinkageError invalid) {
             System.getLogger(JdbcWorkspaces.class.getName()).log(System.Logger.Level.WARNING,
                     "Ignoring unsupported workspace completion profile for {0}", product);
@@ -50,7 +54,10 @@ final class JdbcWorkspaces {
         var dialect = provider == null ? null : provider.editorDialect();
         if (dialect != null) return dialect;
         var review = JdbcConnectionReviews.workspace(product);
-        return review == null ? null : review.editorDialect();
+        if (review != null && review.editorDialect() != null) return review.editorDialect();
+        var snapshot = io.github.rivomesh.cdc.NativeSnapshots.find(product);
+        dialect = snapshot == null ? null : snapshot.workspaceEditorDialect();
+        return dialect != null ? dialect : SqlEditorProfiles.find(product).dialect();
     }
 
     static List<String> products() {

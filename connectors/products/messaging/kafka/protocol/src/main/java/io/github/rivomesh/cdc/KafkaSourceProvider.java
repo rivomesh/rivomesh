@@ -1,6 +1,8 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.api.MessageBrowse;
+import io.github.rivomesh.api.MessageDirectory;
 import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.common.errors.AuthenticationException;
 import org.apache.kafka.common.errors.AuthorizationException;
@@ -13,7 +15,29 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public final class KafkaSourceProvider implements MessageSourceProvider {
+public final class KafkaSourceProvider implements MessageSourceProvider, MessageBrowse.Factory, MessageDirectory.GroupProgress {
+    @Override public Page progress(Settings settings, Request request, String group) throws Exception {
+        var source = profile(settings);
+        KafkaCdcSource.validateConnection(source);
+        return KafkaTopicCatalog.explore(KafkaCdcSource.connection(source),request,group);
+    }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        var source = profile(settings);
+        KafkaCdcSource.validateConnection(source);
+        return KafkaTopicCatalog.explore(KafkaCdcSource.connection(source),request);
+    }
+
+    @Override public MessageBrowse.Cursor example() { return new MessageBrowse.Cursor("topic",0,"0",10); }
+
+    @Override public MessageBrowse browser(Settings settings, MessageBrowse.Cursor cursor) {
+        if (!cursor.topic().matches("[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,248}"))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        var profile = profile(settings);
+        KafkaCdcSource.validateConnection(profile);
+        return new KafkaWorkspaceReader(cursor.topic(), KafkaCdcSource.connection(profile));
+    }
+
     @Override public String product() { return "KAFKA"; }
 
     @Override public void validateLogin(Login login) {

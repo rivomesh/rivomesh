@@ -1,0 +1,25 @@
+{
+  "product": "POSTGRESQL",
+  "version": "postgres:17@sha256:6865912920d21689de1485f9965b718ef0d5cac229ba7be3042d7251738bd9de",
+  "artifact": "3eda33e83f52fc7486dc3c975a52c59fed50b1830f1f0f6da34239fbba9255c9",
+  "topology": "isolated single node",
+  "reference": "POSTGRESQL.json",
+  "fixture": "pg_grid_matrix.py",
+  "sources_sha256": "2c695792ea214325a476b57aacf0c96d319aeaaf8c2a15aaf436a9612514756b",
+  "log_sha256": "ba071b20a66ef27635b2111d4f5507620f922128ba0d2c2b4c80488537d5f99c",
+  "marker": "PASS POSTGRESQL approval readback and mixed transaction rollback",
+  "assertions": [
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete",
+    "PASS slot unchanged, SQL connections 0/2/0, same active CDC reader"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "cancel"
+  ]
+}

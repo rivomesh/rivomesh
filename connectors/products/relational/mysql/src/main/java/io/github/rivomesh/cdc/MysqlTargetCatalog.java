@@ -2,6 +2,7 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.PostgresClock;
 import io.github.rivomesh.api.JdbcLegacyWriter;
+import io.github.rivomesh.api.ReplicationProfile;
 import io.github.rivomesh.api.JdbcTableCatalog;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.CatalogDialect;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.RelationSql;
@@ -18,7 +19,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** InnoDB and catalog metadata used by the legacy MySQL-wire target layout. */
-public final class MysqlTargetCatalog implements JdbcLegacyWriter {
+public final class MysqlTargetCatalog implements JdbcLegacyWriter, ReplicationProfile.RowChangeTarget {
     private static final ExistingTables EXISTING_TABLES = new ExistingTables() {
         @Override public boolean verifiedBaseline(String product, String sourceProduct) {
             return "MYSQL".equals(product) && "MYSQL".equals(sourceProduct);

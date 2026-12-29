@@ -181,6 +181,19 @@ public final class AdapterCatalog {
             String productId = row.get("id");
             Object registeredProvider = registeredProvider(productId, row);
             view.put("registered", registeredProvider != null);
+            var routes = ReplicationDirectory.routes(registeredProvider, productId, Role.valueOf(row.get("role")));
+            if (!routes.isEmpty()) {
+                view.put("replicationProfiles", routes);
+                view.put("workspaceFeatures", WorkspaceReadAccess.catalogFeatures(productId));
+                if ("SOURCE".equals(row.get("role")) && registeredProvider instanceof io.github.rivomesh.api.CaptureProvider capture) {
+                    var factories=capture.captureFactories();
+                    var selectable=routes.stream().map(io.github.rivomesh.api.ReplicationProfile::routeId)
+                            .filter(factories::containsKey).toList();
+                    if (!selectable.isEmpty()) view.put("selectableCaptureRoutes",selectable);
+                    CapturePolicy.preferred(routes,selectable).ifPresent(id -> view.put("preferredCaptureRoute",id));
+                }
+                view.put("replicationReview", ReplicationEvidence.describe(productId,row.get("role"),row.get("status"),routes));
+            }
             if (registeredProvider != null) {
                 var details = ConnectorProductDetails.read(registeredProvider, productId);
                 if (details != null) view.put("productDetails", details);
@@ -220,6 +233,8 @@ public final class AdapterCatalog {
                 String website = brand != null ? brand.website() : legacy != null ? legacy.website() : null;
                 if (website != null && website.startsWith("https://")) snapshot.put("website", website);
                 snapshot.put("legacy", legacy != null);
+                if (legacy != null && legacy.logoFile() != null)
+                    snapshot.put("logoPath", "/brand/connections/" + legacy.logoFile());
                 if (legacy != null && legacy.option() != null) snapshot.put("legacyOption", legacy.option());
                 if (provider != null) {
                     snapshot.put("integerOptions", provider.integerTargetOptions());
@@ -239,6 +254,16 @@ public final class AdapterCatalog {
             }
             if ("SOURCE".equals(row.get("role"))) {
                 String product = row.get("id");
+                var sourceProvider=DatabaseSources.find(product);
+                if(sourceProvider!=null && sourceProvider.publishedChangeProtocol()!=null && !row.containsKey("providerProblem"))
+                    view.put("changeProtocol",sourceProvider.publishedChangeProtocol());
+                if (DatabaseSources.transactionalOutbox(product) && !row.containsKey("providerProblem"))
+                    view.put("changeProtocol", "TRANSACTIONAL_OUTBOX_V1");
+                if(io.github.rivomesh.api.PublishedAppendFeed.find(product)!=null && !row.containsKey("providerProblem")){
+                    view.put("changeProtocol",io.github.rivomesh.api.PublishedAppendFeed.PROTOCOL);
+                    view.put("noteZh",row.get("noteZh")+io.github.rivomesh.api.PublishedAppendFeed.NOTEZH);
+                    view.put("note",row.get("note")+io.github.rivomesh.api.PublishedAppendFeed.NOTE);
+                }
                 var captureWizard = DatabaseSources.captureWizard(product);
                 if (captureWizard != null) view.put("jdbcCaptureWizard", captureWizard);
                 var objects = DatabaseSources.objectScope(product);
@@ -258,6 +283,17 @@ public final class AdapterCatalog {
                     if (profile.hints() != null)
                         view.put("dataWorkspaceUi", Map.of("hints", profile.hints(), "errorPrefix", row.get("id")));
                 }
+                if (registeredProvider != null) {
+                    var protocol = view.get("changeProtocol");
+                    var compatible=DatabaseSources.compatibleSnapshot(product);
+                    if (!routes.isEmpty()) {
+                        view.put("sourceCapture",ReplicationDirectory.captureLabel(routes,
+                                protocol == null ? null : protocol.toString(),
+                                compatible != null ? compatible.captureLabel() :
+                                registeredProvider instanceof io.github.rivomesh.api.CaptureProvider cp ? cp.capturePresentationKey() : null));
+                    } else if (protocol != null) view.put("sourceCapture",protocol);
+                    else view.putIfAbsent("sourceCapture","SNAPSHOT_ONLY");
+                } else view.remove("sourceCapture");
                 var file = SnapshotFiles.find(row.get("id"));
                 if (file != null && file.problem() == null && file.provider().consoleHints() != null)
                     view.put("fileSnapshotUi", Map.of("hints", file.provider().consoleHints(),
@@ -454,6 +490,14 @@ public final class AdapterCatalog {
                 row = add(rows, product, role, evidence.status(), evidence.note(), evidence.noteZh(), evidence.profiles());
                 if (evidence.status() != Status.PLANNED) nativeSnapshotOperations(row, evidence.status());
             }
+            if (role == Role.SOURCE && provider != null && provider.changeProtocol()!=null)
+                row.put("changeProtocol",provider.changeProtocol());
+            if (role == Role.SINK && provider != null && provider.sinkChangeProtocol()!=null)
+                row.put("sinkChangeProtocol",provider.sinkChangeProtocol());
+            if (role == Role.SINK && "KEYED_PUBLICATION_V1".equals(row.get("sinkChangeProtocol"))) {
+                row.merge("note"," Incremental inserts, updates and deletes require full images and an exclusive replica. Replay is idempotent. DDL and TRUNCATE stop delivery.",String::concat);
+                row.merge("noteZh"," 增量支持新增、更新和删除，要求完整行镜像和独占目标，支持幂等回放。DDL 和 TRUNCATE 停止投递。",String::concat);
+            }
             var snapshotPeer = NativeSnapshots.peerProduct(product, role);
             if (snapshotPeer != null) row.put("snapshotPeer", snapshotPeer);
         }
@@ -496,6 +540,8 @@ public final class AdapterCatalog {
             row.putAll(brand);
             if (evidence != null && evidence.status() != Status.PLANNED) {
                 if (CatalogSnapshots.hasCatalogTargetProfile(product)) nativeSnapshotOperations(row, evidence.status());
+                if(role==Role.SINK && CatalogSnapshots.find(product) instanceof io.github.rivomesh.api.CatalogSnapshotProvider.Target sink
+                        && sink.sinkChangeProtocol()!=null)row.put("sinkChangeProtocol",sink.sinkChangeProtocol());
                 row.put("verificationScope", "LOCAL_MULTI_CONTAINER");
             }
         }
@@ -556,6 +602,9 @@ public final class AdapterCatalog {
         row.put("note",capability.evidence());
         row.put("noteZh",noteZh);
         row.put("connectorSpiVersion",Integer.toString(ConnectorProtocol.SPI.version()));
+        if (role == Role.SOURCE && capability.profiles().stream()
+                .anyMatch(profile -> profile.modes().contains(Mode.INCREMENTAL)))
+            row.put("sourceCapture", "CDC");
         if(!capability.profiles().isEmpty()){
             row.put("nativeProfiles",String.join("; ",capability.profiles().stream()
                     .map(profile->profile.version()+" / "+profile.topology()+" / "+String.join(",",

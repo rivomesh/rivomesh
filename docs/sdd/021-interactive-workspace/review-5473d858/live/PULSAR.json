@@ -1,0 +1,39 @@
+{
+  "product": "PULSAR",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "4.0.14",
+  "topology": "standalone Pulsar to PostgreSQL 17.12, subscription cursor and worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "pulsar-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "standalone Pulsar to PostgreSQL 17.12, subscription cursor and worker takeover",
+    "version": "4.0.14",
+    "image": "sha256:eefc3bbe50639ee3feea05f49700dcccf4de6d3bdfe05acdade091e388de047b",
+    "result": "PASS",
+    "assertions": [
+      "PULSAR_SOURCE_CURSOR_AHEAD_REFUSED",
+      "PULSAR_SOURCE_JOURNAL_BEFORE_ACK_AND_NATIVE_REPLAY_OK",
+      "PULSAR_SOURCE_TOPIC_IDENTITY_CHANGE_REFUSED",
+      "PULSAR_4_0_14_POSTGRESQL_17_12_WORKER_TAKEOVER_OK"
+    ],
+    "outputSha256": "119ca12cef555c69684cf1b9a64f4e4064b8765ab45cdcffc7b679578ac6b4cc"
+  }
+}

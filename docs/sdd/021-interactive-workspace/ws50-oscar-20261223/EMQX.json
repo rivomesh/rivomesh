@@ -1,0 +1,16 @@
+{
+  "product": "EMQX",
+  "version": "emqx/emqx:5.8.8@sha256:b90540a58419b92ee7c980c2d0b9df220021752ab7a9ad49d8067084170664ff",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "EMQX.json",
+  "fixture": "emqx_directory.py",
+  "sources_sha256": "851a67b04b52c20b9ddcb17587a91a7b0ebf40d3b13c9a97c2733b23f267a27e",
+  "log_sha256": "b43dfdfc49f1b92f3f02a9a3baeef6624b6ee89a1b427011a4ee47d96095d9d4",
+  "marker": "PASS EMQX /api/tenants/default/ connection ACL",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics"
+  ]
+}

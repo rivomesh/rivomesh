@@ -48,6 +48,21 @@ class WorkerDiagnosticsTest {
         assertFalse(context.toString().contains("secret"));
     }
 
+    @Test void reportsReplayDivergenceWithoutIncludingRowContents() throws Exception {
+        Path log = directory.resolve("mismatch.log");
+        WorkerDiagnostics.observeFailure(log, """
+                {"at":"2026-12-28T02:26:37Z","phase":"SOURCE_DECODE","code":"GAUSSDB_CDC_CSN_ORDER_INVALID",
+                 "gaussCnOrder":{"kind":"NESTED_BEGIN","lastCsn":"20","currentCsn":"21","nextCsn":"22",
+                 "wirePosition":"0","replayFailure":"MISMATCH","replayFrame":"BEGIN",
+                 "expectedCsn":"20","observedCsn":"21","payload":"secret"}}
+                """);
+        var order = WorkerDiagnostics.failureContexts(log, java.util.Set.of()).getFirst().path("gaussCnOrder");
+        assertEquals("BEGIN",order.path("replayFrame").asText());
+        assertEquals("20",order.path("expectedCsn").asText());
+        assertEquals("21",order.path("observedCsn").asText());
+        assertFalse(order.has("payload"));
+    }
+
     @Test void exportsOnlyValidatedOpenTransactionCounts() throws Exception {
         Path log = directory.resolve("nested.log");
         WorkerDiagnostics.observeFailure(log, """

@@ -232,7 +232,15 @@ final class ConnectionRegistry implements AutoCloseable {
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                       String archivedAt,
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                      CreatorAccess creatorAccess) {
+                      CreatorAccess creatorAccess,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                      WorkspaceReadAccess workspaceAccess) {
+        Definition(String id, String revision, String name, String product, String endpoint, String username,
+                   String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles,
+                   String archivedAt, CreatorAccess creatorAccess) {
+            this(id,revision,name,product,endpoint,username,credential,createdAt,updatedAt,lastTest,roles,archivedAt,creatorAccess,null);
+        }
+
         Definition(String id, String revision, String name, String product, String endpoint, String username,
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest) {
             this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, null);
@@ -247,6 +255,11 @@ final class ConnectionRegistry implements AutoCloseable {
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles,
                    String archivedAt) {
             this(id, revision, name, product, endpoint, username, credential, createdAt, updatedAt, lastTest, roles, archivedAt, null);
+        }
+
+        Definition withWorkspaceAccess(WorkspaceReadAccess grant) {
+            return new Definition(id, revision, name, product, endpoint, username, credential, createdAt,
+                    updatedAt, lastTest, roles, archivedAt, creatorAccess, grant);
         }
 
         Definition {
@@ -288,6 +301,10 @@ final class ConnectionRegistry implements AutoCloseable {
         }
 
         Map<String, Object> view() {
+            return view(WorkspaceReadAccess.PLATFORM);
+        }
+
+        Map<String, Object> view(String tenant) {
             Map<String, Object> view = new LinkedHashMap<>(Map.of("id", id, "revision", revision, "name", name,
                     "product", product, "endpoint", endpoint, "username", username, "credentialConfigured", credential != null,
                     "createdAt", createdAt, "updatedAt", updatedAt, "status", lastTest == null ? "UNTESTED" : lastTest.status));
@@ -299,8 +316,13 @@ final class ConnectionRegistry implements AutoCloseable {
             view.put("roles", enabled);
             boolean managedTrust = trustSelections().findAny().isPresent();
             if (managedTrust) view.put("managedCa", true);
+            if (archivedAt==null) {
+                if (tenantNativeData(product)) view.put("readSurfaces",WorkspaceReadAccess.surfaces(this));
+                if (WorkspaceReadAccess.operations(this).contains(WorkspaceReadAccess.GROUP_PROGRESS)) view.put("groupProgress",true);
+            }
             boolean workspaceWrites = WorkspaceWriter.supports(product);
             view.put("workspaceWrites", workspaceWrites);
+            if (workspaceWrites && WorkspaceWriter.requireProvider(product).gridOnly()) view.put("gridOnly",true);
             if (workspaceWrites && WorkspaceWriter.supportsDelete(product)) view.put("workspaceDeleteWrites", true);
             if (workspaceWrites && !WorkspaceWriter.supportsDdl(product)) view.put("workspaceDdlWrites", false);
             if (NativeQueryProfile.supports(product) || JdbcWorkspaces.legacy(product))
@@ -422,8 +444,13 @@ final class ConnectionRegistry implements AutoCloseable {
             int batchSize = limit + 1;
             while (matches.size() <= limit) {
                 var batch = ratis.scan(PREFIX, cursor, batchSize);
+                if (batch.isEmpty()) break;
+                var grants = WorkspaceClusterAccess.page(ratis, cursor.isEmpty() ? "" : cursor.substring(PREFIX.length()),
+                        batch.getLast().key().substring(PREFIX.length()), batchSize);
                 for (var item : batch) {
-                    Definition entry = decode(item.key().substring(PREFIX.length()), item.value().value());
+                    String id = item.key().substring(PREFIX.length());
+                    String envelope = item.value().value();
+                    Definition entry = WorkspaceClusterAccess.attach(decode(id, envelope), envelope, cipher(), grants.get(id));
                     if (visible.test(entry)) matches.add(entry);
                     if (matches.size() > limit) break;
                 }
@@ -454,12 +481,16 @@ final class ConnectionRegistry implements AutoCloseable {
                 end < matches.size() ? matches.get(end - 1).id : null);
     }
 
+    static boolean tenantNativeData(String product) {
+        return NativeDataWorkspace.supports(product) && !MountedFileWorkspace.supports(product);
+    }
+
     static boolean tenantSqlProduct(String product) {
         return NativeSqlWorkspace.supports(product) && !NativeDataWorkspace.supports(product)
                 && !MountedFileWorkspace.supports(product);
     }
 
-    Page tenantSqlPage(TenantDirectory.ConnectionAccess access, String after, int limit) throws IOException {
+    Page tenantSqlPage(TenantDirectory.ConnectionAccess access, String actor, String after, int limit) throws IOException {
         var rows = queryCandidates(after, limit, row -> access.canList(row) && access.canUseTrust(row));
         return mappedPage(rows, limit, row -> {
             var view = new LinkedHashMap<String,Object>();
@@ -467,8 +498,27 @@ final class ConnectionRegistry implements AutoCloseable {
             view.put("name",row.name());
             view.put("revision",row.revision());
             view.put("product",row.product());
-            view.put("nativeSql",tenantSqlProduct(row.product()));
+            if (row.roleEnabled(Role.SOURCE) && MessageWorkspace.streamCatalog(row.product()))
+                view.put("streamCatalog",true);
+            var cursor = MessageWorkspace.example(row.product());
+            if (cursor!=null && row.roleEnabled(Role.SOURCE)) view.put("messageCursor",cursor);
+            if (row.roleEnabled(Role.SOURCE) && MessageWorkspace.hasDirectory(row) && !MessageWorkspace.hasStreamProgress(row.product()))
+                view.put("messageDirectory",true);
+            if (WorkspaceReadAccess.operations(row).contains(WorkspaceReadAccess.GROUP_PROGRESS))
+                view.put("groupProgress",true);
+            if (tenantNativeData(row.product())) {
+                view.put("nativeData",true);
+                var reader=access.reader(actor);
+                if(WorkspaceReadAccess.allows(row,reader))
+                    view.put("inspectorGrant",ConnectionQueryProfiles.Entry.nativeEntry(row,reader).nativeRead());
+                view.put("readSurfaces", WorkspaceReadAccess.surfaces(row));
+            }
+            view.put("nativeSql",tenantSqlProduct(row.product()) || tenantNativeData(row.product()));
             view.put("nativeSqlCancel",NativeSqlWorkspace.supportsCancellation(row.product()));
+            if (tenantSqlProduct(row.product()) && WorkspaceExtensions.local().estimate(row.product())!=null)
+                view.put("sqlEstimate",true);
+            var hints = JdbcWorkspaces.completionProfile(row.product());
+            if (hints != null) view.put("sqlCompletion",hints);
             var dialect = JdbcWorkspaces.editorDialect(row.product());
             if (dialect != null) view.put("sqlEditorDialect",dialect.name());
             var roles = new LinkedHashMap<String,Object>();
@@ -483,7 +533,7 @@ final class ConnectionRegistry implements AutoCloseable {
         authorizeStore.run();
         var row = require(read(id));
         if (row.archivedAt() != null || !access.canList(row) || !access.canUseTrust(row)
-                || !tenantSqlProduct(row.product())) throw new SecurityException("FORBIDDEN");
+                || !(tenantSqlProduct(row.product()) || tenantNativeData(row.product()))) throw new SecurityException("FORBIDDEN");
     }
 
     synchronized boolean archived(String id) throws IOException {
@@ -492,13 +542,14 @@ final class ConnectionRegistry implements AutoCloseable {
         return row != null && row.archivedAt != null;
     }
 
-    private static boolean canManage(TenantDirectory.ConnectionAccess access, Definition row) {
+    static boolean canManage(TenantDirectory.ConnectionAccess access, Definition row) {
         return access.administrator() && access.canCreate() && access.owns(row.id) && access.canUseTrust(row)
                 && tenantNetworkProduct(row.product) && access.allows(row,CONNECTION_CONFIGURE)
                 && access.allows(row,CONNECTION_CONTROL) && access.allows(row,CONNECTION_CREDENTIAL_ROTATE)
                 && access.allows(row,CONNECTION_ARCHIVE) && access.allows(row,CONNECTION_TEST)
                 && access.allows(row,CONNECTION_READ);
     }
+
 
     synchronized Map<String,Object> updateTenant(TenantDirectory.ConnectionAccess access,String id,JsonNode request, RatisControlStore.Change authority)
             throws IOException {
@@ -515,7 +566,7 @@ final class ConnectionRegistry implements AutoCloseable {
         var entries = matchingDefinitions(after,limit,row -> access.canList(row) && filters.matches(row,row.lastTest,canManage(access,row)));
         return mappedPage(entries,limit,row -> {
             if (canManage(access,row)) {
-                var full = row.view();
+                var full = row.view(access.tenant());
                 full.remove("creatorAccessActive");
                 full.put("canEdit",true);
                 full.put("metadataRevision",metadataRevision(row));
@@ -594,6 +645,11 @@ final class ConnectionRegistry implements AutoCloseable {
 
     Page workspaceWriteConnections(String after, int limit, AccessControl.Principal actor,
                                    java.util.function.Predicate<String> placed, String unavailable, boolean archived) throws IOException {
+        return workspaceWriteConnections(after,limit,actor,placed,unavailable,archived,false);
+    }
+
+    Page workspaceWriteConnections(String after,int limit,AccessControl.Principal actor,
+            java.util.function.Predicate<String> placed,String unavailable,boolean archived,boolean scalar) throws IOException {
         var scope = actor.administers() ? AccountGrants.ResourceScope.ALL : actor.workspaceWriteScope();
         var entries = matchingDefinitions(after, limit, entry -> scope.contains(entry.id) && archived == (entry.archivedAt != null)
                 && placed.test(entry.id));
@@ -606,8 +662,16 @@ final class ConnectionRegistry implements AutoCloseable {
             item.put("revision", row.revision);
             if (archived) item.put("archivedAt", row.archivedAt);
             item.put("workspaceWrites", problem == null);
-            item.put("actions", WorkspaceWrites.WRITE_PERMISSIONS.stream()
-                    .filter(permission -> actor.grants.scope(permission).contains(row.id)).map(Enum::name).toList());
+            if (scalar && !archived && unavailable==null && WorkspaceReadAccess.operations(row).stream()
+                    .anyMatch(WorkspaceReadAccess.CHANGES::contains))
+                item.put("scalarChanges",true);
+            if (WorkspaceWriter.supports(row.product) && WorkspaceWriter.requireProvider(row.product).gridOnly())
+                item.put("gridOnly",true);
+            var actions = WorkspaceWrites.WRITE_PERMISSIONS.stream()
+                    .filter(permission -> actor.grants.scope(permission).contains(row.id)).map(Enum::name).toList();
+            item.put("actions", actions);
+            item.put("workspaceCapabilities", WorkspaceResourceCapabilities.write(
+                    !archived && (problem == null || item.containsKey("scalarChanges")), actions));
             if (problem != null) item.put("problem", problem);
             return item;
         });
@@ -802,7 +866,8 @@ final class ConnectionRegistry implements AutoCloseable {
             // Catalog visibility does not invalidate the revision pinned by existing tasks.
             String now = Instant.now().toString();
             saved = new Definition(id, saved.revision, saved.name, saved.product, saved.endpoint, saved.username,
-                    saved.credential, saved.createdAt, now, saved.lastTest, saved.roles, archived ? now : null, saved.creatorAccess);
+                    saved.credential, saved.createdAt, now, saved.lastTest, saved.roles, archived ? now : null, saved.creatorAccess,
+                    WorkspaceReadAccess.invalidate(saved, now));
             store(saved, current.revision, "CONNECTION_REVISION_CHANGED", authority);
         }
         if (!restricted) return saved.view();
@@ -1070,7 +1135,7 @@ final class ConnectionRegistry implements AutoCloseable {
         if (!metadataRevision(prior).equals(expected)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
         if (prior.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         var updated = new Definition(id, prior.revision, name, prior.product, prior.endpoint, prior.username, prior.credential,
-                prior.createdAt, Instant.now().toString(), prior.lastTest, prior.roles, null, prior.creatorAccess);
+                prior.createdAt, Instant.now().toString(), prior.lastTest, prior.roles, null, prior.creatorAccess, prior.workspaceAccess);
         store(updated, current.revision, "CONNECTION_REVISION_CHANGED", authority);
         return managedStatus(updated, null, false, true);
     }
@@ -1212,7 +1277,7 @@ final class ConnectionRegistry implements AutoCloseable {
         if (creator == null || creator.revoked()) return prior.view();
         var updated = new Definition(id, prior.revision, prior.name, prior.product, prior.endpoint, prior.username, prior.credential,
                 prior.createdAt, prior.updatedAt, prior.lastTest, prior.roles, prior.archivedAt,
-                new CreatorAccess(creator.accountKey(), creator.requestId(), creator.signature(), true));
+                new CreatorAccess(creator.accountKey(), creator.requestId(), creator.signature(), true),prior.workspaceAccess);
         store(updated, current.revision, "CONNECTION_REVISION_CHANGED", authority);
         return updated.view();
     }
@@ -1233,7 +1298,11 @@ final class ConnectionRegistry implements AutoCloseable {
             PrivateFiles.write(path(id), sealed.getBytes(StandardCharsets.US_ASCII));
         } else {
             var write = new RatisControlStore.Change(PREFIX + id, expected, sealed);
-            var changes = authority == null ? List.of(write) : List.of(write, authority);
+            var changes = new ArrayList<RatisControlStore.Change>();
+            changes.add(write);
+            if (changed.workspaceAccess != null)
+                changes.add(WorkspaceClusterAccess.change(ratis, cipher(), id, sealed, changed.workspaceAccess));
+            if (authority != null) changes.add(authority);
             var result = ratis.mutate(new RatisControlStore.Mutation(UUID.randomUUID(), changes));
             if (result.status() != RatisControlStore.Status.APPLIED) {
                 if (authority != null && ratis.value(authority.key()).revision() != authority.expectedRevision())
@@ -1367,7 +1436,7 @@ final class ConnectionRegistry implements AutoCloseable {
         if (!latest.revision.equals(observation.revision)) throw new TaskService.Conflict("CONNECTION_REVISION_CHANGED");
         if (delegated && latest.archivedAt != null) throw new TaskService.Conflict("CONNECTION_ARCHIVED");
         var tested = new Definition(id, latest.revision, latest.name, latest.product, latest.endpoint, latest.username,
-                latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles, latest.archivedAt, latest.creatorAccess);
+                latest.credential, latest.createdAt, latest.updatedAt, observation, latest.roles, latest.archivedAt, latest.creatorAccess, latest.workspaceAccess);
         store(tested, current.revision, "CONNECTION_TEST_SUPERSEDED", authority);
         return tested;
     }
@@ -1921,8 +1990,7 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private static List<Check> providedJournalChecks(Definition login, String namespace) {
         try (var connection = openJournalProbe(login)) {
-            try { connection.setNetworkTimeout(Runnable::run, 5000); }
-            catch (SQLFeatureNotSupportedException unsupported) { /* Queries also have statement deadlines. */ }
+            JdbcConnections.tryNetworkTimeout(connection, 5000);
             try { connection.setReadOnly(true); }
             catch (SQLFeatureNotSupportedException unsupported) { /* Provider probes are read-only. */ }
             return ConnectionRoleChecks.inspectJournal(login.product, connection, namespace, null);
@@ -1979,8 +2047,7 @@ final class ConnectionRegistry implements AutoCloseable {
             if (product != TargetProduct.PROVIDED_CATALOG && (review == null || !review.fixedRoleProbe(login.product))
                     && (JdbcWorkspaces.find(login.product) == null || !JdbcWorkspaces.find(login.product).fixedRoleProbe())
                     && (endpointProfile == null || endpointProfile.allowsRoleProbeSessionSetup(endpointIdentity))) {
-                try { connection.setNetworkTimeout(Runnable::run, 5000); }
-                catch (SQLFeatureNotSupportedException unsupported) { /* Read operations also have statement deadlines. */ }
+                JdbcConnections.tryNetworkTimeout(connection, 5000);
                 try { connection.setReadOnly(true); }
                 catch (SQLFeatureNotSupportedException unsupported) { /* The observed statements are fixed SELECTs. */ }
             }
@@ -2053,6 +2120,9 @@ final class ConnectionRegistry implements AutoCloseable {
                     "connectionProbeRoles",probeRoles(id,product.getValue()),
                     "connectionPreflight",ConnectionRoleChecks.supports(id) || journalOnlySink(id)?"LOCAL_JDBC":"UNAVAILABLE",
                     "connectionExplorer",ConnectionExplorer.capability(id)));
+            // Creation delegates may not have access to the full capability catalog.
+            String logo = NativeSnapshots.logoUrl(id);
+            if (logo != null) view.put("logo",logo);
             var details = AdapterCatalog.productDetails(id, product.getValue());
             view.put("connectionForm", connectionForm(id, AdapterCatalog.connectionForm(id, product.getValue())));
             if (details != null) view.put("productDetails", details);
@@ -2500,7 +2570,11 @@ final class ConnectionRegistry implements AutoCloseable {
             catch (NoSuchFileException absent) { return new Current(null, 0); }
         }
         var value = ratis.value(PREFIX + id);
-        return new Current(value.revision() == 0 ? null : decode(id, value.value()), value.revision());
+        if (value.revision() == 0) return new Current(null, 0);
+        var row = decode(id, value.value());
+        if (WorkspaceReadAccess.capability(row) != null)
+            row = WorkspaceClusterAccess.attach(row, value.value(), cipher(), WorkspaceClusterAccess.read(ratis, id));
+        return new Current(row, value.revision());
     }
 
     private Path path(String id) {
@@ -2537,7 +2611,8 @@ final class ConnectionRegistry implements AutoCloseable {
     }
 
     private String seal(Definition definition) throws IOException {
-        return cipher().seal(PREFIX + definition.id, SavedConnectionV1.encode(definition));
+        String document = ratis == null ? SavedConnectionV1.encode(definition) : SavedConnectionV1.encodeCluster(definition);
+        return cipher().seal(PREFIX + definition.id, document);
     }
 
     private Definition readLocal(String id) throws IOException {

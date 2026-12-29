@@ -1,0 +1,3953 @@
+{
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "missing": 25,
+  "routes": [
+    {
+      "product": "ACTIVEMQ_ARTEMIS",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "2.57.0",
+          "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Artemis",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ACTIVEMQ_ARTEMIS_SINK.json",
+          "sha256": "dd29592d25145a19a0396cc1a20e7a8424d79cb060ddaaf226346b4dad6d0910"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ACTIVEMQ_ARTEMIS",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "2.57.0",
+          "topology": "single durable CORE queue to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ACTIVEMQ_ARTEMIS.json",
+          "sha256": "05b63ab861acb8fb47362aeec2e10fd5f5894265ff81d1dacb8d8c802ba97c5c"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ACTIVEMQ_CLASSIC",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.19.12",
+          "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Classic",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ACTIVEMQ_CLASSIC_SINK.json",
+          "sha256": "687b879d57ddf0c3b793a2a7f18273a674c117c6a42f2212a077e4f2e5b67c4a"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ACTIVEMQ_CLASSIC",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.19.12",
+          "topology": "single durable OpenWire queue to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ACTIVEMQ_CLASSIC.json",
+          "sha256": "e8e17788f21cf4b4f304f29e3a02d6a02f6cf4694f753e2a240b85d9e8c36c46"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "1.6.0",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "APACHE_AGE_SINK.json",
+          "sha256": "c639faf16c3cff8e27e81e8c4af67c2602a6f7ad385056c2eb24e8693cafb802"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SOURCE",
+      "routeId": "AGE_PGOUTPUT_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "PG16 AGE 1.6.0",
+          "topology": "single primary pgoutput to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "APACHE_AGE.json",
+          "sha256": "67cfdf07be8def494baa58ec36e6307ab2cde2d58ff7b0924d5a6b4bec26cd30"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "1.6.0",
+          "topology": "single published batch feed to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "APACHE_AGE_FEED.json",
+          "sha256": "48957dd92e6c8d956ee4057a9d97ad7d0d949e700082b8da1e541a1ad621f2f2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CLICKHOUSE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CLICKHOUSE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "25.3.14.14",
+          "topology": "single node two-part published feed to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "CLICKHOUSE.json",
+          "sha256": "1655643de6479266e606299197b87ca4d5908888934870a9a0fa9bd58fe53fde"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CLOUDBERRY",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.0-incubating",
+          "topology": "PostgreSQL 17.12 to two primaries CLOUDBERRY, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "CLOUDBERRY_SINK.json",
+          "sha256": "24838fc81b7c3ba3dcab42a23b1579e7b4443bcab113257c35530766d0cdbdba"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CLOUDBERRY",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.0-incubating",
+          "topology": "two primaries to PostgreSQL 17.12, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "CLOUDBERRY.json",
+          "sha256": "c5f3c5f7a8c4a58874bc956a5c80b262068950e1b677fb8ed21617da6a293415"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CSV",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "provider 9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "CSV_SINK.json",
+          "sha256": "5e21b7e5603a3055bd62c5c366fab0d4aaf2175027df45fb48d0de48c5eb431a"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CSV",
+      "role": "SOURCE",
+      "routeId": "SNAPSHOT",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "provider 9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "CSV.json",
+          "sha256": "02bb79f57242d6a24a60b04480139fe6c37633896f45d850bcf5a39cc3ca5516"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "DM",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.1.4.80",
+          "topology": "H2 TCP to single DM, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "DM_SINK.json",
+          "sha256": "39966a44dac3ec274bee2d173d6dcc4685b7510718d82f72ca2736852f3b67d2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "DM",
+      "role": "SOURCE",
+      "routeId": "DM_LOGMNR_V1",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.1.4.80",
+          "topology": "DM8 8.1.4.80 single owner retained archives ID and NOTE to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "DM.json",
+          "sha256": "20ae7bbdafba85c3c20c6ffdda02b783a93667fcab9259d1c5c2f0af93f559db"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "DM",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.1.4.80",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "DM_OUTBOX.json",
+          "sha256": "1780ea36dc1ad0d0b87e7f47231c592ee5269cf0668306bc31fb037102b0644e"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "DORIS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "DORIS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.17.4",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "ELASTICSEARCH_SINK.json",
+          "sha256": "48e9093e0483ddba433b037ad29c00cc2c2b110c9623cf6c1a59d638c6eb4b02"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.17.4",
+          "topology": "single node published documents to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "ELASTICSEARCH.json",
+          "sha256": "97e80ea28148e16e2d0a9af2b9f873021e03feaeb4a694538b777342993fa70f"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "EMQX",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.8.8",
+          "topology": "MySQL 8.4 to single MQTT 5 broker with PUBACK",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "EMQX_SINK.json",
+          "sha256": "91f57e95549bdc82b19c607663c78c2c2d2130af0670cfad86ccabff3234f77c"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "EMQX",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.8.8",
+          "topology": "single MQTT 5 persistent session to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "EMQX.json",
+          "sha256": "ffaf32998c77a2cee26eb6f343b2bfd798f216e30379fcae71d41b6a88e1d03d"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GAUSSDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GAUSSDB",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8A",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8A",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+          "topology": "H2 TCP to single GBASE_8C, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8C_SINK.json",
+          "sha256": "3a68519ab9ceb886b69377c967ce98f12720b96749ffc7457452aab7abe21048"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SOURCE",
+      "routeId": "GBASE8C_MPPDB_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "V6 S1.3.0B19",
+          "topology": "single primary mppdb_decoding to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8C.json",
+          "sha256": "8f877da41d15794024d9a3ff26ab1980ffc6c50edcdca533e3f5d430194a063f"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8C_OUTBOX.json",
+          "sha256": "2e89be9ea2a70ef6fdf6f8f64a9b8c46d6c6be57cc1af49163896cd611989932"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d",
+          "topology": "MySQL 8.4.13 to GBase 8s logged database, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8S_SINK.json",
+          "sha256": "367a3d7c9564b368d502f52afbeccf09e2d582cdb135c76648bdfc7831f04116"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SOURCE",
+      "routeId": "GBASE8S_CDC_V66",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.8",
+          "topology": "GBase 8s single owner syscdcv1 with frozen baseline to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8S.json",
+          "sha256": "2b543b438954e4e5cf16f7bdd06175b6974423e75668fe52be4e18eb0cec4cac"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.8",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GBASE_8S_OUTBOX.json",
+          "sha256": "17bcfaec4836ae62c7bd4d7c534a7b038a35ba70e163c4ecac66b623ed7ae34a"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GREENPLUM",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "6.25.3",
+          "topology": "PostgreSQL 17.12 to two primaries GREENPLUM, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GREENPLUM_SINK.json",
+          "sha256": "a050ca839b53ad36f5e5b8b2000b2379e438fda298489a23ceecf2f396695f85"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GREENPLUM",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "6.25.3",
+          "topology": "two primaries to PostgreSQL 17.12, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GREENPLUM.json",
+          "sha256": "b25416b9476cab0f008ea2ff354d05fd2b0a74363a71b2a8a9ca2d7d5d2640d7"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "H2_DATABASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.224 (2023-09-17)",
+          "topology": "H2 TCP to single H2_DATABASE, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "H2_DATABASE_SINK.json",
+          "sha256": "1f95a8d8fd306d1325461a055b5ddbce1ba7b204d992cbe0e298e126fc0f297a"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "H2_DATABASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.224",
+          "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "H2_DATABASE.json",
+          "sha256": "792049728d88a4c5289807d852328bcb0c27d80262e903027818967447d49996"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "HBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.1.3",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "HBASE_SINK.json",
+          "sha256": "04fd211f1a6dd555d8eaaf5556791c3727218a5c65eeafb331f6ea8a2456f5bd"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "HBASE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.1.3",
+          "topology": "HBase 2.1.3 single region to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "HBASE_FEED.json",
+          "sha256": "ead7bd5663bd44a076c6900f9e90da0d86d59859eec43dd7d5211a66d46299c3"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "HBASE",
+      "role": "SOURCE",
+      "routeId": "WAL_REPLICATION",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.1.3",
+          "topology": "HBase 2.1.3 single region to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "HBASE.json",
+          "sha256": "cede44bebd8fb69cce7f55d53683e06940c6c1e66b087151627ec5ccd750d167"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "HIVE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "HIVE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SOURCE",
+      "routeId": "DB2_READ_LOG_V1",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_MQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_MQ",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KAFKA",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "3.9.2",
+          "topology": "JetStream 2.11.8 to single Kafka broker, offline relay and worker takeover",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "KAFKA_SINK.json",
+          "sha256": "d736e1f46bcca26bdbf442246a8b1cca600288a4dfcade8cb2916a6d54a68424"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "KAFKA",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "3.9.2",
+          "topology": "two partitions on single Kafka broker to PostgreSQL 17.12, worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "KAFKA.json",
+          "sha256": "cb78e29142b8f34d825f23db64161e990143708e1462086438f3ce141bdf2d2d"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+          "topology": "H2 TCP to single KINGBASE, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "KINGBASE_SINK.json",
+          "sha256": "f414998f04b8e24238a0cf7fa5e0b1b0a1d47c1f935b22dec298fb09c4d54fb2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SOURCE",
+      "routeId": "KINGBASE_DECODERBUFS_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "V009R001C001B0025",
+          "topology": "single primary decoderbufs to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "KINGBASE.json",
+          "sha256": "d4dd6178278f8ad1d20bf2d06375c4f921c1f8c86220a9f44613d898bd8f27d2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "KINGBASE_OUTBOX.json",
+          "sha256": "a2ee0c50408ca5ddcfc791f7cd6ef2fb3a1b0100734be4cd15f65f4d8f727bab"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MARIADB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "11.4.13-MariaDB-ubu2404",
+          "topology": "H2 TCP to single MARIADB, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MARIADB_SINK.json",
+          "sha256": "1703c2fe2e430768d6b264c470892459fd621848ac089063b290dd64d646e634"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MARIADB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "11.4.13-MariaDB-ubu2404",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MARIADB_OUTBOX.json",
+          "sha256": "50f045cb97bb4086704512677fa75c24f82e95953665eee7dc59866fa5b04b60"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MARIADB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "11.4.13",
+          "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MARIADB.json",
+          "sha256": "1d15b54fc1539c22b99ad18ae37c3026c10be2884b9d4ff2d2be5f57c4b67195"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MONGODB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.0.38",
+          "topology": "PostgreSQL 17.12 to three voters with primary change",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "FAILOVER",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": true,
+          "report": "MONGODB_SINK.json",
+          "sha256": "f263bb43963fae211c64669bda7330ca257e6b71555ade9364775438897240f9"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MONGODB",
+      "role": "SOURCE",
+      "routeId": "CHANGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.0.38",
+          "topology": "three voters to PostgreSQL 17.12, local and PostgreSQL journals",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MONGODB.json",
+          "sha256": "b9f7ec0506544a1cc3168e35082720973118accdb5d848a8c949cda2288cfdcf"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MYSQL",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13",
+          "topology": "H2 TCP to single MYSQL, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MYSQL_SINK.json",
+          "sha256": "bcccc3b72a5a2c2d5fe56b5795b4d99f9c4a723bb825a1a227b918272e46a3bd"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MYSQL",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13",
+          "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MYSQL.json",
+          "sha256": "d0d7443d96cb4fc14d64478381a2b34f5c440227259c7329a007b72cd3ea4e99"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "NATS_JETSTREAM",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "2.11.8",
+          "topology": "PostgreSQL 17.12 WAL to PostgreSQL and three JetStream replicas",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "NATS_JETSTREAM_SINK.json",
+          "sha256": "33bf5df78b49f1e73cffc77021687a7e3d3202660379d7ef7902952822280aad"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "NATS_JETSTREAM",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "2.11.8",
+          "topology": "single JetStream file store to PostgreSQL 17.12, worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "NATS_JETSTREAM.json",
+          "sha256": "b12a998a263161de6029529c16eeca31688796d3c529d11568006bca0e9d7fd5"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "5.7.25-OceanBase_CE-v4.4.2.1",
+          "topology": "H2 TCP to single OCEANBASE, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OCEANBASE_SINK.json",
+          "sha256": "0af5803ea6718e641aa540a40806bc30b882ada12c69c0443bda1ec87f1e80da"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SOURCE",
+      "routeId": "OBCDC_V1",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "4.4.2.1",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OCEANBASE_OUTBOX.json",
+          "sha256": "c9c892ed9cb13cd5c0746375464bcbfb18ae4d8b7d95f195f98b386ba164de3f"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OPENGAUSS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "(openGauss 7.0.0-RC3 build f08516a2) compiled at 2026-03-26 10:29:14 commit 0 last mr 9119  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.1, 64-bit",
+          "topology": "H2 TCP to single OPENGAUSS, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OPENGAUSS_SINK.json",
+          "sha256": "87dbaea8abcc725d1b8a3794599d4c207135cae81f57ee803cfe2ee00d4010f4"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OPENGAUSS",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "7.0.0-RC3",
+          "topology": "single primary logical slot to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OPENGAUSS.json",
+          "sha256": "371d260acb3f1dda76dc3474ae5641d68a987bd9ec2ea6d97caa86838cd780fe"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OPENSEARCH",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.19.3",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OPENSEARCH_SINK.json",
+          "sha256": "768fcdfa52245fb95852683266c2d6635c9874d6723b7a066f15cbf0116e6103"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OPENSEARCH",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.19.3",
+          "topology": "single node published documents to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OPENSEARCH.json",
+          "sha256": "9c75ac447a9ecaf3c1222058a594a8da5ac8209d2b0a43183bd0f675c633f685"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ORACLE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ORACLE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OSCAR",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+          "topology": "MySQL 8.4.13 to single OSCAR, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OSCAR_SINK.json",
+          "sha256": "472ae9f075ebb20231d3a69d1f437bdb978a3d38942717b9c3fd3773fc5ae267"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OSCAR",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "OSCAR_OUTBOX.json",
+          "sha256": "ee68469d428dd590327a5138e85826f3dd7e2fce2da613675f5247638d30b396"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PARQUET",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "bundled 13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PARQUET_SINK.json",
+          "sha256": "5b7765dcccb60e67b2b26e7efd9d225d93436f55b8fae9089ed76a464a386ae7"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PARQUET",
+      "role": "SOURCE",
+      "routeId": "SNAPSHOT",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "bundled 13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PARQUET.json",
+          "sha256": "935c6618e888b9694f34a55824032916e7ce0f9d8c3f816cb004dd0a7d7d4e86"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13-13",
+          "topology": "H2 TCP to single PERCONA_SERVER, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "PERCONA_SERVER_SINK.json",
+          "sha256": "5a4cb08bc85818f4f55bbc23b83d4c631d0f789d8a543072ab1a62ff3689a3d9"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13-13",
+          "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "PERCONA_SERVER.json",
+          "sha256": "0c813cefaa5b7cd107dba8620f28b644a80fcca9a3b1710f023eb3142cc22999"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "POLARDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "POLARDB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "POSTGRESQL",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "17.12",
+          "topology": "single PostgreSQL from H2 TCP, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "POSTGRESQL_SINK.json",
+          "sha256": "d3c91eddb5247fd94412a6f3fefed891c9e02900c6cdb056f2334b92a2fb5049"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "POSTGRESQL",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "17.12",
+          "topology": "PostgreSQL 17.12 pgoutput single primary, local journal, PostgreSQL readback and MySQL TRUNCATE review",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "TRUNCATE",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "POSTGRESQL.json",
+          "sha256": "2f2b261db998f1e08bf88f1b18a898580ac87bd34a16b6f5e79278a7c3288a55"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PULSAR",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.0.14",
+          "topology": "PostgreSQL 17.12 WAL to PostgreSQL and standalone Pulsar",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PULSAR_SINK.json",
+          "sha256": "117fc38ec449be099202e3c45e698e270d5c14966bc6e9145447dcfae029d550"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PULSAR",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.0.14",
+          "topology": "standalone Pulsar to PostgreSQL 17.12, subscription cursor and worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PULSAR.json",
+          "sha256": "d336f513ca9a5dcb3b24803e959efa1c0cbd06b0de20d35ab409eb3108b201b4"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "QDRANT",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "1.16.3",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "QDRANT_SINK.json",
+          "sha256": "9f67b80b0ea979e75f21d3939db2b0ea718d9cea7c785f908bc38cf19eeb366b"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "QDRANT",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "1.16.3",
+          "topology": "single node Dot published points to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "QDRANT.json",
+          "sha256": "4173a26025fdcaeaae4530c3b1fbf2d709218b1813a8ce3fb310f6f7c92f9cf8"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "RABBITMQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.3.8",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "RABBITMQ_SINK.json",
+          "sha256": "2b64deaf4dd67bdad53780658e498ae84878b4b303443eaee019bd43161ea0b5"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "RABBITMQ_QUEUE",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.3.8",
+          "topology": "single durable RabbitMQ queue to PostgreSQL 17.12, worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "RABBITMQ_QUEUE.json",
+          "sha256": "00ffad087052ec3da763a1dc5216fe561da48a5034962f58861a8abb7544a794"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "RABBITMQ_STREAM",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.3.8",
+          "topology": "PostgreSQL 17.12 to single durable RabbitMQ Stream, local journal",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "RABBITMQ_STREAM_SINK.json",
+          "sha256": "31cebc1874dbfefdf0a6a4964681ca6c788d3a9643f89935ce8e9f9b2a3cd605"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "RABBITMQ_STREAM",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "4.3.8",
+          "topology": "single durable RabbitMQ Stream to PostgreSQL 17.12, named offset",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "RABBITMQ_STREAM.json",
+          "sha256": "a0ab3269788526fc3973da626086131e722f29c83bfe5d94182aec837ac860c9"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_SINK.json",
+          "sha256": "e62edb30da1802f0aefa364db251a4f5f1efeb5c9165cd34f687d5be52600c88"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "single published batch feed to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_FEED.json",
+          "sha256": "e1853e95d0c2aa333e564f18760009dc03daa5fd15f7f9741ebdbdc14d8c5982"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS",
+      "role": "SOURCE",
+      "routeId": "REDIS_PSYNC_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_HASH.json",
+          "sha256": "eb784393971754847e3cb11c54861d237d377631018a0bf43fb1c9b03e4a0e34"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS_STREAMS",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_STREAMS_SINK.json",
+          "sha256": "47ff4e9bf556915d4a2cb40d57d2a28fd85828a5fffc536a3b2445ff21def883"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS_STREAMS",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "single Redis Streams AOF to PostgreSQL 17.12, worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_STREAMS.json",
+          "sha256": "fa34627e71b593d8455f50c129acc0612b4ef478487a83086e8e4c01d8a66091"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ROCKETMQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.5.0",
+          "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single RocketMQ",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_PUBLISH",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ROCKETMQ_SINK.json",
+          "sha256": "ea8c0399574d410c5bd87cc49d81c9a7b97b061493613be8f1ed7fa481ce4ce7"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "ROCKETMQ",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "5.5.0",
+          "topology": "single broker to PostgreSQL 17.12, group offset and worker takeover",
+          "missing": [],
+          "passed": [
+            "GAP_REJECTED",
+            "IDENTITY_CHANGED",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "STREAM_CONSUME",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "ROCKETMQ.json",
+          "sha256": "fc381b563abf96be27a720458c00f48601e26edf2ae1f198fdf01fcc1d5d29f2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "SAP_HANA",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SAP_HANA",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SQLSERVER",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SQLSERVER",
+      "role": "SOURCE",
+      "routeId": "DATABASE_CDC",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "STARROCKS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "STARROCKS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "TIDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.0.11-TiDB-v8.5.4",
+          "topology": "H2 TCP to single TiDB UniStore, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "TIDB_SINK.json",
+          "sha256": "b393bddf0fab2cdfd7ead60c83f09a879dd86b671e8c3062f1c89add3791db20"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "TIDB",
+      "role": "SOURCE",
+      "routeId": "TICDC_OPEN_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.5.4",
+          "topology": "TiKV TiCDC 8.5.4 Kafka 3.9.2 two partitions to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "TIDB.json",
+          "sha256": "ed75b52184853624a0c4ce4a4709bb064551c28eb1791b43721032b15bfa7302"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "TIDB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.0.11-TiDB-v8.5.4",
+          "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "TIDB_OUTBOX.json",
+          "sha256": "9b0ae01fbbd2a2cbd077c510abc862dfbd1fee9a8835e764901f65ac659bae61"
+        }
+      ],
+      "liveComplete": true
+    }
+  ]
+}

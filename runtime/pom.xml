@@ -70,6 +70,10 @@
           <goals><goal>run</goal></goals>
           <configuration>
             <target>
+              <!-- An incremental resource copy cannot remove retired provider catalogs. -->
+              <delete>
+                <fileset dir="${project.build.outputDirectory}/META-INF/rivomesh" includes="*-v1.json" erroronmissingdir="false"/>
+              </delete>
               <delete dir="${project.build.directory}/connector-catalog"/>
               <pathconvert property="catalog.classpath" refid="maven.compile.classpath"/>
               <exec executable="${java.home}/bin/java" failonerror="true">

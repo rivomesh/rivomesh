@@ -1,0 +1,22 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "source": "SIMULATED_DB2_DMS",
+  "target": "PostgreSQL 17.12",
+  "receiver": "test JDBC receiver",
+  "releaseQualified": false,
+  "checks": [
+    "rollback on process halt",
+    "reopen persisted cursor",
+    "no duplicate after second restart"
+  ],
+  "imageTests": [
+    "SIMULATED insert=162 delete=161 overlay=False",
+    "PASS simulated Db2 interleaving, resume, chain replacement, missing and repeated frames",
+    "PASS Db2 DMS images, update rollback, delete and mirror resume",
+    "PASS Db2 malformed, truncated, compressed and unrelated table images rejected",
+    "SIMULATED insert=165 delete=164 overlay=False",
+    "PASS simulated Db2 interleaving, resume, chain replacement, missing and repeated frames",
+    "PASS Db2 DMS images, update rollback, delete and mirror resume",
+    "PASS Db2 malformed, truncated, compressed and unrelated table images rejected"
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "DM"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS DM packaged snapshot insert crash offline update delete readback",
+        "PASS DM target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "8.1.4.80",
+      "image": "sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210",
+      "driverSha256": "9af4ff4d6ed15948507f528a18ab9b7196b3600d9169ad7998c19869031a3c6f",
+      "outputSha256": "c4f8491fb860a7e908d2d8ead07c4ed3071969046ace08840c1d1de692700e76"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "GBASE_8C"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS GBASE_8C packaged snapshot insert crash offline update delete readback",
+        "PASS GBASE_8C target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+      "image": "sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c",
+      "driverSha256": "bundled",
+      "outputSha256": "29c4f57b5fffdf6986ac25002c59da51ca2d1edf9e060e1a25508e2e9b0c3e73"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "H2_DATABASE"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS H2_DATABASE packaged snapshot insert crash offline update delete readback",
+        "PASS H2_DATABASE target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "2.2.224 (2023-09-17)",
+      "image": "bundled",
+      "driverSha256": "bundled",
+      "outputSha256": "14a165278f626d77b4f0b2eee60bc5e4cbd6953d95d644105e23cb8c9339be2d"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "KINGBASE"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS KINGBASE packaged snapshot insert crash offline update delete readback",
+        "PASS KINGBASE target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "KingbaseES V009R001C001B0025 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 4.8.5 20150623 (NeoKylin 4.8.5-36), 64-bit",
+      "image": "sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87",
+      "driverSha256": "bundled",
+      "outputSha256": "6437fb9d797aea206fd10c91d14af9d5db95ce4c879ef42de64c2b13ea6a2f6c"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "MARIADB"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS MARIADB packaged snapshot insert crash offline update delete readback",
+        "PASS MARIADB target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "11.4.13-MariaDB-ubu2404",
+      "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+      "driverSha256": "bundled",
+      "outputSha256": "039ad11c96d0ecbf87c4bfa72d854f5dfa6b5750984ec726740a0b849af47c7f"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "MYSQL"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS MYSQL packaged snapshot insert crash offline update delete readback",
+        "PASS MYSQL target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "8.4.13",
+      "image": "sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+      "driverSha256": "bundled",
+      "outputSha256": "d9f4887d8422a691dbd5b5347d328125a8c154721695e8a84bd9c6b07410fb8d"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "OPENGAUSS"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS OPENGAUSS packaged snapshot insert crash offline update delete readback",
+        "PASS OPENGAUSS target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "(openGauss 7.0.0-RC3 build f08516a2) compiled at 2026-03-26 10:29:14 commit 0 last mr 9119  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.1, 64-bit",
+      "image": "sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566",
+      "driverSha256": "bundled",
+      "outputSha256": "5b948cfc2d8605641c8d2119af6c2f5a2c4f0353b9cc80b76121540a8c32bdd9"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "PERCONA_SERVER"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS PERCONA_SERVER packaged snapshot insert crash offline update delete readback",
+        "PASS PERCONA_SERVER target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "8.4.13-13",
+      "image": "sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+      "driverSha256": "bundled",
+      "outputSha256": "3fa3ffdf2490751f45717d5e7f197ed0a757837be1e745e2400ec53cb28de3e1"
+    },
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "TIDB"
+      ],
+      "scope": "H2 TCP to isolated JDBC",
+      "result": "PASS",
+      "assertions": [
+        "PASS TIDB packaged snapshot insert crash offline update delete readback",
+        "PASS TIDB target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "8.0.11-TiDB-v8.5.4",
+      "image": "sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+      "driverSha256": "bundled",
+      "outputSha256": "fba08c8e7ec167d57cc011a5e268d9aef4326c25d2ce1a1ddb96801452351284"
+    }
+  ]
+}

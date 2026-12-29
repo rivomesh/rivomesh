@@ -17,6 +17,10 @@ READER = ROOT / 'gbase8s' / 'ReadRows.java'
 
 
 def main():
+    global GBASE
+    # Offline imports can lose the registry digest. Only accept the pinned ARM image ID.
+    if subprocess.run(['docker','image','inspect',GBASE],capture_output=True).returncode:
+        GBASE='sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact', required=True, type=Path)
     parser.add_argument('--jdbc-driver', required=True, type=Path)

@@ -5,7 +5,7 @@
 | 域 | 路由族 | 当前实现与持久状态 | 切换检查 |
 |---|---|---|---|
 | P | setup session oidc | BrowserSessions、LocalBrowserSessions、RatisBrowserSessions、OidcBrowserLogin、LocalOidcSettings、RatisOidcState | 密码、令牌、组织认证绑定全局身份，切换重验租户准入 |
-| T | tenants | TenantDirectory、AccountDirectory.State | settings 复核管理权限；tasks 只读目录和 connections 核验认证、修订、归属和双重授权；managed-files 按归属与文件角色分权；query-connections、query-profile、query-catalog、query、query/history、query/cancel 核验当前租户与 JDBC 读取权限 |
+| T | tenants | TenantDirectory、AccountDirectory.State | settings 复核管理权限；tasks 只读目录和 connections 核验认证、修订、归属和双重授权；managed-files 按归属与文件角色分权；query-connections、query-profile、query-catalog、query、query/history、query/cancel 核验当前租户与 JDBC 读取权限，query/preview 和 query/submit 另核验写授权及结果归属。query/native 复核按连接确认的能力和授权版本，仅提供受限原生数据、消息元数据或流名 |
 | P | platform | TenantDirectory、AccountDirectory.State | 管理员编辑租户目录，session/tenants 按身份和认证来源筛选 |
 | M | accounts | AccountDirectory.State、AccountGrants、SharedAccessStore、RatisManagedAccess | 全局身份与租户角色分开，导入角色及直接授权逐项核对 |
 | P | capabilities connection-products operations | AdapterCatalog、OperationsManual | 产品和指南全局，不返回连接实例 |

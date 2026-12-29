@@ -1,0 +1,7 @@
+{
+  "artifactSha256": "cded8520aa3e39b127d6fd0574498a9fb87216181eb96cdff91e6d5b1d5cdd81",
+  "liveDb2": false,
+  "releaseQualified": false,
+  "route": "DB2_READ_LOG_V1",
+  "result": "PASS registered Db2 task, missing SDK, idle, growth, resume, rollback, delete, chain change, regression"
+}

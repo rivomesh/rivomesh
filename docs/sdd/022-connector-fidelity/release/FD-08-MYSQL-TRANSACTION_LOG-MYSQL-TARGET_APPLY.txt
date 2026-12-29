@@ -1,0 +1,15 @@
+2026-12-29  FD-08/MYSQL/TRANSACTION_LOG/MYSQL/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+python3 tests/mysql-native-type-pairing.py --artifact target/fd7/nine.jar --baseline-artifact target/fd6/verified.jar --extended --rollback-check --output target/fd8/my2.json
+无符号边界、位、枚举、定长二进制及微秒
+完整声明与字节一致，收窄拒绝，默认映射回退后新写入延续回执
+[switch-mysql]
+PASS CLI previews native declarations and rejects a cross-product profile
+PASS existing tables require exact type, signedness, length, precision and scale
+PASS v2 native BIT, ENUM, SET, collation, keyless guard, DATETIME(6) snapshot, CDC and resume
+PASS snapshot preserves native definitions and byte values while default projection still runs
+PASS CDC preserves unsigned limits, decimals, NULL and binary padding including fixed binary keys
+PASS the old artifact still writes its historical unpadded BLOB for fixed binary values
+PASS forced restart retains fingerprints, generations and receipt sequence without a new snapshot
+COMPAT MySQL default previous -> candidate -> previous -> candidate

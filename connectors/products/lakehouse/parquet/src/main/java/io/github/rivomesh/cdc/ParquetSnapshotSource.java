@@ -16,12 +16,14 @@ import java.util.Map;
 final class ParquetSnapshotSource implements SourceAdapter {
     static final String TYPE = "PARQUET";
     static final String SCOPE = "parquet";
+    private final boolean original;
     private final String clusterId;
     private final Path root;
     private final SourcePosition baseline;
     private final Map<String, String> files;
 
     ParquetSnapshotSource(SnapshotFileProvider.SourceSettings settings) throws Exception {
+        original=settings.sameFormat();
         clusterId = settings.clusterId();
         root = ParquetFiles.directory(settings.endpoint());
         files = new java.util.TreeMap<>();
@@ -43,8 +45,12 @@ final class ParquetSnapshotSource implements SourceAdapter {
             id.name = "record_id"; id.type = TableSchema.Type.STRING; id.nullable = false;
             var doc = new TableSchema.Column();
             doc.name = "document"; doc.type = TableSchema.Type.JSON; doc.nullable = false;
+            if(original){
+                id.name="chunk_id";doc.name="data";doc.type=TableSchema.Type.BYTES;
+                table.properties.put(ParquetOriginal.DIGEST,digest);
+            }
             table.columns = List.of(id, doc);
-            table.primaryKey.add("record_id");
+            table.primaryKey.add(id.name);
             table.validate();
             result.add(table);
         });
@@ -54,6 +60,7 @@ final class ParquetSnapshotSource implements SourceAdapter {
     @Override public Snapshot snapshot(TableSchema table) throws Exception {
         var path = ParquetFiles.file(root, table.name);
         if (!ParquetFiles.digest(path).equals(files.get(table.name))) throw new IllegalStateException("PARQUET_SOURCE_FILE_CHANGED");
+        if(original) return ParquetOriginal.open(path,files.get(table.name),baseline);
         var db = ParquetFiles.engine();
         try {
             var sql = ParquetFiles.select(db, path);

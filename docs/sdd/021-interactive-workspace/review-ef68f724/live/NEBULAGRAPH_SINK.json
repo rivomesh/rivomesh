@@ -1,0 +1,37 @@
+{
+  "product": "NEBULAGRAPH",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+  "version": "3.8.0",
+  "topology": "PostgreSQL 17.12 to single partition rm_row projection",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "nebula_live.py",
+    "variant": [
+      "SINK"
+    ],
+    "scope": "PostgreSQL 17.12 to single partition rm_row projection",
+    "version": "3.8.0",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL -> NebulaGraph snapshot, I/U/D, restart"
+    ],
+    "outputSha256": "6e24a4c4a8c6eb6e8dc502db5795c9e0924f7f190a32dbbbc01fc2883cc61daf"
+  }
+}

@@ -1,2 +1,6 @@
 io.github.rivomesh.cdc.OracleMysqlTargetPairing
 io.github.rivomesh.cdc.MysqlNativeTargetPairing
+io.github.rivomesh.cdc.MariaDbNativeTargetPairing
+io.github.rivomesh.cdc.PerconaNativeTargetPairing
+io.github.rivomesh.cdc.PolarDbNativeTargetPairing
+io.github.rivomesh.cdc.TidbNativeTargetPairing

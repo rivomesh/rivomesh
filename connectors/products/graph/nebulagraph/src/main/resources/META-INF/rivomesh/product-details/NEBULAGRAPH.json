@@ -1,0 +1,7 @@
+{
+  "name": "NebulaGraph",
+  "category": "GRAPH",
+  "website": "https://www.nebula-graph.io/",
+  "description": "A distributed property graph database with spaces, vertex tags and ranked directed edges.",
+  "descriptionZh": "分布式属性图数据库，按图空间组织点标签和带 Rank 的有向边。"
+}

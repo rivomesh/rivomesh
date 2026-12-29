@@ -1,0 +1,29 @@
+{
+  "product": "REDIS",
+  "version": "redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+  "artifact": "31ee933762a47063025ed002982e1bfad688d5c02a16160ba48094d53b388864",
+  "topology": "isolated Redis, three control voters",
+  "reference": "REDIS.json",
+  "fixture": "redis_ratis.py",
+  "sources_sha256": "b7550d7c0eb747a5e93fc1aa3396ab87e9b5965565a4a40411ffa5eb4d1e49a9",
+  "log_sha256": "fc98405363a4630137c69fd86a7d1c9aa5f85fe205902a3358a94921c7f5c4d8",
+  "marker": "PASS archive after approval prevents cross-node execution",
+  "assertions": [
+    "PASS Redis routed list query and stale access rejection",
+    "PASS permission-specific directories, rejection and withdrawal prevent execution",
+    "PASS cross-node submit and independent approval without dispatch",
+    "PASS preview voter stopped, execution with quorum, restarted voter reads receipt",
+    "PASS concurrent direct requests on two nodes append exactly once",
+    "PASS archive after approval prevents cross-node execution"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "cancel",
+    "readback",
+    "recovery"
+  ]
+}

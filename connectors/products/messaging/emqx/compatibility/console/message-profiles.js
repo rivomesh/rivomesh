@@ -12,6 +12,7 @@ Object.assign(window.RivomeshLegacyMessages.brands, {
 
 Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
   "EMQX": {
+    "endpointHelp": "emqxEndpointHelp",
     "source": {
       "fields": [
         {
@@ -99,6 +100,7 @@ Object.assign(window.RivomeshLegacyMessages.brokerWizards, {
 });
 
 Object.assign(window.RivomeshLegacyMessages.messages.zh, {
+  "emqxEndpointHelp": "同步使用 mqtts://broker:8883。浏览目录请另建仅源端连接，填写 https://管理主机:端口，账号填 API Key，密码填 API Secret。使用系统信任的证书。",
   "emqxSourceSessionExpiry": "离线会话保留时间（秒）",
   "emqxSourceRequirements": "选择已保存的 EMQX 连接和一个明确的主题。启用 Broker 持久会话，发布者使用 MQTT 5 QoS 1 和唯一事件 ID。目标选择 PostgreSQL。",
   "EMQX_SOURCE_SESSION_LOST": "原持久会话已丢失。请联系 EMQX 管理员恢复原会话存储，核对离线缺口后再恢复采集。",
@@ -113,6 +115,7 @@ Object.assign(window.RivomeshLegacyMessages.messages.zh, {
 });
 
 Object.assign(window.RivomeshLegacyMessages.messages.en, {
+  "emqxEndpointHelp": "Use mqtts://broker:8883 for sync. For browsing, create a separate source-only connection with https://host:port, API key as username and API secret as password. Use a system-trusted certificate.",
   "emqxSourceSessionExpiry": "Offline session expiry (seconds)",
   "emqxSourceRequirements": "Choose a saved EMQX connection and one exact topic. Enable durable sessions on the broker, publish with MQTT 5 QoS 1 and a unique event ID, and select PostgreSQL as the target.",
   "EMQX_SOURCE_SESSION_LOST": "The durable session is missing. Ask your EMQX administrator to restore the original session store and check for gaps before resuming.",

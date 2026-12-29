@@ -1,0 +1,42 @@
+{
+  "product": "OPENSEARCH",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "2.19.3",
+  "topology": "single node published documents to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-85",
+    "scope": "published index recovery",
+    "script": "verify_capture.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "e55104ee2392f4a578218cd7c8ff64c585092fb3fa9be0f94c4f23fb85f0249a",
+    "assertions": [
+      "ELASTICSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+      "OPENSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+      "QDRANT_OFFLINE_DELETE_AND_OVERLAP_VERIFIED",
+      "PASS ELASTICSEARCH delete replay, rewritten history and changed epoch rejection",
+      "PASS OPENSEARCH delete replay, rewritten history and changed epoch rejection"
+    ]
+  }
+}

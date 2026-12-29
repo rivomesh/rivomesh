@@ -32,6 +32,21 @@ public class CommitBoundaryProbe {
         });
         var identity=provider.inspect(endpoint,table,false);
         var json=Model.JSON.getNodeFactory();
+        var opened=new java.util.concurrent.atomic.AtomicReference<Connection>();
+        var disconnected=new PostgresWorkspaceWriteProvider(target->{
+            var db=new PostgresRestrictedQueryProvider().open(target);
+            opened.set(db);
+            return db;
+        });
+        var before=disconnected.executeBatch(endpoint,table,identity,List.of(
+                new Change(Operation.INSERT,json.numberNode(10),Map.of("note",json.textNode("must roll back")),Map.of()),
+                new Change(Operation.INSERT,json.numberNode(11),Map.of("note",json.textNode("must roll back")),Map.of())),()->{
+            try { opened.get().close(); }
+            catch(SQLException e) { throw new java.io.IOException(e); }
+            throw new java.io.IOException("disconnected before commit");
+        });
+        if(before.state()!=State.ROLLED_BACK || opened.get()==null || !opened.get().isClosed())
+            throw new AssertionError(before);
         var receipt=provider.executeBatch(endpoint,table,identity,List.of(
                 new Change(Operation.INSERT,json.numberNode(8),Map.of("note",json.textNode("once")),Map.of()),
                 new Change(Operation.INSERT,json.numberNode(9),Map.of("note",json.textNode("second")),Map.of())),()->{});

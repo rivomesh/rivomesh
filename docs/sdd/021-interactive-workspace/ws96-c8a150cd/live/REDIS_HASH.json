@@ -1,0 +1,39 @@
+{
+  "product": "REDIS",
+  "role": "SOURCE",
+  "routeId": "REDIS_PSYNC_V1",
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "version": "7.4.2",
+  "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-86",
+    "scope": "hash DB 3 replica",
+    "script": "redis_hash_psync.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "ecfdb1f985ef6b7d6cc498163040a1106e8f7cd94950ed0966320cd418e8203a",
+    "assertions": [
+      "PASS Redis hash PSYNC DB 3 replica",
+      "PASS Hash identity backlog replay"
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+SAP_HANA f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 ngdbc-2.25.9.jar 2d6036b896e1a5d6a743ccb6b07c2a8cb1715b4f2b73dffab0020b47b0657010
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+2.00.089.06.1792503220
+AssertionError: ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: JDBC_TARGET_PROFILE_UNSUPPORTED'])

@@ -11,12 +11,12 @@
       "onDark": true,
       "website": "https://shentongdata.com/",
       "zh": [
-        "评估神通数据库 JDBC 快照，请厂商确认可用的增量接口。",
-        "按实际引擎验证批量写入、事务回执和类型映射。"
+        "安装神通连接器后可全量读取。增量需单张主键表及同事务变更表。",
+        "支持从 MySQL 或 PostgreSQL 向新表全量和增量投递。"
       ],
       "en": [
-        "Evaluate native JDBC snapshots and confirm supported change interfaces with the vendor.",
-        "Qualify bulk writes, transaction receipts and type mappings per engine."
+        "Install the Oscar connector for snapshots. Incremental reads require one primary-key table and a transactional outbox.",
+        "Snapshot and incremental delivery from MySQL or PostgreSQL to new tables."
       ],
       "description": "ShenTong's relational database for SQL applications and transactional data management.",
       "descriptionZh": "神通关系数据库，用于 SQL 应用和事务数据管理。"
@@ -32,12 +32,12 @@
       "icon": "connections/polardb.png",
       "website": "https://www.alibabacloud.com/help/en/polardb/product-introduction",
       "zh": [
-        "按 MySQL、PostgreSQL 和分布式档案分别验证 binlog 或逻辑复制。",
-        "按引擎和写入端点验证 SQL 语义、分布键和回执。"
+        "全量读取 InnoDB 表。增量需 PolarDB MySQL 8.0 主地址、GTID、ROW 格式、FULL 行镜像和独立日志实例。商用集群待实库验收。",
+        "目标全量和增量写入、事务回执和外部日志库使用主地址。控制台可检查日志库与可写主节点。商用集群待实库验收。"
       ],
       "en": [
-        "Qualify binlog or logical replication separately for MySQL, PostgreSQL and distributed profiles.",
-        "Qualify SQL semantics, distribution keys and receipts per engine and writer endpoint."
+        "Full loads read InnoDB tables. Incremental capture requires a PolarDB MySQL 8.0 primary endpoint, GTID, ROW binlog, FULL row images and a separate journal instance. Managed-cluster qualification pending.",
+        "Use the primary endpoint for full and incremental JDBC writes, transactional receipts and external journals. The console checks the journal database and writable endpoint. Managed-cluster qualification pending."
       ],
       "description": "Alibaba Cloud's cloud-native relational database family with engine-specific compatibility editions.",
       "descriptionZh": "阿里云云原生关系数据库系列，按数据库引擎提供不同兼容版本。",
@@ -56,12 +56,12 @@
       "icon": "connections/mariadb.png",
       "website": "https://mariadb.com/products/community-server/",
       "zh": [
-        "评估 binlog 事件和 MariaDB 自身的 GTID 域、位点及切换。",
-        "评估类型、DDL、生成列和重复回放行为。"
+        "全量读取业务表。单表增量可在源库 rm_binlog_config 登记复制 ID 和纪元，使用 ROW/FULL 原生 Binlog，按文件和偏移续读。限有主键的 InnoDB 表、有符号整数和 utf8mb4 VARCHAR，首次快照最多一万行。未登记时需在同事务维护 rm_cdc_head 和 rm_cdc_表名。",
+        "MariaDB 11.4.13 已验证全量、GTID 行级增量及原外部日志重启续传。"
       ],
       "en": [
-        "Evaluate binlog events, MariaDB GTID domains, offsets and failover.",
-        "Evaluate type mapping, DDL, generated columns and replay behavior."
+        "Register a replication ID and epoch in rm_binlog_config for native ROW/FULL Binlog with file and offset recovery. One InnoDB table with a primary key, signed integers and utf8mb4 VARCHAR, up to 10,000 initial rows. Otherwise publish changes transactionally to rm_cdc_head and rm_cdc_<table>.",
+        "MariaDB 11.4.13 received snapshots and GTID row changes with original external journal recovery."
       ],
       "description": "A MySQL-derived relational database with SQL, transactions and replication.",
       "descriptionZh": "源自 MySQL 的关系数据库，提供 SQL、事务与复制能力。",
@@ -80,12 +80,12 @@
       "icon": "connections/percona-server.png",
       "website": "https://www.percona.com/software/mysql-database/percona-server",
       "zh": [
-        "以 MySQL binlog 为起点，单独验证扩展事件和集群故障切换。",
-        "评估 MySQL 方言、引擎差异和提交后重放。"
+        "Percona Server 8.4.13-13 已验证 JDBC 全量与 GTID 行级增量。增量使用 ROW/FULL 及独立日志实例。",
+        "Percona Server 8.4.13-13 独立目标实例已验证 JDBC 全量、GTID 行级增量和外部日志续传。"
       ],
       "en": [
-        "Start with MySQL binlog. Qualify extension events and cluster failover separately.",
-        "Evaluate the MySQL dialect, storage engine differences and replay after commit."
+        "Percona Server 8.4.13-13 JDBC snapshot and GTID changes. Use ROW/FULL and a separate journal server for CDC.",
+        "Percona Server 8.4.13-13 target on an independent server: JDBC snapshot, GTID changes and external journal restart verified."
       ],
       "description": "A MySQL-compatible database distribution with additional diagnostics and operational features.",
       "descriptionZh": "兼容 MySQL 的数据库发行版，提供额外的诊断和运维能力。",
@@ -298,12 +298,12 @@
       "icon": "connections/tidb.png",
       "website": "https://docs.pingcap.com/tidb/stable/ticdc-overview/",
       "zh": [
-        "评估一致性快照接续 TiCDC，以及位点恢复与重投。",
-        "评估批量写入、更新删除和分布式事务重放。"
+        "全量读取业务表。增量请选择单库单表，需在业务事务中维护 rm_cdc_head 和 rm_cdc_表名，无法自动捕获未记录的写入。此方式不依赖原生日志订阅。",
+        "TiDB 8.5.4 UniStore 目标已验证全量写入、来自 MySQL GTID 的增删改、悲观事务及外部日志恢复。TiKV 集群同步待验收。"
       ],
       "en": [
-        "Evaluate snapshot-to-TiCDC handoff, checkpoint recovery and redelivery.",
-        "Evaluate bulk writes, updates, deletes and distributed transaction replay."
+        "Full loads read the business table. Incremental tasks require one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged writes cannot be captured. This does not subscribe to native logs.",
+        "TiDB 8.5.4 UniStore target verified for full loads, MySQL GTID changes, pessimistic writes and external journal recovery. TiKV replication awaits qualification."
       ],
       "description": "A distributed MySQL-compatible SQL database for transactions and analytics, with change replication through TiCDC.",
       "descriptionZh": "分布式 MySQL 兼容 SQL 数据库，面向事务与分析，并通过 TiCDC 提供变更复制。",
@@ -345,12 +345,12 @@
       "icon": "catalog/elasticsearch.png",
       "website": "https://www.elastic.co/elasticsearch/",
       "zh": [
-        "评估索引快照式导出，单独确认可恢复的变更来源。",
-        "先评估批量建索引、文档 ID、逐条失败、更新与删除。"
+        "支持冻结索引全量导出，增删改需独立发布变更索引。",
+        "支持 PostgreSQL 文档表全量批量写入并发布别名。"
       ],
       "en": [
-        "Evaluate consistent index export and a separate resumable change feed.",
-        "Start with bulk indexing, document IDs, item failures, updates and deletes."
+        "Frozen index export and a separately published resumable change feed.",
+        "Bulk snapshot from PostgreSQL document tables with alias publication."
       ],
       "description": "A distributed search and analytics engine for indexing documents and running full-text queries and aggregations.",
       "descriptionZh": "分布式搜索与分析引擎，用于索引文档、执行全文查询和聚合。",
@@ -580,27 +580,6 @@
       "commercialSupport": "Neo4j offers commercial support plans. Coverage depends on the edition or cloud subscription.",
       "commercialSupportZh": "Neo4j 提供商业支持计划，范围取决于产品版本或云服务订阅。",
       "supportWebsite": "https://neo4j.com/contact-us/"
-    }
-  },
-  {
-    "track": "roadmap",
-    "order": 34,
-    "entry": {
-      "id": "NEBULAGRAPH",
-      "name": "NebulaGraph",
-      "category": "GRAPH",
-      "icon": "catalog/nebulagraph.png",
-      "website": "https://www.nebula-graph.io/",
-      "zh": [
-        "评估 Space 导出、分区扫描和变更接口。",
-        "评估顶点 ID、边类型、Rank 和批量重试。"
-      ],
-      "en": [
-        "Evaluate graph space exports, partition scans and change interfaces.",
-        "Evaluate vertex IDs, edge types, ranks and bulk retries."
-      ],
-      "description": "A distributed graph database for storing relationships and running graph traversals.",
-      "descriptionZh": "分布式图数据库，用于存储关系并执行图遍历。"
     }
   },
   {

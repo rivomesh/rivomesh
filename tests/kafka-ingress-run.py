@@ -112,13 +112,13 @@ def main():
                                                        "tasksDirectory": "tasks", "dataDirectory": "platform"}), encoding="utf-8")
         keytool = str(Path(args.javac).with_name("keytool"))
         run(keytool, "-genkeypair", "-alias", "broker", "-keyalg", "RSA", "-keysize", "2048",
-            "-dname", "CN=kafka", "-ext", "SAN=dns:kafka", "-validity", "2", "-storetype", "JKS",
+            "-dname", "CN=kafka", "-ext", "SAN=dns:kafka", "-ext", "BC=ca:true", "-validity", "2", "-storetype", "JKS",
             "-keystore", str(home / "kafka.jks"), "-storepass", "fixture-keystore", "-keypass", "fixture-keystore", timeout=25)
         (home / "kafka.jks").chmod(0o644)
         run(keytool, "-exportcert", "-rfc", "-alias", "broker", "-keystore", str(home / "kafka.jks"),
             "-storepass", "fixture-keystore", "-file", str(home / "kafka.pem"), timeout=20)
         compile_path = f"{overlay}{os.pathsep}{artifact}" if overlay else str(artifact)
-        run(args.javac, "-cp", compile_path, "-d", str(home / "classes"),
+        run(args.javac, "--release", "21", "-cp", compile_path, "-d", str(home / "classes"),
             str(ROOT / "tests/kafka/KafkaIngressAcceptance.java"),
             str(ROOT / "tests/kafka/VendorKafkaAcceptance.java"), timeout=35)
         compose = ["docker", "compose", "-p", project, "-f", str(config)]

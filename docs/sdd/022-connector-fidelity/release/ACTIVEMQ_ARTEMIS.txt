@@ -1,0 +1,3 @@
+2.57.0 / CORE 2.19.1
+ANYCAST 和 MULTICAST 分别回滚重取，读取地址、路由、二进制、属性类型、优先级和过期点。路由切换、AMQP 类型冒充 CORE 被拒绝
+PASS ACTIVEMQ_ARTEMIS CORE ANYCAST, MULTICAST, binary, expiry and rollback

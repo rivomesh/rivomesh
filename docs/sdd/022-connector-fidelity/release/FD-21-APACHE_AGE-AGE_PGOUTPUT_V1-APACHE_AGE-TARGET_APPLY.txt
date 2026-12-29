@@ -1,0 +1,18 @@
+2026-12-29  FD-21/APACHE_AGE/AGE_PGOUTPUT_V1/APACHE_AGE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/routes/age.sh target/fd7/nine.jar
+顶点、边、更新及依赖删除
+原生图回读通过，拒绝仅顶点投影，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[age3]
+PASS AGE vertex-only projection rejected by shared target
+CUT age_feed journal
+CUT age_feed commit
+CUT age_feed commit
+COMPAT age_feed old journal -> candidate commit -> old replay
+PASS AGE feed 9f2282a3f788bdcd985d8745fa7e10e597fd2fff1e845951db45fe53b9c3988a
+CUT age_test journal
+CUT age_test commit
+CUT age_test commit
+COMPAT age_test old journal -> candidate commit -> old replay
+PASS AGE ea8340e2f41a51e1e9f1588c28990cc665b8aae7a6cadc8592452ebdbaddf586

@@ -1,0 +1,25 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "PERCONA_SERVER"
+      ],
+      "version": "8.4.13-13",
+      "result": "PASS",
+      "assertions": [
+        "PASS PERCONA_SERVER snapshot insert rollback readback",
+        "PASS PERCONA_SERVER offline transaction replay update delete restart",
+        "PASS PERCONA_SERVER identity rejected",
+        "PASS PERCONA_SERVER purged log rejected"
+      ],
+      "image": "sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+      "outputSha256": "4344661fa30a12526c07e18c66b4d28241718868c3761e8d116f54fa31b9eeab"
+    }
+  ]
+}

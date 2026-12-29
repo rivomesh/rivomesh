@@ -114,6 +114,28 @@ def verify_extension(package_name):
     print('SDD_TRACKED', spec['specId'], 'v' + spec['version'], dict(Counter(item['status'] for item in items.values())))
 
 
+def fidelity_scope(package):
+    """Pin RM-SDD-022 inputs while allowing progress and evidence updates."""
+    scope = json.loads((package / 'requirements.json').read_text())
+    for item in scope['requirements']:
+        item.pop('status')
+        item.pop('verification', None)
+    scope['inventory'] = json.loads((package / 'baseline.json').read_text())
+    for suffix in ('', '.en'):
+        spec = (package / ('spec' + suffix + '.md')).read_text()
+        scope['spec' + suffix] = re.sub(r' / (NEW|PARTIAL|DONE) \|', ' |', spec)
+        acceptance = (package / ('acceptance' + suffix + '.md')).read_text()
+        scope['acceptance' + suffix] = re.sub(
+            r' \| (NEW|PARTIAL|DONE) \| [^|]* \|$', ' |', acceptance, flags=re.M)
+        tasks = (package / ('tasks' + suffix + '.md')).read_text()
+        tasks = re.sub(r'^- \[[ x]\] T-FD-', '- T-FD-', tasks, flags=re.M)
+        scope['tasks' + suffix] = re.sub(r' · (NEW|PARTIAL|DONE)$', '', tasks, flags=re.M)
+        plan = (package / ('plan' + suffix + '.md')).read_text()
+        scope['ownership' + suffix] = plan.rsplit('\n## ', 1)[1]
+    encoded = json.dumps(scope, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return sha256(encoded.encode()).hexdigest()
+
+
 verify_extension('002-first-release-connectors')
 verify_extension('003-ratis-control')
 verify_extension('004-task-operations-and-routing')
@@ -133,6 +155,12 @@ verify_extension('017-realtime')
 verify_extension('018-multi-tenancy')
 verify_extension('020-ratis-tenants')
 verify_extension('021-interactive-workspace')
+verify_extension('022-connector-fidelity')
+fidelity = ROOT / 'docs/sdd/022-connector-fidelity'
+assert fidelity_scope(fidelity) == (fidelity / 'scope.sha256').read_text().strip(), \
+    'RM-SDD-022 frozen scope changed. Review the scope diff separately from implementation.'
+from recovery.delivery_status import check as check_workspace_delivery
+check_workspace_delivery(ROOT / 'docs/sdd/021-interactive-workspace')
 manuals = sorted((ROOT / 'docs').rglob('*.md')) + [
     ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', ROOT / 'tests/README.md',
 ]

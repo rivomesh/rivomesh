@@ -1,0 +1,7 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+bash tests/fidelity/release/recovery.sh target/fd13/candidate.jar POSTGRESQL
+cutPOSTGRESQL exit=0
+CUT journal exit 81 snapshot cbf9ce79-f880-4ba4-9fda-5aeb16df754e rows 2
+CUT commit exit 82 snapshot cbf9ce79-f880-4ba4-9fda-5aeb16df754e rows 2
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart

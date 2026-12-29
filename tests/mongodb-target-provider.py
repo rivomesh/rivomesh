@@ -62,7 +62,11 @@ def main():
                         help="Run a three-member replica set and elect a new primary during the Worker upgrade")
     parser.add_argument("--source-upgrade", action="store_true",
                         help="Verify Change Streams across Worker artifacts using H2 and PostgreSQL journals")
+    parser.add_argument("--source-boundaries", action="store_true",
+                        help="Use a small disposable oplog and test expired history and recreated collections")
     args = parser.parse_args()
+    if args.source_boundaries and (not args.three_voters or args.source_upgrade):
+        parser.error("--source-boundaries requires a separate --three-voters run")
     java = args.java.resolve()
     previous, current, output = (path.resolve() for path in (args.previous, args.core, args.output))
     previous_sha, current_sha = digest(previous), digest(current)
@@ -144,6 +148,9 @@ def main():
                    "--keyFile /etc/rivomesh-fixture/auth-key" if args.three_voters else
                    "exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all "
                    "--keyFile /etc/rivomesh-fixture/auth-key")
+        testing = (["--oplogSize","4","--syncdelay","1",
+                    "--setParameter","minSnapshotHistoryWindowInSeconds=1"] if args.source_boundaries else [])
+        primary += " " + " ".join(testing)
         mounts = ["--tmpfs", "/data/db:uid=999,gid=999,mode=0700,size=384m"] if args.three_voters else []
         subprocess.run(["docker", "run", "-d", "--name", mongo, *mapping, *mounts,
                         "-e", "MONGO_INITDB_ROOT_USERNAME=fixture_admin", "-e", "MONGO_INITDB_ROOT_PASSWORD",
@@ -165,7 +172,7 @@ def main():
             directory = f"/data/member{index}"
             command("docker", "exec", "--user", "mongodb", mongo, "mongod", "--fork", "--replSet", "rs0",
                     "--bind_ip_all", "--port", str(member), "--dbpath", directory, "--logpath", directory + "/server.log",
-                    "--keyFile", "/etc/rivomesh-fixture/auth-key", timeout=60)
+                    "--keyFile", "/etc/rivomesh-fixture/auth-key", *testing, timeout=60)
         advertised = voters if args.three_voters else [27017]
         members = [{"_id": index, "host": f"localhost:{member}", "priority": 2 if index == 0 else 1}
                    for index, member in enumerate(advertised)]
@@ -185,6 +192,27 @@ def main():
                 hosts = ",".join(f"localhost:{member}" for member in voters)
                 return f"mongodb://{hosts}/{database}?replicaSet=rs0&authSource=admin"
             return f"mongodb://127.0.0.1:{mongo_port}/{database}?replicaSet=rs0&directConnection=true&authSource=admin"
+
+        if args.source_boundaries:
+            mongo_shell('db.getSiblingDB("admin").createUser({user:"reader",pwd:process.env.MONGO_INITDB_ROOT_PASSWORD,'
+                        'roles:[{role:"read",db:"mongo_source_local"}]})')
+            classes=output/"classes"
+            classes.mkdir()
+            command(str(java.with_name("javac")), "--release","21","-cp",str(current),"-d",str(classes),
+                    str(ROOT/"tests/mongodb/MongoCdcNative.java"))
+            with (output / "boundaries.log").open("w") as log:
+                subprocess.run([str(java), "-cp", os.pathsep.join((str(classes),str(current))),
+                                "io.github.rivomesh.MongoCdcNative", endpoint("mongo_source_local"),
+                                pg_endpoint, str(output / "boundaries"), "reader", "fixture_admin", "boundaries"],
+                               env={**os.environ, "RIVOMESH_MONGO_FIXTURE_PASSWORD": password},
+                               check=True, stdout=log, stderr=subprocess.STDOUT, timeout=100)
+            print("MONGODB_HISTORY_AND_IDENTITY_REJECTED",flush=True)
+            if digest(current)!=current_sha:
+                raise ValueError("candidate changed")
+            (output/"boundaries.json").write_text(json.dumps(dict(coreSha256=current_sha,mongoImage=MONGO_IMAGE,
+                mongo=mongo_shell("print(db.version())").stdout.strip(),voters=len(voters),
+                outputSha256=digest(output/"boundaries.log"))))
+            return
 
         pg("""
             CREATE SCHEMA fixture;

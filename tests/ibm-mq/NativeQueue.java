@@ -56,7 +56,7 @@ public final class NativeQueue {
         }
         if ("topic".equals(args[0])) {
             try (var publisher = new io.github.rivomesh.cdc.IbmMqMessagePublisher(System.getenv("RM_IBM_ENDPOINT"),
-                    System.getenv("RM_IBM_USER"), System.getenv("RM_IBM_PASSWORD"), "RM.PROOF", 1048576, "orders/events", "test-owner")) {
+                    System.getenv("RM_IBM_USER"), System.getenv("RM_IBM_PASSWORD"), "RM.PROOF", 1048576, "orders/events", "test-owner", null)) {
                 if (!args[1].equals("-")) publisher.resumeProgress(args[1]);
                 publisher.prepareInitialProgress();
                 if (args.length > 2) {

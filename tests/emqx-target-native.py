@@ -28,6 +28,8 @@ def main():
                         help="Check independent subscriptions and work sharing on the same target")
     parser.add_argument("--durable-session", action="store_true",
                         help="Verify publication to an offline durable subscriber across a broker restart")
+    parser.add_argument("--mysql-image",default="mysql:8.4.13")
+    parser.add_argument("--broker-image", default="emqx:5.8.8")
     args = parser.parse_args()
     artifact = args.artifact.resolve(strict=True)
     if args.module:
@@ -58,7 +60,7 @@ def main():
 
     def sql(statement):
         return subprocess.run(["docker", "exec", "-i", mysql, "sh", "-ec",
-            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -BN'], input=statement,
+            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --protocol=TCP -h127.0.0.1 -uroot -BN'], input=statement,
             capture_output=True, text=True, check=True, timeout=35).stdout.strip()
 
     def status():
@@ -84,12 +86,12 @@ def main():
             java, tls = args.java, None
             if args.tls:
                 java, tls = emqx_tls_fixture(home, java)
-            mqtt_port = start_emqx(home, broker, "emqx:5.8.8", source_secret, sink_secret, tls,
+            mqtt_port = start_emqx(home, broker, args.broker_image, source_secret, sink_secret, tls,
                                    durable=args.durable_session)
             scheme = "mqtts" if args.tls else "mqtt"
             subprocess.run(["docker", "run", "-d", "--pull", "never", "--name", mysql, "--memory", "1024m",
                             "--tmpfs", "/var/lib/mysql:rw,size=512m", "-p", "127.0.0.1::3306",
-                            "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_ROOT_HOST=%", "mysql:8.4.13",
+                            "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_ROOT_HOST=%", args.mysql_image,
                             "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-row-image=FULL",
                             "--server-id=104", "--innodb-buffer-pool-size=64M"],
                            check=True, capture_output=True, env=env, timeout=40)

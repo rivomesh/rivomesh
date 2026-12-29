@@ -24,7 +24,7 @@ final class H2Connection {
         return PREFIX + address.getHost().toLowerCase(Locale.ROOT) + ":" + port + address.getRawPath();
     }
 
-    private static URI address(String endpoint) {
+    static URI address(String endpoint) {
         if (endpoint == null || !endpoint.startsWith(PREFIX))
             throw new IllegalArgumentException("H2_ENDPOINT_INVALID");
         URI address;

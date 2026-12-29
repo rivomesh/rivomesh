@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "oceanbase/oceanbase-ce@sha256:eaa2c3b3513fa21e4a658f197c1deb93c9d6b6eb742cfa5ef0f085f82b9cec54@sha256:8e9c9b91bff288ca574ed414c047356744a645c0a2f149c711c18faebf5ef4ae",
+  "sources_sha256": "9796815ce1d2deb96dcf93ec9c4b9c5c727c7b5c029126283aab7873f6d866be",
+  "product": "OCEANBASE",
+  "topology": "isolated single node",
+  "reference": "OCEANBASE-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read OCEANBASE"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "oceanbase.py"
+}

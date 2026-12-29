@@ -1,0 +1,35 @@
+[
+  {
+    "product": "IBM_DB2",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "cf4cb0ecbabd4a255a69fc8f350b2916e4f02661e03fd486472bc0a7b39efc78",
+    "version": "DB2 v11.5.9.0",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "IBM_DB2_OUTBOX.json",
+    "sha256": "150755b295f55bb010f92d67f90316bf40f8fcc63a8ab7b4641d3d41ae224ae0"
+  },
+  {
+    "product": "IBM_DB2",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "cf4cb0ecbabd4a255a69fc8f350b2916e4f02661e03fd486472bc0a7b39efc78",
+    "version": "DB2 v11.5.9.0",
+    "topology": "MySQL 8.4.13 to single IBM_DB2, persistent local journal",
+    "level": "LIVE",
+    "file": "IBM_DB2_SINK.json",
+    "sha256": "765ef60ac09d4813cf91c0b36c1fe0d5d9a1335066d4fd83cdae33e50c6651b7"
+  },
+  {
+    "product": "IBM_DB2",
+    "role": "SOURCE",
+    "routeId": "DB2_READ_LOG_V1",
+    "artifactSha256": "cf4cb0ecbabd4a255a69fc8f350b2916e4f02661e03fd486472bc0a7b39efc78",
+    "version": "11.5.9.0",
+    "topology": "Db2 LUW dedicated single table, db2ReadLog launcher to Redis 7.4.2, LOCAL journal",
+    "level": "LIVE",
+    "file": "IBM_DB2.json",
+    "sha256": "9a15aa8e7b42de0a20e9dade5ede7d8d5a1e19f5a965e566d978c0a4eb7477ca"
+  }
+]

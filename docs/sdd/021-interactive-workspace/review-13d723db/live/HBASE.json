@@ -1,0 +1,45 @@
+{
+  "product": "HBASE",
+  "role": "SOURCE",
+  "routeId": "WAL_REPLICATION",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "2.1.3",
+  "topology": "HBase 2.1.3 single region to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "hbase_live.py",
+    "variant": [
+      "WAL_REPLICATION"
+    ],
+    "task": "WS-85",
+    "scope": "HBase 2.1.3 single region to PostgreSQL 17.12",
+    "image": "sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03",
+    "version": "2.1.3",
+    "result": "PASS",
+    "assertions": [
+      "PASS HBASE WAL_REPLICATION snapshot and insert",
+      "PASS HBASE WAL_REPLICATION offline update and delete replay",
+      "PASS HBASE WAL_REPLICATION changed epoch refused",
+      "PASS HBASE WAL_REPLICATION missing batch refused"
+    ],
+    "outputSha256": "d5ba8941186560bef09b7bbb960266d9e7712d5cfb22d0f8417557d56cfbc6f6"
+  }
+}

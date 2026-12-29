@@ -1,0 +1,3 @@
+2.11.8 / jnats 2.26.4
+orders.new，重复 Color 与 Reply-To 头保持。源序号 1 经 NAK 后目标序号 1、2，检查时间和各自的 ACK 回复地址，拒绝不同去重窗口。仅保留应用回复头，投递 inbox 由目标生成，不搬运源确认地址
+PASS NATS_JETSTREAM native readback and redelivery

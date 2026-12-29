@@ -1,0 +1,18 @@
+{
+  "product": "QDRANT",
+  "version": "qdrant/qdrant:v1.16.3@sha256:101089fe006f92b65a071cbc78e1226fbbb8159ba568caea5a357e2dc46e9ddc",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "QDRANT.json",
+  "fixture": "vector.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "acec5c404739398c43ef97f0d79e7deea2007fb5df098291eaa5c8e6910436e0",
+  "marker": "PASS Qdrant dimensions, alias, top-k, exact ID, clipping and invalid requests",
+  "assertions": [
+    "PASS QDRANT /api/ templates, scoped reads and revocation",
+    "PASS QDRANT /api/tenants/default/ templates, scoped reads and revocation"
+  ],
+  "actions": [
+    "query"
+  ]
+}

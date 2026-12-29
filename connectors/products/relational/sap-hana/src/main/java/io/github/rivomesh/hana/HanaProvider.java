@@ -1,5 +1,6 @@
 package io.github.rivomesh.hana;
 
+import io.github.rivomesh.JdbcOutboxSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.ConnectorCapability;
 import io.github.rivomesh.api.ConnectorProtocol;
@@ -17,7 +18,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-public final class HanaProvider implements DatabaseSourceProvider.Configured<HanaProvider.Settings>, JdbcWorkspaceProvider {
+public final class HanaProvider implements DatabaseSourceProvider.Configured<HanaProvider.Settings>, JdbcWorkspaceProvider, io.github.rivomesh.api.CaptureProvider {
+    @Override public java.util.Map<String,Factory> captureFactories() {
+        return JdbcOutboxSource.factories(this, Settings::new);
+    }
+
+    @Override public final boolean transactionalOutbox() { return true; }
+
     static final String PRODUCT = "SAP_HANA";
     static final String DRIVER = "com.sap.db.jdbc.Driver";
     static final String BUSINESS_TABLE = "IS_SYSTEM_TABLE='FALSE' AND IS_TEMPORARY='FALSE' AND IS_USER_DEFINED_TYPE='FALSE'"
@@ -25,7 +32,7 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
     static final String DATABASE_SQL = "SELECT DATABASE_NAME FROM SYS.M_DATABASE";
     private static final String PREFIX = "jdbc:sap://";
 
-    public record Settings(NativeSettings source, String database) {}
+    public record Settings(NativeSettings source, String database) implements io.github.rivomesh.api.CaptureProvider.DatabaseSelection {}
 
     @Override public String product() { return PRODUCT; }
     @Override public String driver() { return DRIVER; }
@@ -44,7 +51,7 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
                 || !source.singlePrimary())
             throw new IllegalArgumentException(PRODUCT + "_SOURCE_CONFIGURATION_INVALID");
         if (!source.endpoint().startsWith(PREFIX)) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        if (source.streaming()) throw new IllegalArgumentException(PRODUCT + "_SOURCE_SNAPSHOT_ONLY");
+        JdbcOutboxSource.validate(source);
         return null;
     }
 
@@ -53,8 +60,9 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
             throw new IllegalArgumentException(PRODUCT + "_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED");
     }
 
-    @Override public SourceAdapter open(Settings settings, Context context) throws SQLException {
-        return new HanaSnapshotSource(settings, context.jdbc());
+    @Override public SourceAdapter open(Settings settings, DatabaseSourceProvider.Context context) throws Exception {
+        var catalog = new HanaSnapshotSource(settings, context.jdbc());
+        return JdbcOutboxSource.bind(settings.source(), context.maximumRows(), catalog, catalog::begin, null);
     }
 
     @Override public Connection openInspection(Settings settings, JdbcAccess jdbc) throws SQLException {
@@ -79,14 +87,18 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
     }
 
     @Override public CatalogEvidence jdbcCatalogEvidence(ConnectorCapability.Role role) {
+        var profiles = List.of(new ConnectorCapability.Profile("2.00.089.06", "HXE_SINGLE_TENANT",
+                List.of(ConnectorCapability.Mode.SNAPSHOT, ConnectorCapability.Mode.INCREMENTAL)));
         return role == ConnectorCapability.Role.SOURCE
-                ? new CatalogEvidence(ConnectorCapability.Status.EXPERIMENTAL,
-                "Native JDBC full loads from ordinary row and column tables to PostgreSQL. Connection, catalog, SQL and snapshot require native SAP HANA qualification.",
-                "已接入原生 JDBC、库表目录、SQL 工作区及普通行存表和列存表全量到 PostgreSQL，待 SAP HANA 实库验收。", List.of())
-                : new CatalogEvidence(ConnectorCapability.Status.PLANNED, "", "", List.of());
+                ? new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
+                "HANA Express 2.00.089.06 verified with ngdbc 2.25.9. Full loads to PostgreSQL, restart and gap detection. Incremental capture requires a transactional outbox on one primary-key table. Unlogged changes are invisible.",
+                "HANA Express 2.00.089.06 与 ngdbc 2.25.9 已验证全量到 PostgreSQL、断点恢复和缺口停止。增量限一张主键表，业务事务须同步维护变更表。未记录的写入不会同步。", profiles)
+                : new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
+                "MySQL or PostgreSQL to fresh tables. HANA Express 2.00.089.06 verified snapshots, incremental delivery, replay, rollback and restart receipts.",
+                "支持 MySQL 或 PostgreSQL 源写入新表。HANA Express 2.00.089.06 已验证全量、增量、重放、冲突回滚和重启回执。", profiles);
     }
 
-    @Override public ConnectorCapability.Status sqlRoleStatus() { return ConnectorCapability.Status.AVAILABLE; }
+    @Override public ConnectorCapability.Status sqlRoleStatus() { return ConnectorCapability.Status.VERIFIED; }
     @Override public String databaseListSql() { return null; }
     @Override public String currentDatabaseSql() { return DATABASE_SQL; }
 

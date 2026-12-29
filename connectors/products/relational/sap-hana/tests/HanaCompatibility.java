@@ -53,6 +53,57 @@ public final class HanaCompatibility {
             sql.execute("INSERT INTO SYS.TABLE_COLUMNS VALUES ('BUSINESS','ORDERS','ID','INTEGER',1),"
                     + "('BUSINESS','ORDERS','LABEL','VARCHAR',2)");
 
+            if (args.length>0 && args[0].equals("outbox")) {
+                sql.execute("CREATE TABLE BUSINESS.rm_cdc_head(table_name VARCHAR PRIMARY KEY,epoch VARCHAR,last_seq BIGINT)");
+                sql.execute("INSERT INTO BUSINESS.rm_cdc_head VALUES('ORDERS','one',0)");
+                sql.execute("CREATE TABLE BUSINESS.\"rm_cdc_ORDERS\"(_rm_epoch VARCHAR,_rm_seq BIGINT,"
+                        +"_rm_ordinal INT,_rm_side VARCHAR,_rm_count INT,ID INT,LABEL VARCHAR)");
+                var input=CONFIG.replace("SNAPSHOT_ONLY","SNAPSHOT_AND_INCREMENTAL");
+                if (args.length>1) input=input.replace("type: SAP_HANA", "type: SAP_HANA\n  captureRouteId: TRANSACTIONAL_OUTBOX");
+                var incremental=PipelineConfig.parse(input,Path.of("."));
+                io.github.rivomesh.api.SourcePosition saved;
+                try(var adapter=PipelineSources.open(incremental,"test")) {
+                    var initial=adapter.position();
+                    connection.setAutoCommit(false);
+                    sql.executeUpdate("UPDATE BUSINESS.rm_cdc_head SET last_seq=1");
+                    sql.executeUpdate("INSERT INTO BUSINESS.ORDERS VALUES(3,'third')");
+                    sql.executeUpdate("INSERT INTO BUSINESS.\"rm_cdc_ORDERS\" VALUES('one',1,1,'I',1,3,'third')");
+                    connection.commit();
+                    var events=new java.util.concurrent.LinkedBlockingQueue<io.github.rivomesh.cdc.SourceTransaction>();
+                    try(var stream=adapter.stream(initial,events::add)) {
+                        var tx=events.poll(5,java.util.concurrent.TimeUnit.SECONDS);
+                        stream.check();
+                        if(tx==null || !"third".equals(tx.changes.getFirst().after.get(1).value))throw new AssertionError();
+                        saved=tx.position;
+                    }
+                }
+                sql.executeUpdate("UPDATE BUSINESS.rm_cdc_head SET last_seq=2");
+                sql.executeUpdate("DELETE FROM BUSINESS.ORDERS WHERE ID=3");
+                sql.executeUpdate("INSERT INTO BUSINESS.\"rm_cdc_ORDERS\" VALUES('one',2,1,'D',1,3,'third')");
+                connection.rollback();
+                sql.executeUpdate("UPDATE BUSINESS.rm_cdc_head SET last_seq=2");
+                sql.executeUpdate("UPDATE BUSINESS.ORDERS SET LABEL='changed' WHERE ID=3");
+                sql.executeUpdate("DELETE FROM BUSINESS.ORDERS WHERE ID=3");
+                sql.executeUpdate("INSERT INTO BUSINESS.\"rm_cdc_ORDERS\" VALUES "
+                        + "('one',2,1,'U0',2,3,'third'),('one',2,1,'U1',2,3,'changed'),('one',2,2,'D',2,3,'changed')");
+                connection.commit();
+                var replay=new java.util.concurrent.LinkedBlockingQueue<io.github.rivomesh.cdc.SourceTransaction>();
+                try(var reopened=PipelineSources.open(incremental,"test");
+                    var stream=reopened.stream(saved,replay::add)) {
+                    var tx=replay.poll(5,java.util.concurrent.TimeUnit.SECONDS);
+                    stream.check();
+                    if(tx==null || tx.changes.size()!=2
+                            || tx.changes.getFirst().operation!=io.github.rivomesh.cdc.Change.Operation.UPDATE
+                            || !"changed".equals(tx.changes.getFirst().after.get(1).value)
+                            || tx.changes.getLast().operation!=io.github.rivomesh.cdc.Change.Operation.DELETE
+                            || !"changed".equals(tx.changes.getLast().before.get(1).value))
+                        throw new AssertionError("HANA outbox replay");
+                }
+                System.out.println("PASS HANA fixture transaction");
+                System.out.println("PASS simulated HANA rollback and update/delete replay after reopen");
+                return;
+            }
+
             var config = PipelineConfig.parse(CONFIG, Path.of("."));
             var evidence = new LinkedHashMap<String, Object>();
             evidence.put("fingerprint", config.fingerprint());
@@ -81,8 +132,6 @@ public final class HanaCompatibility {
                 sql.execute("UPDATE SYS.TABLES SET IS_TEMPORARY='TRUE' WHERE TABLE_NAME='ORDERS'");
                 rejects(source::discover, "SAP_HANA_SOURCE_TABLE_PROFILE_UNSUPPORTED");
             }
-            rejects(() -> PipelineConfig.parse(CONFIG.replace("SNAPSHOT_ONLY", "SNAPSHOT_AND_INCREMENTAL"), Path.of(".")),
-                    "SAP_HANA_SOURCE_SNAPSHOT_ONLY");
             rejects(() -> PipelineConfig.parse(CONFIG.replace("product: POSTGRESQL", "product: MYSQL")
                     .replace("jdbc:postgresql://", "jdbc:mysql://"), Path.of(".")),
                     "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED");

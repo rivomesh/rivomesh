@@ -23,6 +23,16 @@ public class BatchLedgerProbe {
         return new AccessControl.Principal(user,AccountGrants.ResourceScope.EMPTY,scope,grants);
     }
 
+    private static Origin describe(String port, String database, Properties credentials) throws Exception {
+        String sql = "SELECT id,note FROM business.grid_test";
+        try (var db=java.sql.DriverManager.getConnection("jdbc:postgresql://localhost:"+port+"/"+database+"?sslmode=verify-full",credentials);
+             var query=db.createStatement(); var rows=query.executeQuery(sql)) {
+            var origin=WorkspaceExtensions.local().lineage("POSTGRESQL").inspect(db,rows.getMetaData(),sql);
+            if (origin.identity()==null) throw new AssertionError("Missing physical table binding "+origin.denial());
+            return origin;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Path.of(args[0]);
         var alice = new AccessControl.Principal("alice",PlatformConfig.Role.ADMIN,null,"v1");
@@ -31,8 +41,8 @@ public class BatchLedgerProbe {
         var actors = new HashMap<>(Map.of("alice",alice,"bob",bob));
         try (var registry = new ConnectionRegistry(home,null,null,()->{})) {
             var saved = registry.save(null,Model.JSON.valueToTree(Map.of("id","grid","name","grid","product","POSTGRESQL",
-                    "endpoint","jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres","username","grid_reader",
-                    "credential",UUID.randomUUID().toString(),"roles",Map.of("SINK",Map.of()))));
+                    "endpoint","jdbc:postgresql://localhost:"+Integer.parseInt(args[1])+"/postgres","username","grid_writer",
+                    "credential",System.getenv("RM_GRID_SECRET"),"roles",Map.of("SINK",Map.of()))));
             String rev = saved.get("revision").toString();
             java.util.function.Supplier<WorkspaceWrites> ledger = () -> new WorkspaceWrites(home.resolve("ledger"),
                     "local",Path.of(args[2]),null,registry,(a,b,c)->{},proof->{
@@ -41,12 +51,6 @@ public class BatchLedgerProbe {
                         return actor;
                     },events::add);
             var writes = ledger.get();
-            var input = Model.JSON.createObjectNode();
-            input.put("expectedRevision",rev).putNull("expectedProfileRevision").put("login","grid_writer")
-                    .put("credential",System.getenv("RM_GRID_SECRET")).put("allowDelete",true).put("maxRows",4);
-            input.putObject("table").put("schema","business").put("table","grid_test").put("key","id")
-                    .put("keyType","BIGINT").putObject("fields").put("note","TEXT");
-            var profile = writes.provision("grid",input,alice,false,()->{});
             var time = new Clock() {
                 long offset;
                 public java.time.ZoneId getZone(){return java.time.ZoneOffset.UTC;}
@@ -55,15 +59,15 @@ public class BatchLedgerProbe {
             };
             var refs = new WorkspaceResultReferences(time);
             var scope = new WorkspaceResultReferences.Scope("@platform","alice","session","grid","postgres",rev,"v1");
-            var origin = new Origin("postgres","business","grid_test",List.of(
-                    new Column(0,"id",Types.BIGINT,true,false),new Column(1,"note",Types.VARCHAR,false,true)),null);
             var provider = WorkspaceExtensions.local().planner("POSTGRESQL");
             var second = new WorkspaceResultReferences.Scope("@platform","alice","session","grid","grid_other",rev,"v1");
-            var otherOrigin = new Origin("grid_other","business","grid_test",origin.columns(),null);
+
             var properties = new Properties();
             properties.setProperty("user","grid_writer");
             properties.setProperty("password",System.getenv("RM_GRID_SECRET"));
             properties.setProperty("sslrootcert",args[2]);
+            var origin = describe(args[1],"postgres",properties);
+            var otherOrigin = describe(args[1],"grid_other",properties);
             try(var db=java.sql.DriverManager.getConnection("jdbc:postgresql://localhost:"+Integer.parseInt(args[1])
                     +"/grid_other?sslmode=verify-full",properties);var query=db.createStatement()){
                 db.setReadOnly(true);
@@ -93,7 +97,7 @@ public class BatchLedgerProbe {
                     }
                     var rights = new WorkspaceDatabaseGrant.Rights(Set.of("alice"),Set.of("bob"),Set.of());
                     for (int cycle=0;cycle<3;cycle++) {
-                        String grant = writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                        String grant = writes.configureDatabase("grid",rev,"grid_other",
                                 null,rights,alice,()->{});
                         var plan=Model.JSON.treeToValue(route(writes,second,WorkspaceWriteRequest.Kind.GRID_PREVIEW,
                                 update,null,alice),WorkspaceResultReferences.Plan.class);
@@ -108,14 +112,14 @@ public class BatchLedgerProbe {
                         var approved=writes.decide("grid",intent.id(),approve,bob,()->{});
                         var execute=Model.JSON.valueToTree(Map.of("expectedVersion",approved.version(),"action","EXECUTE"));
                         if(cycle<2){
-                            writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",grant,null,alice,()->{});
-                            if(cycle==1) grant=writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                            writes.configureDatabase("grid",rev,"grid_other",grant,null,alice,()->{});
+                            if(cycle==1) grant=writes.configureDatabase("grid",rev,"grid_other",
                                     null,rights,alice,()->{});
                             try {
                                 writes.decide("grid",intent.id(),execute,alice,()->{});
                                 throw new AssertionError("revoked grant executed");
                             } catch(TaskService.Conflict expected) {}
-                            if(cycle==1) writes.configureDatabase("grid",rev,profile.profileRevision(),"grid_other",
+                            if(cycle==1) writes.configureDatabase("grid",rev,"grid_other",
                                     grant,null,alice,()->{});
                         } else {
                             writes.decide("grid",intent.id(),execute,alice,()->{});
@@ -157,7 +161,7 @@ public class BatchLedgerProbe {
                 try {
                     writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),"rebound",
                             path,"isolated test",request,alice,()->{});
-                    throw new AssertionError("wrong profile revision");
+                    throw new AssertionError("wrong binding revision");
                 } catch(TaskService.Conflict expectedFailure){
                     if(!"WORKSPACE_WRITE_INTENT_CHANGED".equals(expectedFailure.getMessage()))throw expectedFailure;
                 }
@@ -165,11 +169,11 @@ public class BatchLedgerProbe {
                         .put("action",path.name()).put("reason","isolated test");
                 var intent=writes.submitPlan(refs,scope,submission,request,alice,()->{});
                 writes=ledger.get();
-                var repeat=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                var repeat=writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),rev,
                         path,"isolated test",request,alice,()->{});
                 if (!intent.id().equals(repeat.id())) throw new AssertionError("duplicate");
                 try {
-                    writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                    writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),rev,
                             path,"modified reason",request,alice,()->{});
                     throw new AssertionError("altered reason");
                 } catch(TaskService.Conflict expectedFailure){
@@ -231,7 +235,7 @@ public class BatchLedgerProbe {
                 if(constraint){
                     time.offset=300001;
                     try {
-                        writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),profile.profileRevision(),
+                        writes.admitPlan(refs,scope,ticket.result(),plan.planId(),plan.version(),rev,
                                 path,"isolated test","expired_request",alice,()->{});
                         throw new AssertionError("expired plan");
                     } catch(IllegalArgumentException expectedFailure){
@@ -240,6 +244,13 @@ public class BatchLedgerProbe {
                 }
                 var expected=conflict||constraint?WorkspaceWrites.State.ROLLED_BACK:WorkspaceWrites.State.COMMITTED;
                 if (intent.state()!=expected) throw new AssertionError(mode+" "+intent.state()+" "+intent.code());
+                String correlation=intent.id();
+                var finalEvents=events.stream().filter(e->correlation.equals(e.correlation())
+                        && e.stage()==WorkspaceWrites.Stage.FINISHED
+                        && (e.action()==WorkspaceWrites.Action.EXECUTE || e.action()==WorkspaceWrites.Action.EXECUTE_DIRECT)).toList();
+                if(finalEvents.size()!=1 || !expected.name().equals(finalEvents.getFirst().sql().outcome())
+                        || !java.util.Objects.equals(intent.code(),finalEvents.getFirst().code()))
+                    throw new AssertionError(mode+" audit does not match receipt");
             }
             var snapshot=writes.gridResults.issue(scope,origin,List.of(List.of(new Value(0,"4"),new Value(1,"direct"))));
             var update=Model.JSON.readTree("""
@@ -251,6 +262,45 @@ public class BatchLedgerProbe {
                     "planId",draft.get("planId"),"version",draft.get("version"),"action","SUBMIT","reason","rebind"),
                     "grid_rebind_001",alice);
             var id=submitted.path("id").asText();
+            if (System.getenv("RM_LEGACY_PASSWORD")!=null) {
+                // Reconstruct the sealed pre-identity wire format only in this disposable store.
+                var store=new WorkspaceWriteStore(home.resolve("ledger"),"local");
+                var record=store.read("intent-grid!"+id,com.fasterxml.jackson.databind.node.ObjectNode.class);
+                String oldId=UUID.randomUUID().toString();
+                record.put("id",oldId);
+                var evidence=(com.fasterxml.jackson.databind.node.ObjectNode)record.get("plan");
+                evidence.remove("identity");
+                evidence.put("planId",UUID.randomUUID().toString());
+                for (var row : List.of(record.get("change"),record.at("/rows/0"))) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode)row).put("key",1);
+                    ((com.fasterxml.jackson.databind.node.ObjectNode)row.get("expected")).put("note","concurrent");
+                    ((com.fasterxml.jackson.databind.node.ObjectNode)row.get("values")).put("note","legacy");
+                }
+                String oldKey="intent-grid!"+oldId;
+                var review=Model.JSON.valueToTree(Map.of("action","APPROVE","expectedVersion",record.get("version")));
+                store.put(oldKey,record);
+                try {
+                    ledger.get().decide("grid",oldId,review,bob,()->{});
+                    throw new AssertionError("legacy approval without original profile");
+                } catch(TaskService.Conflict expected) { }
+                var input=Model.JSON.createObjectNode();
+                input.put("expectedRevision",rev).putNull("expectedProfileRevision").put("login","legacy_writer")
+                        .put("credential",System.getenv("RM_LEGACY_PASSWORD")).put("maxRows",4);
+                input.putObject("table").put("schema","business").put("table","grid_test").put("key","id")
+                        .put("keyType","BIGINT").putObject("fields").put("note","TEXT");
+                var profile=writes.provision("grid",input,alice,false,()->{});
+                try {
+                    ledger.get().decide("grid",oldId,review,bob,()->{});
+                    throw new AssertionError("legacy approval silently rebound");
+                } catch(TaskService.Conflict expected) { }
+                record.put("profileRevision",profile.profileRevision());
+                store.put(oldKey,record);
+                var oldApproval=ledger.get().decide("grid",oldId,review,bob,()->{});
+                var run=Model.JSON.valueToTree(Map.of("action","EXECUTE","expectedVersion",oldApproval.version()));
+                var receipt=ledger.get().decide("grid",oldId,run,alice,()->{});
+                if (!receipt.state().name().equals("COMMITTED")) throw new AssertionError(receipt.code());
+                System.out.println("PASS legacy sealed request, missing and changed profiles, restart and approval");
+            }
             var approved=writes.decide("grid",id,Model.JSON.valueToTree(Map.of("action","APPROVE",
                     "expectedVersion",submitted.path("version").asLong())),bob,()->{});
             var submitter=member("submitter","north",AccountGrants.Permission.WORKSPACE_WRITE_SUBMIT);
@@ -267,10 +317,34 @@ public class BatchLedgerProbe {
                     throw new AssertionError("non-writer snapshot");
                 }catch(SecurityException expected){}
             }
-            var ticket=route(writes,north,WorkspaceWriteRequest.Kind.GRID_BIND,originals,null,submitter);
+            var readProfile=new NativeQueryProfile(NativeQueryProfile.provider("POSTGRESQL"),"postgres","grid_writer",
+                    Map.of(new BoundedSelect.Table("business","grid_test"),Map.of(
+                            "id",new BoundedSelect.Column(BoundedSelect.Type.BIGINT,false),
+                            "note",new BoundedSelect.Column(BoundedSelect.Type.TEXT,false))),
+                    ()->java.sql.DriverManager.getConnection("jdbc:postgresql://localhost:"+Integer.parseInt(args[1])
+                            +"/postgres?sslmode=verify-full",properties),true);
+            ConnectionQuery.Result read;
+            try(var engine=new ConnectionQuery((key,action)->true,key->readProfile,event->{})){
+                var key=new ConnectionQuery.Scope("submitter",PlatformConfig.Role.MEMBER,"grid",rev,"local",rev);
+                String select="SELECT id,note FROM business.grid_test";
+                var lineage=WorkspaceExtensions.local().lineage("POSTGRESQL");
+                if(engine.execute(key,UUID.randomUUID(),select,List.of(),10).origin()!=null)
+                    throw new AssertionError("implicit edit metadata");
+                var shortRead=engine.execute(key,UUID.randomUUID(),select,List.of(),1,()->{},null,null,null,lineage);
+                if(!shortRead.truncated()||shortRead.origin()!=null)throw new AssertionError("partial result");
+                read=engine.execute(key,UUID.randomUUID(),select,List.of(),10,()->{},null,null,null,lineage);
+                if(read.origin()==null || read.rows().size()!=2)throw new AssertionError("bounded lineage");
+            }
+            var tenantLedger=writes;
+            var bound=refs.bind(read,rows->Model.JSON.treeToValue(
+                    route(tenantLedger,north,WorkspaceWriteRequest.Kind.GRID_BIND,rows,null,submitter),
+                    WorkspaceResultReferences.Ticket.class));
+            var ticket=Model.JSON.valueToTree(bound);
+            int rowIndex=read.rows().indexOf(List.of("4","direct"));
+            if(rowIndex<0)throw new AssertionError("missing original");
             var edit=update.deepCopy();
-            ((com.fasterxml.jackson.databind.node.ObjectNode)edit).set("result",ticket.get("result"));
-            ((com.fasterxml.jackson.databind.node.ObjectNode)edit.at("/changes/0")).set("row",ticket.at("/rows/0"));
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edit).put("role","QUERY").set("result",ticket.get("result"));
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edit.at("/changes/0")).set("row",ticket.at("/rows/"+rowIndex));
             var preview=route(writes,north,WorkspaceWriteRequest.Kind.GRID_PREVIEW,edit,null,submitter);
             if(!preview.path("availableActions").toString().equals("[\"SUBMIT\"]"))throw new AssertionError("tenant grant");
             var proposal=route(writes,north,WorkspaceWriteRequest.Kind.GRID_SUBMIT,Map.of("planId",preview.get("planId"),

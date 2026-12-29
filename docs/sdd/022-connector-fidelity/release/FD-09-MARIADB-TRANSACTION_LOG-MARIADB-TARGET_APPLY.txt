@@ -1,0 +1,12 @@
+2026-12-29  FD-09/MARIADB/TRANSACTION_LOG/MARIADB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+python3 tests/fidelity/sql/variants.py target/fd7/nine.jar target/fd8/variants MARIADB && FD_PREVIOUS_JAR=target/fd6/verified.jar python3 tests/fidelity/sql/variant_worker.py target/fd7/nine.jar MARIADB
+新建和复用目标、NULL、回滚及停机更新
+收窄拒绝，两版 Worker 共用日志，新旧目标均与源端一致
+[pair-MARIADB]
+PASS MARIADB outbox snapshot and full U/D/I replay
+PASS MARIADB create, reuse, null, rollback, replay, narrowing
+[upgrade-MARIADB]
+COMPAT MARIADB previous -> candidate -> previous -> candidate, persisted journal and fresh/reused targets
+PASS MARIADB Worker snapshot+binlog same-product fresh/reused targets, rollback, offline replay, twice restarted

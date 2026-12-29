@@ -1,0 +1,42 @@
+{
+  "product": "H2_DATABASE",
+  "role": "SOURCE",
+  "routeId": "TRANSACTIONAL_OUTBOX",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "2.2.224",
+  "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-89",
+    "scope": "H2 TCP to PostgreSQL 17.12",
+    "script": "outbox-recovery.sh",
+    "variant": [],
+    "result": "PASS",
+    "assertions": [
+      "PASS H2_DATABASE -> PostgreSQL snapshot, rollback, replay and resume",
+      "PASS H2_DATABASE snapshot, ordered insert/update/delete, resume and gap",
+      "PASS PostgreSQL WAL confirms one insert, update and delete",
+      "PASS packaged local journal task crash, restart and target readback"
+    ],
+    "outputSha256": "1354225b2376adbdfc5d6760006780013f2bf4cda280637b5e8e38526659c1fe"
+  }
+}

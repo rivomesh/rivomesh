@@ -23,6 +23,13 @@ public final class TargetPreflightReviews {
 
     private TargetPreflightReviews() {}
 
+    static List<io.github.rivomesh.api.FidelityProvider.Inspector> inspectors() {
+        return ADVISORS.stream().filter(io.github.rivomesh.api.FidelityProvider.Inspector.class::isInstance)
+                .map(io.github.rivomesh.api.FidelityProvider.Inspector.class::cast).toList();
+    }
+
+    static Task task(PipelineConfig config) { return new BoundTask(config); }
+
     static void inspect(PipelineConfig config, List<TableSchema> tables, Map<String, Object> result) {
         var task = new BoundTask(config);
         for (var advisor : ADVISORS) result.putAll(advisor.inspect(task, tables));

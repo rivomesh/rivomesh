@@ -1,0 +1,34 @@
+{
+  "releaseQualified": false,
+  "gbase8s": {
+    "artifactSha256": "8045073b2abaef8db688c22861755367391f3a1488b351285d441102e90f2cdd",
+    "version": "8.8_AEE_3.6.3_3X2_1_783c8d",
+    "assertions": [
+      "PASS GBase 8s full-row logging, open, startcapture, activation, deactivation and close",
+      "PASS GBase 8s committed row images",
+      "PASS GBase 8s rollback excluded during replay",
+      "PASS GBase 8s JDBC reconnect and LSN replay",
+      "PASS GBase 8s invalid LSN rejection",
+      "PASS GBase live smart blob reconnect and unacknowledged update redelivery",
+      "PASS GBase native source snapshot, live insert and offline delete recovery"
+    ],
+    "outputSha256": "72cf03b021b6a9764204b928c29af42be38f4b4a2297866625c84e3f48bf15d3",
+    "files": {
+      "GbaseLiveDelivery.java": "6b52b753d19623eea27d8520a85c3805c6a76b2c98d80e10647089496e059d26",
+      "gbase8s_cdc.py": "b098529ea9165caa4fa5bc327f03976d88af21c6eaced7791c2d013fe821d1f4"
+    }
+  },
+  "dm8": {
+    "version": "rev288894",
+    "assertions": [
+      "PASS DM8 LogMiner package present, archive mode off",
+      "PASS DM8 resume after retiring first archive with commit overlap",
+      "PASS DM8 XID rollback, commit SCN resume and isolated target readback",
+      "PASS DM8 archived log row operations"
+    ],
+    "outputSha256": "14d459620a50ea7f0059c723f3a3d82ce985c2de6df1a1521def9c772f5a8fa5",
+    "files": {
+      "dm_log_probe.py": "33ada25ad6a710e242f28a8dd5816ea171bd879d4ff45f089f378f0964963b8c"
+    }
+  }
+}

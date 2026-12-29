@@ -30,6 +30,10 @@ public class MongoCdcNative {
         String sourceUser = args.length > 3 ? args[3] : null;
         String adminUser = args.length > 4 ? args[4] : null;
         String phase = args.length > 5 ? args[5] : "complete";
+        if ("boundaries".equals(phase)) {
+            verifyBoundaries(mongo, database, sourceUser, adminUser);
+            return;
+        }
         if (!List.of("complete", "previous", "candidate").contains(phase))
             throw new IllegalArgumentException("Unknown MongoDB fixture phase");
         Path report = "complete".equals(phase) ? null : Path.of(args[6]);
@@ -85,6 +89,48 @@ public class MongoCdcNative {
                 throw new AssertionError("MongoDB resume did not advance the original checkpoint and snapshot cut");
             if (report != null) Files.writeString(report.resolveSibling(report.getFileName() + ".resumed"), Codec.encode(after));
             System.out.println("MONGODB_SOURCE_SNAPSHOT_CDC_COMMIT_AND_RESUME_VERIFIED");
+        }
+    }
+
+    // Use a fresh collection owned by this test. Never drop a pre-existing collection.
+    private static void verifyBoundaries(String url, String database, String reader, String admin) throws Exception {
+        String name = "boundary_" + UUID.randomUUID().toString().replace("-", "");
+        var settings = new MongoSnapshotSource.Settings("isolated", url, reader, FIXTURE_PASSWORD,
+                List.of(database), java.util.Map.of(database, List.of(name)), true, true, 100);
+        try (var client = MongoConnections.open(url, admin, FIXTURE_PASSWORD, 10000)) {
+            var db = client.getDatabase(database).withWriteConcern(WriteConcern.MAJORITY);
+            create(db, name, true);
+            try (var source = new MongoSnapshotSource(settings, "native")) {
+                var start = source.position();
+                long cut = Long.parseUnsignedLong(start.getPayload().get("snapshotTime"));
+                var oplog = client.getDatabase("local").getCollection("oplog.rs");
+                var filler = db.getCollection(name + "_roll");
+                byte[] block = new byte[256 * 1024];
+                for (int i=0; i<12; i++) {
+                    var first = oplog.find().sort(new Document("$natural",1)).first();
+                    if (first != null && Long.compareUnsigned(((org.bson.BsonTimestamp)first.get("ts")).getValue(),cut)>0)
+                        break;
+                    if (i==11) throw new AssertionError("fixture oplog did not roll");
+                    for (int n=0;n<8;n++) filler.insertOne(new Document("padding",block));
+                    Thread.sleep(750);
+                }
+                try (var stream = source.stream(start, tx -> {throw new AssertionError("silent gap");})) {
+                    for (int n=0;n<50;n++) { stream.check(); Thread.sleep(100); }
+                    throw new AssertionError("accepted expired history");
+                } catch (SyncFailure problem) {
+                    if (!"MONGODB_CDC_HISTORY_EXPIRED".equals(problem.code)) throw problem;
+                    System.out.println("PASS MongoDB expired oplog rejected");
+                }
+                db.getCollection(name).drop();
+                create(db, name, true);
+                try {
+                    source.discover();
+                    throw new AssertionError("accepted recreated collection");
+                } catch (IllegalStateException problem) {
+                    if (!"MONGODB_SOURCE_IDENTITY_CHANGED".equals(problem.getMessage())) throw problem;
+                    System.out.println("PASS MongoDB recreated collection rejected");
+                }
+            }
         }
     }
 

@@ -1,0 +1,26 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "scope": "two primaries to PostgreSQL 17.12",
+      "script": "mpp_recovery.py",
+      "variant": [
+        "GREENPLUM"
+      ],
+      "version": "6.25.3 sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "PASS GREENPLUM -> PostgreSQL snapshot, rollback, replay and resume",
+        "PASS rejected previous outbox epoch",
+        "PASS GREENPLUM snapshot, ordered insert/update/delete, resume and gap",
+        "PASS PostgreSQL WAL confirms one insert, update and delete",
+        "PASS packaged local journal task crash, restart and target readback"
+      ],
+      "outputSha256": "ee977011773fff01190fb87c9fb963eb2505f5861d4b7abacf202d4104d78a0b"
+    }
+  ]
+}

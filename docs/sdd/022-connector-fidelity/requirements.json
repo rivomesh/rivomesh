@@ -1,0 +1,978 @@
+{
+  "specId": "RM-SDD-022",
+  "version": "0.1",
+  "requirements": [
+    {
+      "id": "FD-01",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "逐产品基线",
+        "en": "Product inventory"
+      },
+      "entry": "docs",
+      "scope": {
+        "zh-CN": "只读盘点 SOURCE、SINK、JOURNAL，合并队列别名并绑定负责人",
+        "en": "Read-only inventory of all roles, queue alias and owners"
+      },
+      "negative": {
+        "zh-CN": "ID 重复、漏路径、工作区两端声明不一致须报告",
+        "en": "Report duplicate IDs, omissions and workspace asymmetry"
+      },
+      "excluded": {
+        "zh-CN": "不改产品评级或刷新线上目录",
+        "en": "No regrading or live refresh"
+      },
+      "acceptance": {
+        "zh-CN": "按制品摘要冻结 47 组角色、105 条路径、工作区声明、别名和五类预留领域，逐组关联差距及负责的任务。",
+        "en": "Pin 47 role pairs, 105 routes, workspace declarations, aliases and five reserved domains to a build digest. Link each pair to its gaps and owner task."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/baseline.json"
+    },
+    {
+      "id": "FD-02",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-01"
+      ],
+      "title": {
+        "zh-CN": "资源与类型描述",
+        "en": "Resource and type descriptors"
+      },
+      "entry": "SPI",
+      "scope": {
+        "zh-CN": "定义可选描述接口、稳定资源引用及版本化值对象，保留扩展参数",
+        "en": "Optional descriptor SPI, stable refs, versioned values and extensions"
+      },
+      "negative": {
+        "zh-CN": "重复二进制头、嵌套缺失值、00 尾字节往返，旧 Provider 无声明返回 UNKNOWN",
+        "en": "Round-trip duplicate binary headers, nested missing fields and trailing zeros. Old provider returns UNKNOWN"
+      },
+      "excluded": {
+        "zh-CN": "不改 Cell 枚举及历史编码",
+        "en": "No Cell enum or legacy encoding changes"
+      },
+      "acceptance": {
+        "zh-CN": "注册方可扩展对象形态和原生参数。往返保留嵌套、精度、编码、稳定身份及未知参数，旧插件缺省为未知。",
+        "en": "Round-trip nested shape, precision, encoding, stable identity and unknown parameters through provider extensions. Legacy providers default to unknown."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/contract-tests.md"
+    },
+    {
+      "id": "FD-03",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-02"
+      ],
+      "title": {
+        "zh-CN": "分阶段保真判定",
+        "en": "Stage-specific fidelity"
+      },
+      "entry": "policy",
+      "scope": {
+        "zh-CN": "纯函数按阶段和维度计算等级，返回稳定原因和字段路径",
+        "en": "Pure grade function with stable reason and path"
+      },
+      "negative": {
+        "zh-CN": "同值异型、条件未证、无适用阶段、验证通过但有损各一例",
+        "en": "Same value with different type, unresolved condition, inapplicable stage and verified lossy case"
+      },
+      "excluded": {
+        "zh-CN": "不访问数据库，不调用厂商 SDK",
+        "en": "No database or SDK calls"
+      },
+      "acceptance": {
+        "zh-CN": "按字段、阶段和维度输出等级与原因。样例覆盖值相同但类型不同、无适用阶段、能力未知及有损但测试通过。",
+        "en": "Report grades and reasons per field, stage and dimension. Cover identical values with different types, inapplicable stages, unknowns and a tested lossy conversion."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/contract-tests.md"
+    },
+    {
+      "id": "FD-04",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-03"
+      ],
+      "title": {
+        "zh-CN": "规划与准入",
+        "en": "Planning and admission"
+      },
+      "entry": "planner",
+      "scope": {
+        "zh-CN": "构造不可变计划、逐目标预检、运行前身份复核与漂移暂停",
+        "en": "Immutable plan, per-sink checks, identity recheck and drift pause"
+      },
+      "negative": {
+        "zh-CN": "两个目标一端失败零激活，快照支持但 CDC 不支持、缺 TRUNCATE、键碰撞和同名重建逐例拒绝",
+        "en": "One of two sinks fails before activation. Reject snapshot-only decoder for CDC, missing TRUNCATE, key collisions and recreated objects"
+      },
+      "excluded": {
+        "zh-CN": "不执行自动修表、切路或重建基线",
+        "en": "No automatic repair, rerouting or rebasing"
+      },
+      "acceptance": {
+        "zh-CN": "同产品默认严格，逐目标求交。拒绝仅快照可读、目标不支持删除或 TRUNCATE、排序冲突和未知类型。预检零写入，运行时漂移不越过失败边界。",
+        "en": "Default same-product pairs to strict. Intersect stages per sink. Reject snapshot-only decoding for CDC, unsupported deletes or TRUNCATE, collation collisions and unknown types. Preflight writes nothing. Drift cannot advance past failure."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/implementation-tests.md"
+    },
+    {
+      "id": "FD-05",
+      "milestone": "M0",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-03"
+      ],
+      "title": {
+        "zh-CN": "日志、重放与旧任务",
+        "en": "Journal, replay and legacy tasks"
+      },
+      "entry": "replay",
+      "scope": {
+        "zh-CN": "测试历史默认、旧整数、两个命名档案四种配置，新增版本化计划引用",
+        "en": "Legacy default, integer flag and two named profiles plus new versioned plan"
+      },
+      "negative": {
+        "zh-CN": "旧包建任务后升级续传，故障点选日志持久化后与目标提交未确认，计划变化拒绝旧位点",
+        "en": "Upgrade and resume. Crash after durable append and after target commit before acknowledgement. Reject changed plan with old cursor"
+      },
+      "excluded": {
+        "zh-CN": "不重写旧日志或重算历史事件 ID",
+        "en": "No rewriting logs or old event IDs"
+      },
+      "acceptance": {
+        "zh-CN": "验证旧配置、旧日志和旧回执原位续传。新计划固定版本，故障重放保留原始字节、空值和事务，拒绝不兼容的计划或位点。",
+        "en": "Resume legacy configs, journals and receipts in place. Pin new plan versions, replay exact bytes, nulls and transactions after failure, and reject incompatible plans or positions."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/implementation-tests.md"
+    },
+    {
+      "id": "FD-06",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "GaussDB 同构及到 PostgreSQL",
+        "en": "GaussDB same-product and PostgreSQL targets"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "GaussDB 同构与到 PostgreSQL 各一组，集中式、CN、DN 按原有模式逐项声明",
+        "en": "GaussDB pair and PostgreSQL destination across existing centralized, CN and DN modes"
+      },
+      "negative": {
+        "zh-CN": "CN 重复或倒序事务停在原安全边界，DN 无衔接能力时拒绝组合模式，时区不得丢偏移语义",
+        "en": "Stop on duplicate or reordered CN transactions. Reject combined mode without DN handoff and preserve time semantics"
+      },
+      "excluded": {
+        "zh-CN": "不修复生产 CSN，不扩展拓扑",
+        "en": "No production CSN repair or new topology"
+      },
+      "acceptance": {
+        "zh-CN": "分集中式、CN、DN 核对 NUMERIC、NVARCHAR2、CLOB、BYTEA、JSONB、数组和时区。验证同构严格及跨库无损条件，覆盖更新前镜像和删除键。",
+        "en": "Check numeric, NVARCHAR2, CLOB, BYTEA, JSONB, arrays and time zones across centralized, CN and DN paths. Test strict same-product and conditional lossless PostgreSQL writes, including before images and delete keys."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/sql-tests.md"
+    },
+    {
+      "id": "FD-07",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "PostgreSQL 同构",
+        "en": "PostgreSQL pairs"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "PostgreSQL 同构覆盖新建表与已有空表，回归两种旧原生档案",
+        "en": "New and empty existing tables, old integer and scalar profiles"
+      },
+      "negative": {
+        "zh-CN": "非 1 数组下界、域约束差异和枚举次序变化，未知扩展阻断",
+        "en": "Non-one array bound, domain mismatch, changed enum order and unknown extension"
+      },
+      "excluded": {
+        "zh-CN": "不安装扩展或新增逻辑槽管理",
+        "en": "No extension installation or slot management"
+      },
+      "acceptance": {
+        "zh-CN": "回归旧整数及 scalar-v2 档案，验证 UUID、域、枚举、数组下界、非标准标度、JSON 与 JSONB、时间和生成列，未知扩展阻断。",
+        "en": "Regress legacy integer and scalar-v2 profiles. Test UUID, domains, enums, array bounds, unusual scales, JSON versus JSONB, time and generated columns. Block unknown extensions."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/sql-tests.md"
+    },
+    {
+      "id": "FD-08",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "MySQL 同构",
+        "en": "MySQL pairs"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "MySQL 同构覆盖 InnoDB，回归命名档案与历史映射",
+        "en": "InnoDB named and legacy paths"
+      },
+      "negative": {
+        "zh-CN": "二进制主键尾零匹配、排序碰撞和无主键重复行，无法唯一定位则阻断",
+        "en": "Padded binary key, collation collisions and keyless duplicates. Block ambiguous addressing"
+      },
+      "excluded": {
+        "zh-CN": "不改旧默认映射",
+        "en": "No legacy default changes"
+      },
+      "acceptance": {
+        "zh-CN": "回归 scalar-v1，验证无符号上界、定长二进制尾零键、BIT、ENUM、SET、字符集、排序、时间精度及无主键重放边界。",
+        "en": "Regress scalar-v1 and test unsigned limits, padded binary keys, BIT, ENUM, SET, charset, collation, temporal precision and keyless replay limits."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/route-tests.md"
+    },
+    {
+      "id": "FD-09",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-08"
+      ],
+      "title": {
+        "zh-CN": "MySQL 兼容系列",
+        "en": "MySQL-compatible products"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "按清单逐产品复用 MySQL 方言能力，按路径声明覆盖",
+        "en": "Reuse MySQL dialect per registered product and route"
+      },
+      "negative": {
+        "zh-CN": "比较当日快照与增量镜像，普通 MySQL 不得算 PolarDB，精度收窄阻断",
+        "en": "Compare snapshot and changed rows. Reject MySQL evidence for PolarDB and narrowing"
+      },
+      "excluded": {
+        "zh-CN": "不扩展云部署和集群切换",
+        "en": "No cloud deployment or failover"
+      },
+      "acceptance": {
+        "zh-CN": "分别核对 MariaDB、Percona、PolarDB、OceanBase、TiDB 的全量、各日志或变更表路径与同构目标，验证二次编码及版本差异。普通 MySQL 不替代 PolarDB。",
+        "en": "Check MariaDB, Percona, PolarDB, OceanBase and TiDB individually for snapshots, each log or outbox route and same-product writes. Check re-encoding and version differences. Require PolarDB evidence for PolarDB."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/mysql-variant-tests.md"
+    },
+    {
+      "id": "FD-10",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-07"
+      ],
+      "title": {
+        "zh-CN": "PG 兼容系列",
+        "en": "PG-compatible products"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "按清单验证三种 PG 兼容产品，方言模式进入作用域",
+        "en": "Three PG-compatible products with dialect in scope"
+      },
+      "negative": {
+        "zh-CN": "同名类型在不同模式下空串语义不等时阻断，插件缺列阻断",
+        "en": "Block empty-string differences and missing decoder fields"
+      },
+      "excluded": {
+        "zh-CN": "不自动替换解码插件",
+        "en": "No plugin replacement"
+      },
+      "acceptance": {
+        "zh-CN": "分别验证 openGauss、KingbaseES、GBase 8c 的兼容模式、空串、复制槽、解码插件类型集和同构回读。",
+        "en": "Check openGauss, KingbaseES and GBase 8c separately for dialect modes, empty strings, slots, decoder type sets and native readback."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/sql-tests.md"
+    },
+    {
+      "id": "FD-11",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "Oracle、SQL Server、Db2",
+        "en": "Oracle, SQL Server and Db2"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "按清单分别覆盖 Oracle、SQL Server、Db2 原生声明和读写",
+        "en": "Oracle, SQL Server and Db2 catalog and native I/O"
+      },
+      "negative": {
+        "zh-CN": "LOB 截断、时间第七位丢失、Db2 缺快照衔接分别拒绝",
+        "en": "Reject LOB truncation, fractional digit loss and missing Db2 handoff"
+      },
+      "excluded": {
+        "zh-CN": "不建设新采集引擎或高可用集群",
+        "en": "No new capture engine or HA cluster"
+      },
+      "acceptance": {
+        "zh-CN": "覆盖 Oracle NUMBER、DATE、LOB，SQL Server 时间第七位及 GUID，Db2 可空变长、DECFLOAT、回滚。禁止将纯增量冒充全量衔接。",
+        "en": "Cover Oracle NUMBER, DATE and LOBs, SQL Server seventh fractional digit and GUID, Db2 nullable variable rows, DECFLOAT and rollback. Reject incremental-only readers for snapshot handoff."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/sql-tests.md"
+    },
+    {
+      "id": "FD-12",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "其他关系型产品",
+        "en": "Other relational products"
+      },
+      "entry": "SQL",
+      "scope": {
+        "zh-CN": "按清单五个产品分别对照原生列目录、快照和变更镜像",
+        "en": "Five listed products with catalog, snapshot and change images"
+      },
+      "negative": {
+        "zh-CN": "小数位缩减、字符集不可表示、时间单位变化逐项给出差异",
+        "en": "Report scale narrowing, unrepresentable text and temporal unit changes"
+      },
+      "excluded": {
+        "zh-CN": "不把 H2 同步日志验收替代业务数据",
+        "en": "H2 journal cannot qualify application data"
+      },
+      "acceptance": {
+        "zh-CN": "分别核对 DM、GBase 8s、Oscar、HANA、H2 的数值、字符、时间、LOB 及厂商专有类型，分开记录业务表和日志角色。",
+        "en": "Check numeric, text, temporal, LOB and vendor-specific types for DM, GBase 8s, Oscar, HANA and H2. Record data and journal roles separately."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/sql-tests.md"
+    },
+    {
+      "id": "FD-13",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "分析型数据库",
+        "en": "Analytical products"
+      },
+      "entry": "analytics",
+      "scope": {
+        "zh-CN": "七种产品按清单校验列和表模型，比较写入后业务查询",
+        "en": "Seven products with columns, table models and post-merge queries"
+      },
+      "negative": {
+        "zh-CN": "同键两行被目标聚合、分布键改变唯一性、嵌套列降为字符串时阻断",
+        "en": "Reject implicit aggregation, changed uniqueness and stringified nested values"
+      },
+      "excluded": {
+        "zh-CN": "不开发新的日志采集方式",
+        "en": "No new log capture"
+      },
+      "acceptance": {
+        "zh-CN": "七种产品逐一核对复杂列、空值、分区、分布、聚合及去重模型。以合并后业务查询验证，严格拒绝行丢失和静默聚合。",
+        "en": "For all seven products check complex columns, nulls, partitioning, distribution, aggregation and deduplication. Query after merges and reject row loss or implicit aggregation in strict mode."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/analytics-tests.md"
+    },
+    {
+      "id": "FD-14",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "MongoDB 原生文档",
+        "en": "MongoDB documents"
+      },
+      "entry": "document",
+      "scope": {
+        "zh-CN": "BSON 原件和显示表示分离，验证副本集原生读回",
+        "en": "Separate BSON originals and views with replica-set readback"
+      },
+      "negative": {
+        "zh-CN": "普通文档含扩展标记、字段缺失与空值、重复恢复令牌均不得改型或重放两次",
+        "en": "Literal extended markers, missing vs null and repeated resume token without duplicate writes"
+      },
+      "excluded": {
+        "zh-CN": "不新增分片拓扑",
+        "en": "No new sharding topology"
+      },
+      "acceptance": {
+        "zh-CN": "以 BSON 回读验证 ID、数字宽度、Decimal128、Binary 子类型、缺失和 null、字段顺序、嵌套、索引、事务及令牌恢复。",
+        "en": "Use BSON readback for IDs, numeric widths, Decimal128, binary subtypes, absent versus null fields, order, nesting, indexes, transactions and token recovery."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/native-pair-tests.md"
+    },
+    {
+      "id": "FD-15",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "Redis 键与生命周期",
+        "en": "Redis keys and lifecycle"
+      },
+      "entry": "key",
+      "scope": {
+        "zh-CN": "单实例按清单核对键类型、逻辑库和绝对到期，区分工作区与同步",
+        "en": "Standalone keys, DB selection and absolute expiry independent of browsing"
+      },
+      "negative": {
+        "zh-CN": "重放已过期键、空字节键、同名异库和未支持模块，禁止过期复活或跨库覆盖",
+        "en": "Expired replay, empty bytes, identical names in different DBs, unknown module. No resurrection or cross-DB overwrite"
+      },
+      "excluded": {
+        "zh-CN": "不引入 Cluster、模块 SDK 或在线迁槽",
+        "en": "No cluster, module SDK or slot migration"
+      },
+      "acceptance": {
+        "zh-CN": "逐类型覆盖原始键值、混合类型、多逻辑库、过期、改名、Hash、List、Set、ZSet、Stream 和模块限制。核对重启不延长 TTL、不复活旧键。",
+        "en": "Cover raw keys and values, mixed types, logical databases, expiry, rename, Hash, List, Set, ZSet, Stream and module limits. Restarts cannot extend TTL or resurrect keys."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/native-pair-tests.md"
+    },
+    {
+      "id": "FD-16",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "HBase 宽列",
+        "en": "HBase wide columns"
+      },
+      "entry": "wide",
+      "scope": {
+        "zh-CN": "二进制单元格、多版本、原生删除范围及单 Region 限制",
+        "en": "Binary cells, versions, native delete scope and single-region restriction"
+      },
+      "negative": {
+        "zh-CN": "同时间戳冲突、跨 Region 范围或目标仅有专用行投影须阻断不等价复制",
+        "en": "Block conflicting timestamps, multi-region scope or incompatible projection"
+      },
+      "excluded": {
+        "zh-CN": "不实现跨 Region WAL 调度",
+        "en": "No multi-region scheduling"
+      },
+      "acceptance": {
+        "zh-CN": "逐版本实测二进制行键、列族、限定符、时间戳、多版本、删除范围和 Region 变化。专用投影表不能当原表验收。",
+        "en": "Test binary keys, families, qualifiers, timestamps, versions, delete scopes and region changes per version. A projected table cannot qualify as an original table."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/route-tests.md"
+    },
+    {
+      "id": "FD-17",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-02",
+        "FD-03"
+      ],
+      "title": {
+        "zh-CN": "原生消息与投递契约",
+        "en": "Native message and delivery contract"
+      },
+      "entry": "SPI",
+      "scope": {
+        "zh-CN": "定义原生消息原件及交付声明，独立记录键、头、属性、时间、身份",
+        "en": "Original message and delivery declarations for keys, headers, properties, time and identity"
+      },
+      "negative": {
+        "zh-CN": "空字节与墓碑、重复头、不同确认边界、过期消息各一例",
+        "en": "Empty vs tombstone, repeated headers, different acknowledgement points and expiry"
+      },
+      "excluded": {
+        "zh-CN": "不新增 Broker 客户端或改默认封装",
+        "en": "No new broker client or changed default envelope"
+      },
+      "acceptance": {
+        "zh-CN": "保留有序可重复的类型化头、字节键值、空消息与墓碑差异、Schema、时间和顺序范围。区分源身份、游标、目标身份和回执。",
+        "en": "Preserve ordered duplicate typed headers, binary keys and payloads, empty versus tombstone values, schema, time and ordering scope. Distinguish source ID, cursor, destination ID and receipt."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/contract-tests.md"
+    },
+    {
+      "id": "FD-18",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05",
+        "FD-17"
+      ],
+      "title": {
+        "zh-CN": "Kafka 与 Pulsar",
+        "en": "Kafka and Pulsar"
+      },
+      "entry": "broker",
+      "scope": {
+        "zh-CN": "Kafka 与 Pulsar 各自同构使用独立原生消费者，保留现有 Kafka RAW",
+        "en": "Independent consumers for Kafka and Pulsar pairs, preserve Kafka RAW"
+      },
+      "negative": {
+        "zh-CN": "分区不匹配、不可解析 Schema、不能表达批内身份和过期时阻断",
+        "en": "Block partition mismatch, unresolved schema, unrecoverable batch identity or expiration"
+      },
+      "excluded": {
+        "zh-CN": "不迁移生产消费组或强行复制 offset",
+        "en": "No production group migration or offset cloning"
+      },
+      "acceptance": {
+        "zh-CN": "独立消费者验证原始字节、分区、重复头、Schema、时间、批次和断点重投。分区不匹配或不能还原属性时严格阻断。",
+        "en": "Use independent consumers for bytes, partitions, duplicate headers, schema, time, batches and redelivery. Block mismatched partitions or unrecoverable properties in strict mode."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/route-tests.md"
+    },
+    {
+      "id": "FD-19",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05",
+        "FD-17"
+      ],
+      "title": {
+        "zh-CN": "其余九组消息协议",
+        "en": "Nine other message pairs"
+      },
+      "entry": "broker",
+      "scope": {
+        "zh-CN": "剩余九组按清单同构，每组独立生产和消费，验证支持的分组或广播方式",
+        "en": "Nine remaining pairs using independent clients and supported consumer modes"
+      },
+      "negative": {
+        "zh-CN": "缺少路由、属性、过期或顺序保证时拒绝相应契约，重投按声明计数",
+        "en": "Reject missing routing, properties, expiration or ordering. Count redelivery per contract"
+      },
+      "excluded": {
+        "zh-CN": "不要求每个产品都实现广播和集群",
+        "en": "No universal broadcast or group requirement"
+      },
+      "acceptance": {
+        "zh-CN": "逐协议验证原始载荷、属性、路由、过期、确认及重投，普通客户端无需平台 SDK，保留各产品支持的分组或广播方式。",
+        "en": "Test payloads, properties, routing, expiry, acknowledgement and redelivery per protocol with ordinary clients and supported group or broadcast consumption without a platform SDK."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/broker-tests.md"
+    },
+    {
+      "id": "FD-20",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-18"
+      ],
+      "title": {
+        "zh-CN": "跨协议及 Schema",
+        "en": "Cross-protocol and schema mapping"
+      },
+      "entry": "mapping",
+      "scope": {
+        "zh-CN": "限定 Kafka 与 Pulsar 双向、PostgreSQL 到 Kafka 事件封装、Kafka 到 PostgreSQL 原件落库",
+        "en": "Kafka and Pulsar both ways, PostgreSQL to Kafka envelope, Kafka to PostgreSQL originals"
+      },
+      "negative": {
+        "zh-CN": "同号异义 Schema、重复头折叠、时间单位收窄须报差异，严格禁止静默改封装",
+        "en": "Flag conflicting schema IDs, collapsed headers and narrowed time. No silent envelope change"
+      },
+      "excluded": {
+        "zh-CN": "不做任意协议笛卡尔积或引入新注册中心",
+        "en": "No all-pairs matrix or new registry"
+      },
+      "acceptance": {
+        "zh-CN": "验证 Kafka 与 Pulsar 双向、数据库到消息及消息落库。Schema ID 重新绑定，无法表达的头、顺序或时间在投递前给出差异。",
+        "en": "Test Kafka and Pulsar in both directions, database publication and message ingestion. Rebind schema IDs and disclose header, order or time mismatches before delivery."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/route-tests.md"
+    },
+    {
+      "id": "FD-21",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "图结构",
+        "en": "Graph structure"
+      },
+      "entry": "graph",
+      "scope": {
+        "zh-CN": "AGE 与 NebulaGraph 同构，各比较两点、一条自环、两条平行边及依赖删除",
+        "en": "Each graph pair with two vertices, one loop, two parallel edges and dependent deletion"
+      },
+      "negative": {
+        "zh-CN": "丢边、颠倒方向、Rank 冲突、仅点投影不得报全图精确",
+        "en": "Reject missing or reversed edges, rank conflicts and vertex-only graph claims"
+      },
+      "excluded": {
+        "zh-CN": "不做跨引擎图查询语言翻译",
+        "en": "No cross-engine query translation"
+      },
+      "acceptance": {
+        "zh-CN": "AGE 与 NebulaGraph 原生回读顶点、标签、边方向、Rank、重边、自环及依赖删除。只有点投影不得通过。",
+        "en": "Read native vertices, labels, direction, rank, parallel edges, loops and dependent deletes in AGE and NebulaGraph. Reject vertex-only projections for graph scope."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/route-tests.md"
+    },
+    {
+      "id": "FD-22",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "搜索索引",
+        "en": "Search indexes"
+      },
+      "entry": "search",
+      "scope": {
+        "zh-CN": "Elasticsearch 与 OpenSearch 同构各验证文档和索引定义、一次精确查询和一次聚合",
+        "en": "Each search pair with document, definition, one exact query and aggregation"
+      },
+      "negative": {
+        "zh-CN": "keyword 改成 text、routing 丢失、分析器缺失时阻断，内部版本不可冒用",
+        "en": "Block keyword conversion, lost routing or missing analyzer. No reuse of internal version"
+      },
+      "excluded": {
+        "zh-CN": "不复制系统索引及安全配置",
+        "en": "No system indexes or security settings"
+      },
+      "acceptance": {
+        "zh-CN": "分别回读 Elasticsearch 与 OpenSearch 的文档、ID、路由、Mapping、分析器、别名和查询行为，阻止 keyword 静默变 text。",
+        "en": "Verify Elasticsearch and OpenSearch documents, IDs, routing, mappings, analyzers, aliases and query behavior separately. Block implicit keyword-to-text changes."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/native-pair-tests.md"
+    },
+    {
+      "id": "FD-23",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "向量与 AI 存储",
+        "en": "Vector and AI storage"
+      },
+      "entry": "vector",
+      "scope": {
+        "zh-CN": "Qdrant 同构核对点、向量、距离与过滤，固定三点查询 Top-2",
+        "en": "Qdrant points, vectors, distance, filters and three-point top-two query"
+      },
+      "negative": {
+        "zh-CN": "维度错、距离函数变更、精度降低须拒绝，近邻命中不能代替原值校验",
+        "en": "Reject dimension, distance and precision changes. Neighbor match cannot prove value equality"
+      },
+      "excluded": {
+        "zh-CN": "不训练模型、不跨向量引擎",
+        "en": "No model training or cross-engine transfer"
+      },
+      "acceptance": {
+        "zh-CN": "Qdrant 核对 ID、向量名称、稠密与稀疏表示、精度、维度、距离和载荷。近邻容差与原值精确比较分别报告。",
+        "en": "Check Qdrant IDs, vector names, dense and sparse representations, precision, dimensions, distance and payload. Report neighbor tolerance separately from exact values."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/native-pair-tests.md"
+    },
+    {
+      "id": "FD-24",
+      "milestone": "M2",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "文件与湖仓",
+        "en": "Files and lakehouse"
+      },
+      "entry": "file",
+      "scope": {
+        "zh-CN": "CSV 与 Parquet 同格式各跑一次完整文件写入和中断恢复",
+        "en": "One complete publish and interrupted recovery per format"
+      },
+      "negative": {
+        "zh-CN": "不完整文件不可发布，NULL 与空串、缺失列表与空列表不能混同",
+        "en": "Reject partial publication and null conflation"
+      },
+      "excluded": {
+        "zh-CN": "不引入新格式、湖仓引擎或增量监听",
+        "en": "No new format, lake engine or incremental discovery"
+      },
+      "acceptance": {
+        "zh-CN": "CSV 验证 BOM、引号、换行、前导零及空值，Parquet 验证物理与逻辑类型、嵌套、时间单位和原子发布。区分字节与记录契约。",
+        "en": "Test CSV BOM, quoting, newlines, leading zeros and nulls, Parquet physical and logical types, nesting, time units and atomic publication. Distinguish bytes from records."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/native-pair-tests.md"
+    },
+    {
+      "id": "FD-25",
+      "milestone": "M3",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-02",
+        "FD-03"
+      ],
+      "title": {
+        "zh-CN": "五类预留契约",
+        "en": "Five reserved contracts"
+      },
+      "entry": "contract",
+      "scope": {
+        "zh-CN": "严格限定基线五类预留领域，各一个可表达样例与一个拒绝样例",
+        "en": "One representable and one refused case per reserved domain"
+      },
+      "negative": {
+        "zh-CN": "样例不能出现在产品清单或已验证统计中",
+        "en": "Examples absent from released catalog and verified counts"
+      },
+      "excluded": {
+        "zh-CN": "不接外部平台或新增产品 ID",
+        "en": "No external service or product ID"
+      },
+      "acceptance": {
+        "zh-CN": "以纳秒时间冲突、API 重试、SaaS 缺失字段、设备质量码、指标重置五个反例验收扩展接口。无 Provider 不发布产品能力。",
+        "en": "Test extension contracts with nanosecond collisions, API retry, absent SaaS fields, device quality codes and metric resets. Publish no product without a provider."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/contract-tests.md"
+    },
+    {
+      "id": "FD-26",
+      "milestone": "M3",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "工作区和导出",
+        "en": "Workspace and export"
+      },
+      "entry": "workspace",
+      "scope": {
+        "zh-CN": "限定 PG 数值、MongoDB 文档、Redis 二进制、Elasticsearch 文档四组预览与支持的条件写入，PG 导出",
+        "en": "PG numbers, MongoDB documents, Redis binary and Elasticsearch documents with supported conditional edits and PG export"
+      },
+      "negative": {
+        "zh-CN": "撤权、版本过期、审批后换对象、截断值回写和数字舍入均拒绝",
+        "en": "Reject revocation, stale versions, changed identity, truncated write and rounding"
+      },
+      "excluded": {
+        "zh-CN": "不重做编辑器、角色或连接开关",
+        "en": "No editor redesign, role or connection switches"
+      },
+      "acceptance": {
+        "zh-CN": "类型化预览与条件写入可往返。覆盖大数、原始字节、截断、脱敏、导出和过期审批。撤权后拒绝执行，拒绝预览值覆盖完整值。",
+        "en": "Round-trip typed previews and conditional edits. Cover large numbers, bytes, truncation, masking, export and stale approvals. Reject revoked access and overwrites from incomplete previews."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/implementation-tests.md"
+    },
+    {
+      "id": "FD-27",
+      "milestone": "M3",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-17",
+        "FD-26"
+      ],
+      "title": {
+        "zh-CN": "消息目录、指标和操作",
+        "en": "Message directory, metrics and actions"
+      },
+      "entry": "workspace",
+      "scope": {
+        "zh-CN": "11 组按基线现有目录、定位、进度、发布及位点操作检查，补单位与状态展示",
+        "en": "Eleven declared message workspaces and existing actions plus metric units and states"
+      },
+      "negative": {
+        "zh-CN": "浏览前后比较实际位点，模拟 403、超时及零值，不允许浏览确认或误发消息",
+        "en": "Compare positions before and after browsing. Simulate 403, timeout and zero. No acknowledgement or unintended publication"
+      },
+      "excluded": {
+        "zh-CN": "不为目录型产品开放未实现的写入或管理操作",
+        "en": "No undeclared administration or publication"
+      },
+      "acceptance": {
+        "zh-CN": "逐协议验证层级、定位、统计单位、无副作用浏览、受控发布和位点操作。区分无权限、不可用和真实零。",
+        "en": "Verify hierarchy, lookup, metric units, non-consuming browsing, controlled publication and offset operations per protocol. Distinguish denied, unavailable and zero."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/implementation-tests.md"
+    },
+    {
+      "id": "FD-28",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-04",
+        "FD-05"
+      ],
+      "title": {
+        "zh-CN": "任务映射预览",
+        "en": "Task mapping preview"
+      },
+      "entry": "console",
+      "scope": {
+        "zh-CN": "新建、编辑、复制、导入均展示策略和差异，测试中英两种语言及 API、CLI 同计划",
+        "en": "Create, edit, clone and import across bilingual UI, API and CLI"
+      },
+      "negative": {
+        "zh-CN": "旧任务仅查看不改指纹，过期计划或客户端篡改策略在服务端拒绝",
+        "en": "Opening legacy tasks preserves fingerprint. Reject stale or tampered plans server-side"
+      },
+      "excluded": {
+        "zh-CN": "不改其他页面或引入通用流程引擎",
+        "en": "No unrelated pages or workflow engine"
+      },
+      "acceptance": {
+        "zh-CN": "中英文 UI、API、CLI 与 Worker 在每个目标上给出相同计划摘要、列级风险、阻断原因及修复建议，旧任务不被自动改写。",
+        "en": "Both UI languages, API, CLI and worker agree on per-target plan digest, field risk, denial and remedy. Existing tasks remain unchanged."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/implementation-tests.md"
+    },
+    {
+      "id": "FD-29",
+      "milestone": "M1",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "FD-03"
+      ],
+      "title": {
+        "zh-CN": "能力目录及证据",
+        "en": "Catalog and evidence"
+      },
+      "entry": "catalog",
+      "scope": {
+        "zh-CN": "按角色和路径拆分实现、保真、历史和当前证据，缺项可定位",
+        "en": "Separate role and path grades, history and current build"
+      },
+      "negative": {
+        "zh-CN": "同产品异版本、同版本异制品、缺失反例、模拟证据均不能抬高当前评级",
+        "en": "Reject mismatched version, digest, missing negative cases and simulated proofs for live grades"
+      },
+      "excluded": {
+        "zh-CN": "不批量重标原复制状态",
+        "en": "No bulk regrading"
+      },
+      "acceptance": {
+        "zh-CN": "分列支持、保真、历史证据和当前构建。新增类型不抹去已验证范围，版本或摘要不符的报告不能抬高当前等级。",
+        "en": "Separate support, fidelity, historical evidence and current build. Added types preserve qualified scopes. Mismatched versions or digests cannot raise current grades."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/planning-tests.md"
+    },
+    {
+      "id": "FD-30",
+      "milestone": "M4",
+      "priority": "P0",
+      "status": "PARTIAL",
+      "dependsOn": [
+        "FD-06",
+        "FD-07",
+        "FD-08",
+        "FD-09",
+        "FD-10",
+        "FD-11",
+        "FD-12",
+        "FD-13",
+        "FD-14",
+        "FD-15",
+        "FD-16",
+        "FD-18",
+        "FD-19",
+        "FD-20",
+        "FD-21",
+        "FD-22",
+        "FD-23",
+        "FD-24",
+        "FD-25",
+        "FD-26",
+        "FD-27",
+        "FD-28",
+        "FD-29"
+      ],
+      "title": {
+        "zh-CN": "发布验收",
+        "en": "Release qualification"
+      },
+      "entry": "release",
+      "scope": {
+        "zh-CN": "只汇总冻结清单、合约样例及前置任务证据，按制品输出缺口",
+        "en": "Aggregate frozen scope, contracts and prerequisite evidence per build"
+      },
+      "negative": {
+        "zh-CN": "缺证据、失败、跨摘要、范围不符、缺实库逐一能拦截对应发布",
+        "en": "Block missing, failed, mixed-build, wrong-scope and missing-live evidence"
+      },
+      "excluded": {
+        "zh-CN": "不增加新场景，不自动部署",
+        "en": "No extra cases or automated deployment"
+      },
+      "acceptance": {
+        "zh-CN": "逐路径生成同一候选制品的正例、负例、恢复、独立回读和升级回退矩阵。漏项、缺实库或错误归档阻止对应范围发布。",
+        "en": "Produce positive, negative, recovery, independent readback and upgrade or rollback evidence per route on one candidate. Missing coverage, real instances or invalid archives block affected release scopes."
+      },
+      "verification": "docs/sdd/022-connector-fidelity/release-tests.md"
+    }
+  ]
+}

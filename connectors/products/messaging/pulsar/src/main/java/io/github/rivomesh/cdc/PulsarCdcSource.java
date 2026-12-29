@@ -51,7 +51,7 @@ public final class PulsarCdcSource implements SourceAdapter {
             throw new IllegalArgumentException("PULSAR_TLS_TRUST_CONFIG_INVALID");
     }
 
-    private static PulsarTransport.Settings profile(Settings settings) {
+    static PulsarTransport.Settings profile(Settings settings) {
         var profile = new PulsarTransport.Settings();
         profile.serviceUrl = settings.url;
         profile.adminUrl = settings.adminUrl;

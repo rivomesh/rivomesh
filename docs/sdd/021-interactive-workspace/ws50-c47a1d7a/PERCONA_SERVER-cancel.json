@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "percona/percona-server:8.4@sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+  "sources_sha256": "f5d3ef4cdecd8f0cf3dd93d092fd7f36dac88cd823c379a63f9879587c4b70e8",
+  "product": "PERCONA_SERVER",
+  "topology": "isolated single node",
+  "reference": "PERCONA_SERVER-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read PERCONA_SERVER"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "percona.py"
+}

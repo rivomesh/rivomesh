@@ -1,0 +1,13 @@
+{
+  "artifactSha256": "d365a40d7075f73ac4013d6047b80499135d82df5e5244f58d0554c928c53ea4",
+  "matrixSha256": "a93433affc6dadf393a3700bb1094bfc58ff9132e1f501f891278fc63bfe0591",
+  "products": 47,
+  "roles": 92,
+  "routes": 102,
+  "languages": [
+    "zh",
+    "en"
+  ],
+  "liveComplete": 2,
+  "missing": 100
+}

@@ -51,8 +51,10 @@ final class NativeDataWorkspace {
             JsonNode request = Model.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readTree(input);
             if (request == null || !request.isObject()) throw invalid();
-            var preview = DataWorkspaces.require(definition.product()).query(login(definition), request, limit);
+            var preview = DataWorkspaces.require(definition.product()).queryScoped(login(definition), request, limit, WorkspaceReadAccess.surfaces(definition));
             return new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
+        } catch (SecurityException denied) {
+            throw denied;
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw invalid();
         } catch (IllegalArgumentException invalid) {

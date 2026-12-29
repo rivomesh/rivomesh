@@ -1,0 +1,20 @@
+[
+  {
+    "product": "OSCAR",
+    "sharedJdbc": true,
+    "compatibleProducts": [],
+    "objectScopes": {
+      "OSCAR": {
+        "level": "SCHEMA",
+        "explicitTables": true,
+        "wholeDatabase": false,
+        "endpointPrefix": "jdbc:oscar://"
+      }
+    },
+    "wizardTargets": {
+      "OSCAR": [
+        "POSTGRESQL"
+      ]
+    }
+  }
+]

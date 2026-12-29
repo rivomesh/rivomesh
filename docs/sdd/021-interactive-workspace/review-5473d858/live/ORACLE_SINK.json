@@ -1,0 +1,62 @@
+{
+  "product": "ORACLE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "23.26.4.0.0",
+  "topology": "MySQL 8.4.13 to Oracle Free single PDB with durable receipts",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "oracle_live.py",
+    "task": "WS-90",
+    "variant": [
+      "SINK"
+    ],
+    "result": "PASS",
+    "scope": "MySQL 8.4.13 to Oracle Free single PDB with durable receipts",
+    "version": "23.26.4.0.0",
+    "assertions": [
+      "Oracle automatic tables and numeric, Unicode and JSON values plus keyless multiplicity",
+      "A source transaction moves a numeric key and removes one keyless occurrence",
+      "A new target uses the current receipt and ownership names",
+      "Worker restart preserves snapshot IDs and continues from the existing receipt",
+      "A native SQL error rolls back business and receipts, then replays after repair"
+    ],
+    "manifest": {
+      "status": "PASS",
+      "checks": [
+        "Oracle automatic tables and numeric, Unicode and JSON values plus keyless multiplicity",
+        "A source transaction moves a numeric key and removes one keyless occurrence",
+        "A new target uses the current receipt and ownership names",
+        "Worker restart preserves snapshot IDs and continues from the existing receipt",
+        "A native SQL error rolls back business and receipts, then replays after repair"
+      ],
+      "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+      "driverSha256": "1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe",
+      "image": "container-registry.oracle.com/database/free:latest-lite",
+      "sourceVersion": "8.4.13",
+      "targetVersion": "23.26.4.0.0",
+      "snapshotIds": [
+        "1580e6b1-f54c-4664-b111-c0a32e37c1d5",
+        "cc176317-235c-453e-82db-c8f79c068f8d"
+      ],
+      "fixtureRemoved": true
+    },
+    "outputSha256": "6a6374c753002d7eef420e89ebb4d47cfe94ba68bb61547605aad83e21f01821"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "product": "OCEANBASE",
+  "version": "oceanbase/oceanbase-ce@sha256:eaa2c3b3513fa21e4a658f197c1deb93c9d6b6eb742cfa5ef0f085f82b9cec54@sha256:8e9c9b91bff288ca574ed414c047356744a645c0a2f149c711c18faebf5ef4ae",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "OCEANBASE.json",
+  "fixture": "oceanbase.py",
+  "sources_sha256": "9796815ce1d2deb96dcf93ec9c4b9c5c727c7b5c029126283aab7873f6d866be",
+  "log_sha256": "ef9eda532ea83db2dcd062e307716fdeeefca1a4e043c37d331599713cde7b76",
+  "marker": "PASS OCEANBASE stale plan rejected",
+  "assertions": [
+    "PASS OCEANBASE bounded SELECT, denied write and connection ACL revocation",
+    "PASS OCEANBASE separate reviewer, approval and proposer execution",
+    "PASS OCEANBASE stale plan rejected, mixed grid changes and atomic rollback",
+    "PASS grid crash after approval and after commit, initiator execution and durable readback"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "recovery"
+  ]
+}

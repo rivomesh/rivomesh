@@ -1,0 +1,1327 @@
+{
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "inventory": [
+    [
+      "ACTIVEMQ_ARTEMIS",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "ACTIVEMQ_CLASSIC",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "APACHE_AGE",
+      "NATIVE_PATH",
+      "AGE_PGOUTPUT_V1",
+      "APPEND_FEED",
+      "PARTIALLY_VERIFIED",
+      "DEDICATED_SLOT|FULL_ROW_IMAGE|QUIESCED_SNAPSHOT|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "CLICKHOUSE",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "CLOUDBERRY",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "CSV",
+      "SNAPSHOT_ONLY",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "DM",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "DORIS",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "ELASTICSEARCH",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "EMQX",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "GAUSSDB",
+      "NATIVE_PATH",
+      "LOGICAL_REPLICATION",
+      "",
+      "EXPERIMENTAL",
+      "DEDICATED_SLOT|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "GBASE_8A",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "GBASE_8C",
+      "NATIVE_PATH",
+      "GBASE8C_MPPDB_V1",
+      "TRANSACTIONAL_OUTBOX",
+      "PARTIALLY_VERIFIED",
+      "DEDICATED_SLOT|FULL_ROW_IMAGE|PRIMARY_KEY|QUIESCED_SNAPSHOT|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "GBASE_8S",
+      "NATIVE_PATH",
+      "GBASE8S_CDC_V66",
+      "TRANSACTIONAL_OUTBOX",
+      "EXPERIMENTAL",
+      "FULL_ROW_IMAGE|PRIMARY_KEY|QUIESCED_SNAPSHOT|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "GREENPLUM",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "H2_DATABASE",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "HBASE",
+      "NATIVE_PATH",
+      "WAL_REPLICATION",
+      "APPEND_FEED",
+      "PARTIALLY_VERIFIED",
+      "QUIESCED_SNAPSHOT|REPLICATION_PRIVILEGE|SINGLE_REGION|SINGLE_TABLE"
+    ],
+    [
+      "HIVE",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "IBM_DB2",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "IBM_MQ",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "KAFKA",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "KINGBASE",
+      "NATIVE_PATH",
+      "KINGBASE_DECODERBUFS_V1",
+      "TRANSACTIONAL_OUTBOX",
+      "PARTIALLY_VERIFIED",
+      "DEDICATED_SLOT|FULL_ROW_IMAGE|PRIMARY_KEY|QUIESCED_SNAPSHOT|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "MARIADB",
+      "NATIVE_PATH",
+      "TRANSACTION_LOG",
+      "TRANSACTIONAL_OUTBOX",
+      "PARTIALLY_VERIFIED",
+      "FULL_ROW_IMAGE|PRIMARY_KEY|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "MONGODB",
+      "NATIVE_PATH",
+      "CHANGE_STREAM",
+      "",
+      "VERIFIED",
+      "FULL_ROW_IMAGE|REPLICA_SET"
+    ],
+    [
+      "MYSQL",
+      "NATIVE_PATH",
+      "TRANSACTION_LOG",
+      "",
+      "PARTIALLY_VERIFIED",
+      "FULL_ROW_IMAGE|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "NATS_JETSTREAM",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "OCEANBASE",
+      "NATIVE_PATH",
+      "OBCDC_V1",
+      "TRANSACTIONAL_OUTBOX",
+      "EXPERIMENTAL",
+      "FULL_ROW_IMAGE|PRIMARY_KEY|REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "OPENGAUSS",
+      "NATIVE_PATH",
+      "LOGICAL_REPLICATION",
+      "",
+      "PARTIALLY_VERIFIED",
+      "DEDICATED_SLOT|FULL_ROW_IMAGE|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "OPENSEARCH",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "ORACLE",
+      "NATIVE_PATH",
+      "TRANSACTION_LOG",
+      "",
+      "PARTIALLY_VERIFIED",
+      "REPLICATION_PRIVILEGE|SUPPLEMENTAL_LOGGING"
+    ],
+    [
+      "OSCAR",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "PARQUET",
+      "SNAPSHOT_ONLY",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "PERCONA_SERVER",
+      "NATIVE_PATH",
+      "TRANSACTION_LOG",
+      "",
+      "PARTIALLY_VERIFIED",
+      "FULL_ROW_IMAGE|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "POLARDB",
+      "NATIVE_PATH",
+      "TRANSACTION_LOG",
+      "",
+      "SIMULATED",
+      "FULL_ROW_IMAGE|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "POSTGRESQL",
+      "NATIVE_PATH",
+      "LOGICAL_REPLICATION",
+      "",
+      "VERIFIED",
+      "DEDICATED_SLOT|REPLICATION_PRIVILEGE"
+    ],
+    [
+      "PULSAR",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "QDRANT",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "RABBITMQ",
+      "TARGET_ONLY",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "RABBITMQ_QUEUE",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "RABBITMQ_STREAM",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "REDIS",
+      "NATIVE_PATH",
+      "REDIS_PSYNC_V1",
+      "APPEND_FEED",
+      "PARTIALLY_VERIFIED",
+      "REPLICATION_PRIVILEGE|SINGLE_TABLE"
+    ],
+    [
+      "REDIS_STREAMS",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "ROCKETMQ",
+      "MESSAGE_CONSUMER",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "SAP_HANA",
+      "NATIVE_UNRESOLVED",
+      "",
+      "TRANSACTIONAL_OUTBOX",
+      "",
+      ""
+    ],
+    [
+      "SQLSERVER",
+      "NATIVE_PATH",
+      "DATABASE_CDC",
+      "",
+      "VERIFIED",
+      ""
+    ],
+    [
+      "STARROCKS",
+      "NATIVE_UNRESOLVED",
+      "",
+      "APPEND_FEED",
+      "",
+      ""
+    ],
+    [
+      "TIDB",
+      "NATIVE_PATH",
+      "TICDC_OPEN_V1",
+      "TRANSACTIONAL_OUTBOX",
+      "PARTIALLY_VERIFIED",
+      "FULL_ROW_IMAGE|PRIMARY_KEY|SINGLE_TABLE"
+    ]
+  ],
+  "decisions": [
+    {
+      "product": "APACHE_AGE",
+      "version": "PG16 AGE 1.6.0",
+      "topology": "single primary pgoutput to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "AGE_PGOUTPUT_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "LIVE",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Apache AGE 1.6.0 on PostgreSQL 16 to PostgreSQL 17.12. Verified vertex and edge export, original graph IDs and restart with local and PostgreSQL journals. Default I/U/D uses a frozen baseline and public.rm_graph_feed. Explicit pgoutput requires a dedicated slot and an unfiltered publication of all fixed labels with full replica identity.",
+      "noteZh": "PostgreSQL 16 上的 Apache AGE 1.6.0 到 PostgreSQL 17.12 已验证顶点、边、原图 ID，以及本地或外部 PostgreSQL 日志重启。默认增量需冻结基线并由上游发布到 public.rm_graph_feed。可选 pgoutput 需专用复制槽、固定标签、所有标签表完整发布及完整行标识。",
+      "reportSha256": "297701c599bbfa58477e46d1511f7e4758ef81d997297d78bea5a2430a2a34d0"
+    },
+    {
+      "product": "CLICKHOUSE",
+      "version": "25.8.33.6",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Mutation metadata lacks deleted row images. Require durable ordered tombstones.",
+      "noteZh": "ClickHouse 25.8.33.6 已验证通过 HTTP 将 MergeTree 表全量同步到 PostgreSQL 17.12。 另支持单表冻结全量基线加增删改增量（开发验证）。上游须发布 rm_feed_head 和 rm_feed_表名，更新需完整前后镜像，删除需完整前镜像，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "CLOUDBERRY",
+      "version": "2.2.0",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Coordinator outbox only. No segment-wide transaction barrier and replay proof.",
+      "noteZh": "Cloudberry 2.2.0 已在双主 Segment 实例验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。增量仅支持单模式单表，业务事务需同时写入 rm_cdc_head 和 rm_cdc_表名。未记录的写入无法捕获。增量待 Cloudberry 实库验收。",
+      "reportSha256": null
+    },
+    {
+      "product": "DM",
+      "version": "8.1.4.80",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Archive probe has SCN and XID. Rotation and general row decoding are not integrated.",
+      "noteZh": "达梦 8.1.4.80 原生 UTF8 已验证原生 JDBC 按表全量及重启恢复。增量需单表主键和同事务变更表，未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "DORIS",
+      "version": "4.1.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "FE snapshots and published events only. Need committed row deletes and retention checks.",
+      "noteZh": "Doris 4.1.3 已验证经 FE SQL 端口读取 OLAP 表的全量同步到 PostgreSQL 17.12。 另支持单表冻结全量基线加增删改增量（开发验证）。上游须发布 rm_feed_head 和 rm_feed_表名，更新需完整前后镜像，删除需完整前镜像，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "version": "8.17",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Index reads omit removed documents. Require a retained delete feed and shard resume.",
+      "noteZh": "Elasticsearch 8.17 全量到 PostgreSQL。增量需冻结基线并发布 rm_feed_索引名，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "GAUSSDB",
+      "version": "507.0.T1",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Only snapshot evidence for this version. Do not inherit CDC from another deployment.",
+      "noteZh": "全量支持 B 兼容单机（507.0.T1）、B/UTF8 集中式主库及分布式固定协调节点（505.2.1.SPC0800）。实验性增量支持集中式逻辑复制槽、分布式 CN 的 CSN 和直连 DN。集中式 B 和 CN 支持全量接增量，需匹配目标和槽配置。商用环境按拓扑验收。",
+      "reportSha256": null
+    },
+    {
+      "product": "GAUSSDB",
+      "version": "505.2.1.SPC0800",
+      "topology": "fixed CN distributed",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "Snapshots support standalone B (507.0.T1), centralized B/UTF8 primaries and fixed distributed coordinators (505.2.1.SPC0800). Experimental CDC supports centralized logical slots, distributed CN CSNs and direct DN capture. Centralized B and CN support snapshot followed by changes with compatible targets and slots. Verify each commercial topology separately.",
+      "noteZh": "全量支持 B 兼容单机（507.0.T1）、B/UTF8 集中式主库及分布式固定协调节点（505.2.1.SPC0800）。实验性增量支持集中式逻辑复制槽、分布式 CN 的 CSN 和直连 DN。集中式 B 和 CN 支持全量接增量，需匹配目标和槽配置。商用环境按拓扑验收。",
+      "reportSha256": null
+    },
+    {
+      "product": "GBASE_8A",
+      "version": "9.5.3.28.12 FREE",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Coordinator binlog disabled in lab. Data-node ordering and recovery not established.",
+      "noteZh": "9.5.3.28.12 FREE 已验证 EXPRESS 表按表全量同步到 PostgreSQL。 另支持单表冻结全量基线加增删改增量（开发验证）。上游须发布 rm_feed_head 和 rm_feed_表名，更新需完整前后镜像，删除需完整前镜像，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "GBASE_8C",
+      "version": "V6 S1.3.0B19",
+      "topology": "single primary mppdb_decoding to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "GBASE8C_MPPDB_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "LIVE",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "V6_S1.3.0B19 PG/UTF8 native JDBC full loads to PostgreSQL and scoped member reads verified. Default incremental capture uses the transactional outbox. Optional mppdb_decoding logical capture requires a dedicated slot, one fixed primary-key table, full replica identity and int4/varchar columns.",
+      "noteZh": "V6_S1.3.0B19 PG/UTF8 模式已验证原生 JDBC 按表全量到 PostgreSQL 和成员受限读取。默认增量沿用事务变更表。可选 mppdb_decoding 逻辑复制，需要专用槽、固定单表、主键及完整行标识，限 int4 和 varchar 列。",
+      "reportSha256": "958ee62a182fb938e99f3b9d5409262183bf38d47eaa02ffbd1ba8cee83cc44a"
+    },
+    {
+      "product": "GBASE_8S",
+      "version": "8.8",
+      "topology": "single primary syscdcv1 full row logging",
+      "decision": "FEASIBLE",
+      "routeId": "GBASE8S_CDC_V66",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "8.8 SQLI JDBC: owner tables in an unbuffered logged UTF-8 database, native snapshot to PostgreSQL verified. Incremental mode requires one primary-key table and a transactional outbox. Unlogged writes cannot be captured.",
+      "noteZh": "8.8 已验证使用 SQLI JDBC 从启用无缓冲事务日志的 UTF-8 库读取账号自有表，全量写入 PostgreSQL。增量需单表主键和同事务变更表，未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "GREENPLUM",
+      "version": "6.25.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Coordinator visibility cannot certify segment commit order and recovery.",
+      "noteZh": "Greenplum 6.25.3 已验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。增量仅支持单模式单表，业务事务需同时写入 rm_cdc_head 和 rm_cdc_表名。未记录的写入无法捕获。已验证事务变更表增删改、重启及缺口停止。",
+      "reportSha256": null
+    },
+    {
+      "product": "H2_DATABASE",
+      "version": "2.2.224",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Tested transactional outbox. No resumable native commit cursor in this adapter.",
+      "noteZh": "H2 2.2.224 通过 TCP 将普通表全量同步到 H2 和 PostgreSQL。已验证成员受限读取。增量需选择一张有主键的表并在同一事务中维护变更表，未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "HBASE",
+      "version": "2.1.3",
+      "topology": "single region WAL plugin",
+      "decision": "FEASIBLE",
+      "routeId": "WAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_REGION",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Verified HBase 2.6.7 REST catalog and row queries, quiesced full loads to PostgreSQL 17, binary cell values, and restart. 2.1.3 supports a single-region WAL replication plugin or an application-published ordered feed. Pause writes during initialization.",
+      "noteZh": "HBase 2.6.7 已验证 REST 目录及行查询、暂停源表写入后的全量到 PostgreSQL 17、二进制单元格，以及本地和 PostgreSQL 日志恢复。2.1.3 支持单 Region 表 WAL 复制插件或应用有序变更表，初始化及全量期间需停写。",
+      "reportSha256": null
+    },
+    {
+      "product": "HBASE",
+      "version": "2.6.7",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Only snapshot evidence for this version. Do not inherit CDC from another deployment.",
+      "noteZh": "HBase 2.6.7 已验证 REST 目录及行查询、暂停源表写入后的全量到 PostgreSQL 17、二进制单元格，以及本地和 PostgreSQL 日志恢复。2.1.3 支持单 Region 表 WAL 复制插件或应用有序变更表，初始化及全量期间需停写。",
+      "reportSha256": null
+    },
+    {
+      "product": "HIVE",
+      "version": "4.0.1",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "No row-level ACID replay across compaction and delete deltas in the adapter.",
+      "noteZh": "HiveServer2 4.0.1 已验证事务表按表全量到 PostgreSQL。 另支持单表冻结全量基线加增删改增量（开发验证）。上游须发布 rm_feed_head 和 rm_feed_表名，更新需完整前后镜像，删除需完整前镜像，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "IBM_DB2",
+      "version": "11.5.9.0",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "LRI decoder exercises synthetic records. Need real log chains and archive recovery.",
+      "noteZh": "Db2 LUW 11.5.9.0 已验证可重复读快照写入另一 Db2 库、外部日志和重启恢复。增量需单表主键和同事务变更表，未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "KINGBASE",
+      "version": "V009R001C001B0025",
+      "topology": "single primary decoderbufs to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "KINGBASE_DECODERBUFS_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "LIVE",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "KingbaseES V009R001C001B0025 PG/UTF8. Native JDBC per-table snapshots and restart verified. Scoped member reads verified. Default incremental capture uses the transactional outbox. Optional decoderbufs logical capture requires a dedicated slot, one fixed primary-key table, full replica identity and int4/varchar columns.",
+      "noteZh": "金仓 V009R001C001B0025 PG/UTF8 已验证原生 JDBC 按表全量及重启恢复。已验证成员受限读取。默认增量沿用事务变更表。可选 decoderbufs 逻辑复制，需要专用槽、固定单表、主键及完整行标识，限 int4 和 varchar 列。",
+      "reportSha256": "a36047e5a245dd96f3034244c000fab11d305f7cb489b986eed96308d82b6caa"
+    },
+    {
+      "product": "MARIADB",
+      "version": "11.4.13",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Register a replication ID and epoch in rm_binlog_config for native ROW/FULL Binlog with file and offset recovery. One InnoDB table with a primary key, signed integers and utf8mb4 VARCHAR, up to 10,000 initial rows. Otherwise publish changes transactionally to rm_cdc_head and rm_cdc_<table>.",
+      "noteZh": "全量读取业务表。单表增量可在源库 rm_binlog_config 登记复制 ID 和纪元，使用 ROW/FULL 原生 Binlog，按文件和偏移续读。限有主键的 InnoDB 表、有符号整数和 utf8mb4 VARCHAR，首次快照最多一万行。未登记时需在同事务维护 rm_cdc_head 和 rm_cdc_表名。",
+      "reportSha256": null
+    },
+    {
+      "product": "MONGODB",
+      "version": "8.0",
+      "topology": "replica set",
+      "decision": "FEASIBLE",
+      "routeId": "CHANGE_STREAM",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICA_SET"
+      ],
+      "limit": "MongoDB 8.0: selected replica-set collections to PostgreSQL using canonical Extended JSON. Verified a shared snapshot cut, transaction-preserving change capture with pre- and post-images, and Worker restart from the journaled resume token.",
+      "noteZh": "MongoDB 8.0 已验证副本集选定集合全量和增量到 PostgreSQL。使用统一全量起点和规范扩展 JSON，基于前后镜像保留事务边界，Worker 重启可从日志中的令牌续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "MYSQL",
+      "version": "5.7.44",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "5.7.44, 8.0.46, 8.2.0 and 8.4.13 standalone, GTID promotion and single-primary Group Replication",
+      "noteZh": "5.7.44、8.0.46、8.2.0 和 8.4.13 已验证单机、GTID 主库提升和单主组复制。",
+      "reportSha256": null
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.0.46",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "5.7.44, 8.0.46, 8.2.0 and 8.4.13 standalone, GTID promotion and single-primary Group Replication",
+      "noteZh": "5.7.44、8.0.46、8.2.0 和 8.4.13 已验证单机、GTID 主库提升和单主组复制。",
+      "reportSha256": null
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.2.0",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "5.7.44, 8.0.46, 8.2.0 and 8.4.13 standalone, GTID promotion and single-primary Group Replication",
+      "noteZh": "5.7.44、8.0.46、8.2.0 和 8.4.13 已验证单机、GTID 主库提升和单主组复制。",
+      "reportSha256": null
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.4.13",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "5.7.44, 8.0.46, 8.2.0 and 8.4.13 standalone, GTID promotion and single-primary Group Replication",
+      "noteZh": "5.7.44、8.0.46、8.2.0 和 8.4.13 已验证单机、GTID 主库提升和单主组复制。",
+      "reportSha256": null
+    },
+    {
+      "product": "OCEANBASE",
+      "version": "4.4.2.1",
+      "topology": "single tenant libobcdc full row SCN",
+      "decision": "FEASIBLE",
+      "routeId": "OBCDC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Full loads read the business table. Incremental tasks require one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged writes cannot be captured. This does not subscribe to native logs. Incremental qualification covers CE 4.4.2.1 MySQL mode.",
+      "noteZh": "全量读取业务表。增量请选择单库单表，需在业务事务中维护 rm_cdc_head 和 rm_cdc_表名，无法自动捕获未记录的写入。此方式不依赖原生日志订阅。增量验证版本为 CE 4.4.2.1 MySQL 模式。",
+      "reportSha256": null
+    },
+    {
+      "product": "OPENGAUSS",
+      "version": "7.0.0-RC3",
+      "topology": "PG UTF8 single primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "7.0.0-RC3 PG/UTF8 single primary: exported snapshots, full row images and original-slot recovery verified with PostgreSQL, MySQL and openGauss destinations.",
+      "noteZh": "7.0.0-RC3 PG/UTF8 单主已向 PostgreSQL、MySQL 和 openGauss 验证导出快照、完整行镜像与原槽位续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "OPENSEARCH",
+      "version": "2.19.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Published events provide deletes. Need shard history retention and identity checks.",
+      "noteZh": "OpenSearch 2.19.3 到 PostgreSQL 17.12 已验证实体索引的一致性全量，保留原文档 ID 和 JSON，支持从本地或 PostgreSQL 日志重启恢复。 增删改需冻结基线并由上游发布到 rm_feed_<index>。",
+      "reportSha256": null
+    },
+    {
+      "product": "ORACLE",
+      "version": "19c",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SUPPLEMENTAL_LOGGING"
+      ],
+      "limit": "19c, 21c XE and 26ai Free single-PDB Flashback and archived LogMiner preserve the original SCN. 26ai Free was tested across 18 target profiles. RAC, native binary JSON and complete LOB image capture require further qualification.",
+      "noteZh": "19c、21c XE 和 26ai Free 已验证单 PDB Flashback、归档 LogMiner 和原 SCN 恢复。26ai Free 已验证 18 种目标档案。RAC、原生二进制 JSON 和完整 LOB 镜像待验证。",
+      "reportSha256": null
+    },
+    {
+      "product": "ORACLE",
+      "version": "21c XE",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SUPPLEMENTAL_LOGGING"
+      ],
+      "limit": "19c, 21c XE and 26ai Free single-PDB Flashback and archived LogMiner preserve the original SCN. 26ai Free was tested across 18 target profiles. RAC, native binary JSON and complete LOB image capture require further qualification.",
+      "noteZh": "19c、21c XE 和 26ai Free 已验证单 PDB Flashback、归档 LogMiner 和原 SCN 恢复。26ai Free 已验证 18 种目标档案。RAC、原生二进制 JSON 和完整 LOB 镜像待验证。",
+      "reportSha256": null
+    },
+    {
+      "product": "ORACLE",
+      "version": "26ai Free",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SUPPLEMENTAL_LOGGING"
+      ],
+      "limit": "19c, 21c XE and 26ai Free single-PDB Flashback and archived LogMiner preserve the original SCN. 26ai Free was tested across 18 target profiles. RAC, native binary JSON and complete LOB image capture require further qualification.",
+      "noteZh": "19c、21c XE 和 26ai Free 已验证单 PDB Flashback、归档 LogMiner 和原 SCN 恢复。26ai Free 已验证 18 种目标档案。RAC、原生二进制 JSON 和完整 LOB 镜像待验证。",
+      "reportSha256": null
+    },
+    {
+      "product": "OSCAR",
+      "version": "V8.0.251217",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "SYS_CDC catalog observed. No proven subscription ordering and retention contract.",
+      "noteZh": "已验证全量到 PostgreSQL、断点续读和缺口停止。增量需选择一张有主键的表并在同一事务中维护变更表，未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "version": "8.4.13-13",
+      "topology": "GTID ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "Percona Server 8.4.13-13 JDBC snapshot and GTID changes. Use ROW/FULL and a separate journal server for CDC.",
+      "noteZh": "Percona Server 8.4.13-13 已验证 JDBC 全量与 GTID 行级增量。增量使用 ROW/FULL 及独立日志实例。",
+      "reportSha256": null
+    },
+    {
+      "product": "POLARDB",
+      "version": "MySQL 8.0",
+      "topology": "MySQL dedicated writer",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "Full loads read InnoDB tables. Incremental capture requires a PolarDB MySQL 8.0 primary endpoint, GTID, ROW binlog, FULL row images and a separate journal instance. Managed-cluster qualification pending.",
+      "noteZh": "全量读取 InnoDB 表。增量需 PolarDB MySQL 8.0 主地址、GTID、ROW 格式、FULL 行镜像和独立日志实例。商用集群待实库验收。",
+      "reportSha256": null
+    },
+    {
+      "product": "POSTGRESQL",
+      "version": "17.12",
+      "topology": "pgoutput primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "17.12 and 18.7 pgoutput: synchronized-slot failover and required-WAL loss verified on both. 18.7 preserves stored generated columns and refuses the old timeline. 17.12 has 18 version-specific native destination profiles.",
+      "noteZh": "17.12 和 18.7 的 pgoutput 已验证同步复制槽切换及所需 WAL 缺失时拒绝续传。18.7 保留存储生成列并拒绝旧时间线。17.12 已验证 18 种目标档案。",
+      "reportSha256": null
+    },
+    {
+      "product": "POSTGRESQL",
+      "version": "18.7",
+      "topology": "pgoutput primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "REPLICATION_PRIVILEGE"
+      ],
+      "limit": "17.12 and 18.7 pgoutput: synchronized-slot failover and required-WAL loss verified on both. 18.7 preserves stored generated columns and refuses the old timeline. 17.12 has 18 version-specific native destination profiles.",
+      "noteZh": "17.12 和 18.7 的 pgoutput 已验证同步复制槽切换及所需 WAL 缺失时拒绝续传。18.7 保留存储生成列并拒绝旧时间线。17.12 已验证 18 种目标档案。",
+      "reportSha256": null
+    },
+    {
+      "product": "QDRANT",
+      "version": "1.16.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Collection scroll omits removed points. Need retained per-shard delete positions.",
+      "noteZh": "Qdrant 1.16.3 稠密 Dot 向量集合到 PostgreSQL 17.12 已验证只读 API Key、分页全量，以及原日志重启恢复。全量期间需暂停集合写入。 增删改需冻结基线并由上游发布到 rm_feed_<collection>。",
+      "reportSha256": null
+    },
+    {
+      "product": "REDIS",
+      "version": "7.4.2",
+      "topology": "single primary strings DB 0 to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "REDIS_PSYNC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "LIVE",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Verified Redis 7.4.2 standalone string snapshots to PostgreSQL 17 using an ACL reader. Incremental tasks default to a frozen baseline and published rm_feed_redis_strings entries. Explicit PSYNC requires a dedicated non-cluster primary (optional replica), one logical database of strings or hashtable-encoded hashes, replication privileges and private local checkpoint storage. Preserves binary keys, binary values and expiry timestamps. Local and PostgreSQL journals and restart from the saved snapshot were verified.",
+      "noteZh": "已验证使用只读账号从 Redis 7.4.2 单实例全量读取字符串键到 PostgreSQL 17，默认增量需冻结基线并通过 rm_feed_redis_strings 发布变更。可指定 PSYNC，限专用非集群主库（可带副本），单逻辑库，仅字符串或仅哈希表编码的 Hash，需复制权限和私有断点目录。保留二进制键值和过期时间。支持本地及 PostgreSQL 同步日志，已验证从原快照恢复。",
+      "reportSha256": "b61a80576c60ab14e11646872d3c4b7761b8a3b68100285f77c6ab4740bce069"
+    },
+    {
+      "product": "REDIS",
+      "version": "7.4.2",
+      "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "REDIS_PSYNC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "LIVE",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Verified Redis 7.4.2 standalone string snapshots to PostgreSQL 17 using an ACL reader. Incremental tasks default to a frozen baseline and published rm_feed_redis_strings entries. Explicit PSYNC requires a dedicated non-cluster primary (optional replica), one logical database of strings or hashtable-encoded hashes, replication privileges and private local checkpoint storage. Preserves binary keys, binary values and expiry timestamps. Local and PostgreSQL journals and restart from the saved snapshot were verified.",
+      "noteZh": "已验证使用只读账号从 Redis 7.4.2 单实例全量读取字符串键到 PostgreSQL 17，默认增量需冻结基线并通过 rm_feed_redis_strings 发布变更。可指定 PSYNC，限专用非集群主库（可带副本），单逻辑库，仅字符串或仅哈希表编码的 Hash，需复制权限和私有断点目录。保留二进制键值和过期时间。支持本地及 PostgreSQL 同步日志，已验证从原快照恢复。",
+      "reportSha256": "4aa85178a7588b7d907017f3683139aa5cfecb6b1191356d83eba8d5c135132f"
+    },
+    {
+      "product": "SAP_HANA",
+      "version": "2.00.089.06",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Monitoring views do not establish a resumable row subscription.",
+      "noteZh": "HANA Express 2.00.089.06 与 ngdbc 2.25.9 已验证全量到 PostgreSQL、断点恢复和缺口停止。增量限一张主键表，业务事务须同步维护变更表。未记录的写入不会同步。",
+      "reportSha256": null
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2017",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "SQL Server 2017, 2019, 2022 and 2025 CDC. Snapshot fence, original LSN recovery and CDC retention refusal verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 CDC 全量边界、原 LSN 恢复，并在所需 CDC 历史已清理时拒绝续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2019",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "SQL Server 2017, 2019, 2022 and 2025 CDC. Snapshot fence, original LSN recovery and CDC retention refusal verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 CDC 全量边界、原 LSN 恢复，并在所需 CDC 历史已清理时拒绝续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2022",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "SQL Server 2017, 2019, 2022 and 2025 CDC. Snapshot fence, original LSN recovery and CDC retention refusal verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 CDC 全量边界、原 LSN 恢复，并在所需 CDC 历史已清理时拒绝续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2025",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "SQL Server 2017, 2019, 2022 and 2025 CDC. Snapshot fence, original LSN recovery and CDC retention refusal verified.",
+      "noteZh": "2017、2019、2022 和 2025 已验证 CDC 全量边界、原 LSN 恢复，并在所需 CDC 历史已清理时拒绝续传。",
+      "reportSha256": null
+    },
+    {
+      "product": "STARROCKS",
+      "version": "3.5.8",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "nativeInScope": false,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [],
+      "limit": "Published events only. Need tablet offsets, delete images and reshard recovery.",
+      "noteZh": "StarRocks 3.5.8 已验证 FE SQL、内部 OLAP 表全量到 PostgreSQL 及同步日志恢复。 另支持单表冻结全量基线加增删改增量（开发验证）。上游须发布 rm_feed_head 和 rm_feed_表名，更新需完整前后镜像，删除需完整前镜像，不捕获未发布的操作。",
+      "reportSha256": null
+    },
+    {
+      "product": "TIDB",
+      "version": "8.5.4",
+      "topology": "TiCDC Open Protocol Kafka",
+      "decision": "FEASIBLE",
+      "routeId": "TICDC_OPEN_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "nativeInScope": true,
+      "evidence": "ADAPTER_CONTRACT",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "SINGLE_TABLE"
+      ],
+      "limit": "Full loads read the business table. Incremental tasks default to transactional rm_cdc_head and rm_cdc_<table>. Select TICDC_OPEN_V1 for TiCDC 8.5.4 with a dedicated Kafka topic, full images and a single primary-key table. Native capture has partial verification.",
+      "noteZh": "全量读取业务表。增量默认使用同事务变更表 rm_cdc_head 和 rm_cdc_表名。可指定 TICDC_OPEN_V1，从 TiCDC 8.5.4 的专用 Kafka 主题采集单张主键表的完整行镜像。原生路径已部分验证。",
+      "reportSha256": null
+    }
+  ]
+}

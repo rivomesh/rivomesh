@@ -1,19 +1,26 @@
 (() => {
   'use strict';
 
+  const maxChanges=16;
+
   // Missing insert fields mean DEFAULT. SQL NULL and an empty string remain distinct.
   function draft(result) {
     const {references,origin,rows}=result;
     const invalid=()=>{throw new Error('WORKSPACE_DRAFT_INVALID');};
     if (!references?.result || !origin || origin.denial || result.truncated || result.truncatedCells?.length
         || references.rows.length!==rows.length || new Set(references.rows).size!==rows.length) invalid();
+    if (result.redactedColumns?.length || !origin.columns?.length) invalid();
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length!==origin.columns.length) invalid();
+      for (const value of row) if (value!==null && typeof value!=='string') invalid();
+    }
     const originals=new Map(rows.map((row,i)=>[references.rows[i],row.slice()]));
     const changes=new Map(), history=[];
     let version=0, next=0;
     function replace(id,change) {
       const prior=changes.get(id);
       if (!prior && !originals.has(id) && change?.action!=='INSERT') invalid();
-      if (change && !prior && changes.size>=200) invalid();
+      if (change && !prior && changes.size>=maxChanges) invalid();
       if (history.length===200) history.shift();
       history.push([[id,prior]]);
       apply(id,change);
@@ -32,7 +39,7 @@
     function set(id,index,value) {
       const col=origin.columns[index],prior=changes.get(id),creating=prior?.action==='INSERT';
       if (!Number.isInteger(index) || !col || col.ordinal!==index || prior?.action==='DELETE'
-          || (!col.writable && !(creating && col.key)) || (!creating && (!originals.has(id)||col.key))
+          || (!col.writable && !(creating && (col.key || col.insertOnly))) || (!creating && (!originals.has(id)||col.key))
           || (value===null && col.key)) invalid();
       validate(col,value);
       const fields=new Map(prior?.fields);
@@ -43,17 +50,19 @@
     function validate(col,value) {
       if (value!=null) {
         if (typeof value!=='string' || value.length>8192 || value.includes('\0')) invalid();
-        if ([4,-5].includes(col.jdbcType)) {
+        if ([4,-5,5].includes(col.jdbcType)) {
           if (!/^(0|-?[1-9][0-9]{0,18})$/.test(value)) invalid();
           const n=BigInt(value);
-          if (BigInt.asIntN(col.jdbcType===4?32:64,n)!==n) invalid();
-        } else if (col.jdbcType!==12) invalid();
+          if (BigInt.asIntN(col.jdbcType===5?16:col.jdbcType===4?32:64,n)!==n) invalid();
+        } else if (col.jdbcType===93) {
+          if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/.test(value)) invalid();
+        } else if (col.jdbcType===-1) {          try { JSON.parse(value); } catch { invalid(); }        } else if (![12,-9].includes(col.jdbcType)) invalid();
       }
     }
     function paste(text) {
       if(!text || text.length>262144)invalid();
       const lines=text.replaceAll('\r\n','\n').replace(/\n$/,'').split('\n');
-      if(lines.length+changes.size>200)invalid();
+      if(lines.length+changes.size>maxChanges)invalid();
       const key=origin.columns.findIndex(col=>col.key);
       if(key<0)invalid();
       const keys=new Set([...originals.values()].map(row=>row[key]));
@@ -65,7 +74,7 @@
           const fields=new Map();
           for(const [i,value] of cells.entries()){
             const col=origin.columns[i];
-            if(col.ordinal!==i || (!col.key&&!col.writable))invalid();
+            if(col.ordinal!==i || (!col.key&&!col.writable&&!col.insertOnly))invalid();
             validate(col,value);
             fields.set(i,value);
           }
@@ -80,8 +89,21 @@
       for(const entry of staged)apply(...entry);
       next+=staged.length;
     }
-    function remove(id) {
-      replace(id,originals.has(id)?{action:'DELETE',fields:new Map()}:null);
+    function removeMany(ids) {
+      const prior=[...new Set(ids)].map(id=>[id,changes.get(id)]);
+      if(!prior.length)return;
+      let count=changes.size;
+      for(const [id,change] of prior){
+        if(!originals.has(id) && change?.action!=='INSERT')invalid();
+        if(!change)count++;
+        else if(change.action==='INSERT')count--;
+      }
+      if(count>maxChanges)invalid();
+      if(history.length===200)history.shift();
+      // Reinsert the previous changes in order, including cancelled temporary rows.
+      const reset=[...new Set([...changes.keys(),...prior.map(([id])=>id)])].map(id=>[id,null]);
+      history.push(reset.concat([...changes]));
+      for(const [id] of prior)apply(id,originals.has(id)?{action:'DELETE',fields:new Map()}:null);
     }
     function undo() {
       for(const entry of history.pop()??[])apply(...entry);
@@ -92,7 +114,7 @@
         fields:[...fields].map(([ordinal,value])=>({ordinal,value}))
       }))};
     }
-    return {insert,set,remove,undo,paste,snapshot,restore:id=>replace(id,null),
+    return {insert,set,remove:id=>removeMany([id]),removeMany,undo,paste,snapshot,restore:id=>replace(id,null),
       read(id,index) {
         const fields=changes.get(id)?.fields;
         return fields?.has(index)?fields.get(index):originals.get(id)?.[index];
@@ -103,7 +125,7 @@
 
 (() => {
   'use strict';
-  window.RivomeshDraftDialog=function(result,{preview,submit,requestId,show,signal,row,column}) {
+  window.RivomeshDraftDialog=function(result,{preview,submit,requestId,show,signal,row,column,initialAction}) {
     const english=document.documentElement.lang==='en';
     const msg=(zh,en)=>english?en:zh;
     function element(tag,text) {
@@ -127,7 +149,7 @@
     const {origin,references}=result;
     const selected=new Set();
     let frozen=false,previewGeneration=0,sortColumn=null,ascending=true;
-    const title=msg('编辑预览','Edit preview')+' · '+[origin.database,origin.schema,origin.table].join('.');
+    const title=msg('编辑数据','Edit data')+' · '+[origin.database,origin.schema,origin.table].join('.');
     dialog.setAttribute('aria-label',title);
     const pastePanel=element('div');
     const filter=element('input'),count=element('span');
@@ -168,7 +190,7 @@
       area.focus();
     });
     const remove=button(msg('删除选中行','Delete selected'),()=>change(()=>{
-      for(const id of selected)model.remove(id);
+      model.removeMany(selected);
       selected.clear();
     }));
     const undo=button(msg('撤销','Undo'),()=>change(()=>model.undo()));
@@ -197,7 +219,16 @@
       if(typeof submit!=='function'||typeof requestId!=='function')return;
       const routes=[['SUBMIT',msg('提交审批','Submit for approval')],['DIRECT',msg('直接执行','Execute directly')]]
         .filter(([path])=>plan.availableActions?.includes(path));
-      if(!routes.length)return;
+      if(!routes.length && !origin.identity){
+        output.append(element('p',msg('仅预览，未写入。请核对连接账号的写入权限和表结构可见性。',
+          'Preview only. No changes were written. Check the database account and metadata visibility.')));
+        return;
+      }
+      if(!routes.length){
+        output.append(element('p',msg('仅预览。请核对当前库的写入授权和集群节点版本。',
+          'Preview only. Check write access to this database and cluster node versions.')));
+        return;
+      }
       const reason=element('input');
       reason.placeholder=msg('变更原因','Reason');
       reason.setAttribute('aria-label',reason.placeholder);
@@ -245,11 +276,15 @@
         }),
         button(msg('放弃并关闭','Discard and close'),()=>dialog.close()));
     }
-    function change(fn){
-      try{fn();output.replaceChildren();render();}
-      catch{output.textContent=msg('请检查字段类型、数值范围和变更行数。','Check the field type, range and row count.');}
+    let editLocks=[];
+    function change(fn,focus){
+      try{fn();output.replaceChildren();render(focus);}
+      catch{output.textContent=msg('请检查字段类型和数值范围，每次最多变更 16 行。','Check the field type and range. Change at most 16 rows at a time.');}
     }
-    function render(){
+    function render(focus){
+      let restore;
+      for(const control of editLocks)control.disabled=false;
+      editLocks=[];
       const {changes}=model.snapshot();
       add.disabled=undo.disabled=paste.disabled=filter.disabled=false;
       save.disabled=!changes.length;
@@ -261,7 +296,7 @@
       count.textContent=ids.length+' / '+all.length+msg(' 行 · 全部变更 ',' rows · all changes ')+changes.length;
       if(sortColumn!==null){
         const column=origin.columns[sortColumn];
-        const numeric=[4,-5].includes(column.jdbcType);
+        const numeric=[4,-5,5].includes(column.jdbcType);
         const order=value=>value===undefined?0:value===null?1:2;
         ids.sort((a,b)=>{
           const x=model.read(a,sortColumn),y=model.read(b,sortColumn);
@@ -278,6 +313,9 @@
       position.textContent=msg('已加载结果 · ','Loaded rows · ')+(page+1)+' / '+pages;
       for(const id of selected)if(!visible.includes(id)||states.get(id)==='DELETE')selected.delete(id);
       remove.disabled=!selected.size;
+      // A plain edit cannot move the row unless the filter or sort depends on its value.
+      const existing=focus?.ordinal!=null && !needle && sortColumn===null
+        ? scroll.querySelector('tbody')?.rows[visible.indexOf(focus.id)] : null;
       const table=element('table');
       table.className='sql-result-grid';
       const head=table.createTHead().insertRow();
@@ -291,11 +329,14 @@
           render();
         });
         sort.title=msg('仅排序当前结果','Sort loaded rows only');
-        th.append(sort);head.append(th);
+        th.append(sort);
+        if(origin.columns[index].insertOnly)th.append(element('small',msg('仅新增时可填','Insert only')));
+        head.append(th);
       }
       head.append(element('th',msg('操作','Actions')));
       const body=table.createTBody();
       for(const [n,id] of visible.entries()){
+        if(existing && id!==focus.id)continue;
         const tr=body.insertRow(),state=states.get(id),check=element('input');
         check.type='checkbox';
         check.checked=selected.has(id);
@@ -311,30 +352,36 @@
             event.preventDefault();
             event.clipboardData.setData('text/plain',v===undefined?'DEFAULT':v===null?'NULL':v);
           };
-          if(state==='DELETE'||!(col.writable||state==='INSERT'&&col.key))continue;
+          if(state==='DELETE'||!(col.writable||state==='INSERT'&&(col.key||col.insertOnly)))continue;
           td.tabIndex=0;
+          if(focus?.id===id && focus.ordinal===col.ordinal)restore=td;
           const edit=()=>{
             previewGeneration++;
             if(frozen||pastePanel.childElementCount)return;
             const editing=scroll.querySelector('td [data-grid-editor]');
             if(editing){editing.focus();return;}
-            for(const control of dialog.querySelectorAll('button,input'))if(control!==close)control.disabled=true;
+            editLocks=[...dialog.querySelectorAll('button,input')].filter(control=>control!==close&&!control.disabled);
+            for(const control of editLocks)control.disabled=true;
             output.replaceChildren();
-            const multiline=col.jdbcType===12 && /[\r\n]/.test(v??'');
+            const multiline=col.jdbcType===-1 || [12,-9].includes(col.jdbcType) && /[\r\n]/.test(v??'');
             const field=element(multiline?'textarea':'input');
             field.dataset.gridEditor='';
+            if(col.jdbcType===93)field.placeholder='YYYY-MM-DD HH:mm:ss';
             field.value=v??'';
             field.setAttribute('aria-label',col.name);
-            const commit=()=>change(()=>model.set(id,col.ordinal,field.value===(v??'').replace(/\r\n?/g,'\n') && v!=null?v:field.value));
+            const target={id,ordinal:col.ordinal};
+            const cancel=()=>render(target);
+            const update=value=>change(()=>model.set(id,col.ordinal,value),target);
+            const commit=()=>update(field.value===(v??'').replace(/\r\n?/g,'\n') && v!=null?v:field.value);
             field.oninput=()=>{save.disabled=true;output.replaceChildren();};
             field.onkeydown=e=>{
               if(e.isComposing)return;
               if(e.key==='Enter' && (!multiline||e.ctrlKey||e.metaKey)){e.preventDefault();commit();}
-              if(e.key==='Escape'){e.preventDefault();render();}
+              if(e.key==='Escape'){e.preventDefault();cancel();}
             };
-            td.replaceChildren(field,button(msg('应用','Apply'),commit),button(msg('取消','Cancel'),render));
-            if(!col.key)td.append(button('NULL',()=>change(()=>model.set(id,col.ordinal,null))));
-            if(state==='INSERT'&&!col.key)td.append(button('DEFAULT',()=>change(()=>model.set(id,col.ordinal,undefined))));
+            td.replaceChildren(field,button(msg('应用','Apply'),commit),button(msg('取消','Cancel'),cancel));
+            if(!col.key)td.append(button('NULL',()=>update(null)));
+            if(state==='INSERT'&&!col.key)td.append(button('DEFAULT',()=>update(undefined)));
             field.focus();field.select();
           };
           td.ondblclick=edit;
@@ -343,16 +390,25 @@
         const tools=tr.insertCell();
         if(state)tools.append(element('span',state),button(msg('还原','Restore'),()=>change(()=>model.restore(id))));
       }
-      scroll.replaceChildren(table);
+      if(existing)existing.replaceWith(body.rows[0]);
+      else scroll.replaceChildren(table);
+      if(restore)restore.focus();
+      else if(focus?.ordinal!=null)filter.focus();
     }
     strip.append(filter,count,previous,position,next,add,paste,remove,undo,save,close);
-    dialog.append(element('h2',title),element('p',submit?msg('请核对变更后再选择操作。','Review changes before choosing an action.'):msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
+    dialog.append(element('h2',title),element('p',submit?msg('每次最多变更 16 行。请核对 SQL 后再选择操作。','Change up to 16 rows. Review SQL before choosing an action.'):msg('双击或按 F2 修改。仅生成预览，不会写入数据库。','Double-click or press F2 to edit. Preview only. No database writes.')),strip,pastePanel,scroll,output);
     dialog.oncancel=e=>{e.preventDefault();leave();};
     const dispose=()=>dialog.close();
     signal.addEventListener('abort',dispose,{once:true});
     dialog.onclose=()=>{signal.removeEventListener('abort',dispose);dialog.remove();};
     document.body.append(dialog);
     render();show(dialog);
+    if(initialAction==='INSERT')add.click();
+    if(initialAction==='DELETE'){
+      output.textContent=msg('勾选要删除的行，点击“删除选中行”，再保存并核对 SQL。',
+        'Select rows, choose Delete selected, then save and review the SQL.');
+      scroll.querySelector('tbody input[type=checkbox]')?.focus();
+    }
     if(row!=null)scroll.querySelector('tbody').rows[row%pageSize]?.cells[column+1]?.ondblclick?.();
     return dialog;
   };

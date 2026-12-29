@@ -1,0 +1,24 @@
+{
+  "product": "OSCAR",
+  "version": "shentongdata/shentongdb:251217-825.2-linux64@sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220 driver=oscarJDBC16.jar@sha256:23712540e4bdf7bc9d8fc273ac6368b00dd8d4c0984990d950c3e71837f7b902",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node, Chrome",
+  "reference": "OSCAR-browser.json",
+  "actions": [
+    "export",
+    "metrics"
+  ],
+  "fixture": "oscar_matrix.py",
+  "assertions": [
+    "PASS downloaded CSV and single-row statistics SELECT",
+    "PASS tenant completion, insertion and live result SELECT"
+  ],
+  "hashes": {
+    "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+    "sources": "4de53556c9c842e13f5712779f77cdd4296dfd446c8b273247bbd4fe7a3629d8",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "981ba7c290baad6d016b1b71f1bbb414f631be599d38d84612dee9b8bc736b66"
+}

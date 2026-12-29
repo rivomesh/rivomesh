@@ -1,0 +1,47 @@
+{
+  "product": "GBASE_8C",
+  "role": "SOURCE",
+  "routeId": "TRANSACTIONAL_OUTBOX",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+  "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "outbox_live.py",
+    "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "variant": [
+      "GBASE_8C"
+    ],
+    "version": "(GBase8cV6 S1.3.0B19 build 8a2447f6) compiled at 2026-09-23 14:25:09 commit 0 last mr 22  on aarch64-unknown-linux-gnu, compiled by g++ (GCC) 10.3.0, 64-bit",
+    "image": "sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c",
+    "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+    "result": "PASS",
+    "assertions": [
+      "snapshot and committed insert excluding rollback",
+      "restart and replay offline update delete with exact WAL readback",
+      "changed epoch rejected",
+      "missing transaction rejected"
+    ],
+    "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+  }
+}

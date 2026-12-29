@@ -6,6 +6,12 @@ import java.util.List;
 
 /** The server supplies a fresh authorization check, never a client-provided role or consumer group. */
 public interface MessageBrowse {
+    /** Optional capability of an installed source. The server supplies the saved login and scope. */
+    interface Factory {
+        Cursor example();
+        MessageBrowse browser(MessageSourceProvider.Settings settings, Cursor cursor);
+    }
+
     enum Access { NONE, METADATA, BODY }
 
     interface Guard {

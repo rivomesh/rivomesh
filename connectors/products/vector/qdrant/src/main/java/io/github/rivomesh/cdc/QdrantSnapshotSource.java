@@ -30,6 +30,8 @@ final class QdrantSnapshotSource implements SourceAdapter {
         for (String name : settings.sourceTables().get(SCOPE)) {
             var profile = concrete.contains(name) ? server.collection(name) : null;
             if (profile == null) throw QdrantHttp.failure("QDRANT_SOURCE_CONCRETE_COLLECTION_REQUIRED", false);
+            if (profile.layout()!=null && !settings.sameProduct())
+                throw QdrantHttp.failure("QDRANT_DENSE_DOT_COLLECTION_REQUIRED",false);
             collections.put(name, profile);
         }
         baseline = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, clusterId,
@@ -51,6 +53,7 @@ final class QdrantSnapshotSource implements SourceAdapter {
             table.columns.add(column("payload", TableSchema.Type.JSON));
             table.primaryKey.add("point_id");
             table.properties.put("qdrant.vectorDimensions", Integer.toString(item.getValue().size()));
+            if (item.getValue().layout()!=null) table.properties.put(QdrantLayout.PROPERTY,item.getValue().layout());
             table.validate();
             result.add(table);
         }
@@ -101,7 +104,7 @@ final class QdrantSnapshotSource implements SourceAdapter {
                 var payload = point.path("payload");
                 var vector = point.path("vector");
                 QdrantHttp.pointId(id.asText());
-                QdrantHttp.verifyVector(vector, profile.size());
+                profile.shape().validate(vector);
                 if (!payload.isObject() && !payload.isNull())
                     throw QdrantHttp.failure("QDRANT_SOURCE_POINT_INVALID", false);
                 String data = Codec.encode(vector);

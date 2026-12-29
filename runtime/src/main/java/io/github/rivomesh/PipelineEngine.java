@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PipelineEngine implements AutoCloseable {
     private final PipelineConfig config;
     private final JournalDurability durability;
+    private final FidelityPlan.Reference pinned;
+    private final java.util.function.Supplier<List<FidelityPlan.Input>> inspection;
 
     @FunctionalInterface
     public interface JournalDurability {
@@ -32,7 +34,14 @@ public final class PipelineEngine implements AutoCloseable {
         this(config, (journal, lease) -> {});
     }
     public PipelineEngine(PipelineConfig config, JournalDurability durability) {
+        this(config, durability, null);
+    }
+
+    PipelineEngine(PipelineConfig config, JournalDurability durability,
+                   java.util.function.Supplier<List<FidelityPlan.Input>> inspection) {
         config.validate();
+        pinned = config.fidelityPlan;
+        this.inspection = inspection;
         this.config = config;
         this.durability = java.util.Objects.requireNonNull(durability);
     }
@@ -43,7 +52,31 @@ public final class PipelineEngine implements AutoCloseable {
         try{if(capture!=null)capture.check();if(topology!=null)topology.check();}
         catch(Exception e){throw new SourceFailure(e);}
     }
+    private void verifyFidelity() throws Exception {
+        if (!Objects.equals(pinned, config.fidelityPlan)) throw new IllegalStateException("FIDELITY_PLAN_CHANGED");
+        if (pinned == null) return;
+        if (inspection == null) {
+            var inspectors = TargetPreflightReviews.inspectors();
+            if (inspectors.isEmpty()) throw new IllegalStateException("FIDELITY_INSPECTION_REQUIRED");
+            try (var source = PipelineSources.open(config,"check")) {
+                var tables = discoverForReview(source,null,true);
+                pinned.verify(PipelineFidelity.inspect(config,tables,source,inspectors));
+            }
+            return;
+        }
+        var expected = new HashMap<String, String>();
+        for (var target : config.targets) expected.put(target.id, target.productId());
+        var inputs = List.copyOf(inspection.get());
+        for (var input : inputs) {
+            if (!input.source().product().equals(config.effectiveSourceType())
+                    || !input.target().product().equals(expected.get(input.route().targetId())))
+                throw new IllegalStateException("FIDELITY_SCOPE_MISMATCH");
+        }
+        pinned.verify(FidelityPlan.inspect(expected.keySet(), inputs));
+    }
+
     public void run()throws Exception{
+        verifyFidelity();
         if (config.publicationHistoryFromFirstSend || config.publicationOwnershipGrant != null)
             PublicationReceiptProtocol.require().validateHistoryGrant(config.publicationHistoryFromFirstSend,
                     config.publicationOwnershipGrant);
@@ -137,6 +170,7 @@ public final class PipelineEngine implements AutoCloseable {
             // Check physical identity before any journal DDL can enter the source binlog.
             if (storage.providerProduct == null) checkSourceEndpoints(journal);
             String fingerprint=config.fingerprint();
+            verifyFidelity();
             journal.initialize(fingerprint,null,config.subscribers());
             Journal.Lease lease=journal.claim(owner,config.leaseMillis,fingerprint);
             AtomicReference<Throwable> heartbeat=new AtomicReference<>();
@@ -154,6 +188,10 @@ public final class PipelineEngine implements AutoCloseable {
                 }
                 List<SourcePosition> dependencies=journal.dependencies();
                 phase=Phase.SOURCE_CONNECT;
+                if (streaming && source instanceof io.github.rivomesh.api.ReplicationProfile.BoundCapture bound) {
+                    if (captured != null) bound.validateCheckpoint(captured);
+                    dependencies.forEach(bound::validateCheckpoint);
+                }
                 if (streaming && slot != null && captured != null) slot.validateWorkerResume(captured,dependencies);
                 else source.validateFailover(captured,dependencies);
                 long[] checked={System.nanoTime()};
@@ -191,6 +229,7 @@ public final class PipelineEngine implements AutoCloseable {
                 boolean replay = slot != null && captured != null && slot.canReplayStructure();
                 List<TableSchema> discovered = slot != null && !replay
                         ? source.discover() : source.discoverForReplay(existing, journal::snapshot);
+                io.github.rivomesh.platform.ReplicationDirectory.validateTask(config, discovered, source);
                 if (replay) existing = existing.stream().filter(slot::retainedTable).toList();
                 Map<String,TableSchema> schemas=new LinkedHashMap<>();
                 for(TableSchema table:discovered)schemas.put(table.id,table);
@@ -466,6 +505,7 @@ public final class PipelineEngine implements AutoCloseable {
         void healthy(AtomicReference<Throwable> heartbeat,SourceAdapter.Stream capture)throws Exception{
             if(!active()||Thread.currentThread().isInterrupted())throw new InterruptedException("SUBSCRIBER_STOPPED");
             Throwable problem=heartbeat.get();if(problem!=null)throw new SourceFailure(new PipelineFailure(Phase.JOURNAL_STORAGE,problem));
+            verifyFidelity();
             try{if(capture!=null)capture.check();}catch(Exception problemAtSource){throw new SourceFailure(problemAtSource);}
         }
         void runTarget(PipelineConfig.Target target,JdbcJournal journal,Journal.Lease lease,String generation,SourceAdapter source,
@@ -521,6 +561,7 @@ public final class PipelineEngine implements AutoCloseable {
                             FailureDiagnostics.targetRetryCleared(target.id);
                         }
                         dispatcher = new FanoutDispatcher(journal, lease, java.util.List.of(sink), schemas, record -> {
+                            verifyFidelity();
                             var normalized = journal.normalize(lease, record, schemas, baselines, source::includes);
                             try {
                                 durability.retain(journal, lease);
@@ -644,6 +685,8 @@ public final class PipelineEngine implements AutoCloseable {
                 }
             }
             tables = discoverForReview(source, permissions, false);
+            var route = io.github.rivomesh.platform.ReplicationDirectory.validateTask(config, tables, source);
+            if (route != null) result.put("captureRouteId",route);
             source.checkReadAccess();
             if (PipelineFileSnapshots.selected(config) || PipelineNativeSnapshots.selected(config))
                 PipelineSources.checkSnapshotReads(source, tables);
@@ -696,7 +739,9 @@ public final class PipelineEngine implements AutoCloseable {
             }
             result.putAll(storagePlans);
             tableRoutes(config,tables,result);
-            result.put("projectionPreview",ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType()));
+            var projectionReview = ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType());
+            PipelineFidelity.preview(config,tables,source,projectionReview);
+            result.put("projectionPreview",projectionReview);
             addIndexPreview(config,tables,result);
             for (PipelineConfig.Target target : config.targets) {
                 var sqlTarget = JdbcVendorProfiles.sqlTarget(target.productId());
@@ -770,6 +815,7 @@ public final class PipelineEngine implements AutoCloseable {
             failureScope="MAPPING";
             tableRoutes(config,tables,null);
             var projection = ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType());
+            PipelineFidelity.preview(config,tables,source,projection);
             if(checkDraft)previewDraftChecks(config,source,tables,permissions,projection);
             if (permissions.present()) projection.put("permissionReview", permissions.view());
             TargetPreflightReviews.inspect(config, tables, projection);

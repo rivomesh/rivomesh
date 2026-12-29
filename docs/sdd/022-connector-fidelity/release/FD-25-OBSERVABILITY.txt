@@ -1,0 +1,8 @@
+2026-12-29  FD-25/OBSERVABILITY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/release/contracts.sh target/fd7/nine.jar
+cumulative counter / reset interpreted as negative delta
+预留契约正例通过，反例拒绝
+[contracts]
+PASS io.github.rivomesh.cdc.ReservedFidelityTest

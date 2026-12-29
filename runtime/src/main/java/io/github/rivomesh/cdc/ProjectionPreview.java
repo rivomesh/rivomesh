@@ -43,15 +43,7 @@ public final class ProjectionPreview {
                     truncated = true;
                     break targets;
                 }
-                String wireProduct = target.product == TargetProduct.PROVIDED_CATALOG || StatefulTargets.supports(target.productId())
-                        || SnapshotFiles.legacy(target.productId())
-                        || target.product == TargetProduct.PROVIDED_LEGACY_MESSAGE || target.product.genericJdbcProduct()
-                        ? target.productId() : target.product.wireId();
-                var analytical = AnalyticalTargets.find(target.productId());
-                if (analytical != null && !analytical.providerEngine()) wireProduct = analytical.engineId();
-                var plan = TargetConversion.plan(target.id, target.product, wireProduct, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
-                        analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null,
-                        target.preserveNativeTypes, target.nativeTypeProfile, sourceProduct);
+                var plan = conversion(target, table, routing, destination, sourceProduct);
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());
@@ -79,6 +71,19 @@ public final class ProjectionPreview {
         }
         result.put("truncated", truncated);
         return result;
+    }
+
+    public static ConversionPlan conversion(PipelineConfig.Target target, TableSchema table, TableRouting routing,
+                                            TableRouting.Destination destination, String sourceProduct) {
+        String wireProduct = target.product == TargetProduct.PROVIDED_CATALOG || StatefulTargets.supports(target.productId())
+                || SnapshotFiles.legacy(target.productId())
+                || target.product == TargetProduct.PROVIDED_LEGACY_MESSAGE || target.product.genericJdbcProduct()
+                ? target.productId() : target.product.wireId();
+        var analytical = AnalyticalTargets.find(target.productId());
+        if (analytical != null && !analytical.providerEngine()) wireProduct = analytical.engineId();
+        return TargetConversion.plan(target.id, target.product, wireProduct, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
+                analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null,
+                target.preserveNativeTypes, target.nativeTypeProfile, sourceProduct);
     }
 
     private static Map<String, Object> table(PipelineConfig.Target target, TableSchema source, TableRouting routing,

@@ -3,14 +3,15 @@
     {
       "role": "SOURCE",
       "status": "VERIFIED",
-      "note": "MariaDB 11.4.13 InnoDB snapshot to PostgreSQL 17.12. Snapshot-only source.",
-      "noteZh": "MariaDB 11.4.13 已验证 InnoDB 全量到 PostgreSQL 17.12，源端仅全量。",
+      "note": "Register a replication ID and epoch in rm_binlog_config for native ROW/FULL Binlog with file and offset recovery. One InnoDB table with a primary key, signed integers and utf8mb4 VARCHAR, up to 10,000 initial rows. Otherwise publish changes transactionally to rm_cdc_head and rm_cdc_<table>.",
+      "noteZh": "全量读取业务表。单表增量可在源库 rm_binlog_config 登记复制 ID 和纪元，使用 ROW/FULL 原生 Binlog，按文件和偏移续读。限有主键的 InnoDB 表、有符号整数和 utf8mb4 VARCHAR，首次快照最多一万行。未登记时需在同事务维护 rm_cdc_head 和 rm_cdc_表名。",
       "profiles": [
         {
           "version": "11.4.13",
           "topology": "SINGLE_INNODB",
           "modes": [
-            "SNAPSHOT"
+            "SNAPSHOT",
+            "INCREMENTAL"
           ]
         }
       ],

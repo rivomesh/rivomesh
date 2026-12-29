@@ -1,0 +1,31 @@
+Development build only. JDK 23, ./build/maven -o -Dmaven.test.skip=true package
+fc4554737df05abda50fdfa51b8c272699d5cf53286c27a0c7c26e1be9d45b99  target/fd19/full.jar
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/outbox.py target/fd19/full.jar target/fd11/candidate.jar GREENPLUM
+CUT journal exit 81 snapshot 312fc42a-d865-4561-84b9-fb3b7b0b678c rows 1
+CUT commit exit 82 snapshot 312fc42a-d865-4561-84b9-fb3b7b0b678c rows 1
+PASS GREENPLUM independent readback 11 receipt 1
+PASS GREENPLUM independent readback 12 receipt 2
+PASS GREENPLUM independent readback 13 receipt 3
+RECOVERY GREENPLUM candidate only; stable fingerprint and generation
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/outbox.py target/fd19/full.jar target/fd11/candidate.jar CLOUDBERRY
+CUT journal exit 81 snapshot fb76cda8-5c0a-4937-9598-73f779171d22 rows 1
+CUT commit exit 82 snapshot fb76cda8-5c0a-4937-9598-73f779171d22 rows 1
+PASS CLOUDBERRY independent readback 11 receipt 1
+PASS CLOUDBERRY independent readback 12 receipt 2
+PASS CLOUDBERRY independent readback 13 receipt 3
+RECOVERY CLOUDBERRY candidate only; stable fingerprint and generation
+python3 tests/fidelity/release/clickhouse.py target/fd19/full.jar
+CUT journal exit 81 snapshot c1549e82-9c23-4d15-885f-fde8064e4a9b rows 2
+CUT commit exit 82 snapshot c1549e82-9c23-4d15-885f-fde8064e4a9b rows 2
+PASS ClickHouse independent readback ['1|a', '2|b', '3|c']
+PASS ClickHouse independent readback ['1|a', '3|changed']
+bash tests/fidelity/release/contracts.sh runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar
+[         5 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.cdc.ReservedFidelityTest
+[         3 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.platform.FidelityEvidenceTest
+[         5 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.PipelineFidelityTest

@@ -1,0 +1,74 @@
+{
+  "product": "GBASE_8S",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d",
+  "topology": "MySQL 8.4.13 to GBase 8s logged database, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "gbase8s-pipeline.py",
+    "variant": [],
+    "scope": "MYSQL84_GBASE8S_NATIVE_PIPELINE",
+    "result": "PASS",
+    "assertions": [
+      "CLI check accepts the logged database and refuses a native unlogged database",
+      "Automatic native tables and an ordinary index preserve exact values, generated values and duplicate rows",
+      "The MySQL multi-table transaction moves the primary key and removes one duplicate occurrence",
+      "The original GBase store survives an outage and resumes from its committed receipt",
+      "Killing the Worker preserves both original snapshot IDs and continues CDC without a duplicate",
+      "A real CHECK failure rolls back rows and receipt, then repair and resume replay the original transaction",
+      "An unsupported empty source string pauses at the original receipt without a silent NULL conversion"
+    ],
+    "manifest": {
+      "status": "PASS",
+      "scope": "MYSQL84_GBASE8S_NATIVE_PIPELINE",
+      "candidateSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+      "driverSha256": "d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654",
+      "mysqlDriverSha256": "d77962877d010777cff997015da90ee689f0f4bb76848340e1488f2b83332af5",
+      "harnessSha256": "09f5daf7571aa2ec23b7a3a3d57850ce1a3cd585aef68329afbab300424a4b50",
+      "readerSha256": "5fd362f8de224ccc07742dfa7d368d8c551cec0073ba067a82ec7659539df16e",
+      "checks": [
+        "CLI check accepts the logged database and refuses a native unlogged database",
+        "Automatic native tables and an ordinary index preserve exact values, generated values and duplicate rows",
+        "The MySQL multi-table transaction moves the primary key and removes one duplicate occurrence",
+        "The original GBase store survives an outage and resumes from its committed receipt",
+        "Killing the Worker preserves both original snapshot IDs and continues CDC without a duplicate",
+        "A real CHECK failure rolls back rows and receipt, then repair and resume replay the original transaction",
+        "An unsupported empty source string pauses at the original receipt without a silent NULL conversion"
+      ],
+      "mysqlVersion": "8.4.13",
+      "targetVersion": "GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d",
+      "imageIds": {
+        "sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb": "sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb",
+        "mysql:8.4": "sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+        "maven:3.9-eclipse-temurin-21": "sha256:c288880963ade12437c07544ee5e73ca86d5208991e71cee65dcc7cdace620d4"
+      },
+      "runtimeVersion": "openjdk version \"21.0.12.1\" 2026-08-18 LTS",
+      "snapshotIds": [
+        "d4597a36-24b1-4056-a733-04a82bf31d10",
+        "5589534d-c64b-41f6-bbb0-a45c0e350831"
+      ],
+      "lastNativeReceipt": "4|be9ec33e-01e7-11f2-a8ff-b656e41e890c:14|c1ba2b3313f6c5c73ee042df3597a960750ddfbc884aa7115a37da80ad9e571c",
+      "fixtureRemoved": true
+    },
+    "outputSha256": "17fe6a74ce6e6f2b88623bfb3724e19bb851231b3d67c1bab1ed6028ac0e1653"
+  }
+}

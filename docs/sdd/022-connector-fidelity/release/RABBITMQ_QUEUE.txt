@@ -1,0 +1,3 @@
+4.3.8 / AMQP 5.36.0
+events → new → orders，NACK 后重取。类型化整数、字节头、优先级、时间、关联 ID 与回复地址一致。TTL 只使用可信截止时间，过期、未知截止时间、错误路由先拒绝
+PASS RABBITMQ_QUEUE native readback and redelivery

@@ -199,11 +199,12 @@ public final class JdbcGaussDdlReplay {
     private static String verifyDelivery(Session journal, Map<String,Object> state, long sequence,
                                          SourcePosition checkpoint, List<GaussDbDdlBatch.ColumnChange> columns,
                                          boolean automatic) throws Exception {
-        // A historical snapshot can cover decisions made before it started. Never extend
-        // that exception to a live gap or an unattended migration.
-        if (automatic || columns==null || columns.isEmpty() || sequence<=0
+        // Only the initial snapshot can cover sequence-zero decisions. For automatic
+        // replay restrict the exception to additions and seal the receipts into the plan.
+        if (columns==null || columns.isEmpty() || sequence<=0
                 || !"DISTRIBUTED_CN_CSN_EXPERIMENTAL".equals(checkpoint.getPayload().get("profile"))
-                || columns.stream().anyMatch(member -> !manualAfterStartup(member.change()))) {
+                || columns.stream().anyMatch(member -> !(automatic ? member.change().automaticAddition()
+                        : manualAfterStartup(member.change())))) {
             journal.requireDrained(sequence,state,"GAUSSDB_DDL");
             return null;
         }

@@ -25,14 +25,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Run with disposable OpenSearch 2.19.3 and PostgreSQL 17.12 (source, target and journal databases). */
 public final class OpenSearchSnapshotNative {
+    private static final boolean ELASTIC = Boolean.getBoolean("fixture.elastic");
+    private static final String PRODUCT = ELASTIC ? "ELASTICSEARCH" : "OPENSEARCH";
+    private static final String VERSION = ELASTIC ? "8.17.4" : "2.19.3";
     private static final String PASSWORD = "rivoOpenSearchFixture";
     private static final Map<String, Object> PAYLOAD = Map.of("title", "中文 \" title", "enabled", true, "labels", List.of("a", "b"));
     private static final int DOCUMENTS = 37;
     private static final String INTERRUPTED = "FIXTURE_INTERRUPTED";
 
     public static void main(String[] args) throws Exception {
-        var server = new OpenSearchHttp(args[0], null, null);
-        if (!"2.19.3".equals(server.cluster().version())) throw new AssertionError("incorrect fixture server");
+        var server = new OpenSearchHttp(args[0], null, null, ELASTIC);
+        if (!VERSION.equals(server.cluster().version())) throw new AssertionError("incorrect fixture server");
         String phase = args[4];
         if (!Set.of("legacy", "resume", "normal").contains(phase)) throw new IllegalArgumentException("unknown fixture phase");
         Path state = Path.of(args[5]);
@@ -42,13 +45,14 @@ public final class OpenSearchSnapshotNative {
             String id = "os_" + runId + "_" + (log == null ? "l" : "e");
             if ("normal".equals(phase)) {
                 source(args[0], server, args[2], log, id + "_newsrc", state, phase);
+                incremental(args[0],server,args[2],log,id+"_delta",state);
                 sink(args[0], server, args[1], log, id + "_normal", state);
             } else {
                 source(args[0], server, args[2], log, id + "_src", state, phase);
                 targetUpgrade(args[0], server, log, id + "_part", state, phase, "part");
                 targetUpgrade(args[0], server, log, id + "_seal", state, phase, "finish");
             }
-            System.out.println("OPENSEARCH_NATIVE_" + phase.toUpperCase(java.util.Locale.ROOT)
+            System.out.println(PRODUCT+"_NATIVE_" + phase.toUpperCase(java.util.Locale.ROOT)
                     + "_" + storage.toUpperCase(java.util.Locale.ROOT) + "_VERIFIED");
         }
     }
@@ -58,10 +62,10 @@ public final class OpenSearchSnapshotNative {
         String index = namespace + "_docs";
         if (!"resume".equals(phase)) seedIndex(server, index);
         var config = newConfig(namespace, log, state);
-        config.source.type = "OPENSEARCH";
+        config.source.type = PRODUCT;
         config.source.jdbc = new Config.JdbcSource();
         config.source.jdbc.url = endpoint;
-        config.source.expectedVersion = "2.19.3";
+        config.source.expectedVersion = VERSION;
         config.databases = List.of("indices");
         config.sourceTables.put("indices", List.of(index));
         var target = target("POSTGRESQL", pgTarget, "indices", namespace);
@@ -131,6 +135,60 @@ public final class OpenSearchSnapshotNative {
         }
     }
 
+    private static void incremental(String endpoint,OpenSearchHttp server,String pgTarget,String log,
+                                    String namespace,Path state)throws Exception{
+        String index=namespace+"_base";
+        seedIndex(server,index);
+        var config=newConfig(namespace,log,state);
+        config.source.type=PRODUCT;
+        config.source.jdbc=new Config.JdbcSource();
+        config.source.jdbc.url=endpoint;
+        config.source.expectedVersion=VERSION;
+        config.databases=List.of("indices");
+        config.sourceTables.put("indices",List.of(index));
+        var dest=target("POSTGRESQL",pgTarget,"indices",namespace);
+        dest.username="postgres";
+        dest.password=PASSWORD;
+        dest.metadataSchema=namespace+"_meta";
+        dest.syncMode=PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
+        config.targets.add(dest);
+        String tableId=TableSchema.identity(config.source.clusterId,
+                server.json("GET","/"+index,null).path(index).at("/settings/index/uuid").asText(),index);
+        String feed="/rm_feed_"+index;
+        server.json("PUT",feed,Map.of("settings",Map.of("number_of_replicas",0)));
+        String path=feed+"/_doc/";
+        var inserted=Map.of("id","extra","document",Map.of("title","first"));
+        var updated=Map.of("id","extra","document",Map.of("title","changed"));
+        for(int step=1;step<=3;step++){
+            var change=switch(step){
+                case 1 -> Map.of("op","I","after",inserted);
+                case 2 -> Map.of("op","U","before",inserted,"after",updated);
+                default -> Map.of("op","D","before",updated);
+            };
+            server.json("PUT",path+"run-"+step+"?op_type=create",Map.of("tableId",tableId,"changes",List.of(change)));
+            server.json("PUT",path+"head",Map.of("tableId",tableId,"sequence",step,"epoch","run"));
+            config.validate();
+            try(var db=pg(pgTarget);var statement=db.createStatement();var worker=new PipelineEngine(config)){
+                var result=new java.util.concurrent.FutureTask<Void>(()->{worker.run();return null;});
+                var thread=Thread.ofPlatform().daemon().start(result);
+                boolean matched=false;
+                try{
+                    for(int attempt=0;attempt<150&&!matched;attempt++){
+                        if(result.isDone()){result.get();throw new AssertionError("unexpected worker exit");}
+                        Thread.sleep(100);
+                        try(var rs=statement.executeQuery("SELECT count(*),max(document->>'title') FILTER (WHERE doc_id='extra') FROM "+namespace+"."+index)){
+                            matched=rs.next()&&rs.getInt(1)==DOCUMENTS+(step==3?0:1)
+                                    &&java.util.Objects.equals(rs.getString(2),step==3?null:step==1?"first":"changed");
+                        }catch(java.sql.SQLException e){if(!"42P01".equals(e.getSQLState()))throw e;}
+                    }
+                }finally{worker.requestStop();}
+                result.get(20,java.util.concurrent.TimeUnit.SECONDS);
+                if(!matched)throw new AssertionError("missing change "+step);
+            }
+        }
+        System.out.println(PRODUCT+" full, published I/U/D and restart verified by PostgreSQL readback");
+    }
+
     private static void seedIndex(OpenSearchHttp server, String index) throws Exception {
         server.json("PUT", "/" + index, Map.of("settings", Map.of("number_of_shards", 2, "number_of_replicas", 0)));
         var bulk = new StringBuilder();
@@ -171,7 +229,7 @@ public final class OpenSearchSnapshotNative {
         config.source.structuredSourceOptions("postgresql").put("slotPrefix", namespace);
         config.databases = List.of(namespace);
         config.sourceTables.put(namespace, List.of("documents"));
-        config.targets.add(target("OPENSEARCH", endpoint, namespace, prefix));
+        config.targets.add(target(PRODUCT, endpoint, namespace, prefix));
         config.validate();
         PipelineEngine.check(config);
         verifyDraft(config);
@@ -191,7 +249,7 @@ public final class OpenSearchSnapshotNative {
         String prefix = namespace.replace("_", "");
         String alias = prefix + "__retry";
         var config = newConfig(namespace, log, state);
-        var target = target("OPENSEARCH", endpoint, namespace, prefix);
+        var target = target(PRODUCT, endpoint, namespace, prefix);
         config.targets = List.of(target);
         config.prepareLocalDirectory();
         var table = new TableSchema();
@@ -336,7 +394,7 @@ public final class OpenSearchSnapshotNative {
                 .newInstance(login, target.id, fingerprint, target.metadataSchema, target.mappings, Map.of());
         for (var provider : ServiceLoader.load((Class) spi)) {
             var profile = spi.getMethod("profile").invoke(provider);
-            if ("OPENSEARCH".equals(profile.getClass().getMethod("product").invoke(profile)))
+            if (PRODUCT.equals(profile.getClass().getMethod("product").invoke(profile)))
                 return (SinkAdapter) spi.getMethod("openSink", settingsType, PublicationStore.class).invoke(provider, settings, store);
         }
         throw new AssertionError("OpenSearch provider missing");

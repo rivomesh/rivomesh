@@ -1,0 +1,42 @@
+{
+  "product": "TIDB",
+  "role": "SOURCE",
+  "routeId": "TICDC_OPEN_V1",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "8.5.4",
+  "topology": "TiKV TiCDC 8.5.4 Kafka 3.9.2 two partitions to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-67",
+    "script": "ticdc_task.py",
+    "variant": [],
+    "scope": "TiKV TiCDC 8.5.4 Kafka 3.9.2 two partitions to PostgreSQL 17.12",
+    "result": "PASS",
+    "assertions": [
+      "PASS TiCDC snapshot and committed insert excluding rollback",
+      "PASS TiCDC offline update and delete replay on worker restart",
+      "PASS TiCDC changed binding rejected",
+      "PASS TiCDC expired partition offset rejected"
+    ],
+    "outputSha256": "03c1ab1ffcad748997c8f51cb7293d35dba0f6eb07d52b8801b1deb70639e611"
+  }
+}

@@ -41,13 +41,15 @@ final class ConnectionRoleChecksTest {
         assertStatus(FAILED, result, "MYSQL_GTID", "SOURCE_CDC");
     }
 
-    @Test void polarDbSourceChecksSnapshotWithoutQueryingBinlog() {
-        var database = new Database(row("DATABASE()", "business"));
+    @Test void polarDbSourceChecksBinlogWithoutOpeningTheChangeStream() {
+        var database = new Database(row("DATABASE()", "business"),
+                row("@@global.log_bin", true, "ROW", "FULL", "ON", "ON"));
         var result = ConnectionRoleChecks.inspect("POLARDB", SOURCE, database.connect(), "business", null, null);
         database.complete();
         assertStatus(VERIFIED, result, "LOGIN", "CONNECTION_DATABASE");
         assertStatus(NOT_CHECKED, result, "SOURCE_READ", "SOURCE_CDC");
-        assertEquals("JDBC_SOURCE_SNAPSHOT_ONLY", find(result, "SOURCE_CDC").evidence());
+        assertStatus(VERIFIED, result, "MYSQL_BINARY_LOG", "MYSQL_ROW_FORMAT", "MYSQL_FULL_ROW_IMAGE", "MYSQL_GTID");
+        assertEquals("CHANGE_STREAM_NOT_ATTEMPTED", find(result, "SOURCE_CDC").evidence());
     }
 
     @Test void polarDbTargetChecksThePrimaryWithoutAttemptingWrites() {

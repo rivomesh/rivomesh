@@ -26,11 +26,4 @@ record WorkspaceDatabaseGrant(String revision, String parent, String database, R
     static String key(String connection, String tenant, String database) {
         return "database-" + Codec.sha256(Codec.encode(List.of(connection, tenant, database)));
     }
-
-    WorkspaceWrites.Profile bind(WorkspaceWrites.Profile profile) {
-        if (!parent.equals(profile.profileRevision())) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_CHANGED");
-        return new WorkspaceWrites.Profile(profile.connectionId(), profile.connectionRevision(), revision,
-                profile.login(), profile.credential(), profile.table(), identity, null, profile.requestedMaxRows(),
-                profile.transport(), profile.allowDelete());
-    }
 }

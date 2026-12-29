@@ -42,6 +42,7 @@ final class MongoSinkRows {
     }
 
     static BsonDocument document(Authority authority, TableSchema table, List<Cell> cells, BsonDocument previous) {
+        if (MongoNativeDocument.matches(table)) return MongoNativeDocument.read(cells);
         String id = key(authority, table, cells);
         var row = new BsonDocument();
         for (int i = 0; i < table.columns.size(); i++) {

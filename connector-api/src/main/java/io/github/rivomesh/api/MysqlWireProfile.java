@@ -10,6 +10,8 @@ import java.util.Map;
 
 /** A native transactional deployment using the MySQL JDBC protocol. */
 public interface MysqlWireProfile {
+    default Map<String,CaptureProvider.Factory> nativeCaptureFactories() { return Map.of(); }
+
     record IdentityEvidence(String sql, String observed, String rejected) {}
     record ReceiptIdentity(String pipeline, String subscription) {}
 

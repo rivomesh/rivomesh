@@ -1,0 +1,41 @@
+{
+  "product": "PERCONA_SERVER",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "version": "8.4.13-13",
+  "topology": "H2 TCP to single PERCONA_SERVER, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "PERCONA_SERVER"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS PERCONA_SERVER packaged snapshot insert crash offline update delete readback",
+      "PASS PERCONA_SERVER target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "8.4.13-13",
+    "image": "sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+    "driverSha256": "bundled",
+    "outputSha256": "3fa3ffdf2490751f45717d5e7f197ed0a757837be1e745e2400ec53cb28de3e1"
+  }
+}

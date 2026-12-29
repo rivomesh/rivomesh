@@ -1,0 +1,88 @@
+2026-12-29  FD-27/acceptance
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/release/workspace.sh target/fd7/nine.jar messages && bash tests/fidelity/release/ibm-workspace.sh target/fd7/nine.jar --accept-ibm-developer-license
+目录、指标、受控发布与位点
+目录与浏览器断言通过，IBM 重启前后深度 1，消费确认后为 0，错误 TLS 对端被拒绝
+[ws-ui]
+# pass 15
+# fail 0
+[ws-fidelity]
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+[ws-streams]
+PASS Redis Streams directory, lag and pending, unchanged groups and viewer denial
+[ws-stream_publish]
+PASS stream publication submit, approval, execute, direct, stale tail, cancellation and restart replay
+[ws-jetstream]
+PASS JetStream consumer metrics and bounded positions without delivery or acknowledgment
+PASS JetStream approved and direct publication, stale tail, replay and independent readback
+[ws-kafka]
+PASS Kafka partial deadline, missing, denied, unavailable, zero and 64-bit offset
+PASS Kafka lost response, durable claim, content mismatch, confirmed replay and exact broker count
+PASS Kafka metadata, bounded body, partition offsets and group membership
+PASS Kafka offset readback from independent admin
+PASS Kafka independent partition readback
+PASS Kafka group position and membership after HTTP directory and cursor
+PASS Kafka inactive group rewind, approval, forward, stale offset and restart replay
+PASS Kafka independent approval, submission, execution, stale position and restart replay
+PASS KAFKA directory page boundaries and zero metrics
+PASS KAFKA HTTP metadata, viewer denial and strict cursor
+PASS Kafka HTTP boundary sizes, key, header and body isolation
+PASS Kafka group grant, scoped lag and missing commit
+PASS KAFKA connection grant, metadata only and revocation
+[ws-pulsar]
+PASS Pulsar metadata and exact message ID
+PASS Pulsar bounded body, metadata and in-flight revocation
+PASS Pulsar partial stats denial, gateway timeout, missing stats and recovery
+PASS PULSAR directory page boundaries and zero metrics
+PASS PULSAR HTTP metadata, viewer denial and strict cursor
+PASS PULSAR connection grant, metadata only and revocation
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar independent retained payload readback
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar explicit partition isolation
+PASS unchanged Pulsar subscriptions, consumers and backlog
+[ws-rabbit_queue]
+PASS live exchanges and bidirectional routing
+PASS live Stream empty and populated extents {committedOffset=MISSING, earliestOffset=0, vhost=/, committedChunkId=0}
+PASS RabbitMQ directory, queue and exchange routes, stale version
+[ws-emqx_directory]
+PASS /api/ NODES
+PASS /api/ CLIENTS
+PASS /api/ SUBSCRIPTIONS
+PASS /api/ ROUTES
+PASS /api/ METRICS
+PASS EMQX /api/ connection ACL, directory, detail and stale version
+PASS /api/tenants/default/ NODES
+PASS /api/tenants/default/ CLIENTS
+PASS /api/tenants/default/ SUBSCRIPTIONS
+PASS /api/tenants/default/ ROUTES
+PASS /api/tenants/default/ METRICS
+PASS EMQX /api/tenants/default/ connection ACL, directory, detail and stale version
+[ws-classic]
+PASS classic {dequeued=0, messages_unacknowledged=0, consumers=0, messages=0, enqueued=0, expired=0}
+PASS classic /api/ connection ACL, directory, detail and stale version
+PASS classic /api/tenants/default/ connection ACL, directory, detail and stale version
+[ws-artemis]
+PASS artemis {address=Orders, messages=0, consumers=0, durable=true, routingType=ANYCAST}
+PASS artemis /api/ connection ACL, directory, detail and stale version
+PASS artemis /api/tenants/default/ connection ACL, directory, detail and stale version
+[ws-rocket]
+PASS rocket {writeQueues=3, readQueues=2, clusterName=RivomeshTest, brokerName=rivomesh-broker}
+PASS rocket /api/ connection ACL, directory, detail and stale version
+PASS rocket /api/tenants/default/ connection ACL, directory, detail and stale version
+[ws-ibmsdk]
+PASS IBM directory SDK present=false
+PASS IBM directory SDK present=true
+PASS IBM directory HTTP, SDK present False
+PASS IBM directory HTTP, SDK present True
+[ws-ibmfull]
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+VENDOR_JMS_WRONG_CREDENTIAL_REJECTED
+VENDOR_JMS_PERSISTENT_COMMIT_ROLLBACK_RECONNECT_AND_ACK_OK
+PASS IBM MQ repeated HTTP queue inquiry, depth 0
+IBM_MQ_SAME_MANAGER_VOLUME_RESTART_OK
+VENDOR_JMS_WRONG_CREDENTIAL_REJECTED
+VENDOR_JMS_PERSISTENT_COMMIT_ROLLBACK_RECONNECT_AND_ACK_OK
+IBM_MQ_TLS_WRONG_PEER_REJECTED

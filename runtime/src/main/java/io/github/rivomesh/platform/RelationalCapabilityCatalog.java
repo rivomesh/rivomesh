@@ -15,9 +15,10 @@ import java.util.Map;
 /** Existing relational role evidence assembled from the product directories. */
 final class RelationalCapabilityCatalog {
     record Evidence(Role role, Status status, String note, String noteZh, List<Profile> profiles,
-                    String verificationScope, Status connectionSetup, Status sqlWorkspace,
+                    String verificationScope, Boolean experimentalCapture, Status connectionSetup, Status sqlWorkspace,
                     Status taskJournal, String externalJournal, Status journalConnection) {
         Map<String, String> addEvidence(Map<String, String> row) {
+            if (Boolean.TRUE.equals(experimentalCapture)) row.put("sourceCapture", "EXPERIMENTAL_CDC");
             if (verificationScope != null) row.put("verificationScope", verificationScope);
             if (connectionSetup != null) row.put("connectionSetup", connectionSetup.name());
             if (sqlWorkspace != null) row.put("sqlWorkspace", sqlWorkspace.name());

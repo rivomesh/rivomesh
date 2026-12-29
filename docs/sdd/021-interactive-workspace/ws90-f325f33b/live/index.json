@@ -1,0 +1,35 @@
+[
+  {
+    "product": "MARIADB",
+    "role": "SOURCE",
+    "routeId": "TRANSACTION_LOG",
+    "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+    "version": "11.4.13",
+    "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "MARIADB.json",
+    "sha256": "a3f46c4668c7a4cff8ad9892886dfe832053466f982b68887b034baf5a6c9a23"
+  },
+  {
+    "product": "RABBITMQ_STREAM",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+    "version": "4.3.8",
+    "topology": "PostgreSQL 17.12 to single durable RabbitMQ Stream, local journal",
+    "level": "LIVE",
+    "file": "RABBITMQ_STREAM_SINK.json",
+    "sha256": "067c061a3c6c79cb82370911c0971c41813b71038086627f70b0d160b146f8c5"
+  },
+  {
+    "product": "RABBITMQ_STREAM",
+    "role": "SOURCE",
+    "routeId": "MESSAGE_STREAM",
+    "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+    "version": "4.3.8",
+    "topology": "single durable RabbitMQ Stream to PostgreSQL 17.12, named offset",
+    "level": "LIVE",
+    "file": "RABBITMQ_STREAM.json",
+    "sha256": "bed8fc64c806f67a9927c7b14041b857bd32849f9b8fc4df63991fc7fdde6bf6"
+  }
+]

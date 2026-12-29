@@ -355,6 +355,13 @@ test('row drafts use stable handles, merge edits, preserve NULL, undo and drop t
    {ordinal:0,jdbcType:-5,key:true,writable:false},{ordinal:1,jdbcType:12,writable:true}
   ]},rows:[['9223372036854775807','a'],['2','b']]};
   const draft=w.RivomeshWorkspaceDraft(input);
+  const restricted=w.RivomeshWorkspaceDraft({...input,origin:{columns:[
+    input.origin.columns[0],{ordinal:1,jdbcType:12,writable:false,insertOnly:true}
+  ]}});
+  assert.throws(()=>restricted.set('first',1,'forbidden'));
+  const inserted=restricted.insert();
+  restricted.set(inserted,1,'allowed');
+  assert.equal(restricted.read(inserted,1),'allowed');
   input.rows.reverse();
   draft.set('first',1,null);
   assert.equal(draft.read('first',1),null);
@@ -377,8 +384,40 @@ test('row drafts use stable handles, merge edits, preserve NULL, undo and drop t
   assert.equal(draft.snapshot().changes.length,0);
   draft.undo();
   assert.equal(draft.snapshot().changes[0].temporaryId,id);
+  for(let i=1;i<16;i++)draft.insert();
+  const full=draft.snapshot();
+  assert.throws(()=>draft.insert());
+  assert.throws(()=>draft.removeMany(['first','second',id]));
+  assert.deepEqual(draft.snapshot(),full);
+  draft.removeMany(['first',id]);
+  assert.equal(draft.snapshot().changes.length,16);
+  assert.equal(draft.snapshot().changes.at(-1).action,'DELETE');
+  draft.undo();
+  assert.deepEqual(draft.snapshot().changes,full.changes);
   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncated:true}));
   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncatedCells:[{row:0,column:1}]}));
+  assert.throws(()=>w.RivomeshWorkspaceDraft({...input,redactedColumns:[1]}));
+  for(const incomplete of [['2'],['2',undefined],['2',,],['2',3]]){
+   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,rows:[incomplete,input.rows[1]]}));
+  }
+  const blank=w.RivomeshWorkspaceDraft(input);
+  const temp=blank.insert();
+  blank.set(temp,0,'7');
+  for(const value of ['',null,undefined]){
+   blank.set(temp,1,value);
+   const fields=JSON.parse(JSON.stringify(blank.snapshot())).changes[0].fields;
+   assert.equal(fields.length,value===undefined?1:2);
+   assert.equal(fields.find(item=>item.ordinal===1)?.value,value);
+   assert.equal(blank.read(temp,1),value);
+  }
+  const typed=w.RivomeshWorkspaceDraft({references:{result:'r',rows:['first']},
+   rows:[['1','{}','创建人']],origin:{columns:[input.origin.columns[0],
+    {ordinal:1,jdbcType:-1,writable:true},{ordinal:2,jdbcType:-9,writable:true}]}});
+  assert.throws(()=>typed.set('first',1,'{bad'));
+  typed.set('first',1,'{"id":9223372036854775807}');
+  typed.set('first',2,'修改人');
+  assert.equal(typed.read('first',1),'{"id":9223372036854775807}');
+  assert.equal(typed.read('first',2),'修改人');
   const decimal=w.RivomeshWorkspaceDraft({...input,origin:{columns:[input.origin.columns[0],
    {ordinal:1,jdbcType:3,writable:true}]}});
   assert.throws(()=>decimal.set('first',1,'1000000000000000.000000001'));
@@ -494,7 +533,16 @@ test('read-only document tree expands lazily and keeps redaction, text safety an
     expand(row);
     assert.doesNotMatch(tree.textContent,/secret/);
     assert.match(tree.textContent,/hidden/);
-    assert.match(tree.textContent,/9223372036854775807/);
+    // Engines with lossless JSON support defer raw.id until that branch opens.
+    const raw=[...row.querySelectorAll('details')].find(d=>d.firstElementChild.textContent==='raw (1)');
+    if(raw){
+      assert.doesNotMatch(tree.textContent,/9223372036854775807/);
+      expand(raw);
+      assert.equal(raw.querySelector('pre').textContent,'id · 9223372036854775807');
+    }else{
+      assert.match(tree.textContent,/9223372036854775807/);
+    }
+    assert.doesNotMatch(tree.textContent,/9223372036854776000/);
     expand(row.querySelector('details'));
     expand(row.querySelector('details').querySelector('details'));
     assert.match(tree.textContent,/\$numberLong/);
@@ -561,5 +609,50 @@ test('grid pages retain row identity and filter only loaded rows',async()=>{
   filter.value='changed';filter.dispatchEvent(new w.Event('input'));
   assert.equal(visible().length,1);
   assert.match(visible()[0].textContent,/100/);
+ }finally{dom.window.close();}
+});
+
+test('grid toolbar starts a new row on an empty result and deletion waits for review',async()=>{
+  const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
+  try {
+    const w=dom.window;
+    w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+    const origin={columns:[{ordinal:0,name:'id',jdbcType:-5,key:true},{ordinal:1,name:'note',jdbcType:12,writable:true}]};
+    const options={signal:new w.AbortController().signal,show:d=>{d.open=true;},requestId:()=> 'id',
+      submit:()=>assert.fail('Unexpected execution')};
+    const empty=w.RivomeshDraftDialog({origin,columns:['id','note'],references:{result:'result',rows:[]},rows:[]},
+      {...options,initialAction:'INSERT'});
+    assert.equal(empty.querySelectorAll('tbody tr').length,1);
+    const calls=[];
+    const dialog=w.RivomeshDraftDialog({origin,columns:['id','note'],references:{result:'result',rows:['key']},rows:[['1','a']]},
+      {...options,initialAction:'DELETE',preview:async draft=>{calls.push(draft);return {lines:[],availableActions:[]};}});
+    const get=text=>[...dialog.querySelectorAll('button')].find(b=>b.textContent===text);
+    assert.equal(get('Delete selected').disabled,true);
+    dialog.querySelector('tbody input[type=checkbox]').click();
+    get('Delete selected').click();
+    assert.equal(calls.length,0);
+    get('Save and preview SQL').click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(calls[0].changes[0].action,'DELETE');
+    assert.match(dialog.textContent,/Preview only/);
+    assert.equal(get('Execute directly'),undefined);
+  } finally {dom.window.close();}
+});
+
+test('empty grid accepts a timestamp without timezone and enforces SMALLINT range',async()=>{
+ const dom=new JSDOM('',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const draft=w.RivomeshWorkspaceDraft({references:{result:'r',rows:[]},rows:[],origin:{columns:[
+   {ordinal:0,jdbcType:-5,key:true},{ordinal:1,jdbcType:93,writable:true},{ordinal:2,jdbcType:5,writable:true}
+  ]}});
+  const row=draft.insert();
+  draft.set(row,0,'1');
+  draft.set(row,1,'2026-12-20 11:30:00.123456');
+  draft.set(row,2,'-32768');
+  assert.throws(()=>draft.set(row,1,'2026-12-20T11:30:00Z'));
+  assert.throws(()=>draft.set(row,2,'32768'));
+  assert.equal(draft.snapshot().changes[0].fields.length,3);
  }finally{dom.window.close();}
 });

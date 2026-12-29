@@ -247,6 +247,16 @@ public interface TaskWorker {
         static Map<String,String> environment(Map<String,String> parent,String yaml,Set<String> protectedNames,
                                               Map<String,List<String>> grants)throws IOException{
             Map<String,String> result=new LinkedHashMap<>();for(String key:Arrays.asList("PATH","HOME","LANG","LC_ALL","LC_CTYPE","TZ","TMPDIR","TEMP","TMP","SystemRoot","WINDIR"))if(parent.containsKey(key)&&!protectedNames.contains(key))result.put(key,parent.get(key));
+            for (var entry : io.github.rivomesh.SourceCaptureRecovery.primaryRouteEnvironments().entrySet()) {
+                String routeKey = entry.getValue();
+                if (protectedNames.contains(routeKey) || !parent.containsKey(routeKey) || parent.get(routeKey).isBlank()) continue;
+                var document = WorkerSecretReferences.taskDocument(yaml);
+                if (!entry.getKey().equals(document.path("source").path("type").asText())) continue;
+                String prefix = document.path("pipelineId").asText()+"|";
+                String routes = Arrays.stream(parent.get(routeKey).split(";")).filter(r -> r.startsWith(prefix))
+                        .collect(java.util.stream.Collectors.joining(";"));
+                if (!routes.isEmpty()) result.put(routeKey, routes);
+            }
             for (var entry : io.github.rivomesh.SourceCaptureRecovery.decoderEnvironments().entrySet()) {
                 String key = entry.getValue();
                 if (!parent.containsKey(key) || protectedNames.contains(key)) continue;

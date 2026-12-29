@@ -282,20 +282,26 @@ class PipelineConfigTest {
                     PipelineConfig.externalJournalProduct(product));
             String snapshot = task.fingerprint();
             target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
-            if ("PERCONA_SERVER".equals(productId)) {
+            if (List.of("PERCONA_SERVER","POLARDB").contains(productId)) {
                 assertDoesNotThrow(task::validate);
                 var capture = task.compatibleCaptureSource(task.compatibleCapture());
                 assertEquals("VERIFY_IDENTITY", capture.sslMode);
                 assertEquals("source", capture.host);
+                assertEquals("POLARDB".equals(productId) ? "8.0" : "8.4", capture.expectedVersion);
                 assertNotEquals(snapshot, task.fingerprint());
             } else {
-                assertEquals("CATALOG_SOURCE_SNAPSHOT_ONLY",
+                assertEquals("CATALOG_CHANGE_TABLE_REQUIRED",
                         assertThrows(IllegalArgumentException.class, task::validate).getMessage(), () -> productId);
+                task.databases = List.of("orders");
+                task.sourceTables.remove("inventory");
+                target.mappings.remove("inventory");
+                assertDoesNotThrow(task::validate, () -> productId);
+                assertNotEquals(snapshot, task.fingerprint());
             }
         }
     }
 
-    @Test void vendorJdbcSourcesAcceptExplicitTablesAndRequireSnapshots() {
+    @Test void vendorJdbcSourcesRequireOneTableForTransactionCapture() {
         for (var product : List.of("GBASE_8C", "GBASE_8S")) {
             var task = config();
             task.source.type = product;
@@ -318,6 +324,10 @@ class PipelineConfigTest {
             assertEquals("GBASE_8C".equals(product), PipelineConfig.externalJournalProduct(product));
             task.targets.getFirst().syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
             assertThrows(IllegalArgumentException.class, task::validate, () -> product);
+            task.databases = List.of("orders");
+            task.sourceTables.remove("inventory");
+            task.targets.getFirst().mappings.remove("inventory");
+            assertDoesNotThrow(task::validate, () -> product);
         }
     }
 

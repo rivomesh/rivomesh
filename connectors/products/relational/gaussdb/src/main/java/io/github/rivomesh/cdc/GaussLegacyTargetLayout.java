@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /** Receipt naming for the GAUSS compatibility alias on its qualified non-openGauss engines. */
-public final class GaussLegacyTargetLayout implements NativeReceiptProfile {
+public final class GaussLegacyTargetLayout implements NativeReceiptProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final String MIXED = "GAUSS_LEGACY_TARGET_LAYOUT_MIXED";
     private static final String INVALID = "GAUSS_LEGACY_TARGET_LAYOUT_OBJECT_INVALID";
     private static final String INCOMPLETE = "GAUSS_LEGACY_TARGET_LAYOUT_INCOMPLETE";

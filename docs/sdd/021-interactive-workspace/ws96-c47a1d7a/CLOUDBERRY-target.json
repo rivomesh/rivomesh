@@ -1,0 +1,24 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "sink_live.py",
+      "variant": [
+        "CLOUDBERRY"
+      ],
+      "scope": "PostgreSQL 17.12 to two primaries",
+      "result": "PASS",
+      "assertions": [
+        "PASS CLOUDBERRY packaged snapshot insert crash offline update delete readback",
+        "PASS CLOUDBERRY target snapshot, replay, rollback, update, delete, restart"
+      ],
+      "version": "2.2.0-incubating",
+      "image": "sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+      "driverSha256": "bundled",
+      "outputSha256": "0ba7da7a88b8021ce550064853c9ef5e3e8d5d80a26506e28e2195eb14652cf2"
+    }
+  ]
+}

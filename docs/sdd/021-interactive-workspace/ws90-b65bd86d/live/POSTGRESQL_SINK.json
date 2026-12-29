@@ -1,0 +1,38 @@
+{
+  "product": "POSTGRESQL",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "version": "17.12",
+  "topology": "single PostgreSQL from H2 TCP, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-89",
+    "scope": "H2 TCP to PostgreSQL 17.12",
+    "script": "outbox-recovery.sh",
+    "variant": [],
+    "result": "PASS",
+    "assertions": [
+      "PASS H2_DATABASE -> PostgreSQL snapshot, rollback, replay and resume",
+      "PASS H2_DATABASE snapshot, ordered insert/update/delete, resume and gap",
+      "PASS PostgreSQL WAL confirms one insert, update and delete",
+      "PASS packaged local journal task crash, restart and target readback"
+    ],
+    "outputSha256": "8d127e37a665ad0c6271bc4b69ece41c3465742b546bb9205b488b478337a30f"
+  }
+}

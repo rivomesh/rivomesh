@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.cdc.MysqlVariantProfile;
 import java.sql.*;
 import java.util.*;
 
@@ -63,8 +64,10 @@ public final class SourceSelector {
     static Probe probe(MysqlCaptureSettings source, MysqlCaptureSettings.Endpoint endpoint) throws SQLException {
         Probe probe = new Probe(); probe.endpoint = endpoint;
         try (Connection c = new MysqlSource(source, endpoint, null).connect(); Statement s = c.createStatement()) {
-            if ("PERCONA_SERVER".equals(source.type()))
-                io.github.rivomesh.cdc.MysqlVariantProfile.verify(c, source.type());
+            if (MysqlVariantProfile.supportsChangeCapture(source.type())) {
+                MysqlVariantProfile.verify(c, source.type());
+                MysqlVariantProfile.requireWritableEndpoint(c, source.type());
+            }
             int major,minor,patch;
             try(ResultSet rs=s.executeQuery("SELECT VERSION()")){
                 rs.next();java.util.regex.Matcher version=java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)").matcher(rs.getString(1));

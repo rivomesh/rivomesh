@@ -23,7 +23,7 @@ public interface JdbcAnalyticalProfile {
         void configureWriter(Connection connection) throws SQLException;
     }
 
-    interface PostgresMpp extends Coordinator {
+    interface PostgresMpp extends Coordinator, ReplicationProfile.KeyedTarget {
         @Override default boolean matchesDatabaseProduct(String lowercaseName) {
             return lowercaseName.contains("postgresql");
         }

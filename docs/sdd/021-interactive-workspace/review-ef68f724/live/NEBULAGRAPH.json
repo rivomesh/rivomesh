@@ -1,0 +1,42 @@
+{
+  "product": "NEBULAGRAPH",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+  "version": "3.8.0",
+  "topology": "single partition tag, published feed to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "nebula_live.py",
+    "variant": [
+      "SOURCE"
+    ],
+    "scope": "single partition tag, published feed to PostgreSQL 17.12",
+    "version": "3.8.0",
+    "result": "PASS",
+    "assertions": [
+      "PASS graph catalog, ranked edge, snapshot, I/U/D, duplicate replay, gap rejection",
+      "PASS NebulaGraph -> PostgreSQL snapshot, I/U/D, restart",
+      "PASS NebulaGraph changed feed epoch and missing batch refused"
+    ],
+    "outputSha256": "f26b893e098316bd3207084642e483832fa153f95e822b19d6798e52021b4010"
+  }
+}

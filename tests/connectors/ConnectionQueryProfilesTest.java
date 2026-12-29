@@ -1,4 +1,5 @@
 package io.github.rivomesh.platform;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import io.github.rivomesh.Model;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,20 @@ final class ConnectionQueryProfilesTest {
             "secret", new BoundedSelect.Column(TEXT, true)));
 
     @TempDir Path directory;
+
+    @Test void boundedProjectionKeepsLateKeysWithinTheCatalogBudget() {
+        var columns = new java.util.LinkedHashMap<String,BoundedSelect.Column>();
+        for (int i=1;i<=31;i++) columns.put("field"+i,new BoundedSelect.Column(TEXT,false));
+        columns.put("id",new BoundedSelect.Column(INTEGER,false));
+        var names = String.join(",",columns.keySet());
+        var rules = Map.of(REPORT,Map.copyOf(columns));
+        var result = BoundedSelect.parse("SELECT "+names+" FROM reports.sales",List.of(),10,rules);
+        assertEquals("id",result.selections().getLast().name());
+        assertThrows(ConnectionQuery.Failure.class,()->BoundedSelect.parse(
+                "SELECT "+names+",extra FROM reports.sales",List.of(),10,rules));
+        assertThrows(ConnectionQuery.Failure.class,()->BoundedSelect.parse(
+                "SELECT id,extra FROM reports.sales",List.of(),10,rules));
+    }
 
     private static ConnectionQueryProfiles.ReaderAccess readOnly(String id) {
         return new ConnectionQueryProfiles.ReaderAccess("viewer",null,
@@ -208,7 +223,7 @@ final class ConnectionQueryProfilesTest {
         try (var registry = registry()) {
             var restored = profiles(registry, NODE, ca);
             assertEquals(saved, restored.view("reporting", connectionRevision));
-            var profile = restored.resolve(scope("reporting", connectionRevision, NODE));
+            var profile = assertInstanceOf(ConnectionQuery.JdbcProfile.class, restored.resolve(scope("reporting", connectionRevision, NODE)));
             assertNotNull(profile);
             assertTrue(profile.sql(profile.parse(SELECT, List.of(), 1)).contains("NULL::pg_catalog.text"));
             assertThrows(ConnectionQuery.Failure.class,
@@ -223,7 +238,7 @@ final class ConnectionQueryProfilesTest {
             String initial = create(registry, "reporting", ENDPOINT, "POSTGRESQL");
             var profiles = profiles(registry, NODE, ca);
             var first = profiles.provision("reporting", initial, null, "reader", DEDICATED_PASSWORD, RULES);
-            var alreadyResolved = profiles.resolve(scope("reporting", initial, NODE));
+            var alreadyResolved = assertInstanceOf(ConnectionQuery.JdbcProfile.class, profiles.resolve(scope("reporting", initial, NODE)));
             assertNotNull(alreadyResolved);
             String latest = registry.save("reporting", Model.JSON.createObjectNode()
                     .put("name", "Display name changed").put("endpoint", ENDPOINT)
@@ -242,7 +257,7 @@ final class ConnectionQueryProfilesTest {
             var second = profiles.provision("reporting", latest, first.profileRevision(), "reader", "second-secret", RULES);
             assertNotEquals(first.profileRevision(), second.profileRevision());
             assertEquals(ACTIVE, second.state());
-            var beforeRevoke = profiles.resolve(scope("reporting", latest, NODE));
+            var beforeRevoke = assertInstanceOf(ConnectionQuery.JdbcProfile.class, profiles.resolve(scope("reporting", latest, NODE)));
             assertNotNull(beforeRevoke);
             assertChanged(() -> profiles.revoke("reporting", latest, first.profileRevision()));
 
@@ -386,7 +401,7 @@ final class ConnectionQueryProfilesTest {
             String invalidCertificateHost = create(registry, "cert-mismatch",
                     "jdbc:postgresql://127.0.0.1:" + port + "/reporting", "POSTGRESQL");
             profiles.provision("cert-mismatch", invalidCertificateHost, null, "cw10_query_reader", DEDICATED_PASSWORD, RULES);
-            var rejected = profiles.resolve(scope("cert-mismatch", invalidCertificateHost, NODE));
+            var rejected = assertInstanceOf(ConnectionQuery.JdbcProfile.class, profiles.resolve(scope("cert-mismatch", invalidCertificateHost, NODE)));
             assertNotNull(rejected);
             assertThrows(java.sql.SQLException.class, rejected::open);
         }

@@ -12,6 +12,11 @@
   <dependencies>
     <dependency>
       <groupId>io.github.rivomesh</groupId>
+      <artifactId>rivomesh-pg-sql-compat</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rivomesh</groupId>
       <artifactId>rivomesh-connector-api</artifactId>
       <version>${project.version}</version>
     </dependency>

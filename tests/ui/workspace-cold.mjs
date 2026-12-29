@@ -31,6 +31,10 @@ try {
     document.querySelector('#login-form').requestSubmit();`);
   await waitFor(() => evaluate("document.querySelector('#query-workspace-nav')?.offsetWidth>0"), 'navigation');
   console.log(await evaluate(`(async () => {
+    const modules = ['sql-editor','sql-workspace','workspace-drafts','workspace-json']
+      .map(id=>document.getElementById('module-'+id).href);
+    const eager = performance.getEntriesByType('resource').filter(r=>modules.includes(r.name));
+    if(eager.length)throw Error('Workspace modules loaded before entry');
     const start = performance.now();
     document.querySelector('#query-workspace-nav').click();
     const view = document.querySelector('#query-workspace-view');
@@ -38,8 +42,9 @@ try {
     if (!view.offsetWidth) throw Error('Workspace did not open');
     await new Promise(requestAnimationFrame);
     const js = performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script');
-    return {loadMs:performance.getEntriesByType('navigation')[0].loadEventEnd,
-      openMs:performance.now()-start, scripts:js.length, bytes:js.reduce((n,r)=>n+r.encodedBodySize,0)};
+    const loadMs=performance.getEntriesByType('navigation')[0].loadEventEnd,openMs=performance.now()-start;
+    if(loadMs>4000 || openMs>2000)throw Error('Cold load budget exceeded '+JSON.stringify({loadMs,openMs}));
+    return {eagerModules:eager.length,loadMs,openMs, scripts:js.length, bytes:js.reduce((n,r)=>n+r.encodedBodySize,0)};
   })()`));
   if(process.argv.includes('--interactive'))console.log(await evaluate(`(async()=>{
     const get=id=>document.getElementById(id);
@@ -59,6 +64,14 @@ try {
       origin:{database:'demo',schema:'public',table:'sample',columns:columns.map((name,ordinal)=>
         ({ordinal,name,jdbcType:4,key:ordinal===0,writable:ordinal>0}))}};
     const dialog=window.RivomeshDraftDialog(result,{show:d=>d.showModal(),signal:new AbortController().signal});
+    const firstCell=()=>dialog.querySelector('tbody').rows[0].cells[2];
+    const second=dialog.querySelector('tbody').rows[1];
+    firstCell().focus();
+    firstCell().dispatchEvent(new KeyboardEvent('keydown',{key:'F2'}));
+    const editor=firstCell().querySelector('input');
+    if(!editor||document.activeElement!==editor||!editor.getAttribute('aria-label'))throw Error('F2 inaccessible');
+    editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    if(document.activeElement!==firstCell())throw Error('cancel focus lost');
     const feedback=[];
     for(let i=0;i<25;i++){
       const cell=dialog.querySelector('tbody').rows[0].cells[2];
@@ -69,8 +82,43 @@ try {
       input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
       await frame();
       feedback.push(performance.now()-start);
+      if(second!==dialog.querySelector('tbody').rows[1] || second.querySelector('input').disabled)
+        throw Error('unrelated row replaced or locked');
+      if(document.activeElement!==firstCell())throw Error('edit focus lost');
+    }
+    const grid=dialog.querySelector('.sql-grid-scroll');
+    const span=grid.scrollWidth-grid.clientWidth;
+    if(span<=0)throw Error('Grid does not overflow');
+    const scrolling=[];
+    for(let i=0;i<25;i++){
+      const start=performance.now();
+      grid.scrollLeft=i%2?0:span;
+      await frame();
+      if(Math.abs(grid.scrollLeft-(i%2?0:span))>1)throw Error('Grid lost horizontal position');
+      scrolling.push(performance.now()-start);
     }
     dialog.close();
+    const tree=get('sql-object-tree'),filter=get('sql-object-filter');
+    const fragment=document.createDocumentFragment();
+    for(let i=0;i<2000;i++){
+      const item=document.createElement('details');
+      item.className='sql-tree-branch';
+      item.dataset.sqlName='demo_table_'+i;
+      item.innerHTML='<summary>'+item.dataset.sqlName+'</summary><div></div>';
+      fragment.append(item);
+    }
+    tree.replaceChildren(fragment);
+    filter.disabled=false;
+    const filtering=[];
+    for(let i=0;i<25;i++){
+      const start=performance.now();
+      filter.value=i%2?'':'demo_table_1999';
+      filter.dispatchEvent(new Event('input'));
+      await frame();
+      if(tree.querySelectorAll('details:not([hidden])').length!==(i%2?2000:1))throw Error('Unexpanded tree filter mismatch');
+      filtering.push(performance.now()-start);
+    }
+    filter.value='';filter.dispatchEvent(new Event('input'));tree.replaceChildren();
     const objects=Array.from({length:10000},(_,i)=>({identifier:true,label:'table_'+i,value:'table_'+i}));
     const field=document.createElement('textarea'),menu=document.createElement('ul');
     document.body.append(field,menu);
@@ -89,8 +137,12 @@ try {
       completion.push(performance.now()-start);
     }
     hints.hide();field.remove();menu.remove();
-    return {browser:navigator.userAgent,tabs:5,objects:objects.length,rows:rows.length,columns:columns.length,
-      samples:feedback.length,feedbackP95:p95(feedback),completionP95:p95(completion)};
+    const timings={feedbackP95:p95(feedback),completionP95:p95(completion),
+      horizontalScrollP95:p95(scrolling),filterP95:p95(filtering)};
+    if(timings.feedbackP95>150 || timings.completionP95>100 || timings.horizontalScrollP95>100 || timings.filterP95>250)
+      throw Error('Workspace budget exceeded '+JSON.stringify(timings));
+    return {browser:navigator.userAgent,tabs:5,treeNodes:2000,objects:objects.length,rows:rows.length,columns:columns.length,
+      samples:feedback.length,...timings};
   })()`));
 } finally {
   try { await browser?.closeGracefully(); } finally {

@@ -1,0 +1,41 @@
+{
+  "product": "ELASTICSEARCH",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "8.17.4",
+  "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "document_live.py",
+    "variant": [
+      "ELASTICSEARCH"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+    "version": "8.17.4",
+    "image": "sha256:430923108e45869ec0d06b1b3431fbfee85c977dbfe0b5cffe07e6ca34bf80f8",
+    "result": "PASS",
+    "assertions": [
+      "PASS ELASTICSEARCH snapshot readback",
+      "PASS ELASTICSEARCH online insert readback",
+      "PASS ELASTICSEARCH SIGKILL offline update and delete replay readback"
+    ],
+    "outputSha256": "53c4849fe6fe134b3fa356549e2865347c81e1324d031da13ff00d9052a1b72a"
+  }
+}

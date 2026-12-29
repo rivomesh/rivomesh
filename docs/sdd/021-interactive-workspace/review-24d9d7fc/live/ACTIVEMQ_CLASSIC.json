@@ -1,0 +1,40 @@
+{
+  "product": "ACTIVEMQ_CLASSIC",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "5.19.12",
+  "topology": "single durable OpenWire queue to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "classic-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single durable OpenWire queue to PostgreSQL 17.12",
+    "version": "5.19.12",
+    "image": "sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+    "result": "PASS",
+    "assertions": [
+      "PASS Saved source and sink roles probe and bind by revision and export only references",
+      "PASS Persistent OpenWire bytes arrive at PostgreSQL and original durable queue acknowledges the message",
+      "PASS Classic acknowledges after the local journal persists even while PostgreSQL is offline",
+      "PASS Original broker and controller restart replay the journal and queue without duplicate rows",
+      "PASS Replacing the durable queue with the same name refuses the old journal and preserves delivered rows"
+    ],
+    "outputSha256": "5c81c888841099bcd2e1f08dab46ddfc9f77a020712c3b84b7d82c3a6fa8f8c9"
+  }
+}

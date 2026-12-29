@@ -2946,7 +2946,12 @@ def pipeline_profile(options, oracle, sql, root_service, pdb_service, environmen
 
                         def read_failure():
                             status=progress()
-                            return status if status.get('error_stage')=='SOURCE_READ' else None
+                            # The worker classifies a missing archive during decoding as a log gap.
+                            for prefix in ('','worker_'):
+                                if (status.get(prefix+'error_stage') in ('SOURCE_READ','SOURCE_DECODE')
+                                        and status.get(prefix+'error_code')=='ORACLE_ARCHIVE_LOG_GAP'):
+                                    return status
+                            return None
 
                         failed=required(read_failure,'LogMiner detects the missing physical archive file',75)
                         assert failed['capture_scn']==original['capture_scn']
@@ -3450,7 +3455,7 @@ def historical_scn(options, oracle, sql, root_service, pdb_service, environment,
                                           stdin=subprocess.PIPE,stdout=trace,stderr=subprocess.STDOUT,text=True)
             thread.stdin.write(f"WHENEVER SQLERROR EXIT FAILURE ROLLBACK\nALTER SESSION SET CONTAINER={options.pdb};\n"
                                "EXEC DBMS_SESSION.SET_IDENTIFIER('RIVO_SCN_SPANNING')\n"
-                               "INSERT INTO rivo_app.rivo_orders VALUES(21,'before cut, after commit');\n")
+                               "INSERT INTO rivo_app.rivo_orders (id,note) VALUES(21,'before cut, after commit');\n")
             thread.stdin.flush()
             active = required(lambda: sql("""SELECT t.start_scn FROM v$transaction t
                    JOIN v$session s ON s.saddr=t.ses_addr WHERE s.client_identifier='RIVO_SCN_SPANNING';""")
@@ -3463,11 +3468,11 @@ def historical_scn(options, oracle, sql, root_service, pdb_service, environment,
             definition['source']['oracle']['startCut']=token
             check(definition,'ORACLE_HISTORICAL_START_NOT_ARCHIVED')
             assert not events()
-            thread.stdin.write("INSERT INTO rivo_app.rivo_orders VALUES(22,'after cut, same commit');\nCOMMIT;\nEXIT\n")
+            thread.stdin.write("INSERT INTO rivo_app.rivo_orders (id,note) VALUES(22,'after cut, same commit');\nCOMMIT;\nEXIT\n")
             thread.stdin.close()
             assert thread.wait(timeout=30)==0
             thread=None
-            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(31,'after cut');\nCOMMIT;")
+            execute_pdb("INSERT INTO rivo_app.rivo_orders (id,note) VALUES(31,'after cut');\nCOMMIT;")
             rotate()
             assert check(definition)['oracleHistoricalStart']==prepared['scn']
             bad=copy.deepcopy(definition)
@@ -3490,7 +3495,7 @@ def historical_scn(options, oracle, sql, root_service, pdb_service, environment,
             original=[event['id'] for event in events()]
             stop(worker)
             worker=None
-            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(41,'retained while worker offline');\nCOMMIT;")
+            execute_pdb("INSERT INTO rivo_app.rivo_orders (id,note) VALUES(41,'retained while worker offline');\nCOMMIT;")
             rotate()
             worker=start()
             required(lambda: changes()==[21,22,31,41] and
@@ -3511,7 +3516,7 @@ def historical_scn(options, oracle, sql, root_service, pdb_service, environment,
             later_scn=sql('SELECT current_scn FROM v$database;').stdout.strip()
             assert int(later_scn)>int(prepared['scn'])
             later['source']['oracle']['startScn']=later_scn
-            execute_pdb("INSERT INTO rivo_app.rivo_orders VALUES(51,'after explicitly selected SCN');\nCOMMIT;")
+            execute_pdb("INSERT INTO rivo_app.rivo_orders (id,note) VALUES(51,'after explicitly selected SCN');\nCOMMIT;")
             rotate()
             assert check(later)['oracleHistoricalStart']==later_scn
             worker=start()
@@ -3857,6 +3862,18 @@ def main():
         supplemental = sql('SELECT supplemental_log_data_min FROM v$database;').stdout.strip()
         if supplemental not in ('YES', 'IMPLICIT'):
             sql('ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;')
+        # Free Lite omits USERS in its PDB. Only provision it inside the disposable test instance.
+        if options.image == 'container-registry.oracle.com/database/free:latest-lite':
+            sql("""ALTER SESSION SET CONTAINER=FREEPDB1;
+                DECLARE n NUMBER;
+                BEGIN
+                    SELECT COUNT(*) INTO n FROM dba_tablespaces WHERE tablespace_name='USERS';
+                    IF n=0 THEN
+                        EXECUTE IMMEDIATE 'CREATE TABLESPACE USERS DATAFILE ''/opt/oracle/oradata/rm-users.dbf'' SIZE 128M';
+                    END IF;
+                END;
+                /
+                ALTER DATABASE DEFAULT TABLESPACE USERS;""")
         sql(f"""CREATE USER C##RIVO_PROBE IDENTIFIED BY "{password}" CONTAINER=ALL;
             GRANT CREATE SESSION TO C##RIVO_PROBE CONTAINER=ALL;
             GRANT SELECT ON sys.v_$database TO C##RIVO_PROBE CONTAINER=ALL;

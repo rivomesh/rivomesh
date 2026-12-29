@@ -1,0 +1,20 @@
+[
+  {
+    "path": "FD-12/SAP_HANA/TRANSACTIONAL_OUTBOX/SAP_HANA/TARGET_APPLY",
+    "check": "upgradeRollback",
+    "result": "BLOCKED",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "live": true,
+    "version": "2.00.089.06.1792503220",
+    "driver": "ngdbc 2.25.9",
+    "topology": "HXE tenant on isolated Express AMD64",
+    "input": "INTEGER、NVARCHAR、SECONDDATE、SMALLDECIMAL；旧包先行，实际元数据 TIMESTAMP、DECIMAL",
+    "command": "python3 tests/fidelity/release/vendor.py target/fd13/candidate.jar target/fd11/candidate.jar SAP_HANA TRANSACTIONAL_OUTBOX",
+    "expected": "新旧包交替运行，原有数据保持可用",
+    "actual": "BLOCKED 旧包初始化阶段 NATIVE_ROW_UNKNOWN_TYPE，未进入候选包更新。",
+    "report": "blocked-HANA.txt",
+    "sha256": "ffd3e3236890a7c7b2fa6e088d7a5e746573fbe0cc75d5c0d7a1f6cd5c50b0e0",
+    "previousArtifact": "271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968"
+  }
+]

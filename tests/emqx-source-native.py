@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--psql", type=Path)
     parser.add_argument("--java", default="java")
     parser.add_argument("--tls", action="store_true")
+    parser.add_argument("--broker-image", default="emqx:5.8.8")
     args = parser.parse_args()
     broker = "rivomesh-emqx-source-" + secrets.token_hex(5)
     token, source_secret, sink_secret, pg_secret = [secrets.token_hex(24) for _ in range(4)]
@@ -139,7 +140,7 @@ def main():
                "--auth-local=trust", "--auth-host=scram-sha-256", "--encoding=UTF8", "--no-locale")
             start_postgres()
             print(pg("postgres", "--version"), flush=True)
-            mqtt_port = start_emqx(home, broker, "emqx:5.8.8", source_secret, sink_secret, tls, durable=True)
+            mqtt_port = start_emqx(home, broker, args.broker_image, source_secret, sink_secret, tls, durable=True)
             scheme = "mqtts" if tls else "mqtt"
             config = home / "platform.json"
             config.write_text(json.dumps({"bind": "127.0.0.1", "port": port, "authToken": token,

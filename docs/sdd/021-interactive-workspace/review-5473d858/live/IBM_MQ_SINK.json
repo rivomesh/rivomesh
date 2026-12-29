@@ -1,0 +1,39 @@
+{
+  "product": "IBM_MQ",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "9.4.5.1",
+  "topology": "MySQL 8.4.13 to IBM MQ persistent queue, restart and queue replacement",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "ibm-mq-target"
+    ],
+    "task": "WS-90",
+    "scope": "MySQL 8.4.13 to IBM MQ persistent queue, restart and queue replacement",
+    "version": "9.4.5.1",
+    "image": "sha256:a6c69cda66069aa1a5d08e5431156e610a1f28ead2900ac65665c431fc574d22",
+    "result": "PASS",
+    "assertions": [
+      "IBM_MQ_NATIVE_TOPIC_GROUPS_ACK_RECEIPT_AND_REFUSAL_OK",
+      "IBM_MQ_DISTINCT_ROLE_CREDENTIALS_AND_OPPOSITE_PERMISSIONS_DENIED_OK",
+      "IBM_MQ_SAVED_ROLES_PERSISTENT_CAPTURE_AND_PUBLISH_OK",
+      "IBM_MQ_TOPIC_TASK_RESTART_OK",
+      "IBM_MQ_JOURNAL_BEFORE_ACK_AND_ORIGINAL_VOLUME_RECOVERY_OK",
+      "IBM_MQ_RECREATED_QUEUES_PRESERVE_SOURCE_AND_TARGET_CHECKPOINTS_OK"
+    ],
+    "outputSha256": "5ee3259788c42e39b6ea382e59390b199c06148c53cfcf6247b3ff28c83c4079"
+  }
+}

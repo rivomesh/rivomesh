@@ -1,0 +1,31 @@
+{
+  "artifactSha256": "d365a40d7075f73ac4013d6047b80499135d82df5e5244f58d0554c928c53ea4",
+  "contracts": [
+    "PASS CLICKHOUSE explicit APPEND_FEED",
+    "PASS DORIS explicit APPEND_FEED",
+    "PASS GBASE_8A explicit APPEND_FEED",
+    "PASS HIVE explicit APPEND_FEED",
+    "PASS IBM_DB2 explicit TRANSACTIONAL_OUTBOX",
+    "PASS OSCAR explicit TRANSACTIONAL_OUTBOX",
+    "PASS SAP_HANA explicit TRANSACTIONAL_OUTBOX",
+    "PASS STARROCKS explicit APPEND_FEED"
+  ],
+  "nativePreferences": [
+    "APACHE_AGE AGE_PGOUTPUT_V1",
+    "GBASE_8C GBASE8C_MPPDB_V1",
+    "HBASE WAL_REPLICATION",
+    "KINGBASE KINGBASE_DECODERBUFS_V1",
+    "MARIADB TRANSACTION_LOG",
+    "REDIS REDIS_PSYNC_V1",
+    "TIDB TICDC_OPEN_V1"
+  ],
+  "simulated": [
+    "PASS CLICKHOUSE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS DORIS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS GBASE_8A simulated shard recovery, target rollback, replay and source replacement",
+    "PASS HIVE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS STARROCKS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS simulated Db2 LRI rollback delete chain gap and mirror",
+    "PASS simulated HANA rollback and update/delete replay after reopen"
+  ]
+}

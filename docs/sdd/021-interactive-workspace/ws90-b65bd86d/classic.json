@@ -1,0 +1,40 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "status": "PASS",
+  "checks": [
+    "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+    "ActiveMQ Classic retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+    "ActiveMQ Classic preserves the original LSN and groups all three changes of the two-schema commit",
+    "Offline WAL resumes from the original slot with unchanged ActiveMQ Classic positions and snapshot identifiers",
+    "PostgreSQL progresses while ActiveMQ Classic is offline and ActiveMQ Classic resumes from its retained broker log"
+  ],
+  "jdk": 21,
+  "runtimeImage": "eclipse-temurin:21-jre-jammy",
+  "sourceImage": "postgres:17.12",
+  "failover": false,
+  "rejectOldPrimary": false,
+  "uuid": false,
+  "dateValues": false,
+  "timestampValues": false,
+  "clockValues": false,
+  "deliveryTiming": false,
+  "tls": false,
+  "classic": true,
+  "classicImage": "apache/activemq:5.19.12",
+  "project": "rivomesh-pg-source-6349e7285b",
+  "harnessSha256": "fe6dc70cf48e78ec9b71d62d18d27bf3b438a17343bf0e48d116e65afe720e9a",
+  "classicReaderSha256": "88aa37ca6835e02c59cfb3aaaee8b338fe808cdaa03e5ab0604299f029a81422",
+  "classicVersion": "5.19.12",
+  "classicImageId": "sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+  "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "runtimeVersion": "21.0.13",
+  "runtimeImageId": "sha256:5dc4a70c407354e9efde7ee2c63a4b2fbe149683e466cc306f7af65281b414b4",
+  "runtimeArchitecture": "arm64",
+  "cleanupExitCode": 0,
+  "remaining": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0
+  }
+}

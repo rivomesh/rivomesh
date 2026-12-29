@@ -1,0 +1,25 @@
+{
+  "product": "MYSQL",
+  "version": "mysql:8.4@sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+  "artifact": "3eda33e83f52fc7486dc3c975a52c59fed50b1830f1f0f6da34239fbba9255c9",
+  "topology": "isolated single node",
+  "reference": "MYSQL.json",
+  "fixture": "mysql.py",
+  "sources_sha256": "2c695792ea214325a476b57aacf0c96d319aeaaf8c2a15aaf436a9612514756b",
+  "log_sha256": "e628bab64d47702cc74f2046f7e82f09b8a2f7f8d5e3ef3a609df0b548cf2398",
+  "marker": "PASS isolated MySQL saved-account HTTP grid and rollback",
+  "assertions": [
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete",
+    "PASS SQL readers "
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "cancel"
+  ]
+}

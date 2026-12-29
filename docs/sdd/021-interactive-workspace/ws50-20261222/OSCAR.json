@@ -1,0 +1,21 @@
+{
+  "product": "OSCAR",
+  "version": "shentongdata/shentongdb:251217-825.2-linux64@sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220 driver=oscarJDBC8.jar@sha256:fca4979b3d71f66191b540023729995ed22889b5f14d89640e3516f2ead7c16a",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "OSCAR.json",
+  "fixture": "oscar_matrix.py",
+  "sources_sha256": "5d06449613226f8dcfcab7fc803d8429be62634d8a264e53c1244f05b0d1bbcb",
+  "log_sha256": "32cd0978859b19ccb2892d372328b466a971c0e570abf6d4528d27557746ac82",
+  "marker": "PASS native SQL insert, conditional update, stale delete and cross-role readback",
+  "assertions": [
+    "PASS Oscar native SQL CRUD",
+    "PASS OSCAR snapshot, ordered insert/update/delete, resume and gap",
+    "PASS OSCAR target snapshot, replay, rollback, update, delete, restart"
+  ],
+  "actions": [
+    "query",
+    "direct",
+    "readback"
+  ]
+}

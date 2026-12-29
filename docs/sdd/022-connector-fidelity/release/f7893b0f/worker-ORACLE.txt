@@ -1,0 +1,9 @@
+python3 tests/fidelity/release/oracle_worker.py target/fd13/candidate.jar target/fd11/candidate.jar
+sha256:11ce1acdeb05f8eaebb9faa40007b85195a3565615ecdbe42666c79123a95fe0
+23.26.4.0.0
+ORACLE f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 ojdbc8.jar 1ffff4c9e2ae7cd277341e81427c8aa843135d7134ce715809ac67325b77d5fe
+CUT journal exit 81 snapshot b241d5f7-ce28-40a3-987f-aed0d09c6b0b rows 1
+CUT commit exit 82 snapshot b241d5f7-ce28-40a3-987f-aed0d09c6b0b rows 1
+PASS insert 1:base,2:live receipt 2
+PASS change 1:changed receipt 5
+PASS resume 1:changed,3:next receipt 7

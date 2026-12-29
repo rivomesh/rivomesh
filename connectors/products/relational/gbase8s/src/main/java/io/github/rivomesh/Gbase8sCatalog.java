@@ -391,6 +391,28 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
         return names.contains(null) ? null : new Reference(owner, relation, names);
     }
 
+    static List<String> primaryColumns(Connection db, String owner, String table) throws SQLException {
+        String sql = "SELECT t.tabid," + PARTS + " FROM systables t"
+                + " JOIN sysconstraints c ON c.tabid=t.tabid JOIN sysindexes i ON i.tabid=t.tabid AND i.idxname=c.idxname"
+                + " WHERE t.owner=? AND t.tabname=? AND c.constrtype='P'";
+        try (var query = AnalyticalCatalog.boundedQuery(db, 2, sql, owner, table); var rows = query.executeQuery()) {
+            if (!rows.next()) return List.of();
+            int id = rows.getInt(1);
+            var positions = parts(rows, 2);
+            if (rows.next()) throw new SQLException("OUTBOX_SCHEMA_INVALID");
+            var names = new java.util.ArrayList<String>();
+            for (int part : positions) {
+                try (var q = AnalyticalCatalog.boundedQuery(db, 2,
+                        "SELECT colname FROM syscolumns WHERE tabid=? AND colno=?", id, Math.abs(part));
+                     var column = q.executeQuery()) {
+                    if (!column.next()) throw new SQLException("OUTBOX_SCHEMA_INVALID");
+                    names.add(name(column, 1));
+                }
+            }
+            return List.copyOf(names);
+        }
+    }
+
     private static List<Integer> parts(ResultSet row, int start) throws SQLException {
         var parts = new ArrayList<Integer>(INDEX_COLUMNS);
         for (int i = 0; i < INDEX_COLUMNS; i++) {

@@ -44,9 +44,11 @@ public final class ConsoleServer implements AutoCloseable {
     private final ManagedFiles managedFiles;
     private final ConnectionExplorer connectionExplorer;
     private final WorkspaceWrites workspaceWrites;
+    private final WorkspaceScalarChanges scalarChanges;
     private final ConnectionMetrics connectionMetrics;
     private final ConnectionQueryApi connectionQuery;
     private final NativeSqlWorkspace sqlWorkspace;
+    private final WorkspaceTablePages tablePages = new WorkspaceTablePages(java.time.Clock.systemUTC());
     private final WorkspaceResultReferences workspaceResults = new WorkspaceResultReferences(java.time.Clock.systemUTC());
     private final OidcBrowserLogin oidc;
     private static final System.Logger AUTH_LOG = System.getLogger(OidcBrowserLogin.class.getName());
@@ -69,7 +71,7 @@ public final class ConsoleServer implements AutoCloseable {
         AuditScope(AuditStore.Event begin) { this.begin = begin; }
     }
     private static final String WORKSPACE_WRITE_CONNECTIONS = "/api/workspace-write-connections";
-    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-ddl-intents|write-target|write-direct|write-intents(?:/[a-f0-9-]{36})?)";
+    private static final String WORKSPACE_WRITE_ROUTE = "/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:write-owner|write-(?:ddl-)?profile|write-database|write-ddl-intents|write-target|write-direct|write-scalar|write-intents(?:/[a-f0-9-]{36})?)";
     private static final String AUDIT_SQL_DETAIL_ROUTE = "/api/audit/sql-details/[a-f0-9-]{36}";
     private static final String CLUSTER_SQL_DETAIL_ROUTE = "/api/cluster/audit/sql-details/[1-9][0-9]{0,18}";
     private record SqlExecutionKey(String actor,String tenant,String connection,String executionId) {
@@ -145,6 +147,11 @@ public final class ConsoleServer implements AutoCloseable {
             this.control = control != null ? control : shared != null ? shared.plane : new LocalTaskPlane(tasks);
             sessions = browser;
             String executorId = Objects.toString(tasks.workspaceMetricsNodeId(), "local");
+            scalarChanges = agentOnly || connections==null ? null :
+                    !standaloneAuthorization ? nodes.scalarChanges(executorId,connections) :
+                    new WorkspaceScalarChanges(new WorkspaceClaimStore.Local(new WorkspaceWriteStore(
+                        java.nio.file.Path.of(config.dataDirectory).resolve("workspace-mutations"),executorId)),
+                        executorId,tasks,connections);
             workspaceWrites = agentOnly || connections == null
                     ? null : new WorkspaceWrites(java.nio.file.Path.of(config.dataDirectory).resolve("workspace-writes"),
                     executorId, queryCa, certificateDirectory,
@@ -275,7 +282,7 @@ public final class ConsoleServer implements AutoCloseable {
                 String resource=switch(path) {
                     case "/" -> "index.html";
                     case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
-                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-json.js","/workspace-drafts.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
+                         "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-document.js","/workspace-search.js","/workspace-key-value.js","/workspace-json.js","/workspace-drafts.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
                          "/connector-catalog.json", "/brand/catalog/attribution.txt" -> path.substring(1);
                     default -> path.matches("/t/[a-z0-9][a-z0-9_-]{0,63}/tasks") ? "index.html" : null;
@@ -732,13 +739,14 @@ public final class ConsoleServer implements AutoCloseable {
                     var access = tenantSqlAccess(actor,singleHeader(exchange,"X-Authorization-Revision"));
                     if (parts[5].equals("connections")) {
                         var query = pageQuery(exchange.getRequestURI().getRawQuery(),160,"CONNECTION_PAGE_INVALID",List.of("after","limit"));
-                        var result = connections.tenantSqlPage(access,query.getOrDefault("after",""),
+                        var result = connections.tenantSqlPage(access,actor.id,query.getOrDefault("after",""),
                                 Integer.parseInt(query.getOrDefault("limit","20")));
                         tasks.currentPrincipal(actor);
                         json(exchange,200,result);
                     } else {
                         String[] item = parts[5].split("/",3);
                         switch (item[2]) {
+                            case "messages" -> browseMessages(exchange,item[1],actor);
                             case "sql" -> executeWorkspaceSql(exchange,item[1],actor);
                             case "sql/cancel" -> cancelWorkspaceSql(exchange,item[1],actor);
                             case "sql/preview" -> previewWorkspaceBatch(exchange,item[1],actor);
@@ -804,19 +812,10 @@ public final class ConsoleServer implements AutoCloseable {
                 var session = new TenantDirectory.SessionScope(parts[3],login,revision);
                 if (path.endsWith("/preview-mapping") && method.equals("POST")) {
                     json(exchange,200,tasks.tenantProjection(principal,session,parts.length == 8 ? parts[5] : null,
-                            body(exchange,524288),connections));
+                            parts.length == 8 ? body(exchange,524288) : tenantImportDocument(body(exchange,640*1024)),connections));
                 } else if (method.equals("POST") && (parts.length == 5 || "preview".equals(parts[6]))) {
                     boolean preview = parts.length == 7;
-                    var input=body(exchange,640*1024);
-                    if (input.has("yaml")) {
-                        if (input.size()!=1) throw new IllegalArgumentException("CONFIG_REQUEST_INVALID");
-                        var template=(com.fasterxml.jackson.databind.node.ObjectNode)configurationDocument(input);
-                        var pins=template.remove(ConnectionTaskBindings.METADATA);
-                        var draft=Model.JSON.createObjectNode();
-                        draft.set("config",template);
-                        draft.set("bindings",pins);
-                        input=draft;
-                    }
+                    var input=tenantImportDocument(body(exchange,640*1024));
                     var saved = tasks.tenantTaskImport(principal,session,input,
                             singleHeader(exchange,"X-Request-ID"),preview,connections,nodes);
                     var audited = auditScope.get();
@@ -1092,7 +1091,7 @@ public final class ConsoleServer implements AutoCloseable {
                 filePreviewExecutors(exchange, path.split("/")[3], principal);
                 return;
             }
-            if (path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile(?:/readers)?|query-catalog|query(?:/cancel|/history)?)")) {
+            if (path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile(?:/readers)?|query-catalog|query(?:/cancel|/history|/native|/replacement-preview)?)")) {
                 handleConnectionQuery(exchange, path.substring("/api/connections/".length()), method, principal,
                         principal.administers() ? null : tasks.queryReaderAccess(principal));
                 return;
@@ -1244,7 +1243,15 @@ public final class ConsoleServer implements AutoCloseable {
                     var view = new LinkedHashMap<>(product);
                     view.put("connectionQuery", queryAvailable && connectionQuery.supports(String.valueOf(product.get("id"))) ? "LOCAL_SQL" : "UNAVAILABLE");
                     String kind = String.valueOf(product.get("id"));
+                    var cursor = queryAvailable ? MessageWorkspace.example(kind) : null;
+                    if (cursor!=null) view.put("messageCursor",cursor);
+                    if (queryAvailable && MessageWorkspace.streamCatalog(kind)) view.put("streamCatalog",true);
+                    if (queryAvailable && MessageWorkspace.hasDirectory(kind)) view.put("messageDirectory",true);
                     view.put("nativeSql", queryAvailable && NativeSqlWorkspace.supports(kind));
+                    if (queryAvailable && NativeSqlWorkspace.supports(kind) && WorkspaceExtensions.local().estimate(kind)!=null)
+                        view.put("sqlEstimate",true);
+                    if (workspaceWrites!=null && WorkspaceExtensions.local().planner(kind)!=null)
+                        view.put("databaseGrants",true);
                     var editorDialect = JdbcWorkspaces.editorDialect(kind);
                     if (editorDialect != null) view.put("sqlEditorDialect", editorDialect.name());
                     var hints = JdbcWorkspaces.completionProfile(kind);
@@ -1321,6 +1328,10 @@ public final class ConsoleServer implements AutoCloseable {
                     data.put("probeExecutors", nodes.delegatedTaskExecutors(actor));
                     json(exchange, 200, data);
                 } else json(exchange, 200, page);
+                return;
+            }
+            if (method.equals("POST") && path.matches("/api/v1/connections/[a-z0-9][a-z0-9._-]{0,63}/messages")) {
+                browseMessages(exchange,path.split("/")[4],principal);
                 return;
             }
             if (method.equals("POST") && path.matches("/api/v1/connections/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/sql/submit")) {
@@ -1438,7 +1449,8 @@ public final class ConsoleServer implements AutoCloseable {
                         }
                         if (method.equals("GET")) { json(exchange, 200, connections.get(id)); return; }
                         if (method.equals("PUT")) {
-                            var saved = connections.save(id, body(exchange));
+                            var input = body(exchange);
+                            var saved = connections.save(id, input);
                             auditConnectionVersion(id, (String) saved.get("revision"));
                             json(exchange, 200, saved);
                             return;
@@ -2745,7 +2757,7 @@ public final class ConsoleServer implements AutoCloseable {
         String item = prefix+"v1/connections/[a-z0-9][a-z0-9._-]{0,63}/";
         return method.equals("GET") && (path.matches(prefix+"workspace-write-connections")
                 || path.matches(item+"write-target"))
-                || method.equals("POST") && path.matches(item+"write-direct")
+                || method.equals("POST") && path.matches(item+"write-(direct|scalar)")
                 || (method.equals("POST") || method.equals("GET")) && path.matches(item+"write-intents(/[a-f0-9-]{36})?");
     }
 
@@ -2756,10 +2768,10 @@ public final class ConsoleServer implements AutoCloseable {
         String nativeBase = prefix+"v1/connections";
         String nativeItem = nativeBase+"/[a-z0-9][a-z0-9._-]{0,63}/";
         if (method.equals("GET") && (path.matches(nativeBase) || path.matches(nativeItem+"(sql-databases|sql-catalog|sql-relation|sql/history)"))
-                || method.equals("POST") && path.matches(nativeItem+"sql(/cancel|/preview|/submit)?")) return true;
+                || method.equals("POST") && path.matches(nativeItem+"(messages|sql(/cancel|/preview|/submit)?)")) return true;
         return method.equals("GET") && (path.matches(prefix+"query-connections")
                 || path.matches(item+"(query-profile|query-catalog|query/history)"))
-                || method.equals("POST") && path.matches(item+"query(/cancel)?");
+                || method.equals("POST") && path.matches(item+"query(/cancel|/preview|/submit|/native|/replacement-preview)?");
     }
 
     private static boolean tenantFileRoute(String path,String method) {
@@ -2818,6 +2830,7 @@ public final class ConsoleServer implements AutoCloseable {
         };
     }
 
+
     private void tenantConnection(HttpExchange exchange,String path,String method,AccessControl.Principal actor,
                                   TenantDirectory.Login login) throws Exception {
         if (connections == null || !tasks.requiresTenant(actor)) throw new SecurityException("FORBIDDEN");
@@ -2858,7 +2871,8 @@ public final class ConsoleServer implements AutoCloseable {
             return;
         }
         if (parts.length == 6 && method.equals("PUT")) {
-            var saved = tasks.updateTenantConnection(actor,login,tenant,revision,parts[5],body(exchange),connections);
+            var input = body(exchange);
+            var saved = tasks.updateTenantConnection(actor,login,tenant,revision,parts[5],input,connections);
             auditConnectionVersion(parts[5],(String)saved.get("revision"));
             json(exchange,200,saved);
             return;
@@ -3340,13 +3354,26 @@ public final class ConsoleServer implements AutoCloseable {
         if (method.equals("GET")) return path.equals("/api/session") || path.equals("/api/query-connections")
                 || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query-profile|query-catalog|query/history|file-preview(?:/executors)?)");
         if (method.equals("POST")) return path.equals("/api/session/activity")
-                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query(?:/cancel)?|file-preview)");
+                || path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/(?:query(?:/cancel|/native|/replacement-preview)?|file-preview)");
         return false;
+    }
+
+    private final TenantInFlight workspaceReads = new TenantInFlight();
+
+    private TenantInFlight.Permit admitWorkspaceRead(AccessControl.Principal actor,String tenant,String id) {
+        return workspaceReads.query(tenant,id,
+                tasks.reserveTenantWork(actor,tenant,TenantDirectory.Quota.CONCURRENT_QUERIES));
     }
 
     private void fileWorkspacePreview(HttpExchange exchange, String id, String method,
                                       AccessControl.Principal supplied) throws Exception {
         var actor = filePreviewActor(supplied, id);
+        try (var permit=admitWorkspaceRead(actor,actor.tenantScope==null ? null : actor.tenantScope.tenant(),id)) {
+            previewAdmittedFile(exchange,id,method,actor);
+        }
+    }
+
+    private void previewAdmittedFile(HttpExchange exchange,String id,String method,AccessControl.Principal actor) throws Exception {
         String revision, executor;
         String sql = null;
         if (method.equals("GET")) {
@@ -3435,6 +3462,60 @@ public final class ConsoleServer implements AutoCloseable {
         return result;
     }
 
+    private void grantedNativeRead(HttpExchange exchange,String id,AccessControl.Principal principal,
+                                   ConnectionQueryProfiles.ReaderAccess reader,String tenant,boolean preview) throws Exception {
+        var input=body(exchange);
+        String revision=WorkspaceBatchPreview.text(input,"revision");
+        String version=WorkspaceBatchPreview.text(input,"accessVersion");
+        var row=connections.jdbcBinding(id,revision);
+        String operation = preview ? WorkspaceScalarPreview.operation(input) : WorkspaceReadAccess.operation(row,input);
+        if (!WorkspaceReadAccess.allows(row,reader) || !version.equals(WorkspaceReadAccess.version(row,reader))
+                || !WorkspaceReadAccess.operations(row).contains(operation))
+            throw new SecurityException("FORBIDDEN");
+        Runnable authorize=()->{
+            var current=tasks.currentPrincipal(principal);
+            requireQueryNode(current);
+            var scope=current.tenantScope;
+            if (tenant==null ? scope!=null : scope==null || !tenant.equals(scope.tenant()))
+                throw new SecurityException("FORBIDDEN");
+            if (preview) WorkspaceScalarPreview.paths(tasks.workspaceActor(current,scope),id);
+            var fresh=tenant==null ? tasks.queryReaderAccess(current)
+                    : tasks.tenantResourceConnections(current,scope.login(),tenant,scope.revision()).reader(current.id);
+            try {
+                var live=connections.jdbcBinding(id,revision);
+                if (!WorkspaceReadAccess.allows(live,fresh) || !version.equals(WorkspaceReadAccess.version(live,fresh))
+                        || !WorkspaceReadAccess.operations(live).contains(operation))
+                    throw new SecurityException("FORBIDDEN");
+            } catch(IOException unavailable) {
+                throw new SecurityException("FORBIDDEN");
+            }
+        };
+        var request=((com.fasterxml.jackson.databind.node.ObjectNode)input).without("accessVersion");
+        auditConnectionVersion(id,revision);
+        try (var permit=admitWorkspaceRead(principal,tenant,id)) {
+            authorize.run();
+            Object result=switch (operation) {
+                case WorkspaceReadAccess.OFFSET, WorkspaceReadAccess.PUBLISH, WorkspaceReadAccess.REPLACE, WorkspaceReadAccess.MEMBER, WorkspaceReadAccess.LIFECYCLE -> WorkspaceScalarPreview.describe(row,
+                        tasks.workspaceActor(principal,principal.tenantScope),request,scalarChanges);
+                case "DATA_V1" -> {
+                    if (!ConnectionRegistry.tenantNativeData(row.product()) || request.size()!=2
+                            || !request.path("query").isTextual()) throw new IllegalArgumentException("REQUEST_INVALID");
+                    yield sqlWorkspace.readNative(row,request.get("query").textValue());
+                }
+                case "STREAM_NAMES_V1" -> MessageWorkspace.streams(row,request,authorize,connectionExplorer,
+                        Objects.toString(tasks.workspaceMetricsNodeId(),"local"));
+                case WorkspaceReadAccess.DIRECTORY, WorkspaceReadAccess.GROUP_PROGRESS -> MessageWorkspace.explore(row,request,authorize);
+                case WorkspaceReadAccess.POSITION -> MessageWorkspace.read(row,request,(topic,partition)->{
+                            authorize.run();
+                            return io.github.rivomesh.api.MessageBrowse.Access.METADATA;
+                        });
+                default -> throw new SecurityException("FORBIDDEN");
+            };
+            authorize.run();
+            json(exchange,200,result);
+        }
+    }
+
     private void handleConnectionQuery(HttpExchange exchange, String relative, String method,
                                        AccessControl.Principal principal, ConnectionQueryProfiles.ReaderAccess reader) throws Exception {
         requireQueryNode(principal);
@@ -3442,19 +3523,35 @@ public final class ConsoleServer implements AutoCloseable {
         String id = relative.substring(0, slash);
         String action = relative.substring(slash + 1);
         String tenant = reader == null || reader.tenantAccess() == null ? null : reader.tenantAccess().tenant();
+        if (action.equals("query/native") || action.equals("query/replacement-preview")) {
+            if (!method.equals("POST") || reader==null || agentOnly || !reader.mayRead(id))
+                throw new SecurityException("FORBIDDEN");
+            grantedNativeRead(exchange,id,principal,reader,tenant,action.equals("query/replacement-preview"));
+            return;
+        }
+        if (action.equals("query/preview") || action.equals("query/submit")) {
+            if (!method.equals("POST") || tenant == null || principal.tenantScope == null
+                    || !tenant.equals(principal.tenantScope.tenant())) throw new SecurityException("FORBIDDEN");
+            restrictedBatch(exchange,id,principal,reader,action.equals("query/submit"));
+            return;
+        }
         if (action.equals("query/history")) {
             if (!method.equals("GET")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
-            var selection = pageQuery(exchange.getRequestURI().getRawQuery(), 160, "CONNECTION_QUERY_INVALID",
-                    List.of("revision", "profileRevision"));
-            if (selection.size() != 2) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+            var selection = pageQuery(exchange.getRequestURI().getRawQuery(), 420, "CONNECTION_QUERY_INVALID",
+                    List.of("revision", "profileRevision", "database"));
+            var database = selection.get("database");
+            if (!selection.keySet().containsAll(Set.of("revision","profileRevision"))
+                    || database != null && (database.isBlank() || database.length()>63)) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
             var current = tasks.currentPrincipal(principal);
             requireQueryNode(current);
             String revision = selection.get("revision"), expected = selection.get("profileRevision");
+            var originalBinding = connections.jdbcBinding(id,revision);
             var profile = queryCatalogProfile(current, id, revision, reader);
             if (!expected.equals(profile.profileRevision()))
                 throw new TaskService.Conflict("CONNECTION_QUERY_PROFILE_CHANGED");
-            var entries = tasks.workspaceHistory(tasks.restrictedQueryHistoryScope(current, profile, reader));
+            var entries = tasks.workspaceHistory(tasks.restrictedQueryHistoryScope(current, profile, reader, database));
             recheckQueryAccess(current, id, revision, expected,reader);
+            checkWorkspaceBinding(originalBinding);
             json(exchange, 200, Map.of("entries",entries));
             return;
         }
@@ -3464,9 +3561,10 @@ public final class ConsoleServer implements AutoCloseable {
                     List.of("revision", "schema", "table", "database"));
             String revision = selection.get("revision");
             if (revision == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+            var originalBinding = connections.jdbcBinding(id,revision);
             var profile = queryCatalogProfile(principal, id, revision, reader);
             Object catalog;
-            try (var permit = tasks.reserveTenantWork(principal,tenant,TenantDirectory.Quota.CONCURRENT_QUERIES)) {
+            try (var permit = admitWorkspaceRead(principal,tenant,id)) {
                 catalog = connectionQuery.catalog(principal,id,revision,profile.profileRevision(),
                         selection.get("schema"),selection.get("table"),selection.get("database"));
             }
@@ -3474,6 +3572,7 @@ public final class ConsoleServer implements AutoCloseable {
             requireQueryNode(current);
             if (!profile.profileRevision().equals(queryCatalogProfile(current, id, revision, reader).profileRevision()))
                 throw new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN);
+            checkWorkspaceBinding(originalBinding);
             json(exchange, 200, catalog);
             return;
         }
@@ -3513,17 +3612,120 @@ public final class ConsoleServer implements AutoCloseable {
             } else {
                 var profile = queryCatalogProfile(principal, id, revision, reader);
                 String profileRevision = profile.profileRevision();
-                Map<String,Object> result;
-                try (var permit = tasks.reserveTenantWork(principal,tenant,TenantDirectory.Quota.CONCURRENT_QUERIES)) {
-                    result = connectionQuery.execute(principal,id,input,profileRevision,
-                            () -> recheckQueryAccess(principal,id,revision,profileRevision,reader),
-                            tasks.restrictedQueryHistoryScope(principal,profile,reader),permit);
+                ConnectionQuery.Result result;
+                WorkspaceTablePages.Page page = null;
+                var lineage = restrictedLineage(principal,tenant,id,revision);
+                var originalBinding = connections.jdbcBinding(id,revision);
+                Runnable recheck = () -> recheckQueryAccess(principal,id,revision,profileRevision,reader);
+                try (var permit = admitWorkspaceRead(principal,tenant,id)) {
+                    WorkspaceTablePages.Owner owner = null;
+                    JsonNode request = input;
+                    if (input.has("table")) {
+                        String schema=input.path("schema").asText("");
+                        String table=input.path("table").asText("");
+                        String database=input.path("database").textValue();
+                        if (!BoundedSelect.identifier(schema) || !BoundedSelect.identifier(table)
+                                || input.has("database") && (database==null || database.isBlank() || database.length()>63))
+                            throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+                        String session=singleHeader(exchange,"Authorization");
+                        if (session==null) session=sessions.cookieId(exchange.getRequestHeaders().get("Cookie"),exchange.directOrigin);
+                        if (session==null || session.isBlank()) throw new SecurityException("FORBIDDEN");
+                        var scope=principal.tenantScope;
+                        owner=new WorkspaceTablePages.Owner(AuditStore.hash(session),
+                                principal.authorizationRevision+"|"+(scope==null?"":scope.revision()),tenant,
+                                principal.id,id,revision,profileRevision,database,schema,table);
+                        if (!input.has("pageToken")) {
+                            var relation=(ConnectionQueryProfiles.Relation)connectionQuery.catalog(principal,id,revision,
+                                    profileRevision,schema,table,database);
+                            request=ConnectionQueryApi.projection(input,relation);
+                        }
+                    }
+                    if (owner!=null && input.has("pageToken")) {
+                        if (input.size()!=(input.has("database")?6:5) || !input.path("pageToken").isTextual()
+                                || !input.path("start").isInt()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
+                        page=tablePages.read(owner,input.get("pageToken").textValue(),input.get("start").intValue());
+                        result=page.result();
+                    } else {
+                        result = connectionQuery.execute(principal,id,request,profileRevision,recheck,
+                                tasks.restrictedQueryHistoryScope(principal,profile,reader,request.path("database").textValue()),permit,lineage);
+                        if (owner!=null) {
+                            page=tablePages.first(owner,result);
+                            result=page.result();
+                        }
+                    }
                 }
-                json(exchange,200,result);
+                var response = new LinkedHashMap<>(ConnectionQueryApi.response(result));
+                if (page!=null) {
+                    recheck.run();
+                    response.put("start",page.start());
+                    response.put("totalLoaded",page.total());
+                    response.put("moreRows",result.moreRows());
+                    response.put("clipped",result.clipped());
+                    if (page.token()!=null) response.put("pageToken",page.token());
+                }
+                if (result.origin()!=null) {
+                    var current = tasks.currentPrincipal(principal);
+                    var owner = workspaceOwner(exchange,current,id,result.origin().database(),revision,"QUERY:"+profileRevision);
+                    if (owner!=null) {
+                        try {
+                            var ticket = workspaceResults.bind(result,gridIssuer(id,current,owner));
+                            if (ticket!=null) {
+                                response.put("origin",NativeSqlWorkspace.visibleOrigin(result.origin()));
+                                response.put("references",ticket);
+                            }
+                        } catch (Exception unavailable) {
+                            // Editing is optional. Recheck the underlying read before returning its rows.
+                        }
+                    }
+                }
+                recheck.run();
+                checkWorkspaceBinding(originalBinding);
+                json(exchange,200,response);
             }
             return;
         }
         error(exchange, 405, "METHOD_NOT_ALLOWED");
+    }
+
+    private io.github.rivomesh.api.WorkspaceExtension.Lineage restrictedLineage(
+            AccessControl.Principal actor,String tenant,String id,String revision) {
+        if (tenant==null || actor.tenantScope==null || !tenant.equals(actor.tenantScope.tenant())) return null;
+        try {
+            if (canUseGridLedger(id,actor)) return WorkspaceExtensions.local().lineage(connections.jdbcBinding(id,revision).product());
+        } catch (Exception unavailable) {
+            // A missing write owner must not prevent a bounded SELECT.
+        }
+        return null;
+    }
+
+    private void restrictedBatch(HttpExchange exchange,String id,AccessControl.Principal principal,
+                                 ConnectionQueryProfiles.ReaderAccess reader,boolean submit) throws Exception {
+        var actor = tasks.currentPrincipal(principal);
+        if (!canUseGridLedger(id,actor)) throw new SecurityException("FORBIDDEN");
+        var input = body(exchange);
+        var params = submit ? pageQuery(exchange.getRequestURI().getRawQuery(),512,"WORKSPACE_WRITE_REQUEST_INVALID",
+                List.of("revision","role","database")) : null;
+        if (submit && params.size()!=3) throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        String revision = submit ? params.get("revision") : WorkspaceBatchPreview.text(input,"revision");
+        String database = submit ? params.get("database") : WorkspaceBatchPreview.text(input,"database");
+        if (!"QUERY".equals(submit ? params.get("role") : WorkspaceBatchPreview.text(input,"role")))
+            throw new SecurityException("FORBIDDEN");
+        var profile = queryCatalogProfile(actor,id,revision,reader);
+        var owner = workspaceOwner(exchange,actor,id,database,revision,"QUERY:"+profile.profileRevision());
+        if (owner==null) throw new SecurityException("FORBIDDEN");
+        auditConnectionVersion(id,revision);
+        var command = WorkspaceGridProtocol.request(submit ? WorkspaceWriteRequest.Kind.GRID_SUBMIT
+                : WorkspaceWriteRequest.Kind.GRID_PREVIEW,owner,input,submit ? singleHeader(exchange,"X-Request-ID") : null);
+        try (var work = submit ? tasks.reserveTenantWork(actor,actor.tenantScope.tenant(),null) : null) {
+            recheckQueryAccess(actor,id,revision,profile.profileRevision(),reader);
+            var original = submit ? null : connections.jdbcBinding(id,revision);
+            var response = gridCommand(id,actor,command);
+            if (!submit) {
+                recheckQueryAccess(actor,id,revision,profile.profileRevision(),reader);
+                checkWorkspaceBinding(original);
+            }
+            json(exchange,200,response);
+        }
     }
 
     private ConnectionQueryProfiles.View queryCatalogProfile(AccessControl.Principal actor, String id, String revision, ConnectionQueryProfiles.ReaderAccess reader)
@@ -3645,7 +3847,7 @@ public final class ConsoleServer implements AutoCloseable {
             var page = connections.workspaceWriteConnections(query.getOrDefault("after", ""),
                     Integer.parseInt(query.getOrDefault("limit", "20")), actor,
                     id -> !nodes.workspaceWriteRouting() || nodes.workspaceWriteVisible(id, actor),
-                    actor.administers() || canUseDelegatedWrites(actor) ? null : "WORKSPACE_WRITE_PROFILE_UNAVAILABLE", archived);
+                    actor.administers() || canUseDelegatedWrites(actor) ? null : "WORKSPACE_WRITE_PROFILE_UNAVAILABLE", archived, scalarChanges!=null);
             tasks.currentPrincipal(actor);
             json(exchange, 200, page);
             return;
@@ -3661,6 +3863,13 @@ public final class ConsoleServer implements AutoCloseable {
         if (actor.writeScope != null) {
             var scope = actor.writeScope;
             connections.requireWriteTrust(id,tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),scope.revision()));
+        }
+        if (operation.equals("write-scalar")) {
+            if (scalarChanges==null || !method.equals("POST") || rawQuery!=null)
+                throw new SecurityException("FORBIDDEN");
+            nodes.requireUnroutedWorkspaceWrite(id);
+            json(exchange,200,scalarChanges.command(id,actor,body(exchange)));
+            return;
         }
         if (operation.equals("write-owner")) {
             if (!actor.administers()) throw new SecurityException("FORBIDDEN");
@@ -3686,6 +3895,32 @@ public final class ConsoleServer implements AutoCloseable {
             if (workspaceWrites == null || !actor.administers() && !canUseDelegatedWrites(actor))
                 throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
             nodes.requireUnroutedWorkspaceWrite(id);
+        }
+        if (operation.equals("write-database")) {
+            if (!actor.administers() || actor.tenantMode || actor.writeScope!=null || actor.tenantScope!=null)
+                throw new SecurityException("FORBIDDEN");
+            if (workspaceWrites==null) throw new TaskService.Conflict("WORKSPACE_WRITE_PROFILE_UNAVAILABLE");
+            ConnectionRegistry.ProbeGuard guard = routed ? nodes.localWorkspaceWriteGuard(id) : () -> {};
+            if (method.equals("GET")) {
+                var query = pageQuery(rawQuery,160,invalid,List.of("revision","database"));
+                json(exchange,200,workspaceWrites.databaseAccess(id,query.get("revision"),query.get("database"),actor,guard));
+            } else if (method.equals("PUT") || method.equals("DELETE")) {
+                pageQuery(rawQuery,0,invalid,List.of());
+                var input = body(exchange);
+                WorkspaceDatabaseGrant.Rights rights = null;
+                if (method.equals("PUT")) {
+                    WorkspaceWrites.fields(input,"expectedRevision","expectedGrantRevision","database","rights");
+                    var r = input.path("rights");
+                    WorkspaceWrites.fields(r,"submit","approve","direct");
+                    rights = new WorkspaceDatabaseGrant.Rights(databaseActors(r.path("submit")),
+                            databaseActors(r.path("approve")),databaseActors(r.path("direct")));
+                } else WorkspaceWrites.fields(input,"expectedRevision","expectedGrantRevision","database");
+                String next = workspaceWrites.configureDatabase(id,ConnectionRegistry.text(input,"expectedRevision",36,false),
+                        ConnectionRegistry.text(input,"database",63,false),input.path("expectedGrantRevision").isNull()
+                                ? null : ConnectionRegistry.text(input,"expectedGrantRevision",36,false),rights,actor,guard);
+                json(exchange,200,next==null ? Map.of("state","REVOKED") : Map.of("revision",next));
+            } else error(exchange,405,"METHOD_NOT_ALLOWED");
+            return;
         }
         if (operation.equals("write-target")) {
             if (!method.equals("GET")) { error(exchange, 405, "METHOD_NOT_ALLOWED"); return; }
@@ -3795,6 +4030,22 @@ public final class ConsoleServer implements AutoCloseable {
         return actor;
     }
 
+    // Archiving and restoring deliberately keeps the revision pinned by sync tasks.
+    // A workspace response must also match the original visibility and grant generation.
+    private void checkWorkspaceBinding(ConnectionRegistry.Definition original) throws IOException {
+        var live = connections.jdbcBinding(original.id(), original.revision());
+        if (original.archivedAt()!=null || live.archivedAt()!=null
+                || !Objects.equals(original.updatedAt(),live.updatedAt())
+                || !Objects.equals(original.workspaceAccess(),live.workspaceAccess()))
+            throw new SecurityException("FORBIDDEN");
+    }
+
+    private void checkSqlDelivery(AccessControl.Principal actor, ConnectionRegistry.Definition original)
+            throws IOException {
+        requireSqlActor(actor,original.id());
+        checkWorkspaceBinding(original);
+    }
+
     private Object connectionCatalog(HttpExchange exchange, String path, AccessControl.Principal principal) throws Exception {
         String[] parts = path.split("/", -1);
         var actor = requireSqlActor(principal,parts.length > 4 ? parts[4] : null);
@@ -3831,8 +4082,7 @@ public final class ConsoleServer implements AutoCloseable {
                 databases = new NativeSqlWorkspace.DatabasePage(names, initial.next() != null,
                         names.size() == 1 ? names.getFirst() : null);
             }
-            connections.jdbcBinding(parts[4], selection.get("revision"));
-            tasks.currentPrincipal(actor);
+            checkSqlDelivery(actor,selected);
             return databases;
         }
         return exploreConnection(exchange, parts[4], false, actor, true,
@@ -3867,7 +4117,8 @@ public final class ConsoleServer implements AutoCloseable {
         }
         if (remote != null && (actor.tenantScope != null || !actor.node(remote))) throw new SecurityException("FORBIDDEN");
         var role = query.containsKey("role") ? ConnectionRegistry.role(query.get("role")) : null;
-        var selected = connections.jdbcBinding(id, revision);
+        var originalBinding = connections.jdbcBinding(id, revision);
+        var selected = originalBinding;
         if (actor.tenantScope != null && !workspace) {
             var scope = actor.tenantScope;
             var access = tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),singleHeader(exchange,"X-Authorization-Revision"));
@@ -3905,8 +4156,11 @@ public final class ConsoleServer implements AutoCloseable {
                         : routed;
             }
         }
-        connections.jdbcBinding(id, revision);
-        if (versioned) tasks.currentPrincipal(actor);
+        if (workspace) checkSqlDelivery(actor,originalBinding);
+        else {
+            connections.jdbcBinding(id, revision);
+            if (versioned) tasks.currentPrincipal(actor);
+        }
         return result;
     }
 
@@ -3924,31 +4178,52 @@ public final class ConsoleServer implements AutoCloseable {
                 AuditStore.hash(session),id,database,revision,binding);
     }
 
-    // Isolated acceptance only. This path never grants access to native SQL.
-    private boolean gridValidation(String id, AccessControl.Principal actor) throws Exception {
-        if (!Boolean.getBoolean("rivomesh.grid.validation") || workspaceWrites == null) return false;
+    // Grid changes require a write owner and do not grant native SQL access.
+    private boolean canUseGridLedger(String id, AccessControl.Principal actor) throws Exception {
+        if (workspaceWrites == null) return false;
         if (actor.tenantScope == null) {
             if (actor.tenantMode || !actor.administers()) return false;
         } else if (!tasks.workspaceActor(actor,actor.tenantScope).workspaceWriterReadScope().contains(id)) return false;
-        return nodes.workspaceWriteRouting() ? nodes.workspaceWriteOwner(id)!=null : standaloneAuthorization;
+        return nodes.workspaceWriteRouting() || standaloneAuthorization;
+    }
+
+    private WorkspaceResultReferences.Issuer gridIssuer(String id,AccessControl.Principal current,
+            WorkspaceResultReferences.Scope owner) {
+        return rows -> Model.JSON.treeToValue(gridCommand(id,current,
+                WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_BIND,owner,
+                        Model.JSON.valueToTree(rows),null)),WorkspaceResultReferences.Ticket.class);
     }
 
     private JsonNode gridCommand(String id, AccessControl.Principal actor, WorkspaceWriteRequest command) throws Exception {
-        if (!gridValidation(id,actor)) throw new SecurityException("FORBIDDEN");
+        if (!canUseGridLedger(id,actor)) throw new SecurityException("FORBIDDEN");
         var scope = actor.tenantScope;
         if (scope != null) {
             actor = tasks.workspaceActor(actor,scope);
             connections.requireWriteTrust(id,tasks.tenantResourceConnections(actor,scope.login(),scope.tenant(),scope.revision()));
             if (!actor.workspaceWriterReadScope().contains(id)) throw new SecurityException("FORBIDDEN");
         }
-        if (nodes.workspaceWriteRouting()) return nodes.routedWorkspaceWrite(id,command,actor);
+        if (nodes.workspaceWriteRouting()) {
+            // Pin only a verified editable result. Ordinary reads and subsequent requests cannot move an owner.
+            if (command.kind()==WorkspaceWriteRequest.Kind.GRID_BIND && nodes.workspaceWriteOwner(id)==null) {
+                var owner = WorkspaceGridProtocol.validate(command);
+                var definition = connections.jdbcBinding(id,owner.revision());
+                if (definition.archivedAt()!=null || WorkspaceExtensions.local().planner(definition.product())==null
+                        || !WorkspaceWriter.supports(definition.product())) throw new SecurityException("FORBIDDEN");
+                try {
+                    nodes.bindReviewedSqlWorkspaceOwner(id,actor);
+                } catch (TaskService.Conflict conflict) {
+                    if (!"WORKSPACE_WRITE_OWNER_ALREADY_BOUND".equals(conflict.getMessage())) throw conflict;
+                }
+            }
+            return nodes.routedWorkspaceWrite(id,command,actor);
+        }
         nodes.requireUnroutedWorkspaceWrite(id);
         return command.run(workspaceWrites,id,actor,()->nodes.requireUnroutedWorkspaceWrite(id));
     }
 
     private void submitWorkspaceBatch(HttpExchange exchange,String id,AccessControl.Principal principal) throws Exception {
         var actor = requireSqlActor(principal,id);
-        if (!gridValidation(id,actor)) throw new SecurityException("FORBIDDEN");
+        if (!canUseGridLedger(id,actor)) throw new SecurityException("FORBIDDEN");
         var query = pageQuery(exchange.getRequestURI().getRawQuery(),512,"WORKSPACE_WRITE_REQUEST_INVALID",
                 List.of("revision","role","database"));
         if (query.size()!=3) throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
@@ -3979,13 +4254,69 @@ public final class ConsoleServer implements AutoCloseable {
         var planner = WorkspaceExtensions.local().planner(definition.product());
         if (planner == null) throw new TaskService.Conflict("WORKSPACE_RESULT_INVALID");
         auditConnectionVersion(id,revision);
-        Object preview = gridValidation(id,actor)
+        Object preview = canUseGridLedger(id,actor)
                 ? gridCommand(id,actor,WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_PREVIEW,owner,input,null))
                 : workspaceResults.preview(owner,planner,input);
         var current = requireSqlActor(actor,id);
         if (!owner.equals(workspaceOwner(exchange,current,id,database,revision,role.name())))
             throw new SecurityException("FORBIDDEN");
+        checkWorkspaceBinding(definition);
         json(exchange,200,preview);
+    }
+
+    private static java.util.Set<String> databaseActors(JsonNode list) {
+        if (!list.isArray() || list.size()>500) throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        var result = new java.util.HashSet<String>();
+        for (var id : list) {
+            if (!id.isTextual() || !id.textValue().matches("[A-Za-z0-9_.@-]{1,128}") || !result.add(id.textValue()))
+                throw new IllegalArgumentException("WORKSPACE_WRITE_REQUEST_INVALID");
+        }
+        return result;
+    }
+
+    private void browseMessages(HttpExchange exchange,String id,AccessControl.Principal principal) throws Exception {
+        if (agentOnly || connections==null || !principal.administers() && principal.tenantScope==null)
+            throw new SecurityException("FORBIDDEN");
+        var input = body(exchange);
+        String revision = WorkspaceBatchPreview.text(input,"revision");
+        String tenant = principal.tenantScope==null ? null : principal.tenantScope.tenant();
+        if (tenant != null && !tenantSqlAccess(principal,singleHeader(exchange,"X-Authorization-Revision")).owns(id))
+            throw new SecurityException("FORBIDDEN");
+        var source = connections.jdbcBinding(id,revision);
+        Runnable authorize = () -> {
+            var current = tasks.currentPrincipal(principal);
+            requireQueryNode(current);
+            try {
+                var live = connections.jdbcBinding(id,revision);
+                if ((input.path("resource").has("consumerGroup") || input.has("resource")
+                        && MessageWorkspace.hasStreamProgress(source.product())) && (live.archivedAt()!=null
+                        || !WorkspaceReadAccess.operations(live).contains(WorkspaceReadAccess.GROUP_PROGRESS)))
+                    throw new SecurityException("FORBIDDEN");
+                if (live.archivedAt()!=null) throw new SecurityException("FORBIDDEN");
+                if (tenant!=null) {
+                    var access = tenantSqlAccess(current,singleHeader(exchange,"X-Authorization-Revision"));
+                    if (!tenant.equals(current.tenantScope.tenant()) || !access.owns(id) || !access.canList(live)
+                            || !access.canUseTrust(live)) throw new SecurityException("FORBIDDEN");
+                } else if (!current.administers() || current.tenantMode) throw new SecurityException("FORBIDDEN");
+
+            } catch (IOException unavailable) {
+                throw new SecurityException("FORBIDDEN");
+            }
+        };
+        auditConnectionVersion(id,revision);
+        try (var permit = admitWorkspaceRead(principal,tenant,id)) {
+            if (input.has("after")) {
+                json(exchange,200,MessageWorkspace.streams(source,input,authorize,connectionExplorer,
+                        Objects.toString(tasks.workspaceMetricsNodeId(),"local")));
+            } else if (input.has("resource")) {
+                json(exchange,200,MessageWorkspace.explore(source,input,authorize));
+            } else {
+                json(exchange,200,MessageWorkspace.read(source,input,(topic,partition)-> {
+                    authorize.run();
+                    return io.github.rivomesh.api.MessageBrowse.Access.METADATA;
+                }));
+            }
+        }
     }
 
     private void executeWorkspaceSql(HttpExchange exchange, String id, AccessControl.Principal principal) throws Exception {
@@ -3995,7 +4326,8 @@ public final class ConsoleServer implements AutoCloseable {
         var fields = new HashSet<String>();
         input.fieldNames().forEachRemaining(fields::add);
         if (!fields.containsAll(Set.of("revision", "role", "sql", "limit"))
-                || !Set.of("revision", "role", "sql", "database", "limit", "executionId").containsAll(fields)
+                || !Set.of("revision", "role", "sql", "database", "limit", "executionId", "estimate").containsAll(fields)
+                || input.has("estimate") && (!input.path("estimate").isBoolean() || !input.path("estimate").booleanValue())
                 || !input.path("revision").isTextual() || !input.path("role").isTextual() || !input.path("sql").isTextual()
                 || input.has("database") && !input.path("database").isTextual()
                 || !input.path("limit").isIntegralNumber() || !input.path("limit").canConvertToInt())
@@ -4010,6 +4342,11 @@ public final class ConsoleServer implements AutoCloseable {
         if (executionId!=null&&!NativeSqlWorkspace.supportsCancellation(selected.product()))
             throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         String submittedSql = input.path("sql").textValue();
+        if (input.has("estimate")) {
+            var provider = WorkspaceExtensions.local().estimate(selected.product());
+            if (provider == null || (submittedSql = provider.estimate(submittedSql)) == null)
+                throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
+        }
         String originalSql = NativeDataWorkspace.supports(selected.product()) ? null : submittedSql;
         var summary = WorkspaceSqlAudit.start(originalSql, selected.revision(), tasks.workspaceMetricsNodeId(), role.name());
         if (originalSql != null) tasks.prepareWorkspaceSqlDetail();
@@ -4022,7 +4359,7 @@ public final class ConsoleServer implements AutoCloseable {
         if (key!=null&&activeSql.putIfAbsent(key,cancellation)!=null)
             throw new TaskService.Conflict("SQL_WORKSPACE_BUSY");
         Thread watcher = null;
-        try {
+        try (var permit=admitWorkspaceRead(actor,actor.tenantScope==null ? null : actor.tenantScope.tenant(),id)) {
             var remote = key == null ? null : tasks.sqlCancellation(actor,id,executionId);
             if (remote != null) watcher = remote.watch(cancellation);
             var result = sqlWorkspace.execute(selected, database, submittedSql,
@@ -4033,16 +4370,15 @@ public final class ConsoleServer implements AutoCloseable {
                 if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.completed(originalSql, result);
             }
             var current = tasks.currentPrincipal(actor);
-            var actions = WorkspaceExtensions.local().editing(selected.product(),
+            var actions = input.has("estimate") ? List.<WorkspaceExtensions.Decision>of() : WorkspaceExtensions.local().editing(selected.product(),
                     current.administers() || current.workspaceWriterReadScope().contains(id), Set.of());
-            if (!actions.isEmpty() && database != null && !database.isBlank()) {
-                var owner = workspaceOwner(exchange,current,id,database,revision,role.name());
+            String editDatabase = result.editDatabase(database);
+            if (!actions.isEmpty() && editDatabase != null && !editDatabase.isBlank()) {
+                var owner = workspaceOwner(exchange,current,id,editDatabase,revision,role.name());
                 if (owner != null) {
                     try {
-                        if (gridValidation(id,current)) {
-                            result = workspaceResults.bind(result, rows -> Model.JSON.treeToValue(gridCommand(id,current,
-                                    WorkspaceGridProtocol.request(WorkspaceWriteRequest.Kind.GRID_BIND,owner,
-                                            Model.JSON.valueToTree(rows),null)),WorkspaceResultReferences.Ticket.class));
+                        if (canUseGridLedger(id,current)) {
+                            result = workspaceResults.bind(result,gridIssuer(id,current,owner));
                         } else result = workspaceResults.bind(result,owner);
                     } catch (TaskService.Conflict unavailable) {
                         // An unavailable ledger must not invalidate an otherwise successful read.
@@ -4050,7 +4386,20 @@ public final class ConsoleServer implements AutoCloseable {
                     }
                 }
             }
-            json(exchange, 200, result.withActions(actions));
+            if (result.results().size()==1 && result.results().getFirst().references()!=null) {
+                var table = result.results().getFirst();
+                var verified = java.util.EnumSet.of(io.github.rivomesh.api.WorkspaceExtension.Action.INSERT);
+                if (!table.rows().isEmpty()) {
+                    verified.add(io.github.rivomesh.api.WorkspaceExtension.Action.DELETE);
+                    if (table.origin().columns().stream().anyMatch(column -> column.writable()))
+                        verified.add(io.github.rivomesh.api.WorkspaceExtension.Action.UPDATE);
+                }
+                actions = WorkspaceExtensions.local().editing(selected.product(),
+                        current.administers() || current.workspaceWriterReadScope().contains(id),verified);
+            }
+            var response = result.publicResult(actions);
+            checkSqlDelivery(actor,selected);
+            json(exchange, 200, response);
         } catch (java.sql.SQLException failure) {
             boolean cancelled = cancellation.requested() && NativeSqlWorkspace.statementCancelled(selected.product(), failure);
             if (audited!=null) {
@@ -4069,6 +4418,7 @@ public final class ConsoleServer implements AutoCloseable {
                 detail = detail.replaceAll("\\p{Cntrl}", " ").strip();
                 response.put("detail", detail.substring(0, Math.min(detail.length(), 512)));
             }
+            checkSqlDelivery(actor,selected);
             json(exchange, 422, response);
         } finally {
             if (watcher != null) watcher.interrupt();
@@ -4086,10 +4436,9 @@ public final class ConsoleServer implements AutoCloseable {
         var role = ConnectionRegistry.role(selection.get("role"));
         var selected = connections.jdbcBinding(id, revision);
         selected.roleSettings(role);
-        NativeSqlWorkspace.database(selected,database);
+        NativeSqlWorkspace.sqlScope(selected,database);
         var entries = tasks.workspaceHistory(tasks.workspaceHistoryScope(actor,id,revision,role.name(),database));
-        connections.jdbcBinding(id,revision);
-        tasks.currentPrincipal(actor);
+        checkSqlDelivery(actor,selected);
         return Map.of("entries",entries);
     }
 
@@ -4383,6 +4732,8 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/query-profile/readers")) return "PUT_CONNECTION_QUERY_READERS";
         if (path.matches("/api/connections/[^/]+/query-profile")) return method + "_CONNECTION_QUERY_PROFILE";
         if (path.matches("/api/connections/[^/]+/query-catalog")) return method + "_CONNECTION_QUERY_CATALOG";
+        if (path.matches("/api/connections/[^/]+/query/replacement-preview")) return "PREVIEW_WORKSPACE_REPLACEMENT";
+        if (path.matches("/api/connections/[^/]+/query/native")) return "READ_GRANTED_WORKSPACE_DATA";
         if (path.matches("/api/connections/[^/]+/query/history")) return "GET_RESTRICTED_QUERY_HISTORY";
         if (path.matches("/api/connections/[^/]+/query(?:/cancel)?")) return "POST_CONNECTION_QUERY";
         if (path.matches("/api/connections/[^/]+/test")) return "POST_CONNECTION_TEST";
@@ -4395,11 +4746,12 @@ public final class ConsoleServer implements AutoCloseable {
         if (path.matches("/api/connections/[^/]+/" + java.util.regex.Pattern.quote(slotAction)))
             return LegacyJdbcOperations.name("replicationSlotConnectionAudit", "POST_REPLICATION_SLOT");
         if (path.matches("/api/v1/connections/[^/]+/write-owner")) return method + "_WORKSPACE_WRITE_OWNER";
-        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-ddl-intents|write-direct|write-target|write-intents(?:/[^/]+)?)"))
+        if (path.matches("/api/v1/connections/[^/]+/(?:write-(?:ddl-)?profile|write-database|write-ddl-intents|write-direct|write-scalar|write-target|write-intents(?:/[^/]+)?)"))
             return method + "_WORKSPACE_WRITE";
+        if (path.matches("/api/v1/connections/[^/]+/messages")) return "BROWSE_MESSAGE_METADATA";
         if (path.matches("/api/v1/connections/[^/]+/sql")) return "EXECUTE_NATIVE_SQL";
-        if (path.matches("/api/v1/connections/[^/]+/sql/submit")) return "SUBMIT_WORKSPACE_BATCH";
-        if (path.matches("/api/v1/connections/[^/]+/sql/preview")) return "PREVIEW_WORKSPACE_BATCH";
+        if (path.matches("/api/(?:v1/connections/[^/]+/sql|connections/[^/]+/query)/submit")) return "SUBMIT_WORKSPACE_BATCH";
+        if (path.matches("/api/(?:v1/connections/[^/]+/sql|connections/[^/]+/query)/preview")) return "PREVIEW_WORKSPACE_BATCH";
         if (path.matches("/api/v1/connections/[^/]+/sql/cancel")) return "CANCEL_NATIVE_SQL";
         if (path.matches("/api/v1/connections/[^/]+/sql/history")) return "GET_WORKSPACE_HISTORY";
         if (path.equals("/api/v1/connections") || path.startsWith("/api/v1/connections/")) return method + "_CONNECTION_CATALOG";
@@ -4459,6 +4811,7 @@ public final class ConsoleServer implements AutoCloseable {
         return value.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     }
 
+
     private void auditConnectionVersion(String id, String revision) {
         var scope = auditScope.get();
         if (scope == null) return;
@@ -4471,6 +4824,17 @@ public final class ConsoleServer implements AutoCloseable {
         if(!value.matches("[0-9]{1,18}"))throw new IllegalArgumentException("AUDIT_QUERY_INVALID");
         return Long.parseLong(value);
     }
+    private static JsonNode tenantImportDocument(JsonNode input) throws IOException {
+        if (!input.has("yaml")) return input;
+        if (input.size()!=1) throw new IllegalArgumentException("CONFIG_REQUEST_INVALID");
+        var template=(com.fasterxml.jackson.databind.node.ObjectNode)configurationDocument(input);
+        var pins=template.remove(ConnectionTaskBindings.METADATA);
+        var draft=Model.JSON.createObjectNode();
+        draft.set("config",template);
+        draft.set("bindings",pins);
+        return draft;
+    }
+
     private static JsonNode configurationDocument(JsonNode body)throws IOException{JsonNode document=body.get("config");if(document==null&&body.hasNonNull("yaml")&&body.get("yaml").isTextual())document=new ObjectMapper(new YAMLFactory()).enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body.get("yaml").asText());if(document==null||!document.isObject())throw new IllegalArgumentException("CONFIG_REQUIRED");ConfigurationDocuments.validate(document);return document;}
     private static JsonNode body(HttpExchange e) throws IOException {
         return body(e, 1024*1024);

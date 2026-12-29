@@ -30,5 +30,14 @@ CMD ["serve", "/app/config/platform.yml"]
 FROM runtime AS development
 COPY --from=application --chown=10001:10001 /rivomesh.jar /app/rivomesh.jar
 
+FROM development AS development-qualified
+COPY --from=application /matrix.json /app/qualification.json
+ARG MATRIX_SHA256
+ENV JDK_JAVA_OPTIONS="-Drivomesh.qualification.matrix=/app/qualification.json -Drivomesh.qualification.sha256=${MATRIX_SHA256}"
+
+# Local console preview only. Keep the qualified runtime and matrix byte-identical.
+FROM development-qualified AS development-qualified-ui
+COPY --from=application --chown=10001:10001 /app.js /app/ui/console/app.js
+
 FROM runtime AS release
 COPY --from=build --chown=10001:10001 /src/rivomesh.jar /app/rivomesh.jar

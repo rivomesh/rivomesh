@@ -1,0 +1,183 @@
+{
+  "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+  "plans": [
+    {
+      "task": "fixture-APACHE_AGE",
+      "product": "APACHE_AGE",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "AGE_PGOUTPUT_V1",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "QUIESCED"
+    },
+    {
+      "task": "fixture-CLICKHOUSE",
+      "product": "CLICKHOUSE",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-CLOUDBERRY",
+      "product": "CLOUDBERRY",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-DM",
+      "product": "DM",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-DORIS",
+      "product": "DORIS",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-ELASTICSEARCH",
+      "product": "ELASTICSEARCH",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-GBASE_8A",
+      "product": "GBASE_8A",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-GBASE_8C",
+      "product": "GBASE_8C",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "GBASE8C_MPPDB_V1",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "QUIESCED"
+    },
+    {
+      "task": "fixture-GBASE_8S",
+      "product": "GBASE_8S",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-GREENPLUM",
+      "product": "GREENPLUM",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-H2_DATABASE",
+      "product": "H2_DATABASE",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-HBASE",
+      "product": "HBASE",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "WAL_REPLICATION",
+      "requirements": [
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_REGION",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "QUIESCED"
+    },
+    {
+      "task": "fixture-HIVE",
+      "product": "HIVE",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-IBM_DB2",
+      "product": "IBM_DB2",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-KINGBASE",
+      "product": "KINGBASE",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "KINGBASE_DECODERBUFS_V1",
+      "requirements": [
+        "DEDICATED_SLOT",
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "QUIESCED_SNAPSHOT",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "QUIESCED"
+    },
+    {
+      "task": "fixture-MARIADB",
+      "product": "MARIADB",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "TRANSACTION_LOG",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "TABLE_READ_LOCK"
+    },
+    {
+      "task": "fixture-OCEANBASE",
+      "product": "OCEANBASE",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-OPENSEARCH",
+      "product": "OPENSEARCH",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-OSCAR",
+      "product": "OSCAR",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-QDRANT",
+      "product": "QDRANT",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-REDIS",
+      "product": "REDIS",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "REDIS_PSYNC_V1",
+      "requirements": [
+        "REPLICATION_PRIVILEGE",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "ONLINE"
+    },
+    {
+      "task": "fixture-SAP_HANA",
+      "product": "SAP_HANA",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-STARROCKS",
+      "product": "STARROCKS",
+      "decision": "KEEP_COOPERATIVE"
+    },
+    {
+      "task": "fixture-TIDB",
+      "product": "TIDB",
+      "decision": "REBASE_REQUIRED",
+      "candidate": "TICDC_OPEN_V1",
+      "requirements": [
+        "FULL_ROW_IMAGE",
+        "PRIMARY_KEY",
+        "SINGLE_TABLE"
+      ],
+      "handoff": "ONLINE"
+    }
+  ]
+}

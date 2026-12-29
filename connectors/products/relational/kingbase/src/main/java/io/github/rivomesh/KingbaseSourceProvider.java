@@ -3,6 +3,7 @@ package io.github.rivomesh;
 import io.github.rivomesh.cdc.KingbaseProfile;
 
 public final class KingbaseSourceProvider extends PgCompatibleSnapshotProvider {
+    @Override protected PgSlotProtocol protocol(){return new KingbaseDecoderbufs();}
     static final String PRODUCT = "KINGBASE";
     static final String DRIVER = "com.kingbase8.Driver";
     static final String PREFIX = "jdbc:kingbase8://";

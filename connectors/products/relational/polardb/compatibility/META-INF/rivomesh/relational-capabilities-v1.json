@@ -3,19 +3,39 @@
     {
       "role": "SOURCE",
       "status": "AVAILABLE",
-      "note": "PolarDB for MySQL: read-only InnoDB full loads over a stable endpoint. Managed-cluster qualification pending.",
-      "noteZh": "PolarDB MySQL 版可通过稳定入口读取 InnoDB 全量。商用集群待实库验收。"
+      "note": "Full loads read InnoDB tables. Incremental capture requires a PolarDB MySQL 8.0 primary endpoint, GTID, ROW binlog, FULL row images and a separate journal instance. Managed-cluster qualification pending.",
+      "noteZh": "全量读取 InnoDB 表。增量需 PolarDB MySQL 8.0 主地址、GTID、ROW 格式、FULL 行镜像和独立日志实例。商用集群待实库验收。",
+      "profiles": [
+        {
+          "version": "8.0",
+          "topology": "MYSQL_PRIMARY",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
     },
     {
       "role": "SINK",
       "status": "AVAILABLE",
-      "note": "Use the primary endpoint for JDBC writes, transactional receipts and external journals. The console checks the journal database and writable endpoint. Managed-cluster qualification pending.",
-      "noteZh": "目标写入、事务回执和外部日志库使用主地址。控制台可检查日志库与可写主节点。商用集群待实库验收。",
+      "note": "Use the primary endpoint for full and incremental JDBC writes, transactional receipts and external journals. The console checks the journal database and writable endpoint. Managed-cluster qualification pending.",
+      "noteZh": "目标全量和增量写入、事务回执和外部日志库使用主地址。控制台可检查日志库与可写主节点。商用集群待实库验收。",
       "connectionSetup": "AVAILABLE",
       "sqlWorkspace": "AVAILABLE",
       "taskJournal": "AVAILABLE",
       "externalJournal": "AVAILABLE",
-      "journalConnection": "AVAILABLE"
+      "journalConnection": "AVAILABLE",
+      "profiles": [
+        {
+          "version": "8.0",
+          "topology": "MYSQL_PRIMARY",
+          "modes": [
+            "SNAPSHOT",
+            "INCREMENTAL"
+          ]
+        }
+      ]
     }
   ]
 }

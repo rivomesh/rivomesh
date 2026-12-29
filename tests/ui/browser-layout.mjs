@@ -26,9 +26,13 @@ const replies={
  '/api/nodes':{mode:'STANDALONE',nodes:[],observedAt:'2026-11-23T10:00:00Z'}
 };
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'};
-let failNextAuditScript=false,holdAccounts;
+let failNextAuditScript=false,failNextWorkspace=false,holdAccounts;
 const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
+ if(path==='/sql-workspace.js'&&failNextWorkspace){
+  failNextWorkspace=false;
+  res.writeHead(503).end();return;
+ }
  if(path==='/audit.js'&&failNextAuditScript){
   failNextAuditScript=false;
   res.writeHead(503).end();return;
@@ -267,7 +271,11 @@ try{
  }
  await clickVisible('operations-nav');
  assert.ok(await evaluate("document.querySelector('#operations-view [data-operator-manual]').pathname.startsWith('/api/tenants/default/operations/')"));
+ failNextWorkspace=true;
  await clickVisible('query-workspace-nav');
+ await waitFor(()=>evaluate("!!document.querySelector('#module-status:not([hidden]) button')"),'workspace retry');
+ assert.equal(failNextWorkspace,false);
+ await evaluate("document.querySelector('#module-status button').click()");
  await waitFor(()=>evaluate("!!document.querySelector('#query-workspace-view:not(.hidden)') && !!window.RivomeshSqlEditor"),'administrator workspace');
  await clickVisible('connections-nav');
  assert.ok(await evaluate("document.querySelector('#connections-view').getClientRects().length>0"),'connections visible');
@@ -386,6 +394,11 @@ try{
  await clickVisible('query-workspace-nav');
  await waitFor(()=>evaluate("document.querySelector('#sql-object-tree').textContent.includes('sales')"),'tenant workspace catalog');
  assert.ok(await evaluate("document.querySelector('#sql-workspace-changes').hidden"),'read access does not enable writes');
+ for(const width of [375,768,1280]){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),'workspace width '+width);
+ }
  process.stdout.write('PASS workspace, dialog layouts, tenant navigation, focus and reduced motion in Chromium\n');
 }finally{
  await chrome?.close();

@@ -1,9 +1,9 @@
 [
   {
     "id": "GREENPLUM",
-    "nativeProfiles": "6.25.3 / COORDINATOR_REGULAR_TABLES / SNAPSHOT",
-    "note": "Greenplum 6.25.3 coordinator: verified SQL, regular-table full loads to PostgreSQL and journal recovery.",
-    "noteZh": "Greenplum 6.25.3 已验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。",
+    "nativeProfiles": "6.25.3 / COORDINATOR_REGULAR_TABLES / SNAPSHOT,INCREMENTAL",
+    "note": "Greenplum 6.25.3 coordinator: verified SQL, regular-table full loads to PostgreSQL and journal recovery. Incremental sync requires one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged changes are not captured. Verified outbox inserts, updates, deletes, restart and gap refusal.",
+    "noteZh": "Greenplum 6.25.3 已验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。增量仅支持单模式单表，业务事务需同时写入 rm_cdc_head 和 rm_cdc_表名。未记录的写入无法捕获。已验证事务变更表增删改、重启及缺口停止。",
     "role": "SOURCE",
     "sourcePositionVersion": "1",
     "status": "VERIFIED",

@@ -1,0 +1,20 @@
+{
+  "image": "sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5",
+  "adapter": "hanaodbc",
+  "result": "BLOCKED",
+  "steps": {
+    "setup": {
+      "serviceRegistration": "PASS"
+    },
+    "subscription": {
+      "version": "2.00.089.06.1792503220",
+      "adapter": "hanaodbc",
+      "virtualRead": "PASS",
+      "registration": "PASS",
+      "dpserver": "1",
+      "agents": "0",
+      "blocker": "NO_AGENT_OR_AGENT_GROUP",
+      "sqlCode": "256"
+    }
+  }
+}

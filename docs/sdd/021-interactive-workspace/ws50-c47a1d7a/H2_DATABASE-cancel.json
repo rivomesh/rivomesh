@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "H2 2.2.224",
+  "sources_sha256": "f5d3ef4cdecd8f0cf3dd93d092fd7f36dac88cd823c379a63f9879587c4b70e8",
+  "product": "H2_DATABASE",
+  "topology": "isolated single node",
+  "reference": "H2_DATABASE-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read H2_DATABASE"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "h2_matrix.py"
+}

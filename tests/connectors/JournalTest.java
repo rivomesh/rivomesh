@@ -734,6 +734,10 @@ class JournalTest {
                 var state = journal.locked(db);
                 assertEquals("GAUSSDB_DDL_SOURCE_EXCLUSION",assertThrows(IllegalStateException.class,
                         ()->JdbcSchemaRecovery.requireDrained(db,journal,targets,1,state,"GAUSSDB_DDL")).getMessage());
+                // Even an eligible automatic ADD cannot cover a gap after snapshot delivery.
+                assertEquals("GAUSSDB_DDL_SOURCE_EXCLUSION",assertThrows(IllegalStateException.class,
+                        ()->JdbcSchemaRecovery.requireDrained(db,journal,targets,1,state,"GAUSSDB_DDL",
+                                (key,receipt)->true)).getMessage());
                 db.rollback();
             }
         }

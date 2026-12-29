@@ -1,0 +1,47 @@
+{
+  "product": "CLOUDBERRY",
+  "role": "SOURCE",
+  "routeId": "TRANSACTIONAL_OUTBOX",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "2.2.0-incubating",
+  "topology": "two primaries to PostgreSQL 17.12, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "scope": "two primaries to PostgreSQL 17.12",
+    "script": "mpp_recovery.py",
+    "variant": [
+      "CLOUDBERRY"
+    ],
+    "version": "2.2.0-incubating sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+    "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+    "result": "PASS",
+    "assertions": [
+      "PASS CLOUDBERRY -> PostgreSQL snapshot, rollback, replay and resume",
+      "PASS rejected previous outbox epoch",
+      "PASS CLOUDBERRY snapshot, ordered insert/update/delete, resume and gap",
+      "PASS PostgreSQL WAL confirms one insert, update and delete",
+      "PASS packaged local journal task crash, restart and target readback"
+    ],
+    "outputSha256": "9bf4363e41816490c3fe4f8574edb9622bc7b20d2d8da1c12ecc4c0b747607ff"
+  }
+}

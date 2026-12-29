@@ -10,7 +10,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 
-public final class SqlIConnectionProfile implements JdbcVendorProfile {
+public final class SqlIConnectionProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     @Override public JdbcSqlTarget sqlTarget() { return Gbase8sProfile.INSTANCE; }
 
     @Override public String product() { return "GBASE_8S"; }

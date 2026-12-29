@@ -591,6 +591,24 @@ try{
   await waitFor(()=>evaluate("!document.querySelector('#connection-create').disabled"),'saved connection form available');
   await evaluate("document.querySelector('#connection-create').click()");
   await waitFor(()=>evaluate("document.querySelector('#connection-dialog').open"),'connection creation dialog');
+  await evaluate("document.querySelector('#connection-dialog .connection-product-toggle').click()");
+  await waitFor(()=>evaluate(`(async()=>{
+    const ids=['APACHE_AGE','HBASE','OPENSEARCH','ELASTICSEARCH','QDRANT'];
+    const choices=await (await fetch('/api/connection-products')).json();
+    const seen=new Set();
+    for(const id of ids){
+      const option=document.querySelector('#connection-dialog .connection-product-option[data-product="'+id+'"]');
+      const img=option?.querySelector('img');
+      const logo=choices.find(row=>row.id===id)?.logo;
+      if(!img?.complete||!img.naturalWidth||!img.naturalHeight||img.getAttribute('src')!==logo||
+         !logo?.startsWith('/connector-logo/'+id+'/')||img.naturalWidth/img.naturalHeight>1.5)return false;
+      seen.add(logo.split('/').pop());
+    }
+    return seen.size===ids.length;
+  })()`),'five distinct provider icons are decoded in the connection picker');
+  passed('Connection product catalog and picker use the same AGE, HBase, OpenSearch, Elasticsearch and Qdrant icons');
+  await evaluate("document.querySelector('#connection-dialog .connection-product-toggle').click()");
+
   assert(await evaluate(`(()=>{
     const address=document.querySelector('#connection-dialog input[name="endpoint"]');
     address.value='jdbc:postgresql://127.0.0.1:5432/postgres';

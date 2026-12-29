@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--java', default='java')
     parser.add_argument('--mysql-image', default=MYSQL)
     parser.add_argument('--image', default=ORACLE)
+    parser.add_argument('--oradata-tmpfs', action='store_true',
+                        help='Use a disposable in-memory Oracle data directory for this Worker restart test')
     parser.add_argument('--pdb', default='FREEPDB1')
     parser.add_argument('--oracle-platform')
     parser.add_argument('--routed', action='store_true', help='Move the primary table into a separate pre-provisioned schema')
@@ -34,6 +36,8 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch("[A-Z][A-Z0-9_]{0,29}", args.pdb):
         parser.error("Expected an unquoted uppercase PDB name")
+    if args.oracle_journal and args.oradata_tmpfs:
+        parser.error('--oracle-journal restarts the database and requires persistent Oracle data')
     if args.oracle_journal and (args.legacy_artifact or args.incremental_existing):
         parser.error('--oracle-journal exercises the current snapshot/CDC profile')
     if args.shared and not args.legacy_artifact:
@@ -272,8 +276,10 @@ def main():
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             listener_port = listener.getsockname()[1]
+        storage = ('--tmpfs', '/opt/oracle/oradata:rw,size=5500m,mode=0755,uid=54321,gid=54321',
+                   '--memory=7g') if args.oradata_tmpfs else ('--memory=3g',)
         docker('run', '-d', '--name', oracle, '--pull=never', *platform, '-e', 'ORACLE_PWD', '-e', 'ORACLE_PASSWORD',
-               '-p', f'127.0.0.1:{listener_port}:1521', '--memory=3g', '--cpus=2', '--shm-size=1g', args.image)
+               '-p', f'127.0.0.1:{listener_port}:1521', *storage, '--cpus=2', '--shm-size=1g', args.image)
         await_until(lambda: mysql_sql('SELECT VERSION();').startswith('8.4.'), 'MySQL startup')
         mysql_sql("""
             CREATE DATABASE sales DEFAULT CHARACTER SET utf8mb4;
@@ -283,10 +289,26 @@ def main():
             INSERT INTO sales.items VALUES(1,12345678901234567890.1234567890,'中文😀 ',JSON_OBJECT('n',1));
             INSERT INTO sales.tags VALUES('same'),('same');
             """)
+        if args.image == 'container-registry.oracle.com/database/free:latest-lite':
+            # Free can open its PDB briefly before the startup hook restarts the instance.
+            await_until(lambda: docker('inspect','-f','{{.State.Health.Status}}',oracle).stdout.strip()=='healthy',
+                        'Oracle Free initialization', seconds=300)
         await_until(lambda: oracle_sql("SELECT open_mode FROM v$pdbs WHERE name=SYS_CONTEXT('USERENV','CON_NAME');")
                     == 'READ WRITE', 'Oracle PDB startup', seconds=210)
         result['sourceVersion'] = mysql_sql('SELECT VERSION();')
         result['targetVersion'] = oracle_sql('SELECT version_full FROM v$instance;', pdb=False)
+        # Free Lite omits USERS in its PDB. Only provision it inside the disposable test instance.
+        if args.image == 'container-registry.oracle.com/database/free:latest-lite':
+            oracle_sql("""
+                DECLARE n NUMBER;
+                BEGIN
+                    SELECT COUNT(*) INTO n FROM dba_tablespaces WHERE tablespace_name='USERS';
+                    IF n=0 THEN
+                        EXECUTE IMMEDIATE 'CREATE TABLESPACE USERS DATAFILE ''/opt/oracle/oradata/rm-users.dbf'' SIZE 128M';
+                    END IF;
+                END;
+                /
+                ALTER DATABASE DEFAULT TABLESPACE USERS;""")
         oracle_sql(f'''
             CREATE USER RIVO_TARGET IDENTIFIED BY "{password}" QUOTA 100M ON USERS;
             CREATE USER RIVO_META IDENTIFIED BY "{password}" QUOTA 100M ON USERS;

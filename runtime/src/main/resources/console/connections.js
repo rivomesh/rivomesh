@@ -648,8 +648,12 @@ function providerImage(product,url,box,fallback){
  image.addEventListener('error',()=>box.replaceWith(fallback()),{once:true});
  box.append(image);return box;
 }
+function snapshotBrand(product){
+ return catalog?.find(row=>row.id===product&&row.nativeSnapshot)?.nativeSnapshot||bridge.nativeSnapshot?.(product);
+}
 function connectorLogo(product){
- return [bridge.nativeSnapshot?.(product),messageConnector(product),jdbcConnector(product),
+ return [catalog?.find(row=>row.id===product),snapshotBrand(product),bridge.nativeSnapshot?.(product),
+  messageConnector(product),jdbcConnector(product),
   analyticalConnector(product),fileConnector(product),databaseSource(product),messageSource(product),dataConnector(product),catalogSnapshotBrand(product)]
   .map(profile=>profile?.logo).find(Boolean);
 }
@@ -686,7 +690,8 @@ let productPickerId=0;
 
 function staticConnectorBrand(product){
  const message=messageBrand(product);
- const path=dataConnector(product)?.logoPath||message?.logoPath;
+ const path=dataConnector(product)?.logoPath||message?.logoPath||snapshotBrand(product)?.logoPath
+  ||jdbcWorkspace(product)?.logoPath||jdbcProfile(product)?.workspace?.logoPath;
  return path&&/^\/brand\/connections\/[a-z0-9-]{1,64}\.(png|svg)$/.test(path)?[path.split('/').at(-1),message?.website]:null;
 }
 function connectionBrand(product){

@@ -1,0 +1,25 @@
+{
+  "product": "H2_DATABASE",
+  "version": "H2 2.2.224",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated TCP and in-memory",
+  "reference": "H2_DATABASE.json",
+  "fixture": "h2_matrix.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "85a5276f0fb8c932ddfd454b5b9059bbc15349e06924db064fdd932acfe147a1",
+  "marker": "PASS native SQL insert, conditional update, stale delete and cross-role readback",
+  "assertions": [
+    "PASS H2_DATABASE scoped saved reader,",
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete",
+    "PASS NULL, Unicode, stale row and changed index refusal"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

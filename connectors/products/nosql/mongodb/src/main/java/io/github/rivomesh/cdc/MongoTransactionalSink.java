@@ -189,7 +189,14 @@ public final class MongoTransactionalSink implements SinkAdapter {
             }
             if (physical(schema.name) != null) throw invalid("MONGODB_TARGET_COLLECTION_IN_USE");
             String tag = OWNER + UUID.randomUUID();
-            create(root, schema.name, tag, List.of("_id", "row"));
+            boolean nativeBson=MongoNativeDocument.matches(schema);
+            create(root, schema.name, tag, nativeBson?List.of("_id"):List.of("_id","row"));
+            if (nativeBson && schema.properties.containsKey("mongodb.indexes")) {
+                var indexes=new BsonArray();
+                for (var item:BsonArray.parse(schema.properties.get("mongodb.indexes")))
+                    indexes.add(BsonDocument.parse(item.asString().getValue()));
+                database.runCommand(root,text("createIndexes",schema.name).append("indexes",indexes),BsonDocument.class);
+            }
             var record = text("_id", id).append("schema", new BsonString(hash))
                     .append("name", new BsonString(schema.name)).append("tag", new BsonString(tag));
             metadata.insertOne(root, record);
@@ -201,6 +208,8 @@ public final class MongoTransactionalSink implements SinkAdapter {
         } catch (MongoException failure) {
             throw classified(failure);
         }
+        if (MongoNativeDocument.matches(schema) && !Codec.encode(MongoNativeDocument.indexes(collection(schema.name)))
+                .equals(schema.properties.getOrDefault("mongodb.indexes","[]"))) throw invalid("MONGODB_TARGET_INDEX_CHANGED");
         if (layout.containsKey("uuid") && !uuid.equals(layout.get("uuid")))
             throw invalid("MONGODB_TARGET_COLLECTION_REPLACED");
         fenced(epoch, TRANSACTION, session -> {
@@ -311,6 +320,22 @@ public final class MongoTransactionalSink implements SinkAdapter {
     private void applyChange(ClientSession session, TableSchema table, Change change) {
         var rows = collection(table.name);
         if (change.after != null) limit(Codec.encode(change.after), MAX_DOCUMENT_BYTES);
+        if (MongoNativeDocument.matches(table)) {
+            if (change.operation==Change.Operation.INSERT) {
+                rows.insertOne(session,MongoNativeDocument.read(change.after));
+                return;
+            }
+            var id=MongoNativeDocument.read(change.before).get("_id");
+            var filter=Filters.eq("_id",id);
+            if (change.operation==Change.Operation.DELETE) {
+                if (rows.deleteOne(session,filter).getDeletedCount()!=1) throw invalid("MONGODB_TARGET_ROW_MISSING");
+            } else if (change.operation==Change.Operation.UPDATE) {
+                var next=MongoNativeDocument.read(change.after);
+                if (!id.equals(next.get("_id")) || rows.replaceOne(session,filter,next).getMatchedCount()!=1)
+                    throw invalid("MONGODB_TARGET_ROW_MISSING");
+            } else throw invalid("MONGODB_TARGET_CHANGE_UNSUPPORTED");
+            return;
+        }
         switch (change.operation) {
             case INSERT -> rows.insertOne(session, MongoSinkRows.document(authority, table, change.after, null));
             case DELETE -> {

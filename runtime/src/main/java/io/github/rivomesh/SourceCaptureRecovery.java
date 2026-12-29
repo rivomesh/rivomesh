@@ -39,6 +39,15 @@ public final class SourceCaptureRecovery {
         return provider == null ? null : provider.topologyAction();
     }
 
+    public static Map<String,String> primaryRouteEnvironments() {
+        var variables = new java.util.HashMap<String,String>();
+        INSTALLED.products().forEach((product, provider) -> {
+            String name = provider.primaryRouteEnvironment();
+            if (name != null) variables.put(product,name);
+        });
+        return Map.copyOf(variables);
+    }
+
     public static Map<String,String> decoderEnvironments() {
         var variables = new java.util.HashMap<String,String>();
         INSTALLED.products().forEach((product, provider) -> {

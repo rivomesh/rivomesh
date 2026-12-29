@@ -1,0 +1,651 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "3eda33e83f52fc7486dc3c975a52c59fed50b1830f1f0f6da34239fbba9255c9",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-68/70/73",
+      "scope": "simulation",
+      "script": "log_boundaries.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "39065acfde4635bb9d4b162837ece0f5bde679d36bbbcdf55386977402e8d90e",
+      "assertions": [
+        "PASS simulated unsigned log chain",
+        "PASS simulated shard restart",
+        "SIMULATED oceanbase",
+        "SIMULATED db2",
+        "PASS packaged replay oceanbase",
+        "PASS packaged replay db2"
+      ]
+    },
+    {
+      "task": "WS-70",
+      "scope": "synthetic LRI validation",
+      "script": "test_db2_native_log.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "1c1e1d5c58c76a1006bc74c50f268996bfdb1cd4874443c9c80b5d8630ac56f7",
+      "assertions": [
+        "OK",
+        "PASS simulated Db2 LRI rollback delete chain gap and mirror"
+      ]
+    },
+    {
+      "task": "WS-74",
+      "scope": "admission",
+      "script": "capture_selection.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "ba7f8e14a12c6606970bd76fda7914d6dfb025032138891ac5697c09be9346ef",
+      "assertions": [
+        "PASS REDIS selectable capture API",
+        "PASS TIDB selectable capture API",
+        "PASS HBASE selectable capture API",
+        "PASS MARIADB selectable capture API",
+        "PASS APACHE_AGE selectable capture API",
+        "PASS KINGBASE selectable capture API",
+        "PASS GBASE_8C selectable capture API"
+      ]
+    },
+    {
+      "task": "WS-67",
+      "scope": "source and JDBC mirror",
+      "script": "ticdc_lab.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "373cb1ab7cc176c4ece1d8fe88ae1e0cd0db966037543ae554622e1e3094bb90",
+      "assertions": [
+        "TICDC_RESUME_GAP_MIRROR_VERIFIED"
+      ]
+    },
+    {
+      "task": "WS-69",
+      "scope": "source to PostgreSQL",
+      "script": "redis_psync_source.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "95202d124fa525d9b474f1791803f664f6eed5bbd0471eef251d6ccd43b97b56",
+      "assertions": [
+        "PASS Redis PSYNC to PostgreSQL"
+      ]
+    },
+    {
+      "task": "WS-69",
+      "scope": "protocol",
+      "script": "psync_recovery.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "cb644c05592c124d0412008b355c8948259a3e691cd5540214fad58fe38c5355",
+      "assertions": [
+        "PASS Redis RDB"
+      ]
+    },
+    {
+      "task": "WS-71",
+      "scope": "source and protocol",
+      "script": "age_logical.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "bb6735e421532f722277e4d065e07e1cbaea8e04873ce6b00cfa0472f6f8a859",
+      "assertions": [
+        "PASS AGE slot",
+        "PASS AGE Java",
+        "PASS AGE pgoutput to PostgreSQL"
+      ]
+    },
+    {
+      "task": "WS-71",
+      "scope": "source to PostgreSQL",
+      "script": "vendor_logical.py",
+      "variant": [
+        "kingbase"
+      ],
+      "result": "PASS",
+      "outputSha256": "6084fc31a5679a280449774f5060ca42cb4db5ee661356a1c9dfc87af894b575",
+      "assertions": [
+        "PASS kingbase",
+        "PASS KINGBASE task"
+      ]
+    },
+    {
+      "task": "WS-71",
+      "scope": "source to PostgreSQL",
+      "script": "vendor_logical.py",
+      "variant": [
+        "gbase8c"
+      ],
+      "result": "PASS",
+      "outputSha256": "3eb93a92975c45bcef824a76f1e6820b7113871cb7150ba907dcfc0d53770a71",
+      "assertions": [
+        "PASS gbase8c",
+        "PASS GBASE_8C task"
+      ]
+    },
+    {
+      "task": "WS-68",
+      "scope": "vendor log replay",
+      "script": "oceanbase_cdc.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "aab0b12863a8d49acfed4327aa84b4bf69c51664de8e4a9272cbda086e474dea",
+      "assertions": [
+        "PASS OceanBase cross-partition log replay"
+      ]
+    },
+    {
+      "task": "WS-72",
+      "scope": "committed rows and LSN replay",
+      "script": "gbase8s_cdc.py",
+      "variant": [
+        "--records"
+      ],
+      "result": "PASS",
+      "outputSha256": "736db63fbb28b4072198e2b08d284154132b41f6dd9f9822f4a2d7f546ae9bdf",
+      "assertions": [
+        "PASS GBase v66 receiver restart and mirror",
+        "PASS GBase 8s committed row images",
+        "PASS GBase 8s JDBC reconnect and LSN replay",
+        "PASS GBase 8s invalid LSN rejection",
+        "PASS GBase 8s rollback excluded during replay"
+      ]
+    },
+    {
+      "task": "WS-72",
+      "scope": "archive SQL evidence",
+      "script": "dm_log_probe.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "c6db0a45fca8f80ddc56e3fa0c32d30ddf354c2424d2fd9d9f5dd7ab0cf62c3c",
+      "assertions": [
+        "PASS DM8 archived log row operations",
+        "PASS DM8 XID rollback, commit SCN resume and isolated target readback"
+      ]
+    },
+    {
+      "task": "WS-72",
+      "scope": "catalog",
+      "script": "oscar_matrix.py",
+      "variant": [
+        "--log-catalog"
+      ],
+      "result": "PASS",
+      "outputSha256": "6f60d9421a4fa26b2c6832be35fa6dcc912c0e4ff8b457b2687682ca0dd7b692",
+      "assertions": [
+        "PASS Oscar CDC catalog"
+      ]
+    },
+    {
+      "task": "WS-73",
+      "scope": "negative control",
+      "script": "clickhouse_mutation.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "4ae28b56b09a6fdb298f30b86d87a64015b1cd4fb6e12c35df0bdf9c0b8d4e0b",
+      "assertions": [
+        "PASS ClickHouse 25.3",
+        "PASS ClickHouse lightweight delete"
+      ]
+    },
+    {
+      "task": "WS-68",
+      "scope": "SDK tenant and row replay",
+      "script": "oceanbase_cdc.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "fc3b9708c78c65444f785e986fc5c94b298e4783db92d23e3d9f8388120a2250",
+      "assertions": [
+        "PASS OceanBase receiver tenant rejection and mirror",
+        "PASS OceanBase SDK tenant and row replay",
+        "PASS OceanBase commit SCN before and after images"
+      ]
+    },
+    {
+      "task": "WS-73",
+      "scope": "coordinator settings",
+      "script": "gbase8a_log.py",
+      "variant": [],
+      "result": "PASS",
+      "outputSha256": "c16dcda0e96f2e328925fd1252687da7e224a786fa09a1c373720ae6552a93c8",
+      "assertions": [
+        "PASS GBase 8a coordinator"
+      ]
+    }
+  ],
+  "history": [
+    {
+      "attempt": 1,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-68/70/73",
+        "scope": "simulation",
+        "script": "log_boundaries.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "39065acfde4635bb9d4b162837ece0f5bde679d36bbbcdf55386977402e8d90e",
+        "assertions": [
+          "PASS simulated unsigned log chain",
+          "PASS simulated shard restart",
+          "SIMULATED oceanbase",
+          "SIMULATED db2",
+          "PASS packaged replay oceanbase",
+          "PASS packaged replay db2"
+        ]
+      }
+    },
+    {
+      "attempt": 2,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-70",
+        "scope": "synthetic LRI validation",
+        "script": "test_db2_native_log.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "1c1e1d5c58c76a1006bc74c50f268996bfdb1cd4874443c9c80b5d8630ac56f7",
+        "assertions": [
+          "OK",
+          "PASS simulated Db2 LRI rollback delete chain gap and mirror"
+        ]
+      }
+    },
+    {
+      "attempt": 3,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-74",
+        "scope": "admission",
+        "script": "capture_selection.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "ba7f8e14a12c6606970bd76fda7914d6dfb025032138891ac5697c09be9346ef",
+        "assertions": [
+          "PASS REDIS selectable capture API",
+          "PASS TIDB selectable capture API",
+          "PASS HBASE selectable capture API",
+          "PASS MARIADB selectable capture API",
+          "PASS APACHE_AGE selectable capture API",
+          "PASS KINGBASE selectable capture API",
+          "PASS GBASE_8C selectable capture API"
+        ]
+      }
+    },
+    {
+      "attempt": 4,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-67",
+        "scope": "source and JDBC mirror",
+        "script": "ticdc_lab.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "373cb1ab7cc176c4ece1d8fe88ae1e0cd0db966037543ae554622e1e3094bb90",
+        "assertions": [
+          "TICDC_RESUME_GAP_MIRROR_VERIFIED"
+        ]
+      }
+    },
+    {
+      "attempt": 5,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-69",
+        "scope": "source to PostgreSQL",
+        "script": "redis_psync_source.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "95202d124fa525d9b474f1791803f664f6eed5bbd0471eef251d6ccd43b97b56",
+        "assertions": [
+          "PASS Redis PSYNC to PostgreSQL"
+        ]
+      }
+    },
+    {
+      "attempt": 6,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-69",
+        "scope": "protocol",
+        "script": "psync_recovery.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "cb644c05592c124d0412008b355c8948259a3e691cd5540214fad58fe38c5355",
+        "assertions": [
+          "PASS Redis RDB"
+        ]
+      }
+    },
+    {
+      "attempt": 7,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-71",
+        "scope": "source and protocol",
+        "script": "age_logical.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "bb6735e421532f722277e4d065e07e1cbaea8e04873ce6b00cfa0472f6f8a859",
+        "assertions": [
+          "PASS AGE slot",
+          "PASS AGE Java",
+          "PASS AGE pgoutput to PostgreSQL"
+        ]
+      }
+    },
+    {
+      "attempt": 8,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-71",
+        "scope": "source to PostgreSQL",
+        "script": "vendor_logical.py",
+        "variant": [
+          "kingbase"
+        ],
+        "result": "PASS",
+        "outputSha256": "6084fc31a5679a280449774f5060ca42cb4db5ee661356a1c9dfc87af894b575",
+        "assertions": [
+          "PASS kingbase",
+          "PASS KINGBASE task"
+        ]
+      }
+    },
+    {
+      "attempt": 9,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-71",
+        "scope": "source to PostgreSQL",
+        "script": "vendor_logical.py",
+        "variant": [
+          "gbase8c"
+        ],
+        "result": "PASS",
+        "outputSha256": "3eb93a92975c45bcef824a76f1e6820b7113871cb7150ba907dcfc0d53770a71",
+        "assertions": [
+          "PASS gbase8c",
+          "PASS GBASE_8C task"
+        ]
+      }
+    },
+    {
+      "attempt": 10,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-68",
+        "scope": "vendor log replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "dca3c606128803c8f84b59992e99f321b5ad0b2ee97853a427a4ee8c8477e184",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 11,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-72",
+        "scope": "committed rows and LSN replay",
+        "script": "gbase8s_cdc.py",
+        "variant": [
+          "--records"
+        ],
+        "result": "PASS",
+        "outputSha256": "736db63fbb28b4072198e2b08d284154132b41f6dd9f9822f4a2d7f546ae9bdf",
+        "assertions": [
+          "PASS GBase v66 receiver restart and mirror",
+          "PASS GBase 8s committed row images",
+          "PASS GBase 8s JDBC reconnect and LSN replay",
+          "PASS GBase 8s invalid LSN rejection",
+          "PASS GBase 8s rollback excluded during replay"
+        ]
+      }
+    },
+    {
+      "attempt": 12,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-72",
+        "scope": "archive SQL evidence",
+        "script": "dm_log_probe.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "c6db0a45fca8f80ddc56e3fa0c32d30ddf354c2424d2fd9d9f5dd7ab0cf62c3c",
+        "assertions": [
+          "PASS DM8 archived log row operations",
+          "PASS DM8 XID rollback, commit SCN resume and isolated target readback"
+        ]
+      }
+    },
+    {
+      "attempt": 13,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-72",
+        "scope": "catalog",
+        "script": "oscar_matrix.py",
+        "variant": [
+          "--log-catalog"
+        ],
+        "result": "PASS",
+        "outputSha256": "6f60d9421a4fa26b2c6832be35fa6dcc912c0e4ff8b457b2687682ca0dd7b692",
+        "assertions": [
+          "PASS Oscar CDC catalog"
+        ]
+      }
+    },
+    {
+      "attempt": 14,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-73",
+        "scope": "negative control",
+        "script": "clickhouse_mutation.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "4ae28b56b09a6fdb298f30b86d87a64015b1cd4fb6e12c35df0bdf9c0b8d4e0b",
+        "assertions": [
+          "PASS ClickHouse 25.3",
+          "PASS ClickHouse lightweight delete"
+        ]
+      }
+    },
+    {
+      "attempt": 15,
+      "run": "26c5a13cce861755c3e635cdfd684339945ad9c45f647711bffc26c779bdb7f0",
+      "case": {
+        "task": "WS-68",
+        "scope": "SDK tenant and row replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "fc3b9708c78c65444f785e986fc5c94b298e4783db92d23e3d9f8388120a2250",
+        "assertions": [
+          "PASS OceanBase receiver tenant rejection and mirror",
+          "PASS OceanBase SDK tenant and row replay",
+          "PASS OceanBase commit SCN before and after images"
+        ]
+      }
+    },
+    {
+      "attempt": 16,
+      "run": "21db14f70bb84f6b91509420a9c87ef3687c627175935e8b0435c0c712ed9846",
+      "case": {
+        "task": "WS-68",
+        "scope": "vendor log replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "dca3c606128803c8f84b59992e99f321b5ad0b2ee97853a427a4ee8c8477e184",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 17,
+      "run": "21db14f70bb84f6b91509420a9c87ef3687c627175935e8b0435c0c712ed9846",
+      "case": {
+        "task": "WS-68",
+        "scope": "vendor log replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "dca3c606128803c8f84b59992e99f321b5ad0b2ee97853a427a4ee8c8477e184",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 18,
+      "run": "e222e52584dc7ffeda63c0b151995c768cdc205874ab5c98062d08319bfe7175",
+      "case": {
+        "task": "WS-68",
+        "scope": "vendor log replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "dca3c606128803c8f84b59992e99f321b5ad0b2ee97853a427a4ee8c8477e184",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 19,
+      "run": "0e3ca06666c31c77d45ca39b84704efb166592ba09a8d74c2194b2fb560a8b13",
+      "case": {
+        "task": "WS-68",
+        "scope": "vendor log replay",
+        "script": "oceanbase_cdc.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "aab0b12863a8d49acfed4327aa84b4bf69c51664de8e4a9272cbda086e474dea",
+        "assertions": [
+          "PASS OceanBase cross-partition log replay"
+        ]
+      }
+    },
+    {
+      "attempt": 20,
+      "run": "8ffdb6c495bc7620fea5fe68c3e9c454e6d30c760a069e6e226be5cfa103e3e7",
+      "case": {
+        "task": "WS-73",
+        "scope": "coordinator settings",
+        "script": "gbase8a_log.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "8fac3122865420957e35fe88bd347d787325eb8ff641fd81d5de9b453d09015b",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 21,
+      "run": "ff6a19c65cc41ec391ff7a4df39e4be86a3d7a00230b53220a5f16eb14bf662b",
+      "case": {
+        "task": "WS-73",
+        "scope": "coordinator settings",
+        "script": "gbase8a_log.py",
+        "variant": [],
+        "result": "FAIL",
+        "outputSha256": "52bab3cc53b83159d8f7a50e85d1fec84f5ca391bf7c884598251294c20e9cf7",
+        "assertions": []
+      }
+    },
+    {
+      "attempt": 22,
+      "run": "02af415e8ad00e404579ca1fd97df2425248d56878dd002658e4bc5b29e3b864",
+      "case": {
+        "task": "WS-73",
+        "scope": "coordinator settings",
+        "script": "gbase8a_log.py",
+        "variant": [],
+        "result": "PASS",
+        "outputSha256": "c16dcda0e96f2e328925fd1252687da7e224a786fa09a1c373720ae6552a93c8",
+        "assertions": [
+          "PASS GBase 8a coordinator"
+        ]
+      }
+    }
+  ],
+  "coverage": {
+    "TIDB": {
+      "scope": "source and JDBC mirror",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "OCEANBASE": {
+      "scope": "SDK tenant and row replay",
+      "probe": "PASS",
+      "nextCheck": "multi-tenant isolation and native task"
+    },
+    "IBM_DB2": {
+      "scope": "synthetic LRI validation",
+      "probe": "PASS",
+      "nextCheck": "vendor capture"
+    },
+    "REDIS": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "APACHE_AGE": {
+      "scope": "source and protocol",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "KINGBASE": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "GBASE_8C": {
+      "scope": "source to PostgreSQL",
+      "probe": "PASS",
+      "nextCheck": "failover"
+    },
+    "GBASE_8S": {
+      "scope": "committed rows and LSN replay",
+      "probe": "PASS",
+      "nextCheck": "retention gap and task integration"
+    },
+    "DM": {
+      "scope": "archive SQL evidence",
+      "probe": "PASS",
+      "nextCheck": "general redo decoding and archive rotation"
+    },
+    "OSCAR": {
+      "scope": "catalog",
+      "probe": "PASS",
+      "nextCheck": "subscription"
+    },
+    "SAP_HANA": {
+      "scope": "catalog and outbox",
+      "probe": "MISSING",
+      "nextCheck": "supported log export"
+    },
+    "CLICKHOUSE": {
+      "scope": "negative control",
+      "probe": "PASS",
+      "nextCheck": "row change feed"
+    },
+    "DORIS": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "version and retention"
+    },
+    "STARROCKS": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "shard recovery"
+    },
+    "HIVE": {
+      "scope": null,
+      "probe": "MISSING",
+      "nextCheck": "transaction log"
+    },
+    "GBASE_8A": {
+      "scope": "coordinator settings",
+      "probe": "PASS",
+      "nextCheck": "row feed and shard recovery"
+    }
+  },
+  "completeProbeSuite": false,
+  "localCompatibility": true
+}

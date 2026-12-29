@@ -10,9 +10,21 @@ Object.assign(messages.zh,{OK:'检查通过',RUNNING:'运行中',STOPPED:'已停
 Object.assign(messages.en,{OK:'Check passed',RUNNING:'Running',STOPPED:'Stopped',PAUSED:'Paused',READY:'Ready',PENDING:'Pending',SUCCEEDED:'Succeeded',FAILED:'Failed',SNAPSHOT:'Snapshot',CATCHUP:'Catch-up',STREAMING:'Streaming',RETRYING:'Retrying',WAITING_SOURCE:'Waiting for source',CRASH_LOOP:'Crash loop',BACKOFF:'Restart backoff',QUEUED:'Awaiting scheduling',AVAILABLE:'Available',VERIFIED:'Verified',PARTIALLY_VERIFIED:'Partially verified',EXPERIMENTAL:'Experimental',PLANNED:'Planned',SOURCE:'Source',SINK:'Target',JOURNAL:'Journal database',OPERATOR_PAUSED:'Paused by operator',CONTROL_FAILED:'Operation failed; inspect deployment logs',STORAGE_ERROR:'Cannot write persistent storage; check disk and permissions'});
 Object.assign(messages.zh,{syncMode:'同步模式',mode_SNAPSHOT_AND_INCREMENTAL:'全量和增量',mode_SNAPSHOT_ONLY:'仅全量',mode_INCREMENTAL_ONLY:'仅增量',targetStartPosition:'增量起点',targetBeforeStart:'起点前已处理的日志序号',
  targetAnalyticalChangesHint:'从已保存的源端起点建立新表，表中只出现起点之后写入或更新的行。',
+ CAPTURE_ROUTE_UNAVAILABLE:'指定的采集路径不可用，请检查连接器安装和源端配置。',CAPTURE_ROUTE_REQUIRES_CHANGES:'仅全量任务不能指定增量采集路径。',
+ CAPTURE_ROUTE_CHANGED:'采集路径与原位点不一致，请恢复原配置或重新建立基线。',CAPTURE_ROUTE_REQUIRED:'源端未标识当前采集路径。',CAPTURE_ROUTE_UNDECLARED:'当前采集路径未在连接器中声明。',
+ SOURCE_COMMON_ROUTE_REQUIRED:'所有目标必须共用一条支持所需同步阶段的源端路径。',SOURCE_CAPTURE_PRIMARY_KEY_REQUIRED:'当前增量采集方式要求所有源表具有主键。',
+ SOURCE_SNAPSHOT_CAPTURE_UNSUPPORTED:'源端没有声明全量读取能力。',SOURCE_INCREMENTAL_CAPTURE_UNSUPPORTED:'源端没有声明增量采集能力。',
+ TARGET_SNAPSHOT_APPLY_UNSUPPORTED:'目标端不支持全量写入。',TARGET_INCREMENTAL_APPLY_UNSUPPORTED:'目标端不支持增量写入，请选择仅全量。',
+ REPLICATION_ROUTE_INCOMPATIBLE:'源端和目标端没有同时满足同步模式和变更操作的路径。',
  TARGET_INCREMENTAL_MODE_UNSUPPORTED_PROFILE:'此目标档案暂不支持仅增量。',SNAPSHOT_DONE:'全量已完成',TARGET_SYNC_MODE_UNSUPPORTED_PROFILE:'当前任务档案需要持续增量，不能使用仅全量。'});
 Object.assign(messages.en,{syncMode:'Sync mode',mode_SNAPSHOT_AND_INCREMENTAL:'Snapshot and changes',mode_SNAPSHOT_ONLY:'Snapshot only',mode_INCREMENTAL_ONLY:'Changes only',targetStartPosition:'Start position',targetBeforeStart:'Journal sequence processed before start',
  targetAnalyticalChangesHint:'Create a new table from the saved source cut. It includes rows inserted or updated after that cut.',
+ CAPTURE_ROUTE_UNAVAILABLE:'Check the installed connector and source configuration for this capture route.',CAPTURE_ROUTE_REQUIRES_CHANGES:'Snapshot-only tasks cannot pin a change capture route.',
+ CAPTURE_ROUTE_CHANGED:'Capture route changed. Restore the original configuration or establish a new baseline.',CAPTURE_ROUTE_REQUIRED:'The source did not identify a capture route.',CAPTURE_ROUTE_UNDECLARED:'The active capture route is not declared.',
+ SOURCE_COMMON_ROUTE_REQUIRED:'All targets must share a source route supporting the required phases.',SOURCE_CAPTURE_PRIMARY_KEY_REQUIRED:'The capture route requires a primary key on each source table.',
+ SOURCE_SNAPSHOT_CAPTURE_UNSUPPORTED:'The source does not declare snapshot support.',SOURCE_INCREMENTAL_CAPTURE_UNSUPPORTED:'The source does not declare change capture support.',
+ TARGET_SNAPSHOT_APPLY_UNSUPPORTED:'The target does not support snapshot loading.',TARGET_INCREMENTAL_APPLY_UNSUPPORTED:'The target does not support incremental apply. Choose snapshot only.',
+ REPLICATION_ROUTE_INCOMPATIBLE:'No source and target route supports the selected mode and operations.',
  TARGET_INCREMENTAL_MODE_UNSUPPORTED_PROFILE:'This target profile does not support changes only.',SNAPSHOT_DONE:'Snapshot complete',TARGET_SYNC_MODE_UNSUPPORTED_PROFILE:'This task profile requires continuous change capture.'});
 messages.zh.close='关闭';messages.en.close='Close';
 messages.zh.workspaceChanges='变更记录';messages.en.workspaceChanges='Change records';
@@ -1102,7 +1114,7 @@ $('tenant-new').onclick=async()=>{
   if(!capabilities.length&&managedTenantPath()){
    const rows=await resourceApi('/capabilities');
    if(page!==tenantPage)return;
-   capabilities=rows;loadNativeSnapshotText();translateOperationsManuals();
+   capabilities=reviewedCatalog(rows);loadNativeSnapshotText();translateOperationsManuals();
   }
   openCreate();
  }catch(error){if(page===tenantPage)notify(error.message);}
@@ -1112,7 +1124,7 @@ $('tenant-import').onclick=()=>{
  if(!page?.canImport||page.status==='pending')return;
  const dialog=text('dialog'),title=text('h2',t('importTask')+' · '+page.id),close=text('button',t('diagnosticsClose'),'quiet');
  const file=text('input'),feedback=text('p'),preview=text('pre'),save=text('button',t('tenantImportConfirm'),'primary');
- const footer=text('div');footer.append(save);save.disabled=true;
+ const mapping=text('section'),footer=text('div');footer.append(save);save.disabled=true;
  file.type='file';file.accept=tenantAdministrator()?'.json,.yaml,.yml':'.json';file.setAttribute('aria-label',t('importTask'));
  feedback.setAttribute('role','status');preview.hidden=true;dialog.setAttribute('aria-label',title.textContent);
  const dismiss=()=>dialog.close(),signal=page.controller.signal;
@@ -1123,7 +1135,7 @@ $('tenant-import').onclick=()=>{
  let body,request,sequence=0;
  file.onchange=async()=>{
   const turn=++sequence,input=file.files[0];
-  save.disabled=true;preview.hidden=true;feedback.textContent='';
+  save.disabled=true;preview.hidden=true;feedback.textContent='';mapping.replaceChildren();
   if(!input)return;
   feedback.textContent=t('pending');
   try{
@@ -1146,6 +1158,18 @@ $('tenant-import').onclick=()=>{
    if(!result.taskId||(!yaml&&result.taskId!==task.id))throw new Error(t('SESSION_CHANGED'));
    feedback.textContent=result.taskId+' · '+(message(result.desired)||result.desired);
    preview.textContent=yaml?source:JSON.stringify(task,null,2);preview.hidden=false;
+   if(tenantAdministrator()){
+    mapping.append(text('p',t('pending')));
+    try{
+     const review=await post('/tasks/import/preview-mapping',data,requestId());
+     if(!current()||sequence!==turn)return;
+     renderMappingPreview(mapping,review);
+     if(review.projectionPreview?.fidelity?.admitted===false)return;
+    }catch(error){
+     if(!current()||sequence!==turn)return;
+     mapping.replaceChildren(text('p',error.message,'error'));
+    }
+   }
    body=data;request=requestId();save.disabled=false;
   }catch(error){
    if(current()&&sequence===turn)feedback.textContent=error instanceof SyntaxError?t('tenantImportInvalid'):error.message;
@@ -1163,7 +1187,7 @@ $('tenant-import').onclick=()=>{
    if(current()){feedback.textContent=error.message;file.disabled=false;save.disabled=error.status===403||error.status===409;}
   }
  };
- layoutDialog(dialog,title,close,[text('p',t('tenantImportHelp')+(tenantAdministrator()?' '+t('tenantYamlHelp'):''),'subtle'),file,feedback,preview],footer);
+ layoutDialog(dialog,title,close,[text('p',t('tenantImportHelp')+(tenantAdministrator()?' '+t('tenantYamlHelp'):''),'subtle'),file,feedback,mapping,preview],footer);
  document.body.append(dialog);showManagedDialog(dialog);
 };
 Object.assign(messages.zh,{
@@ -1450,8 +1474,9 @@ async function refresh(sessionVerified=false){
    if((can('TASK_READ')||session.delegatedTaskCreateAvailable)&&!taskLoading)await loadTaskPage();
    if(generation!==sessionGeneration)return;
    if(can('CONNECTORS_READ')&&!capabilities.length&&!session.platformOnly){
-    capabilities=await api('/capabilities');
+    const rows=await api('/capabilities');
     if(generation!==sessionGeneration)return;
+    capabilities=reviewedCatalog(rows);loadNativeSnapshotText();
    }
    const views=[(can('TASK_READ')||session.delegatedTaskCreateAvailable)&&'tasks',canOpenWorkspace()&&'query-workspace',
     can('AUDIT_READ')&&'audit',can('CONNECTORS_READ')&&'adapters',can('NODE_READ')&&'nodes',session.connectionStatusAvailable&&'connections',session.managedFilesAvailable&&'managed-files',can('GUIDE_READ')&&'operations',can('ACCOUNT_MEMBERSHIP_MANAGE')&&'accounts',(can('SESSION_POLICY_MANAGE')||can('SESSION_REVOKE_ALL'))&&'system-settings'].filter(Boolean);
@@ -1487,7 +1512,7 @@ async function refresh(sessionVerified=false){
   if(!capabilities.length){
    const advertised=await api('/capabilities');
    if(generation!==sessionGeneration)return;
-   capabilities=advertised;loadNativeSnapshotText();translateOperationsManuals();
+   capabilities=reviewedCatalog(advertised);loadNativeSnapshotText();translateOperationsManuals();
   }
   if(taskPlacementEnabled()&&can('TASK_CREATE')&&!ownerLoaded)await loadOwners();
   if(generation!==sessionGeneration)return;
@@ -3805,6 +3830,34 @@ Object.assign(messages.en,{
  permission_TARGET_LAYOUT:'Destination receipt layout',
  permission_RELATION_GRANTS_OBSERVED:'The corresponding schema and relation grants were observed.',permission_CATALOG_UNAVAILABLE:'Catalog grants could not be verified. Check the connection and retry.'
 });
+function renderFidelity(view,info){
+ if(!info)return;
+ const zh=lang==='zh';
+ const policy=name=>({
+  LEGACY:zh?'沿用原映射':'Existing mapping',
+  AUTO:zh?'自动判定':'Automatic',
+  STRICT_NATIVE:zh?'严格原生保真':'Strict native fidelity',
+  LOSSLESS:zh?'可逆无损':'Lossless'
+ })[name]||name;
+ const title=zh?'类型保真':'Type fidelity';
+ const block=text('div','','projection-fidelity');
+ block.append(text('strong',title+' · '+policy(info.policy)));
+ if(info.reason==='FIDELITY_INSPECTION_REQUIRED')
+  block.append(text('p',zh?'缺少原生类型核验。请逐列核对目标类型及精度。':'Native inspection unavailable. Check target types and precision column by column.','subtle'));
+ if(info.digest)block.append(text('code','SHA-256 '+info.digest));
+ for(const [target,result] of Object.entries(info.targets||{})){
+  block.append(text('p',target+' · '+policy(result.policy)));
+  for(const risk of result.risks){
+   const {fieldPath,stage,dimension}=risk.check;
+   const {grade,reason,remedy}=risk.result;
+   const fix=remedy==='PROVIDE_STAGE_EVIDENCE'?(zh?'核对该阶段的类型支持和验证记录':'Check stage support and evidence'):
+    remedy==='REQUIRE_TARGET_OPERATION'?(zh?'选择支持此操作的目标':'Choose a destination supporting this operation'):remedy;
+   block.append(text('p',[fieldPath,stage,dimension,grade,reason,fix].filter(Boolean).join(' · '),'subtle'));
+  }
+ }
+ if(info.admitted===false)block.append(text('p',zh?'保真检查未通过，请修复差异后重新预检。':'Resolve fidelity differences and repeat preflight.','error'));
+ view.append(block);
+}
 function renderProjection(result){
  const preview=result?.projectionPreview;
  const tables=Array.isArray(preview?.tables)?preview.tables:[];
@@ -3813,6 +3866,7 @@ function renderProjection(result){
  const details=text('details','','projection-preview'),plans=text('div');
  details.append(text('summary',t('projectionPreview')),text('p',t(preview?.wizardChecks
   ?'wizardReadOnlyScope':'projectionPlanScope'),'subtle'));
+ renderFidelity(details,preview?.fidelity);
  if(permissions?.checks?.length){
   const review=text('details'),list=text('ul');
   review.append(text('summary',t('projectionPermissions')),text('p',t('permissionScope'),'subtle'));
@@ -3838,6 +3892,7 @@ function renderProjection(result){
   const plan=text('details'),source=[item.sourceDatabase,item.sourceSchema,item.sourceTable].filter(Boolean).join('.');
   const destination=item.channel||[item.targetNamespace,item.targetTable].filter(Boolean).join('.');
   plan.append(text('summary',item.target+' · '+source+' → '+destination));
+  if(item.conversionPlanSha256)plan.append(text('code','SHA-256 '+item.conversionPlanSha256));
   const viewport=text('div','','structure-table'),table=text('table'),head=text('thead'),header=text('tr'),body=text('tbody');
   viewport.tabIndex=0;
   viewport.setAttribute('role','region');viewport.setAttribute('aria-label',t('projectionPreview')+' · '+item.target);
@@ -3849,6 +3904,9 @@ function renderProjection(result){
    const row=text('tr');
    const type=field.targetType||t('projectionUnavailable')+(field.reason?' · '+field.reason:'');
    for(const value of [field.source,field.sourceType,field.target,type])row.append(text('td',String(value??'—')));
+   if(field.reason)row.lastElementChild.append(text('small',lang==='zh'?' · 修改目标映射后重新预检':' · Revise the target mapping and check again'));
+   else if(field.sourceType!==field.targetType&&preview?.fidelity?.policy==='LEGACY')
+    row.lastElementChild.append(text('small',lang==='zh'?' · 核对类型与精度':' · Check type and precision','subtle'));
    body.append(row);
   }
   table.append(head,body);viewport.append(table);plan.append(viewport);
@@ -4709,6 +4767,7 @@ Object.assign(messages.en,{
 });
 const legacyCatalogProducts=legacyCatalogProfiles.map(([product])=>product);
 const catalogSnapshotProducts=new Set([...legacyCatalogProducts,...jdbcProductsWith('catalogSnapshotSource'),...analyticalProducts('catalogSource')]);
+const changeProtocol=product=>legacyJdbcProfiles[product]?.changeProtocol||capabilities.find(row=>row.id===product&&row.role==='SOURCE')?.changeProtocol;
 const nativeSnapshotPeer=(product,role)=>capabilities.find(entry=>entry.id===product&&entry.role===role)?.snapshotPeer;
 const dataSnapshot=product=>capabilities.find(row=>row.id===product&&row.dataSnapshot)?.dataSnapshot;
 const providedStatefulTarget=product=>capabilities.find(row=>row.id===product&&row.role==='SINK')?.statefulTarget;
@@ -4733,6 +4792,7 @@ Object.assign(messages.zh,{
  providedJdbcLocalJournal:'所选目标使用本地同步日志。',
  SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'挂载文件连接无需填写账号或凭据。',
  SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'请选择一个源 Schema，并输入以小写字母开头的文件名前缀。',
+ SNAPSHOT_FILE_VERSION_CHANGED:'文件版本已变化，请重新查看结构并核对 SHA-256。',
  SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED:'请输入对单个文件的 SELECT * FROM 文件名，或用 files 操作列出文件。',
  flowFileReceipt:'文件发布回执',ATOMIC_FILE_PUBLICATION:'全量文件原子发布',
  SNAPSHOT_FILE_ENDPOINT_INVALID:'请按示例填写执行节点挂载的数据集地址。',
@@ -4759,6 +4819,7 @@ Object.assign(messages.en,{
  providedJdbcLocalJournal:'The selected destinations use a local journal.',
  SNAPSHOT_FILE_CREDENTIAL_UNSUPPORTED:'Mounted file connections use no credentials.',
  SNAPSHOT_FILE_TARGET_PREFIX_REQUIRED:'Choose one source schema and enter a filename prefix beginning with a lowercase letter.',
+ SNAPSHOT_FILE_VERSION_CHANGED:'The file changed. Inspect the schema again and verify SHA-256.',
  SNAPSHOT_FILE_WORKSPACE_SELECT_REQUIRED:'Enter SELECT * FROM filename against a single file or use the files operation.',
  flowFileReceipt:'File publication receipt',ATOMIC_FILE_PUBLICATION:'Atomic file publication',
  SNAPSHOT_FILE_ENDPOINT_INVALID:'Use the example address format for a dataset mounted on the executor.',
@@ -4783,7 +4844,9 @@ const analyticalAdapter=product=>Boolean(legacyAnalytical(product)||catalogSnaps
 const messagingAdapters=new Set([...Object.keys(legacyMessageProfiles), ...Object.keys(legacyMessages.brands||{})]);
 let adapterCategory='ALL';
 let renderedAdapterView=[];
-const adapterStatusOrder=['AVAILABLE','VERIFIED','PARTIALLY_VERIFIED','EXPERIMENTAL','PLANNED'];
+Object.assign(messages.zh,{SIMULATED:'模拟验证',UNVERIFIED:'未验证'});
+Object.assign(messages.en,{SIMULATED:'Simulated',UNVERIFIED:'Unverified'});
+const adapterStatusOrder=['SIMULATED','UNVERIFIED','AVAILABLE','VERIFIED','PARTIALLY_VERIFIED','EXPERIMENTAL','PLANNED'];
 function adapterCategoryOf(id){
  if(nativeSnapshot(id)?.category)return nativeSnapshot(id).category;
  if(analyticalAdapter(id))return 'ANALYTICAL';
@@ -4870,6 +4933,11 @@ $('adapter-category-filter').addEventListener('click',event=>{
  renderAdapters();
 });
 $('adapter-search').addEventListener('input',()=>renderAdapters());
+for(const [value,key] of [['BUILD_VERIFIED','adapterBuildVerified'],['BUILD_PENDING','adapterBuildPending']]){
+ const option=new Option('',value);
+ option.dataset.i18n=key;
+ $('adapter-status-filter').add(option,1);
+}
 $('adapter-status-filter').addEventListener('change',()=>renderAdapters());
 $('adapter-role-filter').addEventListener('change',()=>renderAdapters());
 $('adapter-clear-filters').addEventListener('click',()=>{
@@ -4886,7 +4954,7 @@ Object.assign(messages.zh,{
  adapterCategory_GRAPH:'图数据库',adapterCategory_SEARCH:'搜索与索引',adapterCategory_VECTOR:'向量与 AI 存储',adapterCategory_LAKEHOUSE:'湖仓与文件',
  adapterCategory_TIMESERIES:'时序数据库',adapterCategory_API:'API 与网络协议',adapterCategory_SAAS:'企业应用与 SaaS',
  adapterCategory_IOT:'工业互联网与物联网',adapterCategory_OBSERVABILITY:'日志与可观测性',
- adapterSearch:'搜索连接器',adapterStatus:'状态',adapterRole:'角色',adapterAllStatuses:'全部状态',adapterAllRoles:'全部角色',
+ adapterSearch:'搜索连接器',adapterStatus:'状态',adapterRole:'角色',adapterAllStatuses:'全部状态',adapterBuildPending:'当前构建待实测',adapterBuildVerified:'当前构建已验证',adapterAllRoles:'全部角色',
  adapterClearFilters:'清除筛选',adapterNoMatch:'没有符合筛选条件的连接器。',
  adapterCount:'连接器数',adapterRoadmapGuide:'连接器评估说明',
  adapterConnectionSetup:'连接配置',adapterSqlWorkspace:'SQL 工作区',adapterTaskJournal:'同步日志存储',
@@ -4898,7 +4966,7 @@ Object.assign(messages.en,{
  adapterCategory_GRAPH:'Graph databases',adapterCategory_SEARCH:'Search and indexing',adapterCategory_VECTOR:'Vector and AI storage',adapterCategory_LAKEHOUSE:'Lakehouse and files',
  adapterCategory_TIMESERIES:'Time-series databases',adapterCategory_API:'APIs and network protocols',adapterCategory_SAAS:'Enterprise applications and SaaS',
  adapterCategory_IOT:'Industrial IoT',adapterCategory_OBSERVABILITY:'Logs and observability',
- adapterSearch:'Search connectors',adapterStatus:'Status',adapterRole:'Role',adapterAllStatuses:'All statuses',adapterAllRoles:'All roles',
+ adapterSearch:'Search connectors',adapterStatus:'Status',adapterRole:'Role',adapterAllStatuses:'All statuses',adapterBuildPending:'Pending live tests for this build',adapterBuildVerified:'Verified on this build',adapterAllRoles:'All roles',
  adapterClearFilters:'Clear filters',adapterNoMatch:'No connectors match your filters.',
  adapterCount:'Connectors',adapterRoadmapGuide:'Connector evaluation notes',
  adapterConnectionSetup:'Connection setup',adapterSqlWorkspace:'SQL workspace',adapterTaskJournal:'Sync journal storage',
@@ -4921,6 +4989,229 @@ Object.assign(messages.zh,{adapterInstalled:'已支持',adapterPlannedRole:'角�
 Object.assign(messages.en,{adapterInstalled:'Supported',adapterPlannedRole:'Planned role',adapterRoadmap:'Planned products',adapterAssessment:'Under evaluation',
  adapterMore:'Show more',adapterLess:'Show less',adapterCredits:'Candidate logo credits',adapterRetry:'Candidate catalog unavailable. Retry',
  adapterPlanHint:'Proposed integration scope. No connector is available yet.',adapterAssessHint:'Integration feasibility is under evaluation.'});
+Object.assign(messages.zh,{
+ adapterCapture_SNAPSHOT_ONLY:'仅全量',
+ adapterCapture_CDC:'全量 · 增量（CDC）',
+ adapterCapture_EXPERIMENTAL_CDC:'全量 · 实验性增量（CDC）',
+ adapterCapture_DM_LOG_OR_OUTBOX:'全量 · 同事务变更表或实验性单表归档日志（需保留起始归档）',
+ adapterCapture_SQLI_CDC_OR_OUTBOX:'全量 · 同事务变更表或实验性 syscdcv1 单表采集（快照期间暂停写入）',
+ adapterCapture_OBCDC_OR_OUTBOX:'全量 · 同事务变更表，或实验性单表 libobcdc 日志与 SCN 快照',
+ adapterCapture_TICDC_OR_OUTBOX:'全量 · TiCDC Open Protocol（专用 Kafka 主题）或同事务变更表',
+ adapterCapture_BINLOG_OR_OUTBOX:'全量 · 原生 Binlog（配置 rm_binlog_config）或同事务变更表',
+ adapterCapture_TRANSACTIONAL_OUTBOX_V1:'全量 · 增量（同事务变更表）',
+ adapterCapture_DOCUMENT_FEED_V1:'全量 · 上游发布增删改',
+ adapterCapture_PUBLISHED_BATCH_V1:'全量 · 上游发布增删改',
+ adapterCapture_PUBLISHED_APPEND_V1:'全量 · 增删改（上游发布完整镜像）',
+ adapterCapture_HBASE_ORDERED_FEED_V1:'全量 · 增量（WAL 插件或有序变更表）',
+ adapterCapture_MESSAGE:'增量消费 · 不提供表快照',
+ adapterEvidenceProfiles:'已验证版本与拓扑'
+});
+Object.assign(messages.en,{
+ adapterCapture_SNAPSHOT_ONLY:'Snapshot only',
+ adapterCapture_CDC:'Snapshot · Change data capture',
+ adapterCapture_EXPERIMENTAL_CDC:'Snapshot · Experimental CDC',
+ adapterCapture_DM_LOG_OR_OUTBOX:'Snapshot · transactional outbox or experimental single-table archive mining with retained baseline',
+ adapterCapture_SQLI_CDC_OR_OUTBOX:'Snapshot · transactional outbox or experimental single-table syscdcv1 with writes paused during snapshot',
+ adapterCapture_OBCDC_OR_OUTBOX:'Snapshot · transactional outbox or experimental single-table libobcdc with SCN snapshot',
+ adapterCapture_TICDC_OR_OUTBOX:'Snapshot · TiCDC Open Protocol via dedicated Kafka topic or transactional outbox',
+ adapterCapture_BINLOG_OR_OUTBOX:'Snapshot · Native Binlog via rm_binlog_config or transactional outbox',
+ adapterCapture_TRANSACTIONAL_OUTBOX_V1:'Snapshot · Transactional outbox',
+ adapterCapture_DOCUMENT_FEED_V1:'Snapshot · Published inserts, updates and deletes',
+ adapterCapture_PUBLISHED_BATCH_V1:'Snapshot · Published inserts, updates and deletes',
+ adapterCapture_PUBLISHED_APPEND_V1:'Snapshot · Published inserts, updates and deletes',
+ adapterCapture_HBASE_ORDERED_FEED_V1:'Snapshot · WAL plugin or ordered change feed',
+ adapterCapture_MESSAGE:'Message consumption · No table snapshot',
+ adapterEvidenceProfiles:'Verified versions and topologies'
+});
+function workspaceFeatureLabels(adapter){
+ const labels={
+  BOUNDED_SQL_V1:['受限 SQL','Bounded SQL'],GRID_CHANGES_V1:['表格变更','Grid changes'],
+  GRID_DELETE_V1:['行删除','Row deletion'],GRID_DDL_V1:['结构变更','Schema changes'],
+  FILE_PREVIEW_V1:['挂载文件预览','Mounted file preview'],
+  DATA_V1:adapter.id==='MONGODB'?['集合与等值查询','Collections and equality filters']:['原生查询','Native queries'],
+  COLLECTION_VALUES_V1:['集合内容','Collection values'],INSTANCE_METRICS_V1:['实例指标','Instance metrics'],
+  LOGICAL_DATABASES_V1:['逻辑库','Logical databases'],SLOW_LOG_V1:['慢查询','Slow log'],
+  DOCUMENT_INDEXES_V1:['索引','Indexes'],DOCUMENT_GROUPS_V1:['样本分组','Sample grouping'],
+  SCALAR_REPLACE_V1:['MONGODB','ELASTICSEARCH'].includes(adapter.id)?['文档新增、条件替换与删除','Document creation, conditional replacement and deletion']:['条件替换','Conditional replacement'],MEMBER_REPLACE_V1:['成员变更','Member changes'],
+  KEY_LIFECYCLE_V1:['键管理','Key management'],MESSAGE_DIRECTORY_V1:['消息目录','Message directory'],
+  MESSAGE_POSITION_V1:['位置与元数据','Positions and metadata'],MESSAGE_GROUP_PROGRESS_V1:['消费进度','Consumer progress'],
+  STREAM_PUBLISH_V1:['受控发布','Controlled publication'],STREAM_OFFSET_V1:['位点调整','Offset changes']
+ };
+ const features=adapter.workspaceFeatures||[];
+ const result=features.map(key=>labels[key]?.[lang==='zh'?0:1]).filter(Boolean);
+ if(features.includes('MESSAGE_DIRECTORY_V1'))result.push(lang==='zh'?'不展示正文':'No payload preview');
+ if(features.includes('DATA_V1')&&!features.some(key=>['SCALAR_REPLACE_V1','MEMBER_REPLACE_V1','KEY_LIFECYCLE_V1'].includes(key)))
+  result.push(lang==='zh'?'仅查询':'Queries only');
+ return result;
+}
+function replicationLabel(value){
+ const zh=lang==='zh';
+ const names={
+  TABLE_READ_LOCK:'全量期间持有表读锁',ONLINE:'在线衔接',QUIESCED:'停写衔接',PROVIDER_MANAGED:'连接器管理衔接',SNAPSHOT:'全量',INCREMENTAL:'增量',SNAPSHOT_AND_INCREMENTAL:'全量接增量',TARGET_APPLY:'目标写入',SNAPSHOT_APPLY:'全量写入',INCREMENTAL_APPLY:'增量写入',
+  STREAM_CONSUME:'消息消费',STREAM_PUBLISH:'消息发布',TRANSACTION_LOG:'事务日志',LOGICAL_REPLICATION:'逻辑复制',
+  DATABASE_CDC:'数据库 CDC',CHANGE_STREAM:'变更流',TRANSACTIONAL_OUTBOX:'同事务变更表',TRIGGER:'触发器',
+  WAL_REPLICATION:'WAL 复制',APPEND_FEED:'上游发布变更',FILE_DISCOVERY:'文件发现',MESSAGE_STREAM:'消息流',
+  PRIMARY_KEY:'主键',BUSINESS_COOPERATION:'业务配合',REPLICATION_PRIVILEGE:'复制权限',SUPPLEMENTAL_LOGGING:'补充日志',
+  DEDICATED_SLOT:'独立复制槽',QUIESCED_SNAPSHOT:'冻结全量基线',SINGLE_TABLE:'单表或单对象',FULL_ROW_IMAGE:'完整行镜像',
+  SINGLE_REGION:'单 Region',REPLICA_SET:'副本集',UNVERIFIED:'未验证',SIMULATED:'模拟验证',EXPERIMENTAL:'实验性',
+  PARTIALLY_VERIFIED:'部分验证',VERIFIED:'已验证',AVAILABLE:'可用'
+ };
+ return zh&&names[value]||value.replaceAll('_',' ');
+}
+function replicationRouteLabel(route){
+ const names={DB2_READ_LOG_V1:'Db2 db2ReadLog (LUW)',DM_LOGMNR_V1:'DM DBMS_LOGMNR',GBASE8S_CDC_V66:'GBase 8s syscdcv1 v66',OBCDC_V1:'OceanBase libobcdc',KINGBASE_DECODERBUFS_V1:'KingbaseES decoderbufs',GBASE8C_MPPDB_V1:'GBase 8c mppdb_decoding',AGE_PGOUTPUT_V1:'Apache AGE pgoutput',REDIS_PSYNC_V1:'Redis PSYNC',TICDC_OPEN_V1:'TiCDC Open Protocol · Kafka'};
+ return names[route.routeId]||replicationLabel(route.mechanism||'SNAPSHOT');
+}
+// A partial matrix applies to the entire catalog. Do not fill its gaps with older grades.
+function reviewedCatalog(rows){
+ const hasEvidence=rows.some(a=>Object.values(a.replicationReview?.routes||{}).some(r=>r.buildScopes?.length));
+ if(!hasEvidence)return rows;
+ return rows.map(a=>a.replicationReview?
+  {...a,replicationReview:{...a.replicationReview,currentBuild:true}}:a);
+}
+function routeVerification(route,review){
+ const scopes=review?.routes?.[route.routeId]?.buildScopes;
+ if(!scopes?.length)return review?.currentBuild?'UNVERIFIED':route.verification;
+ return scopes.every(scope=>scope.status==='VERIFIED'&&!scope.missing?.length)?'VERIFIED':'PARTIALLY_VERIFIED';
+}
+function replicationStatus(adapter){
+ const build=adapter.replicationReview?.buildStatus;
+ if(['AVAILABLE','VERIFIED'].includes(adapter.status)&&['VERIFIED','PARTIALLY_VERIFIED'].includes(build))return build;
+ if(adapter.replicationReview?.currentBuild&&build==='UNVERIFIED'&&['AVAILABLE','VERIFIED'].includes(adapter.status))return build;
+ if(adapter.replicationReview?.displayStatus)return adapter.replicationReview.displayStatus;
+ const routes=adapter.replicationProfiles;
+ if(!routes?.length||!['VERIFIED','AVAILABLE'].includes(adapter.status))return adapter.status;
+ const states=new Set(routes.map(route=>route.verification));
+ if(states.size>1)return 'PARTIALLY_VERIFIED';
+ const [state]=states;
+ return state==='VERIFIED'?adapter.status:state;
+}
+function pendingBuildRoutes(adapter){
+ if(adapter.status==='PLANNED'||adapter.registered===false)return [];
+ return (adapter.replicationProfiles||[]).filter(route=>{
+  const scopes=adapter.replicationReview?.routes?.[route.routeId]?.buildScopes;
+  return !scopes?.length||scopes.some(scope=>scope.status!=='VERIFIED'||scope.missing?.length);
+ });
+}
+function routeQualificationHint(product,route){
+ const zh=lang==='zh';
+ const hints={
+  GAUSSDB:{
+   LOGICAL_REPLICATION:['隔离验收需在支持逻辑解码的 GaussDB 实例测试快照衔接、回滚、断档和重启恢复。本机开发版不支持创建逻辑复制槽。',
+    'Use a GaussDB instance with logical decoding. The developer edition can test snapshots but cannot verify slots and incremental recovery.']},
+  IBM_DB2:{
+   DB2_READ_LOG_V1:['需在运行中的 Db2 实例读取真实日志，验证回滚、日志断档和重启续读。SDK 模拟不计入实测。',
+    'Verify rollback, log gaps and restart against live Db2 logs. SDK simulations do not qualify.'],
+   TRANSACTIONAL_OUTBOX:['需在 Db2 实库验证全量衔接变更表、断点恢复和目标回读。此路径不验证日志读取。',
+    'Verify snapshot handoff to the outbox, recovery and target readback on Db2. This does not qualify the log reader.'],
+   TARGET_APPLY:['需在 Db2 目标库验证写入、更新、删除、重复投递和重启回读。',
+    'Verify inserts, updates, deletes, replay and readback after restarting delivery to Db2.']},
+  POLARDB:{
+   TRANSACTION_LOG:['需在 PolarDB MySQL 主库验证快照与 Binlog 衔接及断点恢复。普通 MySQL 兼容测试不计入实测。',
+    'Verify snapshot to binlog handoff and recovery on a PolarDB MySQL primary. MySQL compatibility tests do not qualify.'],
+   TARGET_APPLY:['需在 PolarDB MySQL 可写主库验证全量写入、增量增删改和重启回读。',
+    'Verify snapshot writes, incremental changes and restart readback on a writable PolarDB MySQL primary.']}
+ };
+ return hints[product]?.[route.routeId]?.[zh?0:1]||'';
+}
+function independentCaptureNote(adapter){
+ if(adapter.role!=='SOURCE'||adapter.replicationProfiles?.some(r=>r.mechanism!=='TRANSACTIONAL_OUTBOX'&&r.capabilities?.includes('INCREMENTAL')))return '';
+ const zh=lang==='zh';
+ switch(adapter.id){
+  case 'OSCAR':return zh?'独立测试 · Oscar V8.0.251217 的 CREATE CDC 已验证小表锁定读取和恢复。只改主键可能漏报，尚未接入任务。':
+   'Isolated test · Oscar V8.0.251217 CREATE CDC passed small-table locked reads and recovery. Key-only updates may be missed. Not selectable for tasks.';
+  case 'SAP_HANA':return zh?'独立测试 · HXE 远程订阅已登记。尚需配置数据预配代理并验证增量交付。':
+   'Isolated test · HXE remote subscription registration passed. Agent configuration and incremental delivery remain unverified.';
+  case 'GREENPLUM':case 'CLOUDBERRY':return zh?'独立测试 · 已验证两个主分片的 WAL 逆序提交和断点恢复。连续采集和分片迁移尚未验证，任务暂不可选。':
+   'Isolated test · Two-primary WAL passed reverse commit and recovery checks. Continuous capture and shard migration remain unverified. Not selectable for tasks.';
+  default:return '';
+ }
+}
+function replicationDetails(routes,review,product){
+ const zh=lang==='zh',label=replicationLabel;
+ const detail=text('details','','subtle');
+ detail.append(text('summary',zh?'复制方式与验证范围':'Replication and verification scope'));
+ if(review?.roleStatus&&review?.displayStatus){
+  detail.append(text('p',(zh?'角色登记 · ':'Role registration · ')+label(review.roleStatus)+
+   (zh?' ｜ 路径声明 · ':' | Declared routes · ')+label(review.displayStatus)));
+ }
+ for(const route of routes){
+  const handoff=route.handoff==='NOT_APPLICABLE'?null:route.handoff;
+  const title=[route.mechanism,...route.capabilities,handoff,routeVerification(route,review)].filter(Boolean).map(label);
+  if(route.mechanism&&replicationRouteLabel(route)!==label(route.mechanism))title.unshift(replicationRouteLabel(route));
+  detail.append(text('p',title.join(' · ')));
+  const info=review?.routes?.[route.routeId];
+  if(info){
+   detail.append(text('p',(zh?'路径标识 · ':'Route ID · ')+route.routeId));
+   const fidelity=info.fidelity;
+   if(fidelity){
+    const title=zh?'原生类型保真':'Native type fidelity';
+    const gaps=zh?{LIVE_REPORT:'缺少同版本、拓扑和构建的实测',AMBIGUOUS_REPORT:'报告冲突',POSITIVE:'缺正例',NEGATIVE:'缺反例',READBACK:'缺原生回读'}:
+     {LIVE_REPORT:'Missing matching live report',AMBIGUOUS_REPORT:'Conflicting reports',POSITIVE:'Missing positive case',NEGATIVE:'Missing negative case',READBACK:'Missing native readback'};
+    if(!fidelity.results.length)detail.append(text('p',[title,zh?'当前构建暂无证据':'No current build evidence',...fidelity.types].join(' · ')));
+    for(const row of fidelity.results)detail.append(text('p',[title,row.type,row.version,row.topology,label(row.status),
+     ...row.missing.map(key=>gaps[key]||key)].join(' · ')));
+    for(const report of fidelity.reports){
+     const proof=text('code',[report.artifactSha256,report.reportSha256].join(' / '));
+     detail.append(text('p',[zh?'保真报告':'Fidelity report',report.type,report.version,report.topology,
+      report.level==='LIVE'?(zh?'实测':'Live'):(zh?'模拟':'Simulated')].join(' · ')),proof);
+    }
+   }
+   for(const scope of info.buildScopes||[]){
+    detail.append(text('p',[zh?'当前构建实测':'Current build test',label(scope.status),scope.version,scope.topology].join(' · ')));
+    detail.append(text('p',(zh?'通过 · ':'Passed · ')+scope.checks.map(label).join(' / ')));
+    if(scope.missing.length)detail.append(text('p',(zh?'待验证 · ':'Pending · ')+scope.missing.map(label).join(' / ')));
+    detail.append(text('code','SHA-256 '+scope.artifactSha256));
+   }
+   if(!info.buildScopes?.length){
+    const hint=routeQualificationHint(product,route);
+    detail.append(text('p',[(zh?'当前构建尚未关联此路径的实测报告。':'No live report for this build and route.'),hint].filter(Boolean).join(' ')));
+   }
+   for(const report of info.reports){
+    const level=report.level==='LIVE'?(zh?'历史实测':'Historical live test'):(zh?'历史模拟':'Historical simulation');
+    detail.append(text('p',[level,report.version,report.topology,report.operations.join(' / '),report.report].join(' · ')));
+    detail.append(text('code','SHA-256 '+report.artifactSha256));
+   }
+  }
+  if(route.operations.length)detail.append(text('p',(zh?'增量操作 · ':'Change operations · ')+route.operations.join(' / ')));
+  if(route.requirements.length)detail.append(text('p',(zh?'所需条件 · ':'Requirements · ')+route.requirements.map(label).join(' · ')));
+ }
+ return detail;
+}
+function captureSummary(adapter){
+ const zh=lang==='zh',profiles=adapter.replicationProfiles||[];
+ const fallback=profiles.find(r=>r.mechanism==='TRANSACTIONAL_OUTBOX');
+ if(adapter.role!=='SOURCE'||!fallback)return '';
+ const alternatives=profiles.filter(r=>r!==fallback&&r.capabilities?.includes('INCREMENTAL')&&
+  adapter.replicationReview?.routes?.[r.routeId]?.selectionPolicy!=='LEGACY_COMPATIBLE');
+ if(!alternatives.length&&profiles.length>1)return '';
+ if(!alternatives.length&&['H2_DATABASE','SAP_HANA','OSCAR'].includes(adapter.id)){
+  const extension=adapter.id==='H2_DATABASE'?'H2Capture':'managed_trigger.py';
+  return zh?'可选安装 '+extension+'，由行级触发器写入同事务变更表。未安装时需业务同步写入。':
+   'Optional '+extension+' row triggers populate the transactional outbox. Without them, application writes are required.';
+ }
+ if(!alternatives.length)return zh?'增量仅支持同事务变更表，需业务同步写入变更记录':'Incremental via transactional outbox only. Application writes required.';
+ const labels=alternatives.map(route=>{
+  const name=adapter.id==='MARIADB'&&route.routeId==='TRANSACTION_LOG'?'MariaDB Binlog':replicationRouteLabel(route);
+  const available=adapter.selectableCaptureRoutes?.includes(route.routeId);
+  const preferred=available&&route.routeId===adapter.preferredCaptureRoute;
+  const mode=!available?(zh?'当前未开放选择':'Unavailable for selection'):preferred?
+   (zh?'新任务优先':'Preferred for new tasks'):(zh?'需手动选择':'Select explicitly');
+  const scope=route.capabilities.includes('SNAPSHOT_AND_INCREMENTAL')?replicationLabel('SNAPSHOT_AND_INCREMENTAL'):(zh?'仅增量':'Incremental only');
+  const status=routeVerification(route,adapter.replicationReview);
+  const risk=['SIMULATED','EXPERIMENTAL','UNVERIFIED'].includes(status)?replicationLabel(status):'';
+  return [name,mode,scope,risk].filter(Boolean).join(' · ');
+ });
+ return (zh?'原生 CDC · ':'Native CDC · ')+labels.join(' / ')+(zh?' ｜ 兼容方式 · 同事务变更表':' | Compatibility · Transactional outbox');
+}
+function adapterCaptureLabel(adapter){
+ const summary=captureSummary(adapter);
+ if(summary)return summary;
+ if(adapter.role==='SOURCE'&&adapter.replicationProfiles?.length>1)
+  return adapter.replicationProfiles.map(replicationRouteLabel).join(' / ');
+ const key='adapterCapture_'+adapter.sourceCapture;
+ return adapter.role==='SOURCE'&&Object.hasOwn(messages.en,key)?t(key):'';
+}
 let adapterCatalog,expandedAssessments=false;
 async function loadAdapterCatalog(){
  if(adapterCatalog!==undefined&&adapterCatalog!==null)return;
@@ -4934,11 +5225,71 @@ async function loadAdapterCatalog(){
  }catch{adapterCatalog=null;}
  renderAdapters();
 }
+// Tenant-visible task observations are operational evidence, never release grades.
+function hasCompleteSourceReceipts(task){
+ const s=task.status;
+ const seq=String(s.captured_sequence);
+ const targets=new Set(task.destinations?.map(dst=>dst.id));
+ if(!targets.size||targets.size!==task.destinations.length||!Array.isArray(s.subscriptions)||
+    targets.size!==s.subscriptions.length)return false;
+ return task.captureLeaseState==='CLAIMED'&&s.run_state==='RUNNING'&&!s.error_code&&!s.hasSourceExclusions&&
+  s.pending_transactions===0&&Number.isSafeInteger(s.table_count)&&s.table_count>0&&s.completed_tables===s.table_count&&
+  /^[1-9][0-9]*$/.test(seq)&&Number.isSafeInteger(Number(seq))&&String(s.covered_sequence)===seq&&
+  /^[0-9]+$/.test(s.snapshot_rows)&&
+  s.subscriptions.every(sub=>sub?.id&&targets.delete(sub.id)&&sub.state==='RUNNING'&&sub.syncMode==='SNAPSHOT_AND_INCREMENTAL'&&
+   String(sub.acknowledged)===seq&&s.snapshotAcknowledgments?.[sub.id]===s.table_count&&
+   String(s.snapshotAcknowledgedRows?.[sub.id])===String(s.snapshot_rows));
+}
+function runningSources(){
+ const rows=session?.tenantChoices
+  ?(tenantPage?.status==='tenantTaskList'&&!tenantPage.error?tenantPage.rows:[])
+  :can('TASK_READ')&&!session?.platformOnly?latest.tasks:[];
+ const result=new Map();
+ for(const task of rows||[]){
+  const state=task.status;
+  if(!task.sourceType||task.desired!=='RUNNING'||task.workerState!=='RUNNING'||
+     task.statusAvailable===false||task.archivedAt||state?.phase!=='STREAMING'||
+     task.captureLeaseState==='UNCLAIMED'||state.hasOpenGaps)continue;
+  const key=task.sourceType;
+  const stats=result.get(key)||{count:0,snapshots:0,delivered:0,caughtUp:0};
+  stats.count++;
+  if(state.table_count>0&&state.completed_tables===state.table_count)stats.snapshots++;
+  if(/^[1-9][0-9]*$/.test(state.covered_sequence))stats.delivered++;
+  if(hasCompleteSourceReceipts(task))stats.caughtUp++;
+  result.set(key,stats);
+ }
+ return result;
+}
+// Catalog only. Never substitute archived evidence in task admission or build qualification.
+function historicalRoleBuild(adapter){
+ const review=adapter.replicationReview;
+ if(!['AVAILABLE','VERIFIED'].includes(adapter.status)||!review||review.buildStatus==='VERIFIED'
+    ||!adapter.replicationProfiles?.length)return null;
+ let common;
+ for(const route of adapter.replicationProfiles){
+  const info=review.routes?.[route.routeId];
+  if(!info||info.buildScopes?.some(s=>s.status!=='VERIFIED'||s.missing?.length))return null;
+  const required=['REAL_INSTANCE','TASK','READBACK','RESTART',...(route.capabilities||[]),...(route.operations||[])];
+  const builds=new Set();
+  for(const r of info.reports||[]){
+   if(r.level==='LIVE'&&r.product===adapter.id&&r.role===adapter.role&&r.routeId===route.routeId
+      &&/^[a-f0-9]{64}$/.test(r.artifactSha256)&&r.report==='review-'+r.artifactSha256.slice(0,8)+'.md'
+      &&required.every(check=>r.operations?.includes(check)))builds.add(r.artifactSha256);
+  }
+  common=common?common.filter(sha=>builds.has(sha)):[...builds];
+  if(!common.length)return null;
+ }
+ return common[common.length-1];
+}
+function capabilityGradeLabel(adapter){
+ return replicationLabel(adapter.status);
+}
 function renderAdapters(){
  window.RivomeshConnectionReadiness?.render();
  const query=$('adapter-search').value.trim().toLowerCase();
  const statusFilter=$('adapter-status-filter').value,roleFilter=$('adapter-role-filter').value;
- const inputs=[capabilities,window.RivomeshConnections,lang,adapterCategory,query,statusFilter,roleFilter,adapterCatalog,expandedAssessments];
+ const running=runningSources();
+ const inputs=[JSON.stringify([...running]),capabilities,window.RivomeshConnections,lang,adapterCategory,query,statusFilter,roleFilter,adapterCatalog,expandedAssessments];
  if(inputs.every((value,index)=>value===renderedAdapterView[index]))return;
  renderedAdapterView=inputs;
  const root=$('adapter-list'),fragment=document.createDocumentFragment();
@@ -4947,7 +5298,8 @@ function renderAdapters(){
   if(adapter.registered!==true)continue;
   const id=brokerWizards[adapter.id]?.protocol?.family||adapter.id;
   if(!products.has(id))products.set(id,[]);
-  products.get(id).push(adapter);
+  const historicalBuild=historicalRoleBuild(adapter);
+  products.get(id).push({...adapter,historicalBuild,status:historicalBuild?'VERIFIED':replicationStatus(adapter)});
  }
  const visibleProducts=[];
  const terms=query.split(/\s+/).filter(Boolean);
@@ -4955,17 +5307,19 @@ function renderAdapters(){
   const product=connectorProductDetails(id)||roles.find(role=>role.productDetails)?.productDetails;
   const category=product?.category||roles.find(role=>role.category)?.category||adapterCategoryOf(id);
   if(adapterCategory!=='ALL'&&adapterCategory!==category)continue;
-  const matches=roles.filter(adapter=>(statusFilter==='ALL'||adapter.status===statusFilter)
+  const matches=roles.filter(adapter=>(statusFilter==='ALL'||adapter.status===statusFilter
+    ||statusFilter==='BUILD_VERIFIED'&&adapter.replicationReview?.buildStatus==='VERIFIED'
+    ||statusFilter==='BUILD_PENDING'&&pendingBuildRoutes(adapter).length)
     &&(roleFilter==='ALL'||adapter.role===roleFilter));
   if(!matches.length)continue;
   const productLabel=window.RivomeshConnections?.productLabel(id);
   const name=product?.name||roles.find(role=>role.name)?.name||productLabel||id;
   const searchText=[name,id,productLabel,t('adapterCategory_'+category),product?.description,product?.descriptionZh,
-   ...roles.flatMap(adapter=>[adapter.note,adapter.noteZh])]
+   ...roles.flatMap(adapter=>[adapter.role,t(adapter.role),capabilityGradeLabel(adapter),adapter.note,adapter.noteZh,adapterCaptureLabel(adapter),independentCaptureNote(adapter),...pendingBuildRoutes(adapter).map(r=>r.routeId),adapter.nativeProfiles,...workspaceFeatureLabels(adapter),adapter.preferredCaptureRoute])]
    .filter(Boolean).join(' ').toLowerCase();
   if(!terms.every(term=>searchText.includes(term)))continue;
   const status=adapterStatusOrder.find(value=>matches.some(adapter=>adapter.status===value));
-  visibleProducts.push({id,name,category,status,roles,product});
+  visibleProducts.push({id,name,category,status,roles:matches,product});
  }
  const byName=new Intl.Collator(lang==='zh'?'zh-CN':'en',{numeric:true,sensitivity:'base'});
  visibleProducts.sort((a,b)=>adapterStatusOrder.indexOf(a.status)-adapterStatusOrder.indexOf(b.status)
@@ -5020,17 +5374,26 @@ function renderAdapters(){
     openAdapterDetails(box,name,heading,product,product?.website||brand?.website||mark?.dataset.website);
    };
    details.onclick=showDetails;
-   box.onclick=event=>{if(!event.target.closest('button,a,input,select'))showDetails();};
+   box.onclick=event=>{if(!event.target.closest('button,a,input,select,details'))showDetails();};
    identity.append(details,text('span',t('adapterCategory_'+category),'adapter-category-label'));
    if(mark)heading.append(mark);
    heading.append(identity);
+   if(!scope&&roles.length>1&&new Set(roles.map(capabilityGradeLabel)).size>1){
+    const summary=text('div','','adapter-role-summary');
+    for(const role of roles){
+     const item=text('span',t(role.role)+' · '+capabilityGradeLabel(role));
+     item.dataset.role=role.role;
+     summary.append(item);
+    }
+    identity.append(summary);
+   }
    const description=(lang==='zh'?product?.descriptionZh:null)||product?.description;
    box.prepend(heading);
    if(description)heading.after(text('p',description,'adapter-product-description'));
    if(brokerWizards[id]?.capabilityGroup?.verifiedRoles
-       .every(profile=>roles.some(role=>role.id+':'+role.role===profile&&role.status==='VERIFIED')))
+       .every(profile=>roles.some(role=>role.id+':'+role.role===profile&&!role.historicalBuild&&role.status==='VERIFIED')))
     heading.append(badge('VERIFIED'));
-   const protocols=new Map();
+   const protocols=new Map(),workspaceProducts=new Set();
    for(const adapter of roles){
     const protocol=window.RivomeshConnections?.brokerProtocol(adapter.id);
     let profile=box;
@@ -5043,8 +5406,60 @@ function renderAdapters(){
      profile=protocols.get(protocol.id);
     }
     const section=text('section','','adapter-role');
+    section.dataset.connectorId=adapter.id;
+    section.dataset.connectorRole=adapter.role;
     const note=(lang==='zh'?adapter.noteZh:null)||adapter.note;
-    section.append(badge(adapter.status),text('p',t(adapter.role)+(note?' · '+note:'')));
+    const capture=adapterCaptureLabel(adapter);
+    const review=adapter.replicationReview,zh=lang==='zh';
+    const observed=adapter.role==='SOURCE'&&running.get(adapter.id);
+    if(observed){
+     section.append(badge('STREAMING'),text('p',zh?
+      '当前可见任务 · 增量运行中 '+observed.count+' · 已完成全量 '+observed.snapshots+' · 已有目标回执 '+observed.delivered:
+      'Visible tasks · Streaming '+observed.count+' · Snapshot complete '+observed.snapshots+' · Target acknowledged '+observed.delivered,
+      'adapter-runtime-evidence'));
+     if(observed.caughtUp)section.append(text('p',zh?
+      '全量行数与所有目标回执一致，增量已追平 · '+observed.caughtUp+' 个任务':
+      'Snapshot row counts match all targets and incremental delivery is caught up · '+observed.caughtUp+' task(s)',
+      'adapter-runtime-receipts'));
+    }
+    if(adapter.historicalBuild){
+     section.dataset.historicalBuild=adapter.historicalBuild;
+     section.append(badge(adapter.status));
+    }else if(!observed||adapter.status!=='UNVERIFIED')section.append(badge(adapter.status));
+    section.append(text('p',t(adapter.role)+(capture?' · '+capture:'')));
+    const prior=Object.values(review?.routes||{}).filter(r=>!r.buildScopes?.length)
+     .flatMap(r=>r.reports||[]).filter(r=>r.level==='LIVE'&&r.artifactSha256);
+    if(prior.length){
+     const builds=adapter.historicalBuild?[adapter.historicalBuild.slice(0,8)]:[...new Set(prior.map(r=>r.artifactSha256.slice(0,8)))];
+     section.append(text('p',(zh?'历史实测通过 · ':'Historical live tests passed · ')+builds.join(', ')+
+      (zh?' ｜ 对应路径本版待复测':' | Corresponding routes pending retest on this build'),'adapter-historical-evidence'));
+    }
+    if(review?.buildStatus&&(review.currentBuild||review.buildStatus!=='UNVERIFIED')){
+     const versions=[...new Set(Object.values(review.routes||{}).flatMap(r=>(r.buildScopes||[]).map(s=>s.version)))];
+     const buildLabel=adapter.historicalBuild&&review.buildStatus==='UNVERIFIED'
+      ?t('adapterBuildPending'):observed&&review.buildStatus==='UNVERIFIED'
+      ?(zh?'当前构建待隔离验收 · 运行记录不覆盖故障恢复测试':'Pending isolated tests · Running tasks do not prove fault recovery')
+      :(zh?'当前构建实测 · ':'Current build tests · ')+replicationLabel(review.buildStatus);
+     section.append(text('p',[buildLabel,
+      ...versions].join(' · '),'subtle'));
+    }
+    if(adapter.preferredCaptureRoute&&!captureSummary(adapter))section.append(text('p',(zh?'新任务优先采集 · ':'Preferred for new tasks · ')+adapter.preferredCaptureRoute));
+    const workspace=workspaceFeatureLabels(adapter);
+    if(workspace.length&&!workspaceProducts.has(adapter.id)){
+     workspaceProducts.add(adapter.id);
+     section.append(text('p',(zh?'工作区（按连接权限） · ':'Workspace (subject to access) · ')+workspace.join(' / ')));
+    }
+    if(note)section.append(text('p',note));
+    const diagnostic=independentCaptureNote(adapter);
+    if(diagnostic)section.append(text('p',diagnostic,'subtle'));
+    const routes=statusFilter==='BUILD_PENDING'?pendingBuildRoutes(adapter):adapter.replicationProfiles;
+    if(routes?.length)section.append(replicationDetails(routes,review,adapter.id));
+    if(adapter.nativeProfiles){
+     const evidence=text('details','','subtle');
+     evidence.append(text('summary',t('adapterEvidenceProfiles')));
+     for(const line of adapter.nativeProfiles.split('; '))evidence.append(text('p',line));
+     section.append(evidence);
+    }
     if(adapter.verificationScope)section.append(text('p',t('adapterVerification_'+
      (adapter.verificationScope==='LOCAL_MULTI_CONTAINER'&&(catalogSnapshot(id)||mppTargets.has(id)||fixedData(id)||dataSnapshot(id))
       ?'LOCAL_DATABASES':adapter.verificationScope)),'subtle'));
@@ -5110,7 +5525,7 @@ function renderPreparedSourceCut(root,task){
  }
 }
 
-function openCreate(){if(!can('TASK_CREATE')&&!tenantAdministrator())return;step=0;$('create-form').reset();$('create-form').elements.jobId.value=suggestedResourceId('task');delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
+function openCreate(){if(!can('TASK_CREATE')&&!tenantAdministrator())return;step=0;$('create-form').reset();delete $('create-form').elements.captureRouteId.dataset.source;$('create-form').elements.jobId.value=suggestedResourceId('task');delete $('create-form').elements.targetSchema.dataset.database;$('create-owner').value=$('task-owner').value;$('create-auto-placement').checked=$('task-auto-placement').checked;renderOwners();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();extraTargetCounter=1;delete $('create-form').elements.targetType.dataset.configuredProduct;$('primary-target-change').hidden=true;$('wizard-runtime-settings').open=false;for(const controls of Object.values(captureWizardControls))controls.reset();$('wizard-plan-json').open=false;$('step-1').querySelector('.wizard-target-index-policy').open=false;window.RivomeshConnections?.beginWizard();clearWizardErrors();wizardMode();showStep();showManagedDialog($('create-dialog'));}
 function updateBrokerSourceFields(form){
  const profile=brokerWizards[wizardSource()]?.source;
  for(const field of profile?.fields||[]){
@@ -5242,6 +5657,8 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
   const snapshot=catalogSnapshot(target.product);
   if(snapshot?.external&&snapshot.snapshotTarget)target.connectorKind='CATALOG_SNAPSHOT';
  }
+ if(!f.captureRouteId.disabled&&f.captureRouteId.value&&targets.some(t=>t.syncMode!=='SNAPSHOT_ONLY'))
+  source.captureRouteId=f.captureRouteId.value;
  const journal={mode:f.journalMode.value,maxBytes:Number(f.journalMaxMiB.value)*1024*1024,namespace:'sync_log'};if(journal.mode==='EXTERNAL')Object.assign(journal,{product:f.journalProduct.value,namespace:f.journalNamespace.value.trim()});
  if(f.automaticFailover.checked&&automaticFailoverAvailable())
   Object.assign(journal,{replicateLocalJournal:true,automaticFailover:true});
@@ -5760,7 +6177,7 @@ function view(name){
  }
  activeView=name;
  syncSessionVisibility();
- if(name==='adapters')void loadAdapterCatalog();
+ if(name==='adapters'){renderAdapters();void loadAdapterCatalog();}
  updateSubscription();
  for(const item of ['tasks','adapters','nodes','connections','managed-files','query-workspace','accounts','audit','operations','system-settings','tenant-settings']){
   const current=name===item, navigation=$(item+'-nav');
@@ -5886,6 +6303,38 @@ function renderProvidedMessageSourceOptions(product,profile){
  for(const [index,option] of (profile?.options||[]).entries())
   fields.children[index].firstChild.textContent=lang==='zh'?option.labelZh:option.label;
 }
+function captureRouteOptions(type){
+ const row=$('capture-route-row'),select=$('create-form').elements.captureRouteId;
+ const provider=capabilities.find(x=>x.role==='SOURCE'&&x.id===type);
+ const routes=(provider?.replicationProfiles||[]).filter(x=>provider.selectableCaptureRoutes?.includes(x.routeId));
+ const prior=select.dataset.source===type&&!select.disabled?select.value:provider?.preferredCaptureRoute;
+ select.dataset.source=type;
+ select.disabled=routes.length<2;
+ row.classList.toggle('hidden',select.disabled);
+ select.replaceChildren();
+ if(select.disabled)return;
+ const zh=lang==='zh';
+ $('capture-route-label').textContent=zh?'增量采集方式':'Change capture';
+ select.add(new Option(zh?'自动识别（兼容已有配置）':'Detect from existing configuration',''));
+ for(const route of routes){
+  const recommended=route.routeId===provider.preferredCaptureRoute;
+  const prefix=recommended?(zh?'推荐 · ':'Recommended · '):'';
+  select.add(new Option(prefix+replicationRouteLabel(route)+' · '+replicationLabel(routeVerification(route,provider.replicationReview)),route.routeId));
+ }
+ select.value=routes.some(x=>x.routeId===prior)?prior:'';
+ select.onchange=()=>{
+  const current=routes.find(x=>x.routeId===select.value);
+  const hint=$('capture-route-hint');
+  hint.replaceChildren();
+  if(current){
+   hint.append(text('span',zh?'仅在目标启用增量时生效。条件不满足时停止采集。':'For incremental targets only. Stops if requirements are unmet.'));
+   const details=replicationDetails([current],provider.replicationReview);
+   details.open=true;
+   hint.append(details);
+  }else hint.textContent=zh?'使用源端已有配置识别采集方式。':'Use the existing source configuration.';
+ };
+ select.onchange();
+}
 function sourceMode(){
  const f=$('create-form').elements;
  const select=f.sourceType;
@@ -5946,9 +6395,10 @@ function sourceMode(){
  databaseLabel.textContent=t(databaseLabel.dataset.i18n);
  f.pgUrl.placeholder=capture?.sourceEndpointExample||defaultUrl(type);
  updateBrokerSourceFields(f);
+ captureRouteOptions(type);
  const requirements=$('source-requirements');
  $('wizard-message-review').hidden=!messageSource(type);
- requirements.dataset.i18n=namedTableSource(type)?.requirements||jdbcSnapshotWizard(type)?.requirements||nativeLabel(type,'sourceRequirements')||fixedData(type)?.source?.requirements||(messageProfile?'providedMessageSourceRequirements':null)||(providedFile(type)?'mountedFileSourceHelp':catalogSnapshotProduct(type)?(legacyCatalogProfile(type)?.sourceRequirements||'catalogSnapshotRequirements'):messageSourceCatalog[type]?.[1])||legacyJdbcProfiles[type]?.capture?.requirements||captureWizardControls[type]?.requirements?.()||'sourceRequirements';
+ requirements.dataset.i18n=legacyJdbcProfiles[type]?.changeRequirements||namedTableSource(type)?.requirements||jdbcSnapshotWizard(type)?.requirements||nativeLabel(type,'sourceRequirements')||fixedData(type)?.source?.requirements||(messageProfile?'providedMessageSourceRequirements':null)||(providedFile(type)?'mountedFileSourceHelp':catalogSnapshotProduct(type)?(legacyCatalogProfile(type)?.sourceRequirements||'catalogSnapshotRequirements'):messageSourceCatalog[type]?.[1])||legacyJdbcProfiles[type]?.capture?.requirements||captureWizardControls[type]?.requirements?.()||'sourceRequirements';
  requirements.textContent=t(requirements.dataset.i18n);
 }
 function wizardMode(){
@@ -6459,10 +6909,10 @@ function targetMode(card){
  const requiredMode=capturePolicy?.requiredMode;
  const fullCapture=requiredMode==='SNAPSHOT_AND_INCREMENTAL';
  const catalogSource=catalogSnapshot(type),fileSource=providedFile(type);
- const sourceSnapshotOnly=Boolean(fileSource||nativeSourcePeer||fixedData(type)?.source)||Boolean(jdbcSnapshotWizard(type))
-   ||Boolean(providedDatabaseSource(type)?.configuredJdbc&&!providedDatabaseSource(type).sourceChanges)
-  ||!requiredMode&&(mppTargets.has(type)||capturePolicy?.snapshotOnly
-   ||catalogSnapshotProduct(type)&&!legacyCatalogProfile(type)?.capture&&!dataSnapshot(type)?.sourceChanges&&!providedDatabaseSource(type)?.sourceChanges);
+ const sourceSnapshotOnly=Boolean(fileSource||nativeSourcePeer&&!changeProtocol(type)||fixedData(type)?.source)||Boolean(jdbcSnapshotWizard(type)&&!changeProtocol(type))
+   ||Boolean(providedDatabaseSource(type)?.configuredJdbc&&!providedDatabaseSource(type).sourceChanges&&!changeProtocol(type))
+  ||!requiredMode&&(mppTargets.has(type)&&!changeProtocol(type)||capturePolicy?.snapshotOnly
+   ||catalogSnapshotProduct(type)&&!legacyCatalogProfile(type)?.capture&&!changeProtocol(type)&&!dataSnapshot(type)?.sourceChanges&&!providedDatabaseSource(type)?.sourceChanges);
  const allowed=legacyWizardTargets(type);
  const legacyPeerSource=legacyRelationalPeer(type,'SOURCE');
  for(const option of select.options){
@@ -6623,13 +7073,15 @@ function targetMode(card){
   ||historicalTask(source)?.baselineTargets?.includes(product);
  const providerChanges=analyticalBaselineAllows(wizard,root,source);
  const changesOnlySupported=messageSource(source)||messaging||verifiedBaselineSupported||providerChanges;
- if(syncMode.dataset.product!==product||syncMode.dataset.messageSource!==String(messageSource(source))){
+ if(syncMode.dataset.product!==product||syncMode.dataset.sourceProduct!==source){
+  syncMode.dataset.sourceProduct=source;
   syncMode.dataset.product=product;
-  syncMode.dataset.messageSource=String(messageSource(source));
-  if(syncMode.value!=='SNAPSHOT_ONLY')syncMode.value=messaging?'INCREMENTAL_ONLY':'SNAPSHOT_AND_INCREMENTAL';
+  if(changeProtocol(source)||nativeTarget)syncMode.value='SNAPSHOT_ONLY';
+  else if(syncMode.value!=='SNAPSHOT_ONLY')syncMode.value=messaging?'INCREMENTAL_ONLY':'SNAPSHOT_AND_INCREMENTAL';
  }
  const changesOnlyRequired=requiredMode==='INCREMENTAL_ONLY'||messageSource(source)||brokerWizards[product]?.target?.changesOnly;
- const snapshotOnly=Boolean(fileProvider)||nativeTarget||catalogTarget||sourceSnapshotOnly;
+ const nativeChanges=(nativeTarget||catalogTarget)&&capabilities.some(row=>row.id===product&&row.role==='SINK'&&row.sinkChangeProtocol);
+ const snapshotOnly=Boolean(fileProvider)||((nativeTarget||catalogTarget)&&!nativeChanges)||sourceSnapshotOnly;
  if(providedMessage(product))syncMode.value='SNAPSHOT_AND_INCREMENTAL';
  else if(snapshotOnly)syncMode.value='SNAPSHOT_ONLY';
  else if(fullCapture)syncMode.value='SNAPSHOT_AND_INCREMENTAL';
@@ -7055,7 +7507,7 @@ $('adapters-nav').onclick=async()=>{
  try{
   const rows=await api(prefix+'/capabilities');
   if(generation!==sessionGeneration||prefix!==managedTenantPath())return;
-  capabilities=rows;
+  capabilities=reviewedCatalog(rows);loadNativeSnapshotText();
   translateOperationsManuals();renderAdapters();
  }catch(error){if(generation===sessionGeneration)notify(error.message);}
 };
@@ -7313,7 +7765,48 @@ document.addEventListener('pointerdown',observeBrowserActivity,{passive:true});
 document.addEventListener('keydown',observeBrowserActivity);
 
 $('import-task').onclick=()=>{if(can('TASK_CREATE'))$('import-file').click();};
-$('import-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file||!can('TASK_CREATE'))return;const generation=sessionGeneration;try{if(file.size>512*1024)throw new Error(lang==='zh'?'配置文件不能超过 512 KiB':'Configuration exceeds 512 KiB');const placement=ownerSelection(),yaml=await file.text();if(generation!==sessionGeneration||!can('TASK_CREATE'))return;const task=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify({yaml,...placement})});selected=task.id||task.taskId;clearTaskPages();notifyPlacement(task);await refresh();}catch(error){if(generation===sessionGeneration)notify(error.message);}finally{e.target.value='';}});
+$('import-file').addEventListener('change',async e=>{
+ const file=e.target.files[0],generation=sessionGeneration;
+ if(!file||!can('TASK_CREATE'))return;
+ const current=()=>generation===sessionGeneration&&can('TASK_CREATE');
+ try{
+  if(file.size>512*1024)throw new Error(lang==='zh'?'配置文件不能超过 512 KiB':'Configuration exceeds 512 KiB');
+  const placement=ownerSelection(),yaml=await file.text();
+  if(!current())return;
+  const body=JSON.stringify({yaml,...placement});
+  const post=path=>api(path,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body});
+  const dialog=text('dialog'),close=text('button',t('taskCancel'),'quiet'),mapping=text('section');
+  const save=text('button',t('tenantImportConfirm'),'primary');
+  save.disabled=true;
+  mapping.append(text('p',t('pending')));
+  const footer=text('div');footer.append(save);
+  layoutDialog(dialog,text('h2',t('importTask')),close,[mapping],footer);
+  dialog.dataset.importReview='true';
+  close.onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);showManagedDialog(dialog);
+  try{
+   const review=await post('/tasks/preview-mapping');
+   if(!current()||!dialog.open)return;
+   renderMappingPreview(mapping,review);
+   if(review.projectionPreview?.fidelity?.admitted===false)return;
+  }catch(error){
+   if(!current()||!dialog.open)return;
+   mapping.replaceChildren(text('p',error.message,'error'));
+  }
+  save.disabled=false;
+  save.onclick=async()=>{
+   if(!current()||!dialog.open||save.disabled)return;
+   save.disabled=true;dialog.close();
+   try{
+    const task=await post('/tasks');
+    if(!current())return;
+    selected=task.id||task.taskId;clearTaskPages();notifyPlacement(task);await refresh();
+   }catch(error){if(current())notify(error.message);}
+  };
+ }catch(error){if(current())notify(error.message);}
+ finally{e.target.value='';}
+});
 for(const [source,target] of [['task-auto-placement','create-auto-placement'],['create-auto-placement','task-auto-placement']]){
  $(source).onchange=()=>{$(target).checked=$(source).checked;renderOwners();};
 }
@@ -7359,7 +7852,15 @@ Object.assign(messages.en,{VERSIONED_MATERIALIZATION:'Versioned materialization'
 Object.assign(messages.zh,{targetHelp:'选择目标产品并逐库显式映射，可添加多个目标实例。版本和验收范围见能力目录；高级连接设置可导入 YAML。'});
 Object.assign(messages.en,{targetHelp:'Select products and explicitly map each database; add independent destinations. See the capability catalog for versions and acceptance scope. Import YAML for advanced connection settings.'});
 
-window.RivomeshConfiguration={renderTenant,tenantTask:id=>tenantPage?.rows?.find(row=>row.id===id),
+function workspaceSyncUsers(connection){
+ const rows=tenantPage?.rows??latest?.tasks??[];
+ return rows.filter(task=>{
+  const pins=task.connectionBindings;
+  return task.desired==='RUNNING'&&task.workerState==='RUNNING'&&pins&&
+   [pins.source,pins.journal,...Object.values(pins.targets??{})].some(pin=>pin?.id===connection);
+ }).slice(0,5).map(task=>task.id);
+}
+window.RivomeshConfiguration={renderTenant,workspaceSyncUsers,tenantTask:id=>tenantPage?.rows?.find(row=>row.id===id),
  refreshTenantTasks:()=>loadTenantTasks(tenantPage),tenantDisplayName,api,resourceApi,canReadAudit,tenantAdministrator,canOpenSqlWorkspace,workspaceWritesAvailable,publicPath,can,canControlTask,t,jdbcTargetProfile,supportsSqlReceiptRecovery,historicalTask,defaultTaskSource,legacyRelationalPeer,usesJdbcSourceFields,explain,notify,catalogSnapshot,connectorProductDetails,jdbcWorkspaceProfile,jdbcConsoleText,jdbcCaptureWizard,sourceObjectScope,defaultJdbcWorkspace,nativeSnapshot,nativeSnapshotUi,nativeSnapshotPeer,nativeLabel,dataSnapshot,providedMessageSource,providedDatabaseSource,providedJournal,refresh,accessChanged,saveAccountMutation,requestId,render,command,suggestedResourceId,canRestoreArchivedTask:()=>!globalTasks(),renderMappingPreview,renderTaskPlan,layoutDialog,showManagedDialog,catalogObjectIcon,catalogObjectKind,openPage:view,openSqlWorkspace:()=>{if(canOpenSqlWorkspace())view('query-workspace');},session:()=>session,reviewEvidence:(task,id)=>openFailureEvidence(task,id),tasks:()=>latest.tasks.map(task=>task.id),credential:signIn,passwordCredential:signInPassword,register:(zh,en)=>{Object.assign(messages.zh,zh);Object.assign(messages.en,en);},task:id=>latest.tasks.find(task=>task.id===id)};
 
 Object.assign(messages.zh,{taskScope:"限定任务数",TASK_NOT_FOUND:"任务不存在或当前账号无权访问。"});
@@ -7534,6 +8035,21 @@ function cancelModuleRequest(){
 }
 function installDeferredModules(){
  const downloads=new Map();
+ const searchView=async()=>{
+   if(!window.RivomeshSearchView)await load('workspace-search');
+   return window.RivomeshSearchView;
+ };
+ window.RivomeshWorkspaceViews=new Map([
+  ['ELASTICSEARCH',searchView],['OPENSEARCH',searchView],
+  ['MONGODB',async()=>{
+   if(!window.RivomeshDocumentView)await load('workspace-document');
+   return window.RivomeshDocumentView;
+  }],
+  ['REDIS',async()=>{
+   if(!window.RivomeshKeyValueView)await load('workspace-key-value');
+   return window.RivomeshKeyValueView;
+  }]
+ ]);
  window.RivomeshLoadDraftView=()=>load('workspace-drafts');
  window.RivomeshLoadJsonView=()=>load('workspace-json');
  function load(name){
@@ -7622,8 +8138,20 @@ document.addEventListener('DOMContentLoaded',()=>{
 Object.assign(messages.zh,{
  wizardSelectedSourceDatabases:'源数据库',wizardWholeSourceDatabase:'整个数据库',
  wizardSourceDatabase:'源数据库',
+ jdbcOutboxRequirements:'增量需选择一个有主键的表，并在业务事务中维护变更表。未记录的写入不会同步。',
  catalogSnapshotRequirements:'从连接目录选择整个业务库或指定表。该源端使用仅全量模式。',
  wizardJournalStorageHelp:'分析目标可搭配本地日志或独立事务数据库。目标回执保存在目标端。',
+ DB2_SDK_READER_REQUIRED:'请启用 Db2 SDK 容器或配置本机读取器。',
+ DB2_SDK_UNAVAILABLE:'无法访问 Db2 SDK 服务，请检查容器健康状态及共享套接字。',
+ DB2_SDK_RUNTIME:'Db2 客户端初始化失败，请检查 SDK 安装。',
+ DB2_SDK_CONNECT:'Db2 SDK 连接失败，请检查服务地址、账号及 TLS 配置。',
+ DB2_SDK_ACCESS:'请检查 Db2 账号的日志读取和系统目录权限。',
+ DB2_SDK_LOG:'Db2 日志读取失败，请检查归档配置及日志保留范围。',
+ DB2_SDK_CAPTURE_REQUIRED:'请确认表存在，并已开启 DATA CAPTURE CHANGES。',
+ DB2_SDK_VERSION:'请核对 Db2 LUW 版本，当前适配 11.5.9。',
+ DB2_SDK_TIMEOUT:'Db2 SDK 读取超时。',
+ DB2_SDK_PAGE_INVALID:'Db2 日志内容或位点不匹配，已停止读取。',
+ CATALOG_CHANGE_TABLE_REQUIRED:'增量同步请选择单库单表，并配置同事务变更表。',
  CATALOG_SOURCE_SNAPSHOT_ONLY:'请选择仅全量模式。',
  CATALOG_SOURCE_SCOPE_UNAVAILABLE:'请核对业务库、选中的表及源端账号的读取权限。',
  CATALOG_SOURCE_TABLE_ENGINE_UNSUPPORTED:'源表引擎不在全量支持范围内。请在源端按表选择可读取的表。',
@@ -7632,8 +8160,20 @@ Object.assign(messages.zh,{
 Object.assign(messages.en,{
  wizardSelectedSourceDatabases:'Source databases',wizardWholeSourceDatabase:'Whole database',
  wizardSourceDatabase:'Source database',
+ jdbcOutboxRequirements:'Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured.',
  catalogSnapshotRequirements:'Select whole business databases or individual tables from the saved connection. This source supports full loads.',
  wizardJournalStorageHelp:'Use local storage or a separate transactional database for analytical tasks. Destination receipts stay on the destination.',
+ DB2_SDK_READER_REQUIRED:'Enable the Db2 SDK service or configure a local reader.',
+ DB2_SDK_UNAVAILABLE:'Check the Db2 SDK service health and shared socket.',
+ DB2_SDK_RUNTIME:'Db2 client initialization failed. Check the SDK installation.',
+ DB2_SDK_CONNECT:'Check the Db2 SDK endpoint, credentials and TLS settings.',
+ DB2_SDK_ACCESS:'Check the Db2 log and catalog permissions.',
+ DB2_SDK_LOG:'Check Db2 archive configuration and log retention.',
+ DB2_SDK_CAPTURE_REQUIRED:'Check that the table exists and has DATA CAPTURE CHANGES enabled.',
+ DB2_SDK_VERSION:'Check the Db2 LUW version. The reader targets 11.5.9.',
+ DB2_SDK_TIMEOUT:'The Db2 SDK read timed out.',
+ DB2_SDK_PAGE_INVALID:'Db2 log content or position mismatch. Capture stopped.',
+ CATALOG_CHANGE_TABLE_REQUIRED:'Select one table in one database and configure a transactional outbox.',
  CATALOG_SOURCE_SNAPSHOT_ONLY:'Select snapshot only.',
  CATALOG_SOURCE_SCOPE_UNAVAILABLE:'Check the databases, selected tables, and source read permissions.',
  CATALOG_SOURCE_TABLE_ENGINE_UNSUPPORTED:'The table engine is unavailable for full loads. Select supported source tables.',

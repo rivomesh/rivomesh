@@ -1,0 +1,8 @@
+/* The supplied Oscar wordmark is white on transparent. */
+:is(.connection-product-icon, .connection-mark):has(> img[src$="/brand/connections/oscar.png"]) {
+  background: #16345b;
+  border-color: #16345b;
+}
+.connection-mark:has(> img[src$="/brand/connections/oscar.png"]) {
+  width: 6.5rem;
+}

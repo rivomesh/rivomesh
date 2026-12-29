@@ -1,0 +1,39 @@
+{
+  "product": "QDRANT",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "1.16.3",
+  "topology": "single node Dot published points to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-85",
+    "scope": "published points recovery",
+    "script": "qdrant_delivery.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "8070cd52741672555bd2e8f26b4edcf2639e2551ac9b51987aef32e8c0a54400",
+    "assertions": [
+      "PASS Qdrant published snapshot insert update offline delete and PostgreSQL readback",
+      "PASS QDRANT delete replay, rewritten history and changed epoch rejection"
+    ]
+  }
+}

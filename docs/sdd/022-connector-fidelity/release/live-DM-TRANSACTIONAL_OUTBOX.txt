@@ -1,0 +1,9 @@
+2026-12-29 FD-12/DM/TRANSACTIONAL_OUTBOX/DM/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar DM TRANSACTIONAL_OUTBOX
+VARCHAR2(8) 由 JDBC 返回 VARCHAR
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+fd_origin ID INTEGER 10,0
+fd_origin NOTE VARCHAR 8,0
+fd_origin N NUMBER 12,2
+Exception in thread "main" java.lang.IllegalArgumentException: NATIVE_ROW_UNKNOWN_TYPE

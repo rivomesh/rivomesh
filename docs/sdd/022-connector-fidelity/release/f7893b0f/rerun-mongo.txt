@@ -1,0 +1,12 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+FD_PREVIOUS_JAR=target/fd11/candidate.jar bash tests/fidelity/check-pairs.sh target/fd13/candidate.jar mongo
+mongo exit=0
+PASS search/vector/Redis guards
+CUT bsonpair journal
+CUT bsonpair commit
+CUT bsonpair commit
+COMPAT bsonpair old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+TARGET_SNAPSHOT_DELIVERED dest
+PASS MongoDB 73f008c33d355b04af04735dd41331e4f61489fe56d51c677e4cc22bc168b3c5

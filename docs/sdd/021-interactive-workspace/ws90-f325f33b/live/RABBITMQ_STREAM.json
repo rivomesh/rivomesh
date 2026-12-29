@@ -1,0 +1,39 @@
+{
+  "product": "RABBITMQ_STREAM",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+  "version": "4.3.8",
+  "topology": "single durable RabbitMQ Stream to PostgreSQL 17.12, named offset",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "rabbit-stream-source"
+    ],
+    "task": "WS-90",
+    "scope": "single durable RabbitMQ Stream to PostgreSQL 17.12, named offset",
+    "version": "4.3.8",
+    "image": "sha256:986e8018d73bf6eb25e50281f385d76d362500ad7ce1f056373d75710a3ef45e",
+    "result": "PASS",
+    "assertions": [
+      "PASS RabbitMQ named native offset 0 is confirmed and PostgreSQL has the exact first row",
+      "PASS Restarting the broker preserves the named offset and the running task resumes without duplicating the first row",
+      "PASS The controller restarts from the retained message witness and reconciles the durable native offset",
+      "PASS A replacement stream without the retained offset is refused without changing delivered rows"
+    ],
+    "outputSha256": "855e22c8f8466d837389669d42d5d756bcfde28596d4eef77b58d7e300df97fe"
+  }
+}

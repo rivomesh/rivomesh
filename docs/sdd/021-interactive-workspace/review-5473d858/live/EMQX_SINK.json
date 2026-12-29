@@ -1,0 +1,37 @@
+{
+  "product": "EMQX",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "5.8.8",
+  "topology": "MySQL 8.4 to single MQTT 5 broker with PUBACK",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "emqx-target"
+    ],
+    "task": "WS-90",
+    "scope": "MySQL 8.4 to single MQTT 5 broker with PUBACK",
+    "version": "5.8.8",
+    "image": "sha256:b90540a58419b92ee7c980c2d0b9df220021752ab7a9ad49d8067084170664ff",
+    "result": "PASS",
+    "assertions": [
+      "EMQX_SAVED_CONNECTION_AND_AUTHENTICATION_OK",
+      "EMQX_WITHOUT_SUBSCRIBERS_PRESERVES_JOURNAL_OK",
+      "EMQX_LIVE_TRANSACTION_AND_ACK_OK",
+      "EMQX_MYSQL_CDC_PUBACK_AND_JOURNAL_RESTART_REPLAY_OK"
+    ],
+    "outputSha256": "9865862ae9246288838ee4eb026f1dbb6aa9201f965cf40333b55f2592cfccd6"
+  }
+}

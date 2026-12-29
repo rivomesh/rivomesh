@@ -12,6 +12,7 @@
         "en": "Use a SAP HANA tenant JDBC endpoint. The execution node needs ngdbc. HANA Cloud typically uses TLS on port 443."
       }
     },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
     "snapshotWizard": {
       "databaseLabel": "hanaSourceDatabase",
       "requirements": "hanaSnapshotRequirements",
@@ -21,16 +22,16 @@
       "text": {
         "zh": {
           "hanaSourceDatabase": "SAP HANA 租户数据库",
-          "hanaSnapshotRequirements": "实验性全量。选择 SAP HANA 租户和普通业务表，目标使用 PostgreSQL。此链路待 SAP HANA 实库验收。",
-          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "请选择 PostgreSQL 目标，使用仅全量及缺失时创建表结构。",
+          "hanaSnapshotRequirements": "HANA Express 2.00.089.06 已验证。选择租户和普通业务表，全量写入 PostgreSQL。增量需选择一个有主键的表，并在业务事务中维护变更表。未记录的写入不会同步。",
+          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "请选择 PostgreSQL 目标，使用缺失时创建表结构。",
           "SAP_HANA_SOURCE_DATABASE_CHANGED": "连接打开的 SAP HANA 租户与任务选择不一致，请核对地址和租户。",
           "SAP_HANA_SOURCE_IDENTITY_UNAVAILABLE": "请核对源端账号读取 SYS.M_DATABASE 的权限。",
           "SAP_HANA_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "源表包含超过 PostgreSQL 六位小数精度的时间戳。请改选表。"
         },
         "en": {
           "hanaSourceDatabase": "SAP HANA tenant database",
-          "hanaSnapshotRequirements": "Experimental full load. Select a SAP HANA tenant and ordinary business tables, and use PostgreSQL as the destination. Native SAP HANA verification is pending.",
-          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "Choose PostgreSQL with Snapshot only and Create if missing.",
+          "hanaSnapshotRequirements": "HANA Express 2.00.089.06 verified. Select a SAP HANA tenant and ordinary business tables, and use PostgreSQL as the destination. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured.",
+          "SAP_HANA_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED": "Choose PostgreSQL with Create if missing.",
           "SAP_HANA_SOURCE_DATABASE_CHANGED": "The SAP HANA connection opened a different tenant than selected. Check the endpoint and tenant.",
           "SAP_HANA_SOURCE_IDENTITY_UNAVAILABLE": "Check the source account’s access to SYS.M_DATABASE.",
           "SAP_HANA_SOURCE_TIMESTAMP_PRECISION_UNSUPPORTED": "A source timestamp exceeds the six fractional digits supported by PostgreSQL. Select a different table."

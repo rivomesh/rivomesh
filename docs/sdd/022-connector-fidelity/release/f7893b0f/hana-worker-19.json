@@ -1,0 +1,19 @@
+[
+  {
+    "path": "FD-12/SAP_HANA/TRANSACTIONAL_OUTBOX/SAP_HANA/TARGET_APPLY",
+    "check": "recovery",
+    "result": "BLOCKED",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "live": true,
+    "version": "2.00.089.06.1792503220",
+    "driver": "ngdbc 2.25.9",
+    "topology": "HXE tenant on isolated Express AMD64",
+    "input": "HXE SALES.ORDERS 整数主键和整数值、事务变更表，目标 MIRROR，回执 RECEIPTS",
+    "command": "FD_CURRENT_ONLY=1 python3 tests/fidelity/release/vendor_recovery.py target/fd13/candidate.jar target/fd11/candidate.jar SAP_HANA",
+    "expected": "日志和目标两次强停后快照身份一致，重启后独立读取目标和回执",
+    "actual": "HXE 已启动并建表，首次强停前拒绝同构任务 JDBC_TARGET_PROFILE_UNSUPPORTED，未验证恢复。",
+    "report": "hana-worker-19.txt",
+    "sha256": "407e26a284c1c4b04b639ec7167ef1795e4ed1df41ddc67201702b5ef5016d43"
+  }
+]

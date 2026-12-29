@@ -166,6 +166,17 @@ public final class RocketIngressAcceptance {
             } catch (IllegalStateException rejected) {
                 require("ROCKETMQ_SOURCE_BROKER_OFFSET_CHANGED".equals(rejected.getMessage()), rejected.getMessage());
             }
+            var payload = new java.util.HashMap<>(original.getPayload());
+            payload.put("anchorHash", Codec.sha256("different retained record"));
+            var foreign = new SourcePosition(original.getFormatVersion(), original.getSourceType(),
+                    original.getSourceId(), payload);
+            try {
+                source.validateFailover(foreign, List.of(foreign));
+                throw new AssertionError("Mismatched anchor accepted at the same broker offset");
+            } catch (IllegalStateException rejected) {
+                require("ROCKETMQ_SOURCE_ANCHOR_CHANGED".equals(rejected.getMessage()), rejected.getMessage());
+            }
+            System.out.println("ROCKETMQ_SOURCE_FOREIGN_ANCHOR_REFUSED");
         }
         config.source.brokerSourceOptions("rocketmq").put("start", "LATEST");
         try (var source = BrokerMessageBindings.open(config, "latest-fixture")) {
@@ -211,11 +222,11 @@ public final class RocketIngressAcceptance {
             }
             var rocket = savedRocket("rocket-source", sourceRole);
             var pg = Map.of("id", "pg-target", "name", "PostgreSQL Target", "product", "POSTGRESQL",
-                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "roles", Map.of("SINK",
-                            Map.of("username", "postgres", "credential", "fixture")));
+                    "endpoint", "jdbc:postgresql://postgres:5432/postgres", "username", "postgres", "credential", "fixture",
+                    "roles", Map.of("SINK", Map.of()));
             var savedSource = request(http, "POST", "/api/connections", token, rocket);
             var savedTarget = request(http, "POST", "/api/connections", token, pg);
-            require(savedSource.statusCode() == 201 && savedTarget.statusCode() == 201, "RocketMQ source registration failed");
+            require(savedSource.statusCode() == 201 && savedTarget.statusCode() == 201, "RocketMQ source registration failed " + savedSource.statusCode() + "/" + savedTarget.statusCode());
             String sourceRevision = Codec.JSON.readTree(savedSource.body()).path("revision").asText();
             String targetRevision = Codec.JSON.readTree(savedTarget.body()).path("revision").asText();
             var probe = request(http, "POST", "/api/connections/rocket-source/test", token,

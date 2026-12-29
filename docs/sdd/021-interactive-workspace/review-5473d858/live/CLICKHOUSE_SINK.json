@@ -1,0 +1,68 @@
+{
+  "product": "CLICKHOUSE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "25.8.33.6",
+  "topology": "PostgreSQL 17.12 pgoutput to CLICKHOUSE single node via local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "postgres-source-run.py",
+    "task": "WS-90",
+    "variant": [
+      "CLICKHOUSE"
+    ],
+    "version": "25.8.33.6",
+    "result": "PASS",
+    "scope": "PostgreSQL 17.12 pgoutput to CLICKHOUSE single node via local journal",
+    "assertions": [
+      "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PostgreSQL snapshot preserves JSON, bytes, decimal, and duplicate multiplicity through three target families",
+      "Redis retains a typed WAL transaction while ClickHouse applies a changed key and one keyless deletion",
+      "Original WAL slot, Redis stream offsets and SQL snapshots survive an abrupt Worker restart",
+      "Redis preserves its acknowledgement, error generation and stream history while PostgreSQL and ClickHouse advance across Worker restart"
+    ],
+    "manifest": {
+      "status": "PASS",
+      "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+      "sourceImage": "postgres:17.12",
+      "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "harnessSha256": "27baff41181bb649891cb0db6a219b0b4ae367344ee918012fe129be646e8c71",
+      "failover": false,
+      "cleanupExitCode": 0,
+      "remaining": {
+        "containers": 0,
+        "volumes": 0,
+        "networks": 0
+      },
+      "checks": [
+        "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PostgreSQL snapshot preserves JSON, bytes, decimal, and duplicate multiplicity through three target families",
+        "Redis retains a typed WAL transaction while ClickHouse applies a changed key and one keyless deletion",
+        "Original WAL slot, Redis stream offsets and SQL snapshots survive an abrupt Worker restart",
+        "Redis preserves its acknowledgement, error generation and stream history while PostgreSQL and ClickHouse advance across Worker restart"
+      ],
+      "redisClickHouse": true,
+      "clickHouseVersion": "25.8.33.6",
+      "clickhouseKeeper": false,
+      "clickhouseSharedStore": false
+    },
+    "outputSha256": "1b27e4953d7c63c9836d284aa6214922bc017ecd9809b50531e3b872a8c113df"
+  }
+}

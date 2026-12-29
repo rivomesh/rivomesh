@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "pgadapter-gbase8c-fixture:v6-s1.3.0b19@sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c",
+  "sources_sha256": "f5d3ef4cdecd8f0cf3dd93d092fd7f36dac88cd823c379a63f9879587c4b70e8",
+  "product": "GBASE_8C",
+  "topology": "isolated single node",
+  "reference": "GBASE_8C-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read GBASE_8C"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "compatible_matrix.py"
+}

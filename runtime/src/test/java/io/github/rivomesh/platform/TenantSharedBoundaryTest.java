@@ -108,6 +108,7 @@ class TenantSharedBoundaryTest {
                             "GET managed-files", "GET managed-files/11111111-1111-4111-8111-111111111111/versions/1",
                             "GET query-connections", "GET connections/owned/query-catalog",
                             "GET connections/owned/query/history", "POST connections/owned/query/cancel",
+                            "POST connections/owned/query/preview", "POST connections/owned/query/submit",
                             "GET workspace-write-connections", "GET v1/connections/owned/write-intents",
                             "POST v1/connections/owned/sql/preview", "POST v1/connections/owned/sql/submit",
                             "POST v1/connections/owned/write-intents", "POST v1/connections/owned/write-direct")) {

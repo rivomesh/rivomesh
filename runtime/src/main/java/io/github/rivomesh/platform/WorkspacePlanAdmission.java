@@ -31,7 +31,7 @@ final class WorkspacePlanAdmission {
         catch (IllegalArgumentException unsupported) { throw invalid(); }
         String result = references.resultForPlan(owner,id,version.intValue());
         var plan = references.requirePlan(owner,result,id,version.intValue());
-        if (plan.profileRevision()==null || !plan.availableActions().contains(path.name())) throw invalid();
+        if (plan.bindingRevision()==null || !plan.availableActions().contains(path.name())) throw invalid();
         return new Submission(result,plan,path,reason);
     }
 
@@ -39,13 +39,13 @@ final class WorkspacePlanAdmission {
 
     // Called under the owner ledger lock. A partial claim can only resume with identical input.
     static Claim reserve(WorkspaceWriteStore store, WorkspaceResultReferences.Scope scope, Plan plan,
-                         String profileRevision, Path path, String reason, String requestId) throws IOException {
+                         String bindingRevision, Path path, String reason, String requestId) throws IOException {
         if (reason == null || reason.isBlank() || reason.length()>512 || requestId==null || requestId.isBlank()
                 || requestId.length()>128 || !plan.availableActions().contains(path.name())) throw invalid();
         String requestKey = "batch-request-"+Codec.sha256(Codec.encode(List.of(scope.tenant(),scope.actor(),
                 scope.connection(),requestId)));
         String planKey = "batch-plan-"+Codec.sha256(plan.planId());
-        String digest = Codec.sha256(Model.JSON.writeValueAsString(List.of(scope,plan,profileRevision,path,reason,requestId)));
+        String digest = Codec.sha256(Model.JSON.writeValueAsString(List.of(scope,plan,bindingRevision,path,reason,requestId)));
         Claim request = store.read(requestKey,Claim.class);
         Claim existing = store.read(planKey,Claim.class);
         if (request!=null && !request.digest().equals(digest) || existing!=null && !existing.digest().equals(digest)
@@ -64,6 +64,21 @@ final class WorkspacePlanAdmission {
         if (WorkspaceWrites.canWriteSql(current,connection,WORKSPACE_WRITE_SUBMIT)) paths.add(Path.SUBMIT);
         if (WorkspaceWrites.canWriteSql(current,connection,WORKSPACE_WRITE_DIRECT)) paths.add(Path.DIRECT);
         return Set.copyOf(paths);
+    }
+
+    static WorkspaceWrites.TableSpec table(Origin origin) {
+        if (origin.denial()!=null || origin.identity()==null) throw invalid();
+        var fields = new LinkedHashMap<String,BoundedSelect.Type>();
+        Column key = null;
+        for (var col : origin.columns()) {
+            if (col.key()) {
+                if (key!=null) throw invalid();
+                key = col;
+            } else if ((!col.writable() && !col.insertOnly()) || fields.put(col.name(),type(col))!=null) throw invalid();
+        }
+        if (key==null || fields.containsKey(key.name())) throw invalid();
+        return new WorkspaceWrites.TableSpec(new BoundedSelect.Table(origin.schema(),origin.table()),
+                key.name(),type(key),fields);
     }
 
     static List<WorkspaceWrites.Change> bind(Plan plan, Origin origin, Profile profile, String database,
@@ -108,9 +123,9 @@ final class WorkspacePlanAdmission {
 
     private static BoundedSelect.Type type(Column col) {
         return switch (col.jdbcType()) {
-            case Types.INTEGER -> BoundedSelect.Type.INTEGER;
+            case Types.INTEGER, Types.SMALLINT -> BoundedSelect.Type.INTEGER;
             case Types.BIGINT -> BoundedSelect.Type.BIGINT;
-            case Types.VARCHAR -> BoundedSelect.Type.TEXT;
+            case Types.VARCHAR, Types.NVARCHAR, Types.LONGVARCHAR, Types.ARRAY, Types.TIMESTAMP -> BoundedSelect.Type.TEXT;
             default -> throw invalid();
         };
     }

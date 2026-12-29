@@ -6,7 +6,7 @@ import java.util.*;
 /** Check every physical connection before catalog or checkpoint access. */
 public final class KingbaseProfile {
     private KingbaseProfile(){}
-    public static Map<String,String> check(Connection connection)throws SQLException{
+    public static Map<String,String> observe(Connection connection)throws SQLException{
         String product=connection.getMetaData().getDatabaseProductName(),version,mode,encoding;
         try(Statement sql=connection.createStatement()){
             sql.setQueryTimeout(10);
@@ -23,6 +23,14 @@ public final class KingbaseProfile {
                 if(!rows.next())throw new SQLException("KINGBASE_ENCODING_UNAVAILABLE","0A000");encoding=rows.getString(1);
                 if(!"UTF8".equalsIgnoreCase(encoding))throw new IllegalArgumentException("KINGBASE_UTF8_REQUIRED");
             }
+        }
+        return Map.of("product",product,"version",version,"mode",mode,"encoding",encoding);
+    }
+
+    public static Map<String,String> check(Connection connection)throws SQLException{
+        var result = new LinkedHashMap<>(observe(connection));
+        try (Statement sql=connection.createStatement()) {
+            sql.setQueryTimeout(10);
             sql.execute("SET TIME ZONE 'UTC'");
             // Persisted checkpoints must not be acknowledged with local WAL durability disabled.
             sql.execute("SET synchronous_commit = on");
@@ -37,7 +45,8 @@ public final class KingbaseProfile {
                 if(!rows.next()||!"off".equalsIgnoreCase(rows.getString(1)))throw new SQLTransientConnectionException("KINGBASE_WRITABLE_PRIMARY_REQUIRED","08006");
             }
         }
-        Map<String,String> result=new LinkedHashMap<>();result.put("product",product);result.put("version",version);result.put("mode",mode);result.put("encoding",encoding);result.put("synchronousCommit","on");return result;
+        result.put("synchronousCommit","on");
+        return result;
     }
     static void validate(String product,String version,String mode){
         validateProduct(product,version);

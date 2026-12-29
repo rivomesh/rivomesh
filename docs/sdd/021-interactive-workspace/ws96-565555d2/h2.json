@@ -1,0 +1,21 @@
+{
+  "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-89",
+      "scope": "H2 TCP to PostgreSQL 17.12",
+      "script": "outbox-recovery.sh",
+      "variant": [],
+      "result": "PASS",
+      "assertions": [
+        "PASS H2_DATABASE -> PostgreSQL snapshot, rollback, replay and resume",
+        "PASS H2_DATABASE snapshot, ordered insert/update/delete, resume and gap",
+        "PASS PostgreSQL WAL confirms one insert, update and delete",
+        "PASS packaged local journal task crash, restart and target readback"
+      ],
+      "outputSha256": "79f38389cd9ed5145190e0666bc5166616961467282c509496061d53217aeb6b"
+    }
+  ]
+}

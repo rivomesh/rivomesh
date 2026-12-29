@@ -1,0 +1,60 @@
+/* Db2 LUW 11.5.9 isolated test. Export only the isolated fixture range. */
+#define DB2_FIXTURE_IMAGES
+#include "db2_records.h"
+#include "db2_checkpoint.h"
+EXEC SQL INCLUDE SQLCA;
+static void check(void) {
+    if (sqlca.sqlcode < 0) {
+        fprintf(stderr,"Db2 SQLCODE %ld\n",(long)sqlca.sqlcode);
+        exit(1);
+    }
+}
+
+#include "db2_read_range.h"
+
+/* Private, same-host checkpoint. Only the isolated fixture can create this file. */
+int main(int argc, char **argv) {
+    if (argc != 2 || (strcmp(argv[1],"capture") && strcmp(argv[1],"resume"))) return 5;
+    EXEC SQL CONNECT TO fixture;
+    check();
+    if (!strcmp(argv[1],"resume")) {
+        db2LRI bounds[2];
+        if (!load_bounds(bounds)) return 6;
+        puts("RANGE");
+        read_range(bounds[0],bounds[1],"resume.pages");
+        EXEC SQL CONNECT RESET;
+        check();
+        return 0;
+    }
+    db2ReadLogInfoStruct info={0};
+    db2ReadLogStruct query={0};
+    query.iCallerAction=DB2READLOG_QUERY;
+    query.iFilterOption=DB2READLOG_FILTER_ON;
+    query.poReadLogInfo=&info;
+    db2ReadLog(db2Version1010,&query,&sqlca);
+    check();
+    db2LRI start=info.nextStartLRI;
+    EXEC SQL INSERT INTO events VALUES(1,10);
+    check();
+    EXEC SQL COMMIT;
+    check();
+    EXEC SQL UPDATE events SET note=999 WHERE id=1;
+    check();
+    EXEC SQL ROLLBACK;
+    check();
+    EXEC SQL UPDATE events SET note=-20 WHERE id=1;
+    check();
+    EXEC SQL DELETE FROM events WHERE id=1;
+    check();
+    EXEC SQL COMMIT;
+    check();
+    db2ReadLog(db2Version1010,&query,&sqlca);
+    check();
+    db2LRI bounds[2]={start,info.nextStartLRI};
+    puts("RANGE");
+    read_range(bounds[0],bounds[1],"capture.pages");
+    if (!store_bounds(bounds)) return 7;
+    EXEC SQL CONNECT RESET;
+    check();
+    return 0;
+}

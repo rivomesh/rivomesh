@@ -1,0 +1,55 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+bash tests/fidelity/release/workspace.sh target/fd13/candidate.jar data
+data_all exit=0
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+ok 1 - direct and approval paths are explicit and only the selected path runs
+ok 2 - confirming the same direct SQL keeps its request ID while the outcome is unknown
+ok 3 - reviews exact SQL and lets the proposer execute it after a distinct approval
+ok 4 - legacy committed SQL receipts reopen from history without replaying the change
+ok 5 - a rolled-back request shows its cause in the collapsed row and structured database details when opened
+ok 6 - shows historical schema changes inline without a separate new change form
+ok 7 - limited accounts cannot open the write workspace
+ok 8 - an assigned reviewer sees only a scoped directory and can review without profile or execute controls
+ok 9 - a retry with the same SQL after a lost response keeps the request ID
+ok 10 - an openGauss submitter can view records with no per-connection setup
+ok 11 - a submission-only member can see why a granted connection does not support approved writes
+ok 12 - records open across active and archived connections in descending time order, then filter by connection
+ok 13 - the next chronological page refills only the connection whose buffer ran out
+ok 14 - row drafts use stable handles, merge edits, preserve NULL, undo and drop transient inserts
+ok 15 - draft dialog previews parameters, invalidates a late preview and clears on revocation
+ok 16 - tabular paste validates every row before changing drafts and undo removes the entire paste
+ok 17 - plan history shows the database, immutable version and literal reason
+ok 18 - read-only document tree expands lazily and keeps redaction, text safety and integer precision
+ok 19 - plan review only sends the allowed decision and freezes unknown outcomes
+ok 20 - grid pages retain row identity and filter only loaded rows
+ok 21 - grid toolbar starts a new row on an empty result and deletion waits for review
+ok 22 - empty grid accepts a timestamp without timezone and enforces SMALLINT range
+# tests 22
+# pass 22
+# fail 0
+PASS slot unchanged, SQL connections 0/2/0, same active CDC reader, checkpoint delivery ms [1113, 1130, 1312]
+PASS source and sink, default and explicit database, empty grid insert and delete
+PASS index and trigger added after preview reject stale updates
+PASS ROLLED_BACK durable receipt, business rows, audit and replay rejection
+PASS OUTCOME_UNKNOWN durable receipt, business rows, audit and replay rejection
+PASS independent approval, initiator execution and SELECT-only source and sink
+PASS restricted member query, DML rejection and ungranted native endpoint
+PASS archive/restore on both roles and ALL member revocation during PostgreSQL reads
+PASS POSTGRESQL approval readback and mixed transaction rollback
+PASS conditional Redis value, type and absolute TTL, MongoDB version, scalar type, no upsert and ACL
+PASS HMGET ordered fields, missing field and database counts
+PASS Redis collection paging, scores, clipping, invalid cursors
+PASS Redis bounded SCAN, type, TTL
+PASS MongoDB projection, canonical BSON, truncation, restricted collections
+PASS invalid version, identity, duplicate, trailing JSON and restricted collection rejected
+PASS ObjectId create, submit, approval, execute, stale deletion rejection, direct delete
+PASS MongoDB browser Int32 insert, readback and version increment
+PASS external edit with unchanged version rejected
+PASS collection identity change rejected
+PASS filtered terms, numeric stats, bounded timeline and invalid aggregations
+PASS nodes, shards, combined filters, pagination and invalid options
+PASS document create, submitted replacement, stale delete refusal and direct delete
+PASS ELASTICSEARCH /api/ templates, scoped reads and revocation
+PASS ELASTICSEARCH /api/tenants/default/ templates, scoped reads and revocation
+PASS Elasticsearch scoped document read and stale access refusal

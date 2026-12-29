@@ -81,6 +81,7 @@ profile.add_argument("--data-failover", action="store_true", help="Verify automa
 profile.add_argument("--offline-task-backup", action="store_true", help="Recover encrypted replicated task configuration from a surviving control majority")
 profile.add_argument("--managed-auto-failover", action="store_true", help="Move a managed replicated task to another Controller automatically")
 profile.add_argument("--managed-data-restore", action="store_true", help="Restore a managed replicated journal after losing the local copy")
+profile.add_argument("--workspace-baseline", type=Path, help="Roll three live voters forward and back with a real CDC checkpoint")
 profile.add_argument("--execution-policy", action="store_true", help="Pause one node and stop the entire cluster from other voting nodes")
 profile.add_argument("--journal-migration", action="store_true", help="Migrate a stopped task journal and rename a PostgreSQL route through another Ratis node")
 profile.add_argument("--partition-route-cutover", action="store_true",
@@ -134,6 +135,9 @@ if not args.handoff and (args.handoff_journal_provider or args.handoff_journal_r
 if args.handoff_journal_replacement and not args.handoff_journal_provider:
     parser.error("the replacement requires --handoff-journal-provider")
 jar = args.artifact.resolve(strict=True)
+baseline = args.workspace_baseline.resolve(strict=True) if args.workspace_baseline else None
+if baseline and (baseline == jar or args.jdbc_provider):
+    parser.error("workspace rolling checks require distinct self-contained artifacts")
 provider = args.jdbc_provider.resolve(strict=True) if args.jdbc_provider else None
 handoff_journal = args.handoff_journal_provider.resolve(strict=True) if args.handoff_journal_provider else None
 handoff_replacement = (args.handoff_journal_replacement.resolve(strict=True)
@@ -150,7 +154,7 @@ token = secrets.token_hex(24)
 password = secrets.token_hex(18)
 peers = {"a": 19311, "b": 19312}
 ports = {"a":19301, "b":19302}
-if args.handoff or args.managed_auto_failover or provider or args.offline_task_backup or routed_route_cutover or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
+if args.handoff or args.managed_auto_failover or provider or args.offline_task_backup or routed_route_cutover or args.workspace_baseline or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
     peers["c"] = 19313
     ports["c"] = 19303
 if args.control_topology:
@@ -258,10 +262,12 @@ def handoff_launch(journal=True, replacement=False):
     return ("-cp", ":".join(classpath), "io.github.rivomesh.Main") if len(classpath) > 1 else ("-jar", classpath[0])
 
 
-def start(node, configuration=None, replacement_journal=False):
+def start(node, configuration=None, replacement_journal=False, *, candidate=False):
     log_level = "-Dorg.slf4j.simpleLogger.defaultLogLevel=warn " if args.soak_seconds else ""
     processors = f"-XX:ActiveProcessorCount={args.runtime_processors} " if args.runtime_processors else ""
     launch = "-cp /candidate.jar:/provider.jar io.github.rivomesh.Main" if node in provider_nodes else "-jar /candidate.jar"
+    if baseline and not candidate:
+        launch = "-jar /baseline.jar"
     if args.handoff:
         launch = " ".join(handoff_launch(replacement=replacement_journal))
     docker("exec", "-d", runtime_container(node), "bash", "-c",
@@ -274,7 +280,7 @@ def start_runtime(config, volume=None, restored=False, seed_tasks=True):
     credentials = ["-e", "RATIS_FIXTURE_PASSWORD="+password] if args.routed and not restored else []
     if archive_key:
         credentials += ["-e", "RATIS_ARCHIVE_KEY="+archive_key]
-    plugin_mount = []
+    plugin_mount = ["--mount", f"type=bind,source={baseline},target=/baseline.jar,readonly"] if baseline else []
     for module, mounted_path in ((provider, "/provider.jar"), (handoff_journal, "/journal.jar"),
                                  (handoff_replacement, "/journal-replacement.jar"),
                                  (handoff_postgresql, "/postgresql.jar")):
@@ -340,6 +346,34 @@ def kill_process(pid, node=None):
 def stop_fixture_process(process):
     node = process.removeprefix("data-")
     kill_process(docker("exec", runtime_container(node), "cat", f"/tmp/{process}.pid"), node)
+
+
+def verify_workspace_rolling():
+    for node in peers:
+        until(lambda: "UP" in api(node, "readyz"), f"baseline {node} ready")
+    mysql("INSERT INTO sales.items VALUES(2,'before')")
+    expected = "1:snapshot,2:before"
+    until(lambda: rows() == expected, "baseline increment")
+    prior = checkpoint()
+    for row_id, candidate in enumerate((True, False), 3):
+        for node in "cba":
+            docker("exec", runtime_container(node), "bash", "-ec",
+                   'pid=$(cat /tmp/"$1".pid); kill -TERM "$pid"; '
+                   'for i in {1..100}; do kill -0 "$pid" 2>/dev/null || exit 0; sleep .2; done; exit 1',
+                   "stop-controller", node)
+            start(node, candidate=candidate)
+            until(lambda: "UP" in api(node, "readyz"), f"rejoined {node} candidate={candidate}", seconds=90)
+            current = checkpoint()
+            require(current[0] == prior[0] and current[2] == prior[2] and rows() == expected,
+                    "generation, receipt sequence or target rows changed during restart")
+        mysql(f"INSERT INTO sales.items VALUES({row_id},'after')")
+        expected += f",{row_id}:after"
+        until(lambda: rows() == expected, f"increment after candidate={candidate}", seconds=120)
+        current = checkpoint()
+        require(current[0] == prior[0] and current[1] > prior[1] and current[2] == prior[2]+1,
+                "expected one transaction on the same generation and a new owner epoch")
+        prior = current
+    print("PASS rolling upgrade and rollback preserved live CDC checkpoint", flush=True)
 
 
 def verify_execution_policy():
@@ -2523,7 +2557,7 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
                "tasksDirectory":f"/tmp/tasks/{member}", "dataDirectory":f"/tmp/state/{member}",
                "autoStart":member == "a" or args.execution_policy and member == "b", "pollMillis":100, "workerHeapMiB":args.worker_heap,
                "cluster":{"id":tag,"nodeId":member,"heartbeatMillis":200,"leaseMillis":2400,"ratis":{"peers":peers}}}
-        if routed_route_cutover or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
+        if routed_route_cutover or args.workspace_baseline or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
             cfg["cluster"]["ratis"]["commandKey"] = command_key
             cfg["cluster"]["leaseMillis"] = 15000 if args.soak_seconds or args.capacity_report else 9000 if args.data_archives else 5000
         if args.managed_data_restore or args.offline_task_backup:
@@ -2692,11 +2726,13 @@ with tempfile.TemporaryDirectory(prefix="rivomesh-ratis-native-") as tmp:
         require(not worker_pid(), "A Worker started before the control quorum was ready")
         require(psql("SELECT to_regclass('replica.items') IS NULL") == "t", "Snapshot ran before registration")
         start("b")
-        if args.handoff or routed_route_cutover or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
+        if args.handoff or routed_route_cutover or args.workspace_baseline or args.execution_policy or args.routed or args.soak_seconds or args.task_lifecycle or args.catalog_structure or args.data_archives or args.node_settings or args.capacity_report:
             start("c")
         until(lambda: rows() == "1:snapshot", "snapshot applies after quorum", seconds=120)
         until(lambda: 'UP' in api("b","readyz"), "second voting node is ready")
-        if args.handoff:
+        if baseline:
+            verify_workspace_rolling()
+        elif args.handoff:
             handoff()
         elif args.journal_migration:
             verify_journal_migration()

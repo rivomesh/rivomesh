@@ -90,6 +90,14 @@ final class DecodedDdlTarget {
                 evidence = Codec.sha256(Codec.encode(current.columns));
             } else evidence = lifecycleEvidence(c,current,lifecycle,completed,
                     "GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+            if (change.action()!=null && !change.action().additionalNotes().isEmpty()) {
+                var hashes = new java.util.ArrayList<String>();
+                hashes.add(evidence);
+                for (var note : change.action().additionalNotes())
+                    hashes.add(lifecycleEvidence(c,current,new LifecycleChange(Alteration.COMMENT,note.column(),note.value()),
+                            completed,"GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED"));
+                evidence = Codec.sha256(Codec.encode(hashes));
+            }
             actionBeforeHash = completed ? approved.actionBeforeHash() : evidence;
         } else if (change.columnDefault() != null) {
             String expression = gaussDdlColumnDefault(c,before,change.column());
@@ -287,6 +295,12 @@ final class DecodedDdlTarget {
         if (change.action()!=null) {
             if (lifecycle==null) throw new IllegalStateException("GAUSSDB_DDL_BATCH_UNSUPPORTED");
             applyBinaryCheck(c,before,change);
+            // All column comments share the transaction and one schema-version transition.
+            for (var note : change.action().additionalNotes()) {
+                sink.nativeSchemaChanges().alter(c,sink.maintenanceRelation(before),Alteration.COMMENT,note.column(),note.value());
+                lifecycleEvidence(c,after,new LifecycleChange(Alteration.COMMENT,note.column(),note.value()),true,
+                        "GAUSSDB_DDL_TARGET_CUT_CHANGED","GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
+            }
             applyLifecycleChange(c,before,after,lifecycle,"GAUSSDB_DDL_TARGET_CUT_CHANGED",
                     "GAUSSDB_DDL_DROP_COLUMN_DEPENDENCY_UNSUPPORTED");
             return;

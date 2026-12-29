@@ -32,7 +32,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
         catch (Exception failure) { throw translated(failure); }
     }
 
-    private static ArtemisTransport.Settings transportSettings(Settings settings) {
+    static ArtemisTransport.Settings transportSettings(Settings settings) {
         var profile = new ArtemisTransport.Settings();
         profile.url = settings.url;
         profile.ca = settings.ca;

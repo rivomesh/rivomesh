@@ -160,7 +160,12 @@ def main():
         snapshot_query='SELECT snapshot_id FROM sync_meta.rm_sink_table ORDER BY table_id'
         snapshots=postgres(snapshot_query).stdout
         print('PASS openGauss exported snapshots preserve precision, nulls and identical keyless rows', flush=True)
-        gauss("""BEGIN; UPDATE sales.orders SET id=2,note='move' WHERE id=1;
+        gauss("""BEGIN; INSERT INTO sales.orders VALUES(8,NULL,'rolled back'); ROLLBACK;
+                  INSERT INTO sales.orders VALUES(9,NULL,'inserted');""")
+        wait_for('Insert without rolled back row',lambda:rows_match(keyed,
+                 ['1|99999999999999999999.1234567890|snapshot','3|NULL|remaining','9|NULL|inserted']))
+        print('PASS openGauss committed insert and rollback exclusion',flush=True)
+        gauss("""BEGIN; DELETE FROM sales.orders WHERE id=9; UPDATE sales.orders SET id=2,note='move' WHERE id=1;
                   DELETE FROM sales.events WHERE ctid=(SELECT ctid FROM sales.events LIMIT 1); COMMIT;""")
         wait_for('Incremental',lambda: rows_match(keyed,['2|99999999999999999999.1234567890|move','3|NULL|remaining'])
                  and rows_match(keyless,['重复|1']))
@@ -192,6 +197,18 @@ def main():
             print('PASS openGauss source fans out the same rows to PostgreSQL, MySQL and openGauss', flush=True)
         print('PASS original source storage and Worker restart retain the replication position and existing snapshots', flush=True)
         stop()
+        bound=pipeline.read_bytes()
+        foreign=json.loads(bound)
+        foreign['source']['clusterId']='other-origin'
+        pipeline.write_text(json.dumps(foreign))
+        try:
+            start('worker-foreign.log')
+            wait_for('Reject foreign task identity',lambda: 'JOURNAL_IDENTITY_MISMATCH' in (output/'worker-foreign.log').read_text())
+            assert postgres(receipt_query).stdout.strip().split('|')==resumed
+            print('PASS openGauss foreign task binding rejected and unchanged receipt',flush=True)
+        finally:
+            stop()
+            pipeline.write_bytes(bound)
         original=gauss(slot_query).stdout.strip()
         assert original.startswith('rm_sales_') and '\n' not in original, original
         assert not gauss("SELECT slot_name FROM pg_replication_slots WHERE slot_name LIKE 'rm_s_%' AND slot_name NOT LIKE 'rm_sales_%'").stdout.strip()

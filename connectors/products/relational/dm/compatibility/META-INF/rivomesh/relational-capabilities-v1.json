@@ -3,8 +3,8 @@
     {
       "role": "SOURCE",
       "status": "AVAILABLE",
-      "note": "DM8 8.1.4.80 native UTF8. Native JDBC per-table snapshots and restart verified. Snapshot only.",
-      "noteZh": "达梦 8.1.4.80 原生 UTF8 已验证原生 JDBC 按表全量及重启恢复。源端仅支持全量。"
+      "note": "DM8 8.1.4.80 native UTF8. Native JDBC per-table snapshots and restart verified. Default incremental capture requires one primary-key table and a transactional outbox. Experimental DM_LOGMNR_V1 mines retained archives for a dedicated ID/NOTE table from a known empty origin.",
+      "noteZh": "达梦 8.1.4.80 原生 UTF8 已验证原生 JDBC 按表全量及重启恢复。默认增量需单表主键和同事务变更表。实验性 DM_LOGMNR_V1 读取专用 ID、NOTE 单表的归档日志，须从空表开始保留归档。"
     },
     {
       "role": "SINK",

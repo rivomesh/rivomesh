@@ -1,0 +1,41 @@
+{
+  "artifactSha256": "d365a40d7075f73ac4013d6047b80499135d82df5e5244f58d0554c928c53ea4",
+  "matrixSha256": "a93433affc6dadf393a3700bb1094bfc58ff9132e1f501f891278fc63bfe0591",
+  "products": 47,
+  "roles": 92,
+  "routes": 102,
+  "languages": [
+    "zh",
+    "en"
+  ],
+  "liveComplete": 2,
+  "missing": 100,
+  "releaseQualified": false,
+  "assembly": "Isolated class overlay on c47a1d7a built with javac --release 21",
+  "contracts": [
+    "PASS IBM_DB2 explicit TRANSACTIONAL_OUTBOX",
+    "PASS OSCAR explicit TRANSACTIONAL_OUTBOX",
+    "PASS SAP_HANA explicit TRANSACTIONAL_OUTBOX",
+    "PASS GBASE_8A explicit APPEND_FEED",
+    "PASS HIVE explicit APPEND_FEED",
+    "PASS CLICKHOUSE explicit APPEND_FEED",
+    "PASS DORIS explicit APPEND_FEED",
+    "PASS STARROCKS explicit APPEND_FEED"
+  ],
+  "simulated": [
+    "PASS HANA fixture transaction",
+    "PASS simulated HANA rollback and update/delete replay after reopen",
+    "PASS CLOUDBERRY simulation bounded query, lineage, CRUD, stale batch and revocation rollback",
+    "PASS DORIS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS DORIS endpoint and simulated shared read/append contract",
+    "PASS STARROCKS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS STARROCKS endpoint and simulated shared read/append contract",
+    "PASS GBASE_8A simulated shard recovery, target rollback, replay and source replacement",
+    "PASS GBASE_8A endpoint and simulated shared read/append contract",
+    "PASS HIVE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS HIVE endpoint and simulated shared read/append contract",
+    "PASS CLICKHOUSE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS CLICKHOUSE endpoint and simulated shared read/append contract",
+    "PASS StarRocks simulated sealed inserts, keyed update/delete, replay, gap and lost ack"
+  ]
+}

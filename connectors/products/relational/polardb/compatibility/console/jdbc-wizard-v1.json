@@ -25,11 +25,15 @@
     "consoleText": {
       "zh": {
         "connectionPolarEndpointHelp": "使用阿里云 PolarDB MySQL JDBC 地址。源端通过稳定入口读取 InnoDB 全量。目标端和日志库使用主地址。",
-        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "PolarDB 目标端或日志连接需要可写主节点。请在「连接」换用 PolarDB 控制台的主地址，并重新检查。"
+        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "PolarDB 目标端或日志连接需要可写主节点。请在「连接」换用 PolarDB 控制台的主地址，并重新检查。",
+        "polarSourceRequirements": "全量读取 InnoDB 表。增量需 PolarDB MySQL 8.0 主地址、GTID、ROW 格式、FULL 行镜像和独立日志实例。",
+        "POLARDB_CAPTURE_ADDRESS_INVALID": "请填写主节点的单地址 MySQL JDBC URL。"
       },
       "en": {
         "connectionPolarEndpointHelp": "Use an Alibaba Cloud PolarDB for MySQL JDBC endpoint. The source reads full InnoDB snapshots through a stable endpoint. Destinations and journals use the primary endpoint.",
-        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "A PolarDB destination or journal requires a writable primary. Update the saved connection with the primary endpoint from the PolarDB console and rerun the check."
+        "POLARDB_PRIMARY_ENDPOINT_REQUIRED": "A PolarDB destination or journal requires a writable primary. Update the saved connection with the primary endpoint from the PolarDB console and rerun the check.",
+        "polarSourceRequirements": "Full loads read InnoDB tables. Incremental capture requires a PolarDB MySQL 8.0 primary endpoint, GTID, ROW binlog, FULL row images and a separate journal instance.",
+        "POLARDB_CAPTURE_ADDRESS_INVALID": "Use a single primary MySQL JDBC endpoint."
       }
     },
     "legacyCatalog": {
@@ -44,7 +48,9 @@
       "savedEndpoint": "jdbc:mysql://primary.example:3306/",
       "endpointHelp": "connectionPolarEndpointHelp",
       "endpointPrefix": "jdbc:mysql://",
-      "identifierQuote": "`"
+      "identifierQuote": "`",
+      "capture": true,
+      "sourceRequirements": "polarSourceRequirements"
     }
   }
 }

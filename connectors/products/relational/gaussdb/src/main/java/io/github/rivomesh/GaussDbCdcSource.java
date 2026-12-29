@@ -203,7 +203,9 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         this.config = config;
         this.generation = generation;
         replayTables = config.sourceTables();
-        sqlUrl = coordinator(config.slot()) ? GaussDbCnSlots.coordinatorUrl(config.login().url())
+        var route = centralizedB(config.slot()) ? GaussPrimaryRoute.find(System.getenv(GaussPrimaryRoute.ENV),
+                config.pipelineId(),config.slot().slot(),config.login().url()) : null;
+        sqlUrl = route != null ? route.url() : coordinator(config.slot()) ? GaussDbCnSlots.coordinatorUrl(config.login().url())
                 : config.login().url();
         selectedRelations = centralizedB(config.slot()) || distributedDn() || coordinator(config.slot())
                 ? String.join(",", config.sourceTables().entrySet().stream()
@@ -214,6 +216,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
                 : PostgresSourcePosition.parse(config.slot().startLsn());
         try (var db = connect()) {
             identity = inspect(db);
+            if (route != null) route.verify(identity.database());
         }
     }
 
@@ -221,8 +224,9 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         var source = config.login();
         var capture = config.slot();
         int socketTimeout = capture.socketTimeoutSeconds();
-        var db = config.jdbc().open(DRIVER, sqlUrl, source.username(), source.password(),
+        TopologyConnection handshake = () -> config.jdbc().open(DRIVER, sqlUrl, source.username(), source.password(),
                 Map.of("connectTimeout", "10", "socketTimeout", Integer.toString(socketTimeout)));
+        var db = centralizedB(capture) ? openTopologyProbe(handshake) : handshake.open();
         if (capture.captureSocketTimeoutSeconds() != null || capture.captureQueryTimeoutSeconds() != null) {
             try {
                 // An explicit task setting takes precedence over socketTimeout in the connection URL.
@@ -502,6 +506,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
                 if (previous != null && previous != failure) failure.addSuppressed(previous);
                 boolean refused = failure.getCause() instanceof java.net.ConnectException;
                 boolean retry = attempt == 0 ? refused || failure.getCause() instanceof SocketTimeoutException
+                        || failure.getCause() instanceof java.io.EOFException
                         : attempt == 1 && refused && previous.getCause() instanceof java.net.ConnectException;
                 if (!retry || !"08001".equals(failure.getSQLState()) || Thread.currentThread().isInterrupted())
                     throw failure;
@@ -1066,13 +1071,14 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         return first.csn()==rows.csn() && rows.ddl()==null && rows.changes().isEmpty();
     }
 
-    // Automatic cross-checking can only establish that an entire comment transaction
-    // is irrelevant. It must never authorize schema changes on a subscribed table.
+    // This only admits a second read. Both streams must reproduce their own
+    // transaction and agree on the next boundary before planning any change.
     static boolean canCrossCheck(GaussDbCnDecoding.Commit first, GaussDbCnDecoding.Commit rows,
-                                 boolean manual, Map<String,List<String>> scope) {
+                                 boolean manual, Map<String,List<String>> scope) throws Exception {
         return first.ddl()!=null && !first.ddl().mixed() && first.changes().isEmpty()
                 && emptyAt(first,rows) && !first.xid().equals(rows.xid())
-                && (manual || GaussDbDdlBatch.outsideCaptureScope(first.ddl(),scope));
+                && (manual || GaussDbDdlBatch.outsideCaptureScope(first.ddl(),scope)
+                    || GaussDbDdlBatch.allowedInterval(false,false,GaussDbDdlBatch.historicalChanges(first.ddl(),scope)));
     }
 
     static String intervalProof(GaussDbCnDecoding.Commit first, GaussDbCnDecoding.Commit rows,

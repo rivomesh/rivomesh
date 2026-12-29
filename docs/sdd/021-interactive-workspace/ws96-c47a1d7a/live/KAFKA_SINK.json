@@ -1,0 +1,38 @@
+{
+  "product": "KAFKA",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "3.9.2",
+  "topology": "JetStream 2.11.8 to single Kafka broker, offline relay and worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "nats-kafka-relay"
+    ],
+    "task": "WS-90",
+    "scope": "JetStream 2.11.8 to single Kafka broker, offline relay and worker takeover",
+    "version": "3.9.2",
+    "image": "sha256:5b8b0495077ca724c06b253f7d94ed27a36a3211c6c6e84ff54a758f109d3d0f",
+    "result": "PASS",
+    "assertions": [
+      "NATS_SOURCE_NATIVE_ACK_AFTER_JOURNAL_AND_REPLAY_OK",
+      "NATS_SOURCE_STREAM_CHANGED_REFUSED",
+      "NATS_SOURCE_LATEST_AND_RETENTION_BOUNDARY_OK",
+      "NATS_2_11_8_KAFKA_3_9_2_RELAY_RECOVERED_OK",
+      "NATS_2_11_8_POSTGRESQL_17_12_WORKER_TAKEOVER_OK"
+    ],
+    "outputSha256": "5d2100fc393e9a0b975ee2c90ea9c3107e71fa6482a25c7773c83df374199ba7"
+  }
+}

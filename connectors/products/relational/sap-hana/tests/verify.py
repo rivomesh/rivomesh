@@ -34,6 +34,13 @@ def main():
             return subprocess.check_output([args.java_home / "bin/java", "-cp", classpath,
                                             "io.github.rivomesh.HanaCompatibility", *options], text=True)
 
+        run([args.bundled], "outbox")
+        # The new delivery contract compiles against the current SPI only.
+        current = os.pathsep.join([directory, str(args.bundled.resolve())])
+        delivery = sources.parents[4] / "tests/fixtures/workspace/JdbcDeliveryProbe.java"
+        subprocess.run([args.java_home / "bin/javac", "--release", "21", "-cp", current,
+                        "-d", directory, delivery, sources / "HanaDelivery.java"], check=True)
+        subprocess.run([args.java_home / "bin/java", "-cp", current, "HanaDelivery"], check=True)
         previous = json.loads(run([args.previous]))
         if json.loads(run([args.bundled])) != previous:
             raise AssertionError("Bundled HANA changed the persisted or workspace evidence")

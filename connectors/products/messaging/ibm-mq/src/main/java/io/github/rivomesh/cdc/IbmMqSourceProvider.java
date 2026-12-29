@@ -5,7 +5,34 @@ import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 
 import java.util.List;
 
-public final class IbmMqSourceProvider implements MessageSourceProvider {
+public final class IbmMqSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        if (request.kind() != Kind.ROOT && (request.kind() != Kind.QUEUE || request.offset()!=0))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        if (request.kind()==Kind.QUEUE) {
+            try { IbmMqAddress.validateQueue(request.name()); }
+            catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID"); }
+        }
+        var login = settings.login();
+        validateLogin(login);
+        try {
+            io.github.rivomesh.transport.ibmmq.IbmMqTransport.requireSdk();
+            if (request.kind()==Kind.ROOT)
+                return Page.of(request,List.of(new Item(Kind.QUEUE_LOOKUP,"queue",false,java.util.Map.of())));
+            var fields = io.github.rivomesh.transport.ibmmq.IbmMqTransport.statistics(login.endpoint(),
+                    login.username(),login.credential(),login.brokerCa(),request.name());
+            return Page.of(request,List.of(new Item(Kind.QUEUE,request.name(),false,fields)));
+        } catch (io.github.rivomesh.transport.ibmmq.IbmMqTransport.Failure failure) {
+            throw new Failure(switch (failure.code) {
+                case "IBM_MQ_SDK_UNAVAILABLE" -> Problem.SDK_UNAVAILABLE;
+                case "IBM_MQ_QUEUE_PERMISSION_REQUIRED" -> Problem.AUTHORIZATION;
+                case "BROKER_AUTHENTICATION_REJECTED" -> Problem.AUTHENTICATION;
+                case "BROKER_TLS_REJECTED" -> Problem.TLS;
+                default -> failure.retryable ? Problem.UNREACHABLE : Problem.UNAVAILABLE;
+            });
+        } catch (LinkageError missing) { throw new Failure(Problem.SDK_UNAVAILABLE); }
+    }
+
     @Override public String product() { return IbmMqCdcSource.TYPE; }
 
     @Override public void validateLogin(Login login) {

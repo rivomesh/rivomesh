@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import secrets
@@ -263,6 +264,135 @@ def delegated_writes(request, sql, report, connection_id, revision, profile, pro
     report["checks"].append("Delegate pages hide others' intents and DDL before pagination; revocation blocks changes")
     report["checks"].append("Security audit lists rejection and withdrawal with the original submission and actor")
 
+def tenant_grid(args, home, pg_port, root, sql, report):
+    """Start a fresh directory, migrate only this fixture and exercise tenant HTTP as three members."""
+    home.mkdir(mode=0o700)
+    data = home / "data"
+    (data / "managed-files").mkdir(mode=0o700, parents=True)
+    config = home / "platform.json"
+    port = reserve_port()
+    admin, reader_secret = secrets.token_hex(24), secrets.token_hex(24)
+    config.write_text(json.dumps(dict(bind="127.0.0.1", port=port, authToken="${GRID_ADMIN}",
+                                      postgresQueryCaFile=str(root), dataDirectory=str(data),
+                                      tasksDirectory=str(home / "tasks"))))
+    java, jar = args.java_home / "bin/java", args.artifact.resolve()
+    opener = build_opener(ProxyHandler({}))
+    revisions = {}
+
+    def request(path, body=None, actor=admin, method=None, expected=200, key=None):
+        headers = {"Authorization": "Bearer " + actor}
+        if body is not None:
+            headers.update({"Content-Type": "application/json", "X-Request-ID": key or str(uuid4())})
+        if actor in revisions:
+            headers["X-Authorization-Revision"] = revisions[actor]
+        req = Request(f"http://127.0.0.1:{port}" + path, data=None if body is None else json.dumps(body).encode(),
+                      headers=headers, method=method)
+        try:
+            response = opener.open(req, timeout=10)
+        except HTTPError as failure:
+            response = failure
+        with response:
+            result = json.load(response)
+            assert response.status == expected, (path, response.status, result.get("code"))
+            return result
+
+    def run(check):
+        with (home / "server.log").open("a") as log:
+            process = subprocess.Popen([java, "-Xmx192m", "-jar", jar, "serve", config],
+                                       env=os.environ | {"GRID_ADMIN": admin}, stdout=log, stderr=log)
+            try:
+                wait_for(lambda: request("/readyz"), lambda _: True, "Tenant startup timeout")
+                return check()
+            finally:
+                process.terminate()
+                process.wait(timeout=15)
+
+    sql(f"""CREATE INDEX grid_note_idx ON business.grid_test(note);
+        CREATE ROLE grid_browser LOGIN PASSWORD '{reader_secret}';
+        GRANT USAGE ON SCHEMA business TO grid_browser;
+        GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_browser;""")
+
+    def setup():
+        def change(path, body, method="POST", expected=200):
+            revision = request("/api/accounts")["revision"]
+            request("/api/accounts"+path, body | {"expectedRevision": revision}, method=method, expected=expected)
+        revision = request("/api/connections", dict(id="grid", name="grid", product="POSTGRESQL",
+                           endpoint=f"jdbc:postgresql://localhost:{pg_port}/postgres", username="grid_browser",
+                           credential=reader_secret, roles={"SINK": {}}), expected=201)["revision"]
+        change("/activate", {})
+        users = []
+        for name, permission in (("submitter", "WORKSPACE_WRITE_SUBMIT"), ("reviewer", "WORKSPACE_WRITE_APPROVE"),
+                                 ("reader", "WORKSPACE_READ")):
+            token = secrets.token_hex(24)
+            change("", dict(id=name, role="MEMBER", enabled=True, token=token), expected=201)
+            change("/"+name+"/grants", dict(grants=[dict(permission=permission,scope="SELECTED",resourceIds=["grid"])]),"PUT")
+            users.append(token)
+        return revision, users
+
+    revision, users = run(setup)
+    for tool, options in (("TenantMigration", ["legacy-admin", "TOKEN"]), ("TenantRoleMigration", [])):
+        destination = home / tool
+        out = subprocess.run([java, "-cp", jar, "io.github.rivomesh.platform."+tool, data, destination, *options],
+                             capture_output=True, timeout=30)
+        assert not out.returncode, (tool, out.stderr.decode().splitlines()[:1])
+        if out.stdout.strip() != b"TENANT_ROLES_CURRENT":
+            shutil.copyfile(destination / "controller.candidate", data / "controller.json")
+        if tool == "TenantMigration":
+            run(lambda: request("/api/accounts"))
+
+    def verify():
+        writer, reviewer, reader = users
+        for user in users:
+            revisions[user] = request("/api/session/tenants/default", actor=user)["revision"]
+        base = "/api/tenants/default/"
+        query = base + "connections/grid/query"
+        native = base + "v1/connections/grid/"
+        def select(actor):
+            return request(query,dict(expectedRevision=revision,queryId=str(uuid4()),limit=10,parameters=[],
+                                      sql="SELECT id,note FROM business.grid_test"),actor)
+        assert "references" not in select(reader)
+        request(native+"sql",{},writer,expected=403)
+        page = select(writer)
+        assert "references" in page, list(page)
+        refs = page["references"]
+        context = dict(revision=revision,database="postgres",role="QUERY")
+        edit = context | dict(result=refs["result"],changes=[dict(action="UPDATE",
+                  row=refs["rows"][page["rows"].index(["4","direct"])],fields=[dict(ordinal=1,value="tenant-http")])])
+        request(query+"/preview",edit,reader,expected=403)
+        plan = request(query+"/preview",edit,writer)
+        assert plan["availableActions"] == ["SUBMIT"]
+        path = query+"/submit?"+urlencode(context)
+        body = dict(planId=plan["planId"],version=plan["version"],action="SUBMIT",reason="tenant isolated")
+        receipt = request(path,body,writer,key="tenant_http_001")
+        assert request(path,body,writer,key="tenant_http_001") == receipt
+        decision = native+"write-intents/"+receipt["id"]
+        approved = request(decision,dict(expectedVersion=receipt["version"],action="APPROVE"),reviewer)
+        committed = request(decision,dict(expectedVersion=approved["version"],action="EXECUTE"),writer)
+        assert committed["state"] == "COMMITTED"
+        assert sql("SELECT note FROM business.grid_test WHERE id=4;") == "tenant-http"
+        # A replacement table with identical names and values must not inherit a pending approval.
+        page = select(writer)
+        refs = page["references"]
+        edit = context | dict(result=refs["result"],changes=[dict(action="DELETE",
+                    row=refs["rows"][page["rows"].index(["4","tenant-http"])],fields=[])])
+        plan = request(query+"/preview",edit,writer)
+        receipt = request(path,body | dict(planId=plan["planId"],version=plan["version"]),writer,key="tenant_http_002")
+        decision = native+"write-intents/"+receipt["id"]
+        approved = request(decision,dict(expectedVersion=receipt["version"],action="APPROVE"),reviewer)
+        sql("ALTER TABLE business.grid_test RENAME TO original_grid; "
+            "CREATE TABLE business.grid_test(id bigint PRIMARY KEY,note text); "
+            "INSERT INTO business.grid_test SELECT * FROM business.original_grid; "
+            "GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_browser;")
+        rejected = request(decision,dict(expectedVersion=approved["version"],action="EXECUTE"),writer)
+        assert rejected["state"]=="ROLLED_BACK", rejected["state"]
+        assert sql("SELECT note FROM business.grid_test WHERE id=4;")=="tenant-http"
+        sql("DROP TABLE business.grid_test; ALTER TABLE business.original_grid RENAME TO grid_test")
+        report["checks"].append("Saved-account grid rejects physical replacement after approval")
+    run(verify)
+    sql("REVOKE USAGE ON SCHEMA business FROM grid_browser; REVOKE ALL ON business.grid_test FROM grid_browser; DROP ROLE grid_browser;")
+    report["checks"].append("Tenant bounded SELECT, reader denial, submission replay, independent approval and committed row")
+
+
 def exercise(args, home, pg_port, root, sql, report, writer_credential, ddl_credential=None):
     control = reserve_port()
     proposer, reviewer, viewer, connection_credential = (secrets.token_hex(24) for _ in range(4))
@@ -333,6 +463,14 @@ GRANT SELECT ON business.grid_preview TO sync_login;
                 context = {"revision": revision, "role": "SINK", "database": "postgres"}
                 status, page = request(api + "/sql", context | {"sql": "SELECT * FROM business.grid_preview", "limit": 10})
                 assert status == 200, (status, page.get("code"))
+                estimate = context | {"sql":"SELECT id FROM business.grid_preview LIMIT 2","limit":10,"estimate":True}
+                status, plan = request(api+"/sql",estimate)
+                assert status==200 and plan["results"][0]["columns"]==["QUERY PLAN"], (status,plan.get("code"))
+                assert "references" not in plan["results"][0] and "grid_preview" in str(plan["results"][0]["rows"])
+                for invalid in ("EXPLAIN ANALYZE SELECT * FROM business.grid_preview","DELETE FROM business.grid_preview",
+                                "SELECT id FROM business.grid_preview; SELECT 1","SELECT now() FROM business.grid_preview"):
+                    assert request(api+"/sql",estimate | {"sql":invalid})[0]==400
+                report["checks"].append("PostgreSQL estimate is a bounded non-ANALYZE plan with no editable rows")
                 refs = page["results"][0]["references"]
                 batch = context | {"result": refs["result"], "changes": [
                     {"row": refs["rows"][0], "action": "UPDATE", "fields": [{"ordinal": 1, "value": "private draft"}]},
@@ -699,8 +837,9 @@ CREATE EVENT TRIGGER ddl_scope_test ON ddl_command_start EXECUTE FUNCTION busine
 
 
 
-def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
-    sql("UPDATE business.stock SET note='cluster-original' WHERE id=1;")
+def routed_writes(args, home, pg_port=None, root=None, sql=None, report=None, writer_credential=None, *, scenario=None):
+    if scenario is None:
+        sql("UPDATE business.stock SET note='cluster-original' WHERE id=1;")
     controllers = {node: reserve_port() for node in ("a", "b", "c")}
     peers = {node: reserve_port() for node in controllers}
     secret = secrets.token_hex(24)
@@ -720,11 +859,13 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         config.write_text(json.dumps({
             "bind": "127.0.0.1", "port": controllers[node], "accessMode": "MANAGED", "maxRunningTasks": 4,
             "dataDirectory": str(node_home / "data"), "tasksDirectory": str(node_home / "tasks"),
-            "postgresQueryCaFile": str(root), "sessions": {"secureCookie": False, "publicOrigin": origin},
+            **({"postgresQueryCaFile": str(root)} if root else {}), "sessions": {"secureCookie": False, "publicOrigin": origin},
             "cluster": {"id": "workspace-write-routing-fixture", "nodeId": node, "heartbeatMillis": 200,
+                        **({"tenantNodes": {n: ["north", "default"] for n in controllers}} if getattr(args, "bootstrap_tenant", False) else {}),
                         **({"authorizationMigrationNodes": sorted(controllers)} if artifact is None else {}),
                         "leaseMillis": 5000, "ratis": {"peers": peers, "commandKey": command_key,
                             "managedAccess": True, "workspaceWriteRouting": routing,
+                            **({"bootstrapTenant": True} if getattr(args, "bootstrap_tenant", False) else {}),
                             "bootstrapCodeSha256": hashlib.sha256(bootstrap.encode()).hexdigest(),
                             "recoveryCodeSha256": hashlib.sha256(recovery.encode()).hexdigest()}}
         }))
@@ -739,7 +880,6 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
                 launch = ["-cp", os.pathsep.join(map(str, (args.artifact.resolve(), args.csv_provider.resolve()))),
                           "io.github.rivomesh.Main"]
         processes[node] = subprocess.Popen([args.java_home / "bin/java", "-Xmx192m", "-XX:ActiveProcessorCount=2",
-                                            *(["-Drivomesh.grid.validation=true"] if args.verify_grid_ledger else []),
                                             *launch, "serve", config], env=env, stdout=logs[node], stderr=logs[node])
 
     def stop(node):
@@ -752,7 +892,7 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             process.wait()
         logs.pop(node).close()
 
-    def request(node, path, body=None, method=None, actor=None, request_id=None, anonymous=False, extra_headers=None):
+    def request(node, path, body=None, method=None, actor=None, request_id=None, anonymous=False, extra_headers=None, interrupt_receipt=False):
         header = dict(extra_headers or {})
         if isinstance(actor, str):
             header["Authorization"] = "Bearer " + actor
@@ -772,6 +912,9 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         except HTTPError as failure:
             result = failure
         with result:
+            if interrupt_receipt:
+                assert result.status==200 and result.read(1)==b"{", "Missing execution receipt"
+                return None
             payload = json.load(result) if result.headers.get_content_type() == "application/json" else result.read()
             return result.status, payload, result.headers
 
@@ -803,7 +946,15 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
 
     def refresh_admin():
         nonlocal admin
-        session, headers = check("c", "/api/session/password", {"id": "routed-admin", "password": secret}, anonymous=True)
+        # Only retry an explicit quorum-unavailable response on the disposable test login.
+        for delay in (0, .3, 1, 2):
+            if delay:
+                time.sleep(delay)
+            status, session, headers = request("c", "/api/session/password",
+                                               {"id": "routed-admin", "password": secret}, anonymous=True)
+            if status != 503 or session.get("code") != "CONTROL_STORE_UNAVAILABLE":
+                break
+        assert status == 200, (status, session.get("code"))
         admin = {"Cookie": headers.get("Set-Cookie").split(";", 1)[0], "X-CSRF-Token": session["csrfToken"]}
 
     def account_mutation(path, body, method="PUT", status=200, node="b"):
@@ -837,12 +988,16 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
 
     try:
         for node in controllers:
-            start(node, artifact=args.session_baseline if node == "c" else None)
+            start(node, artifact=getattr(args,"fixture_base",None) or (args.session_baseline if node == "c" else None))
         for node in controllers:
             ready(node)
         check("a", "/api/setup", {"id": "routed-admin", "code": bootstrap, "password": secret},
               status=201, anonymous=True)
         refresh_admin()
+
+        if scenario is not None:
+            browser = {"origin": origin} if args.chrome else {}
+            return scenario(check, request, create_account, stop, start, ready, wait_for, **browser)
 
         if args.session_baseline:
             rolling_reader = secrets.token_hex(24)
@@ -1155,6 +1310,15 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
         _, unbound, _ = wait_for(lambda: request("c", owner_path), lambda reply: reply[0] == 200,
                                   "Ratis write ownership is not readable after membership recovery")
         assert unbound is None
+        if args.verify_grid_ledger:
+            sql("CREATE TABLE business.first_edit(id bigint PRIMARY KEY, note varchar(40)); "
+                "GRANT SELECT ON business.first_edit TO routed_sync_login")
+            empty, _ = check("b",base+"/sql",{"role":"SOURCE","revision":revision,"database":"postgres",
+                                             "sql":"SELECT * FROM business.first_edit","limit":10})
+            assert empty["results"][0]["references"]["rows"] == []
+            assert check("a", owner_path)[0]["nodeId"] == "b"
+            sql("DROP TABLE business.first_edit")
+            report["checks"].append("First editable empty result automatically pins the Ratis owner")
         owner, _ = check("b", owner_path, {"expectedRevision": revision}, "PUT")
         assert owner["nodeId"] == "b"
         assert check("b", owner_path, {"expectedRevision": revision}, "PUT")[0] == owner
@@ -1185,28 +1349,60 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
                             headers={**actor, "Origin": origin})
             with opener.open(query, timeout=30) as response:
                 frame = json.loads(response.readline().decode().removeprefix("data: "))
-                assert frame.get("ready") and "inbox" in frame, list(frame)
+                assert frame.get("ready"), list(frame)
+                if frame.get("inboxUnavailable"):
+                    # Stay on the original read-only stream for up to two 12s refresh intervals.
+                    deadline = time.monotonic() + 28
+                    while time.monotonic() < deadline:
+                        line = response.readline()
+                        assert line, "notification stream closed before recovery"
+                        if not line.startswith(b"data: "):
+                            continue
+                        frame = json.loads(line[6:])
+                        assert not frame.get("reauth")
+                        if "inbox" in frame:
+                            break
+                assert "inbox" in frame, list(frame)
                 for notice in frame["inbox"]:
                     assert set(notice) <= {"id", "connectionId", "state", "proposedAt", "expiresAt", "proposer"}
                 return frame
 
         if args.verify_grid_ledger:
-            grid_secret = secrets.token_hex(24)
-            sql(f"""CREATE ROLE grid_routed_writer LOGIN PASSWORD '{grid_secret}';
-                GRANT USAGE ON SCHEMA business TO grid_routed_writer;
-                CREATE TABLE business.routed_grid(id bigint PRIMARY KEY, note text);
+            sql("""CREATE TABLE business.routed_grid(id bigint PRIMARY KEY, note text);
                 INSERT INTO business.routed_grid VALUES (1,'initial');
-                GRANT SELECT ON business.routed_grid TO routed_sync_login;
-                GRANT SELECT,INSERT,UPDATE ON business.routed_grid TO grid_routed_writer;""")
-            grid = profile_body | {"login":"grid_routed_writer","credential":grid_secret,"table": dict(profile_body["table"],table="routed_grid",fields={"note":"TEXT"})}
-            bound, _ = check("b",base+"/write-profile",grid,"PUT")
+                GRANT SELECT,INSERT,UPDATE ON business.routed_grid TO routed_sync_login;""")
             context = {"role":"SOURCE","revision":revision,"database":"postgres"}
             def editable_page():
                 return check("a",base+"/sql",context | {"sql":"SELECT * FROM business.routed_grid","limit":10})[0]
             page = wait_for(editable_page,lambda page:"references" in page["results"][0],
                             "No editable result while waiting for compatible voters")
             refs = page["results"][0]["references"]
-            plan,_ = check("c",base+"/sql/preview",context | {"result":refs["result"],"changes":[
+            if args.previous_grid_artifact:
+                # Exercise the actual old binary and wait for its live registration, not just readiness.
+                stop("c")
+                start("c",artifact=args.previous_grid_artifact)
+                ready("c")
+                with args.previous_grid_artifact.open("rb") as stream:
+                    previous_hash = hashlib.file_digest(stream,"sha256").hexdigest()
+                def registered(digest):
+                    return wait_for(lambda: request("a","/api/nodes"),
+                        lambda item: item[0]==200 and any(n["id"]=="c" and n.get("artifactSha256")==digest
+                            and n.get("state")=="HEALTHY" for n in item[1]["nodes"]), "Voter artifact registration")
+                registered(previous_hash)
+                probe = context | {"result":refs["result"],"changes":[
+                    {"action":"UPDATE","row":refs["rows"][0],"fields":[{"ordinal":1,"value":"blocked"}]}]}
+                mixed = request("a",base+"/sql/preview",probe)
+                assert mixed[0] in (409,503), mixed[0]
+                old = request("c",base+"/sql/submit?"+urlencode(context),
+                              dict(planId=str(uuid4()),version=1,action="DIRECT",reason="old voter"))
+                assert old[0] in (400,403,404,405,409,503), old[0]
+                assert sql("SELECT note FROM business.routed_grid;")=="initial"
+                stop("c")
+                start("c")
+                ready("c")
+                registered(report["artifactSha256"])
+                report["checks"].append("Old voter rejects grid submit and current ingress refuses mixed-artifact preview")
+            plan,_ = check("a",base+"/sql/preview",context | {"result":refs["result"],"changes":[
                 {"action":"UPDATE","row":refs["rows"][0],"fields":[{"ordinal":1,"value":"grid-private-update"}]}]})
             assert "SUBMIT" in plan["availableActions"]
             path = base+"/sql/submit?"+urlencode(context)
@@ -1217,15 +1413,39 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             decision = base+"/write-intents/"+receipt["id"]
             assert sum(n["id"]==receipt["id"] for n in live("c",approval_browser)["inbox"])==1
             approved,_ = check("b",decision,{"action":"APPROVE","expectedVersion":receipt["version"]},actor=reviewer)
+            def elected(nodes):
+                votes = set()
+                for node in nodes:
+                    data = (home / ("ratis-"+node) / "application.log").read_text(errors="replace")
+                    entries = re.findall(r"change Leader from \S+ to (null|[abc]) at term (\d+)",data)
+                    if not entries or entries[-1][0] not in nodes:
+                        return None
+                    votes.add((entries[-1][0],int(entries[-1][1])))
+                return votes.pop() if len(votes)==1 else None
+
+            leader, term = wait_for(lambda:elected(processes),bool,"No agreed grid leader")
+            processes[leader].kill()
+            stop(leader)
+            wait_for(lambda:elected(processes),lambda vote: vote and vote[1]>term,"Grid election failed")
+            start(leader)
+            ready(leader)
+            wait_for(lambda:elected(processes),bool,"Former leader did not rejoin")
+            wait_for(lambda:request("a",decision),lambda response: response[0]==200 and response[1]==approved,
+                     "Approval lost after election")
+            report["checks"].append("Quorum elected a higher-term leader with the exact pending approval")
             stop("b")
             offline,_,_=request("a",decision,{"action":"EXECUTE","expectedVersion":approved["version"]})
             assert offline in (409,503)
             assert sql("SELECT note FROM business.routed_grid;")=="initial"
+            report["checks"].append("Offline owner refuses execution without changing the database")
             start("b")
             ready("b")
             wait_for(lambda:request("a",decision),lambda response: response[0]==200 and response[1]==approved,
                      "Grid approval did not survive owner restart")
-            committed,_ = check("c",decision,{"action":"EXECUTE","expectedVersion":approved["version"]})
+            request("c",decision,{"action":"EXECUTE","expectedVersion":approved["version"]},interrupt_receipt=True)
+            committed,_ = check("a",decision)
+            assert committed==check("b",decision)[0]
+            report["checks"].append("Interrupted grid response recovered by reading the same receipt on two nodes")
             assert committed["state"]=="COMMITTED" and committed["affectedRows"]==1
             check("a",decision,{"action":"EXECUTE","expectedVersion":approved["version"]},status=409)
             assert sql("SELECT note FROM business.routed_grid;")=="grid-private-update"
@@ -1233,9 +1453,48 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             grid_events=wait_for(lambda:check("a",audit_path)[0]["events"],bool,"Missing grid audit")
             assert grid_events[0]["originNodeId"]=="b" and "grid-private-update" not in json.dumps(grid_events)
             check("c",audit_path,actor=reviewer,status=403)
-            check("b",base+"/write-profile",{"expectedRevision":revision,
-                    "expectedProfileRevision":bound["profileRevision"]},"DELETE")
-            sql("DROP TABLE business.routed_grid; REVOKE USAGE ON SCHEMA business FROM grid_routed_writer; DROP ROLE grid_routed_writer;")
+            sql("CREATE DATABASE routed_extra")
+            sql("REVOKE CREATE,TEMP ON DATABASE routed_extra FROM PUBLIC")
+            sql("""CREATE SCHEMA business;
+                    CREATE TABLE business.routed_grid(id bigint PRIMARY KEY,note text);
+                    INSERT INTO business.routed_grid VALUES(1,'other');
+                    GRANT USAGE ON SCHEMA business TO routed_sync_login;
+                    GRANT SELECT,INSERT,UPDATE ON business.routed_grid TO routed_sync_login""","routed_extra")
+            db_context = context | {"database":"routed_extra"}
+            def extra_preview():
+                page,_ = check("a",base+"/sql",db_context | {"sql":"SELECT * FROM business.routed_grid","limit":10})
+                ref = page["results"][0]["references"]
+                return check("a",base+"/sql/preview",db_context | {"result":ref["result"],"changes":[
+                    {"action":"UPDATE","row":ref["rows"][0],"fields":[{"ordinal":1,"value":"extra-approved"}]}]})[0]
+            assert not extra_preview().get("availableActions")
+            access_path = base+"/write-database"
+            query_path = access_path+"?"+urlencode(dict(revision=revision,database="routed_extra"))
+            current = check("b",query_path)[0]
+            assert current["parent"]==revision and current.get("revision") is None
+            grant_input = dict(expectedRevision=revision,
+                               expectedGrantRevision=None,database="routed_extra")
+            grant = grant_input | {"rights":{"submit":["routed-admin"],"approve":["routed-reviewer"],"direct":[]}}
+            check("b",access_path,grant,"PUT",actor=writer,status=403)
+            check("a",access_path,grant,"PUT",status=409)
+            grant_revision=check("b",access_path,grant,"PUT")[0]["revision"]
+            check("b",access_path,grant,"PUT",status=409)
+            assert check("b",query_path)[0]["revision"]==grant_revision
+            other=extra_preview()
+            assert other.get("availableActions")==["SUBMIT"], other.get("availableActions")
+            proposal,_=check("a",base+"/sql/submit?"+urlencode(db_context),
+                dict(planId=other["planId"],version=other["version"],action="SUBMIT",reason="cross database"),
+                request_id="cross_database_001")
+            route=base+"/write-intents/"+proposal["id"]
+            approval,_=check("b",route,dict(action="APPROVE",expectedVersion=proposal["version"]),actor=reviewer)
+            result,_=check("c",route,dict(action="EXECUTE",expectedVersion=approval["version"]))
+            assert result["state"]=="COMMITTED"
+            assert sql("SELECT note FROM business.routed_grid","routed_extra")=="extra-approved"
+            assert sql("SELECT note FROM business.routed_grid")=="grid-private-update"
+            check("b",access_path,grant_input | {"expectedGrantRevision":grant_revision},"DELETE")
+            assert not extra_preview().get("availableActions")
+            report["checks"].append("Explicit database grants, owner, stale revision, approval, same-name isolation and revocation")
+            sql("DROP DATABASE routed_extra")
+            sql("DROP TABLE business.routed_grid;")
             report["checks"].append("Ratis grid snapshot, preview, idempotent proposal, approval and PostgreSQL commit")
 
         def stage_profile():
@@ -1297,6 +1556,10 @@ def routed_writes(args, home, pg_port, root, sql, report, writer_credential):
             else:
                 raise AssertionError("remote approval did not reach open stream")
         assert not any(n["id"] == intent["id"] for n in live("c", approval_browser)["inbox"])
+        # Wait for the read route after failover. Never replay an execution request.
+        wait_for(lambda: request("c",intents+"/"+intent["id"],actor=reviewer),
+                 lambda reply: reply[0]==200 and reply[1].get("state")=="APPROVED",
+                 "Reviewer could not read approved intent")
         decide(approved, "EXECUTE", reviewer, "c", status=403)
 
         stop("b")
@@ -2343,11 +2606,14 @@ def main():
                         help="Restore the isolated three-node control volumes to their backup checkpoint")
     parser.add_argument("--verify-shared", action="store_true", help="Verify shared JDBC account restore on PostgreSQL")
     parser.add_argument("--chrome", type=Path, help="Verify the routed workspace in Chrome with --verify-ratis")
+    parser.add_argument("--previous-grid-artifact", type=Path, help="Pre-grid Ratis voter for mixed-version checks")
     parser.add_argument("--previous-editor-artifact", type=Path,
                         help="Generate a historical approved editor DELETE and execute it with the candidate")
     parser.add_argument("--session-baseline", type=Path,
                         help="Verify rolling from a JAR with the current roles API and pre-renewal browser sessions")
     args = parser.parse_args()
+    if args.previous_grid_artifact and not (args.verify_ratis and args.verify_grid_ledger and not args.csv_provider):
+        parser.error("--previous-grid-artifact requires --verify-ratis --verify-grid-ledger without a CSV plugin")
     if args.session_baseline and not (args.verify_ratis or args.verify_shared):
         parser.error("--session-baseline requires --verify-ratis or --verify-shared")
     if args.csv_provider and not args.verify_ratis:
@@ -2432,6 +2698,7 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_test TO grid_writer;
                     assert sql("SELECT id,note FROM business.grid_test WHERE id >= 8 ORDER BY id;").splitlines() == [
                         "8|once", "9|second"]
                     report["checks"].append("Commit acknowledged by PostgreSQL but lost to client returns unknown without replay")
+                    tenant_grid(args, home / "tenant-grid", port, root, sql, report)
                     sql("DROP DATABASE grid_other;")
                     sql("DROP TABLE business.grid_test; REVOKE USAGE ON SCHEMA business FROM grid_writer; DROP ROLE grid_writer;")
                     report["checks"].append("Mixed ledger approval, direct execution, duplicate claims and stale-row rollback")

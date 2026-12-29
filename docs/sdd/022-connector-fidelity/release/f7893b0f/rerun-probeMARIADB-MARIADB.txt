@@ -1,0 +1,9 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+python3 tests/fidelity/sql/variants.py target/fd13/candidate.jar target/fd16/variants3 MARIADB && FD_PREVIOUS_JAR=target/fd11/candidate.jar python3 tests/fidelity/sql/variant_worker.py target/fd13/candidate.jar MARIADB
+probeMARIADB exit=0
+PASS MARIADB outbox snapshot and full U/D/I replay
+PASS MARIADB create, reuse, null, rollback, replay, narrowing
+MARIADB exit=0
+COMPAT MARIADB previous -> candidate -> previous -> candidate, persisted journal and fresh/reused targets
+PASS MARIADB Worker snapshot+binlog same-product fresh/reused targets, rollback, offline replay, twice restarted

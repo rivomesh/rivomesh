@@ -1,0 +1,18 @@
+{
+  "product": "CLICKHOUSE",
+  "version": "clickhouse/clickhouse-server:25.3-alpine@sha256:7c7c951bc527d495251bda5c611a1381c8480678e63f95ecb25ba8a329890547",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node, test executor",
+  "reference": "CLICKHOUSE.json",
+  "fixture": "clickhouse_async.py",
+  "sources_sha256": "5d06449613226f8dcfcab7fc803d8429be62634d8a264e53c1244f05b0d1bbcb",
+  "log_sha256": "26dd741f1d6387cc9596346d998c3da10f9c7633a4526939b5b65b6884c98ec8",
+  "marker": "PASS ClickHouse ",
+  "assertions": [
+    "PASS targeted cancellation, partition replacement and batch exchange with rollback"
+  ],
+  "actions": [
+    "cancel",
+    "recovery"
+  ]
+}

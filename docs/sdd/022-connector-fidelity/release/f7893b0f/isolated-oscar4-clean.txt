@@ -1,0 +1,11 @@
+python3 tests/fidelity/release/vendor.py target/fd13/candidate.jar target/fd11/candidate.jar OSCAR TRANSACTIONAL_OUTBOX
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+OSCAR TRANSACTIONAL_OUTBOX f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days) 7.20
+fd_origin ID int4 10,0
+fd_origin N numeric 12,2
+fd_origin PADDED char 8,0
+fd_origin DT timestamp 23,0
+Exception in thread "main" java.lang.IllegalArgumentException: NATIVE_ROW_UNKNOWN_TYPE

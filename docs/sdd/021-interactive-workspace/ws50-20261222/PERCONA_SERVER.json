@@ -1,0 +1,20 @@
+{
+  "product": "PERCONA_SERVER",
+  "version": "percona/percona-server:8.4@sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "PERCONA_SERVER.json",
+  "fixture": "percona.py",
+  "sources_sha256": "5d06449613226f8dcfcab7fc803d8429be62634d8a264e53c1244f05b0d1bbcb",
+  "log_sha256": "c44db72e948f08d2c795918902114b2ecf077a8f847870794d7c45da82f1100b",
+  "marker": "PASS PERCONA_SERVER stale plan rejected",
+  "assertions": [],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

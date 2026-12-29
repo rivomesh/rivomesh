@@ -470,7 +470,7 @@ function detailProgress(task,{text,t,api}){
   try{
    const sample=await decodeSample(task,api);
    if(!panel.isConnected)return;
-   if(sample.connectionUnavailable)throw new Error(t('SOURCE_CONNECTION_UNAVAILABLE'));
+   if(sample.connectionUnavailable)throw new Error(t('gaussWalConnectionUnavailable'));
    if(!Number.isFinite(Date.parse(sample.observedAt)))throw new Error(t('diagnosticsGaussUnavailable'));
    const names=Object.keys(sample.nodes||{}),rows=[];
    let sum=0n,count=0;
@@ -867,7 +867,8 @@ views.GAUSSDB={
   }
   if(item.gaussCnOrder){
    if(item.gaussCnOrder.replayFailure)details.append(text('p',t('gaussReplay_'+item.gaussCnOrder.replayFailure),'callout warning'));
-   const {kind,lastCsn,currentCsn,nextCsn,wirePosition,openRows,openDdlFrames}=item.gaussCnOrder;
+   const {kind,lastCsn,currentCsn,nextCsn,wirePosition,openRows,openDdlFrames,replayFrame,expectedCsn,observedCsn}=item.gaussCnOrder;
+   if(replayFrame&&expectedCsn&&observedCsn)details.append(text('p',replayFrame+' · '+t('gaussReplayExpected')+' '+expectedCsn+' · '+t('gaussReplayObserved')+' '+observedCsn));
    details.append(text('p',[kind,'lastCSN='+lastCsn,'currentCSN='+currentCsn,'nextCSN='+nextCsn,'wirePosition='+wirePosition,
     ...(openRows==null?[]:['openRows='+openRows]),...(openDdlFrames==null?[]:['openDDL='+openDdlFrames])].join(' · ')));
   }

@@ -1,0 +1,44 @@
+{
+  "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+  "releaseQualified": false,
+  "probes": [
+    {
+      "run": "wal",
+      "status": 0,
+      "outputSha256": "586af847bdc72597c81d8990850fe25b0102e1b8ff1d48cfbb0b4c70a9ea5709",
+      "markers": [
+        "PASS native WAL to HBase source, seeded row and resume"
+      ]
+    },
+    {
+      "run": "extra",
+      "status": 1,
+      "outputSha256": "41424ae9c7ba6f414820fd730e3728831e05232da4f7486af6674d7e3a851204",
+      "markers": [
+        "MARIADB_BINLOG_RESUME_VERIFIED",
+        "REDIS_BATCH_VERIFIED",
+        "APACHE_AGE_BATCH_VERIFIED",
+        "QDRANT_BATCH_VERIFIED"
+      ]
+    },
+    {
+      "run": "extra2",
+      "status": 0,
+      "outputSha256": "f2e54049e0768e53e10a7bf440ec619df28d4113fb0dc9a6f0c1d8232d35e9d3",
+      "markers": [
+        "MARIADB_BINLOG_RESUME_VERIFIED",
+        "REDIS_BATCH_VERIFIED",
+        "APACHE_AGE_BATCH_VERIFIED",
+        "QDRANT_BATCH_VERIFIED",
+        "ELASTICSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+        "ELASTICSEARCH_NATIVE_NORMAL_LOCAL_VERIFIED",
+        "ELASTICSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+        "ELASTICSEARCH_NATIVE_NORMAL_EXTERNAL_VERIFIED",
+        "OPENSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+        "OPENSEARCH_NATIVE_NORMAL_LOCAL_VERIFIED",
+        "OPENSEARCH full, published I/U/D and restart verified by PostgreSQL readback",
+        "OPENSEARCH_NATIVE_NORMAL_EXTERNAL_VERIFIED"
+      ]
+    }
+  ]
+}

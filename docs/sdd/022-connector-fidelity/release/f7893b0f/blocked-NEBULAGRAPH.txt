@@ -1,0 +1,3 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+FD_SNAPSHOT_CUTS=1 bash tests/fidelity/routes/nebula.sh target/fd13/candidate.jar
+AssertionError: ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: NEBULA_SOURCE_POSTGRESQL_FULL_REQUIRED'])

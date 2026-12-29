@@ -1,0 +1,41 @@
+{
+  "product": "DM",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "8.1.4.80",
+  "topology": "H2 TCP to single DM, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "DM"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS DM packaged snapshot insert crash offline update delete readback",
+      "PASS DM target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "8.1.4.80",
+    "image": "sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210",
+    "driverSha256": "9af4ff4d6ed15948507f528a18ab9b7196b3600d9169ad7998c19869031a3c6f",
+    "outputSha256": "c4f8491fb860a7e908d2d8ead07c4ed3071969046ace08840c1d1de692700e76"
+  }
+}

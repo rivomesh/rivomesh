@@ -1,0 +1,38 @@
+{
+  "product": "RABBITMQ_QUEUE",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "4.3.8",
+  "topology": "single durable RabbitMQ queue to PostgreSQL 17.12, worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "rabbit-queue-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single durable RabbitMQ queue to PostgreSQL 17.12, worker takeover",
+    "version": "4.3.8",
+    "image": "sha256:986e8018d73bf6eb25e50281f385d76d362500ad7ce1f056373d75710a3ef45e",
+    "result": "PASS",
+    "assertions": [
+      "RABBIT_QUEUE_ACK_AFTER_JOURNAL_AND_NATIVE_REDELIVERY_OK",
+      "RABBIT_QUEUE_REPLACEMENT_REFUSED",
+      "RABBITMQ_4_3_8_QUEUE_POSTGRESQL_17_12_DEDUP_AND_TAKEOVER_OK"
+    ],
+    "outputSha256": "b5746a3180fc6545f87a60ee454f525370f90fc8c30dd2e41ba74fd80ca63ef7"
+  }
+}

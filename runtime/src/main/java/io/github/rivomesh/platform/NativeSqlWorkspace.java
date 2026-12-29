@@ -106,14 +106,29 @@ final class NativeSqlWorkspace {
             this(columns, rows, affectedRows, truncated, List.of(), List.of());
         }
     }
+    // Physical storage identity is only for server-side preview and commit checks.
+    static Origin visibleOrigin(Origin origin) {
+        if (origin == null || origin.identity() == null) return origin;
+        return new Origin(origin.database(), origin.schema(), origin.table(), origin.columns(), origin.denial());
+    }
+
     record Execution(List<Tabular> results, long elapsedMillis, boolean moreResults, Integer automaticLimit,
                      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<WorkspaceExtensions.Decision> editActions) {
         Execution(List<Tabular> results, long elapsedMillis, boolean moreResults, Integer automaticLimit) {
             this(results, elapsedMillis, moreResults, automaticLimit, List.of());
         }
 
-        Execution withActions(List<WorkspaceExtensions.Decision> actions) {
-            return new Execution(results, elapsedMillis, moreResults, automaticLimit, actions);
+        String editDatabase(String selected) {
+            if (selected != null && !selected.isBlank()) return selected;
+            if (moreResults || results.size() != 1) return null;
+            var origin = results.getFirst().origin();
+            return origin == null || origin.denial() != null ? null : origin.database();
+        }
+
+        Execution publicResult(List<WorkspaceExtensions.Decision> actions) {
+            var visible = results.stream().map(table -> table.origin() == null ? table :
+                    table.describe(visibleOrigin(table.origin()), table.references())).toList();
+            return new Execution(visible, elapsedMillis, moreResults, automaticLimit, actions);
         }
 
         Execution(List<Tabular> results, long elapsedMillis, boolean moreResults) {
@@ -122,7 +137,7 @@ final class NativeSqlWorkspace {
     }
 
     static boolean supports(String product) {
-        return RelationalConnections.clusterCatalog(product) || JdbcConnectionReviews.workspace(product) != null || EndpointJdbcCatalog.supports(product) || AnalyticalConnectionV1.known(product) || JdbcWorkspaces.supports(product) || CatalogSnapshots.httpWorkspaceProfile(product) || MountedFileWorkspace.supports(product) || NativeSnapshotWorkspace.available(product);
+        return NativeDataWorkspace.supports(product) || RelationalConnections.clusterCatalog(product) || JdbcConnectionReviews.workspace(product) != null || EndpointJdbcCatalog.supports(product) || AnalyticalConnectionV1.known(product) || JdbcWorkspaces.supports(product) || CatalogSnapshots.httpWorkspaceProfile(product) || MountedFileWorkspace.supports(product) || NativeSnapshotWorkspace.available(product);
     }
 
     static boolean listsDatabases(String product) {
@@ -281,13 +296,29 @@ final class NativeSqlWorkspace {
         return execute(definition,selectedDatabase,sql,rowLimit,new Cancellation());
     }
 
+    // The member route has no SQL fallback, database override or user-supplied role.
+    Execution readNative(ConnectionRegistry.Definition definition, String query) throws SQLException {
+        if (!ConnectionRegistry.tenantNativeData(definition.product())) throw new SecurityException("FORBIDDEN");
+        if (query==null || query.isBlank() || query.length()>MAX_SQL_LENGTH || query.indexOf(0)>=0)
+            throw new IllegalArgumentException("DATA_WORKSPACE_QUERY_INVALID");
+        requireManagedSqlPath(definition);
+        if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product());
+        acquire();
+        long began=System.nanoTime();
+        try {
+            return new Execution(List.of(NativeDataWorkspace.execute(definition,query,100)),elapsed(began),false);
+        } finally {
+            concurrent.release();
+        }
+    }
+
     Execution execute(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit,
                       Cancellation cancellation) throws SQLException, IOException {
         if (sql == null || sql.isBlank() || sql.length() > MAX_SQL_LENGTH || sql.indexOf(0) >= 0
                 || rowLimit < 1 || rowLimit > 200) throw new IllegalArgumentException("SQL_WORKSPACE_INVALID");
         requireManagedSqlPath(definition);
         if (NativeSnapshots.supports(definition.product())) NativeSnapshots.require(definition.product());
-        var scoped = database(definition, selectedDatabase);
+        var scoped = sqlScope(definition, selectedDatabase);
         acquire();
         long began = System.nanoTime();
         try {
@@ -517,6 +548,16 @@ final class NativeSqlWorkspace {
             }
             default -> result.getString(index);
         };
+    }
+
+    // A bound JDBC session may assert its current catalog, never rewrite its endpoint.
+    // jdbc() compares this assertion to readCurrentCatalog before executing user SQL.
+    static ConnectionRegistry.Definition sqlScope(ConnectionRegistry.Definition definition, String selected) {
+        if (selected != null && JdbcWorkspaces.boundCatalog(definition.product())) {
+            var read = JdbcWorkspaces.boundRead(definition.product());
+            if (read != null && read.autoCommit() && selectableDatabase(selected)) return definition;
+        }
+        return database(definition, selected);
     }
 
     static ConnectionRegistry.Definition database(ConnectionRegistry.Definition definition, String database) {

@@ -1,0 +1,40 @@
+{
+  "product": "EMQX",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "5.8.8",
+  "topology": "single MQTT 5 persistent session to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "emqx-source"
+    ],
+    "task": "WS-90",
+    "scope": "single MQTT 5 persistent session to PostgreSQL 17.12",
+    "version": "5.8.8",
+    "image": "sha256:b90540a58419b92ee7c980c2d0b9df220021752ab7a9ad49d8067084170664ff",
+    "result": "PASS",
+    "assertions": [
+      "EMQX_SOURCE_SAVED_CONNECTION_AND_AUTH_OK",
+      "EMQX_SOURCE_PUBACK_AFTER_JOURNAL_WITH_TARGET_OFFLINE_OK",
+      "EMQX_SOURCE_ORIGINAL_STORE_RESTART_AND_STABLE_ID_DEDUP_OK",
+      "EMQX_SOURCE_LIVE_BROKER_OUTAGE_AUTOMATIC_RESUME_OK",
+      "EMQX_SOURCE_LOST_SESSION_AND_CONTENT_CONFLICT_PRESERVE_POSITION_OK"
+    ],
+    "outputSha256": "75a38f47c19de263e5c73a169596bb852c652852fed1b1d0fd933832cbe897fe"
+  }
+}

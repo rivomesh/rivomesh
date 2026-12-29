@@ -1,0 +1,17 @@
+{
+  "product": "IBM_MQ",
+  "version": "com.ibm.mq.allclient-9.4.4.0.jar@76324c816a5967adeae37eed9e8a6d5c8b0209d453b9622d7604c09310c52a89",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "offline SDK, no queue manager",
+  "reference": "IBM_MQ-simulation.json",
+  "actions": [
+    "query"
+  ],
+  "fixture": "ibm_directory_check.py",
+  "assertions": [
+    "PASS IBM directory HTTP, SDK present False",
+    "PASS IBM directory HTTP, SDK present True"
+  ],
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "a4fece457c0d71ae953fd11e42e854db0700adda721e17fa2c30bb91b4f8213d"
+}

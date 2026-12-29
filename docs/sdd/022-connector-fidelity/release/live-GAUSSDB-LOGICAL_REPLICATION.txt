@@ -1,0 +1,27 @@
+2026-12-29 FD-06/GAUSSDB/LOGICAL_REPLICATION/GAUSSDB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar GAUSSDB LOGICAL_REPLICATION
+NUMERIC(20,6), NVARCHAR2, CLOB, BYTEA, JSONB, text[], TIMESTAMPTZ；JDBC 行接口，非原生日志采集。
+sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74
+fd_origin id int4 10,0
+fd_origin n numeric 20,6
+fd_origin v nvarchar2 8,0
+fd_origin large_text clob 2147483647,0
+fd_origin rawval bytea 2147483647,0
+fd_origin a _text 2147483647,0
+fd_origin j jsonb 2147483647,0
+fd_origin t timestamptz 35,6
+fd_dest id int4 10,0
+fd_dest n numeric 20,6
+fd_dest v nvarchar2 8,0
+fd_dest large_text clob 2147483647,0
+fd_dest rawval bytea 2147483647,0
+fd_dest a _text 2147483647,0
+fd_dest j jsonb 2147483647,0
+fd_dest t timestamptz 35,6
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS GAUSSDB LOGICAL_REPLICATION init native JDBC equality 16 fields
+PASS GAUSSDB lossy update rejected and rolled back
+PASS GAUSSDB LOGICAL_REPLICATION update native JDBC equality 16 fields
+PASS GAUSSDB LOGICAL_REPLICATION delete native JDBC equality 8 fields
+PASS GAUSSDB LOGICAL_REPLICATION verify native JDBC equality 8 fields

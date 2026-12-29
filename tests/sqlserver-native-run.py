@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import shutil
 import subprocess
 import time
 
@@ -27,7 +28,11 @@ def main():
     parser.add_argument('--scoped-logins', action='store_true', help='Use separate restricted source and destination logins')
     parser.add_argument('--postgres-fanout', action='store_true', help='Check an independent PostgreSQL 17.12 subscription')
     parser.add_argument('--dev-container', help='Execute the exact deployed JAR in a RivoMesh Docker container')
+    parser.add_argument('--recovery-boundaries', action='store_true',
+                        help='Also test rollback exclusion and replacement of the capture instance in the disposable database')
     args = parser.parse_args()
+    if args.recovery_boundaries and (args.dev_container or args.scoped_logins or not args.postgres_fanout):
+        parser.error('boundary checks require standalone fan-out and disposable administrator login')
     if os.environ.get('ACCEPT_EULA') != 'Y':
         parser.error('The operator must set ACCEPT_EULA=Y for this disposable Developer instance')
     architecture = platform.machine().lower()
@@ -225,11 +230,17 @@ def main():
         if args.scoped_logins:
             checked('Separate restricted CDC and JDBC writer logins bootstrap and publish business rows')
         checked('CDC fence, distinct schemas, exact decimal, Unicode, and keyless duplicate snapshots')
+        if args.recovery_boundaries:
+            sql("BEGIN TRAN; INSERT INTO dbo.orders VALUES(91,1,N'aborted'); ROLLBACK TRAN;", 'sales')
         sql("BEGIN TRAN; UPDATE dbo.orders SET id=2 WHERE id=1; DELETE TOP(1) FROM dbo.tags; COMMIT;", 'sales')
         second = first.replace('1|', '2|', 1)
         await_until(lambda: sql(business, 'replica') == second and sql(tags, 'replica') == '1', 'Cross-table transaction')
         if args.postgres_fanout:
             await_until(lambda: pg(pg_business) == second and pg(tags) == '1', 'PostgreSQL receives the same cross-table transaction')
+        if args.recovery_boundaries:
+            if sql("SELECT COUNT(*) FROM cdc.dbo_orders_CT WHERE id=91", 'sales')!='0':
+                raise AssertionError('aborted insert appeared before committed transaction')
+            checked('Rolled back insert excluded from CDC and both target readbacks')
         checked('Cross-table commit, primary key move and one keyless deletion')
 
         stop()
@@ -280,6 +291,9 @@ def main():
                     'Original transaction retry')
         checked('Target SQL error rolls back business changes and retries the original transaction')
         stop()
+        if args.recovery_boundaries:
+            shutil.copytree(output/'journal',output/'before-gap')
+            before=(sql(business,'replica'),pg(pg_business),sql(receipt,'replica'))
         sql("INSERT INTO dbo.orders VALUES(12,1,N'lost');", 'sales')
         sql("INSERT INTO dbo.orders VALUES(13,1,N'new-low-water-mark');", 'sales')
         await_until(lambda: sql("SELECT COUNT(*) FROM cdc.dbo_orders_CT WHERE id IN (12,13);", 'sales') == '2',
@@ -295,6 +309,20 @@ def main():
         if len(sql(business, 'replica').splitlines()) != 2 or (args.postgres_fanout and len(pg(pg_business).splitlines()) != 2):
             raise AssertionError('The lost interval must not be silently skipped')
         checked('CDC cleanup overtakes the durable checkpoint and stops capture without moving the target')
+        if args.recovery_boundaries:
+            stop()
+            (output/'journal').rename(output/'gap-journal')
+            (output/'before-gap').rename(output/'journal')
+            sql('''
+                EXEC sys.sp_cdc_disable_table @source_schema=N'dbo',@source_name=N'tags',@capture_instance=N'dbo_tags';
+                EXEC sys.sp_cdc_enable_table @source_schema=N'dbo',@source_name=N'tags',@role_name=NULL,@supports_net_changes=0;
+            ''','sales')
+            start()
+            await_until(lambda: json.loads(cmd(*java('status')).stdout)['errorCode'] == 'SQLSERVER_SOURCE_AUTHORITY_CHANGED',
+                        'Capture instance replacement must invalidate the original authority')
+            if before!=(sql(business,'replica'),pg(pg_business),sql(receipt,'replica')):
+                raise AssertionError('rejected capture moved the target')
+            checked('Changed CDC capture identity rejected without moving either target')
         manifest['status'] = 'PASS'
     except (AssertionError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         manifest['failure'] = redact(str(error) + '\n' + str(getattr(error, 'stderr', '')))

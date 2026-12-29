@@ -1,0 +1,20 @@
+{
+  "product": "MARIADB",
+  "version": "mariadb:11.4@sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "MARIADB.json",
+  "fixture": "mariadb.py",
+  "sources_sha256": "851a67b04b52c20b9ddcb17587a91a7b0ebf40d3b13c9a97c2733b23f267a27e",
+  "log_sha256": "8b9673feae7de68b7cc9f0b56f090a54c1adaf257f3717e8b4cbe91ec88e4675",
+  "marker": "PASS MARIADB stale plan rejected",
+  "assertions": [],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

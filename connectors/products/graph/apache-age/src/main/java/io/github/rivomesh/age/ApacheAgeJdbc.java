@@ -35,13 +35,20 @@ final class ApacheAgeJdbc {
     }
 
     public static String prepare(Connection db) throws SQLException {
+        return prepare(db, false);
+    }
+
+    static String prepare(Connection db, boolean workspace) throws SQLException {
+        boolean canLoad;
         try (var query = db.createStatement();
-             var rows = query.executeQuery("SELECT extversion, current_setting('server_version_num') FROM pg_catalog.pg_extension WHERE extname='age'")) {
+             var rows = query.executeQuery("SELECT extversion, current_setting('server_version_num'), current_setting('is_superuser') FROM pg_catalog.pg_extension WHERE extname='age'")) {
             if (!rows.next() || !"1.6.0".equals(rows.getString(1)) || !rows.getString(2).matches("16[0-9]{4}"))
                 throw new IllegalStateException("AGE_16_160_REQUIRED");
+            canLoad = rows.getBoolean(3);
         }
         try (var query = db.createStatement()) {
-            query.execute("LOAD 'age'");
+            // A regular workspace login may query plain tables without loading native code.
+            if (!workspace || canLoad) query.execute("LOAD 'age'");
             query.execute("SET search_path = pg_catalog, ag_catalog, public");
         }
         return "1.6.0";

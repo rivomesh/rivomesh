@@ -4,7 +4,7 @@
 
 ## 每轮怎么做
 
-工作目录为 rivomesh 仓库根，分支为 `feature/021-interactive-workspace`。首次从 **WS-01a** 开始。后续可直接使用以下指令。
+工作目录为 rivomesh 仓库根，分支为 `feature/021-interactive-workspace`。v0.3 从 **WS-29d** 开始，可并行推进 WS-32b 和设计 WS-34a。按[产品登记表](product-baseline.md)末尾模板记录逐动作证据，每批执行适用的 F 项。WS-11 等待专用分布式环境，禁止在现有业务库试写。后续可直接使用以下指令。
 
 > 继续 RM-SDD-021。先读 implementation.md 和 tasks.md，选第一个依赖已满足且未完成的子项。只实现这一项，先补回归用例，再做最小改动，运行对应检查，更新中英文任务和验收记录。汇报修改文件、验证结果及下一项。不操作业务数据，不发布。
 
@@ -45,7 +45,7 @@
 
 - **受理**。预览返回 planId、版本、过期时间、可选动作、差异、脱敏参数以及不可执行原因。提交只传计划引用、预期版本、动作、说明和 X-Request-ID。复用现有审批状态，直接执行也须单次认领及持久化回执。预览过期要求重新审阅，已受理的不可变计划独立保存。权限、连接凭据或对象改变后拒绝旧计划。新协议未全节点就绪时显式禁用新增写能力。
 - **执行**。一批一连接一库一表一个事务。先校验并认领，再按固定顺序执行，提交前复核授权。保留每条语句的尝试结果与整批最终结果。原值不匹配、影响范围异常、任意语句失败时回滚。已请求提交但无法判断结果时进入 OUTCOME_UNKNOWN，连接或回执恢复不触发第二次写。确认已提交后回读失败只能重读。集群沿用连接账本所有者，不在另一节点重建空账本。
-- **灰度**。未完成 WS-09、WS-10 和 WS-19 时，仅在隔离验收中启用新写路径。M1 不改变原有授权范围，不为非默认数据库、未注册写能力的产品或无法证明行身份的结果开放写入。M2 分产品留证。
+- **表格写入**。应用启动后自动按连接器能力、结果来源、连接权限和已保存账号的数据库权限判断可用操作，无需 JVM 参数。额外数据库需逐库授权。集群仍校验执行节点与版本兼容性。未注册的产品、无法确认行身份的结果保持只读。
 
 ## 检查命令
 
@@ -115,4 +115,15 @@ BASE_REF 为迁移已完成、测试产品尚未加入时的基线提交。工�
 ```sh
 python3 tests/workspace-extension-boundary.py --base "${BASE_REF:?}" --artifact "${ARTIFACT:?}"
 python3 tests/workspace-extension-install.py --artifact "$ARTIFACT"
+```
+
+### 连接账号与表格写入
+
+结果来源、计划和执行分别通过产品 SPI 注册。PostgreSQL 与 openGauss 共用 JDBC 来源核对和计划构造，产品保留各自的系统目录和事务约束。MySQL 只注册表格写入路径。服务端在预览、提交与执行阶段校验连接修订、授权和物理表身份。每批最多 16 行。无权读取必要元数据时保留查询能力。
+
+使用隔离实例核对 HTTP 查询、计划、混合事务、冲突回滚及最终行值。分布式 GaussDB 的目录采样和断连验收分开执行，详见 interactive.md。
+
+```sh
+python3 tests/fixtures/workspace/mysql.py "$ARTIFACT"
+python3 tests/workspace-write-opengauss-native.py --artifact "$ARTIFACT" --output target/ws021oggrid.json
 ```

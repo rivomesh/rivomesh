@@ -6,6 +6,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkerProductEnvironmentTest {
+    @Test void onlyThePinnedGaussWorkerSeesItsOwnRoute() throws Exception {
+        String key="RIVOMESH_GAUSSDB_CDC_PRIMARY_ROUTES";
+        String first="a|slot|old:8000/test|123|1|10|new:8000";
+        var parent=Map.of(key,first+";a2|slot|other:8000/test|456|1|13|peer:8000");
+        String yaml="formatVersion: 1\npipelineId: a\nsource:\n  type: GAUSSDB\n";
+        assertEquals(first,TaskWorker.Jvm.environment(parent,yaml,Set.of()).get(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,yaml,Set.of(key)).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,yaml.replace("GAUSSDB","MYSQL"),Set.of()).containsKey(key));
+        assertFalse(TaskWorker.Jvm.environment(parent,yaml.replace("Id: a","Id: b"),Set.of()).containsKey(key));
+    }
+
     @Test void decoderCountIsScopedToTheSourceWorker() throws Exception {
         String key="RIVOMESH_GAUSSDB_PARALLEL_DECODE_NUM";
         var parent=Map.of(key,"3");

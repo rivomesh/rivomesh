@@ -6,6 +6,16 @@
       "wholeDatabase": false,
       "endpointPrefix": "jdbc:postgresql://"
     },
-    "legacyJournalReadiness": true
+    "legacyJournalReadiness": true,
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
+    "changeRequirements": "greenplumOutboxRequirements",
+    "consoleText": {
+      "zh": {
+        "greenplumOutboxRequirements": "增量仅支持单模式单表，业务事务需同时写入 rm_cdc_head 和 rm_cdc_表名。未记录的写入无法捕获。"
+      },
+      "en": {
+        "greenplumOutboxRequirements": "Incremental sync requires one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged changes are not captured."
+      }
+    }
   }
 }

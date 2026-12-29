@@ -31,9 +31,9 @@ public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
     @Override public CatalogEvidence jdbcCatalogEvidence(Role role) {
         return switch (role) {
             case SOURCE -> new CatalogEvidence(Status.AVAILABLE,
-                    "KingbaseES V009R001C001B0025 PG/UTF8. Native JDBC per-table snapshots and restart verified. Snapshot only.",
-                    "金仓 V009R001C001B0025 PG/UTF8 已验证原生 JDBC 按表全量及重启恢复。源端仅支持全量。",
-                    List.of(new Profile("V009R001C001B0025", "PG_UTF8", List.of(Mode.SNAPSHOT))));
+                    "KingbaseES V009R001C001B0025 PG/UTF8. Native JDBC per-table snapshots and restart verified. Scoped member reads verified. Legacy capture uses the transactional outbox. Optional decoderbufs logical capture requires a dedicated slot, one fixed primary-key table, full replica identity and int4/varchar columns.",
+                    "金仓 V009R001C001B0025 PG/UTF8 已验证原生 JDBC 按表全量及重启恢复。已验证成员受限读取。兼容路径沿用事务变更表。可选 decoderbufs 逻辑复制，需要专用槽、固定单表、主键及完整行标识，限 int4 和 varchar 列。",
+                    List.of(new Profile("V009R001C001B0025", "PG_UTF8", List.of(Mode.SNAPSHOT, Mode.INCREMENTAL))));
             case SINK -> new CatalogEvidence(Status.AVAILABLE,
                     "V009R001C001B0025, PG/UTF8 with JDBC 9.0.1. Native target commits and reconnect, saved-role SQL workspace and external journal recovery and writer fencing verified on JDK 21. Other modes and clustered deployments need qualification.",
                     "V009R001C001B0025 PG/UTF8（驱动 9.0.1）已在 JDK 21 验证目标事务和重连、SQL 工作区、外部同步日志续传及旧写入者拒绝。其他模式和集群仍待验收。",

@@ -1,0 +1,48 @@
+{
+  "image": "sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+  "version": "PostgreSQL 9.4.26 (Greenplum Database 6.25.3 build dev) on x86_64-unknown-linux-gnu, compiled by gcc (Ubuntu 11.4.0-1ubuntu1~22.04.2) 11.4.0, 64-bit compiled on Jan 15 2026 18:07:28",
+  "functions": [
+    "pg_create_logical_replication_slot",
+    "pg_drop_replication_slot",
+    "pg_logical_slot_get_changes",
+    "pg_logical_slot_peek_changes"
+  ],
+  "settings": [],
+  "slot": {
+    "walLevel": "logical",
+    "plugin": "gp_probe",
+    "initial": "rm_probe|0/5DEF3F0",
+    "peek": {
+      "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+    },
+    "get": {
+      "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+    }
+  },
+  "segmentSlots": {
+    "6000": {
+      "initial": "rm_seg|0/5DE1DD8",
+      "peek": {
+        "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+      },
+      "get": {
+        "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+      }
+    },
+    "6001": {
+      "initial": "rm_seg|0/5DFD2E8",
+      "peek": {
+        "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+      },
+      "get": {
+        "error": "ERROR:  unexpected RM_XLOG_ID record type: 176 (decode.c:200)"
+      }
+    }
+  },
+  "observedSegments": [
+    "0",
+    "1"
+  ],
+  "coordinatorDML": "PASS",
+  "nativeQualified": false
+}

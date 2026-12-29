@@ -183,11 +183,22 @@ GRANT SELECT ON rm_catalog.orders_view TO catalog_reader;
                         "name": "ClickHouse SQL writer", "username": "default",
                         "credential": owner_password, "roles": {"SINK": {}}})
                     assert status == 201 and owner_password not in json.dumps(writer), status
-                    assert execute(writer, "CREATE TABLE workspace_probe (id UInt64) ENGINE=MergeTree ORDER BY id")[0] == 200
-                    assert execute(writer, "INSERT INTO workspace_probe SELECT number FROM numbers(3)")[0] == 200
+                    assert execute(writer, "CREATE TABLE workspace_probe (id UInt64, n Int64 DEFAULT 0) ENGINE=MergeTree ORDER BY id")[0] == 200
+                    assert execute(writer, "INSERT INTO workspace_probe (id) SELECT number FROM numbers(3)")[0] == 200
                     status, persisted = execute(writer, "SELECT count() AS total FROM workspace_probe")
                     assert status == 200 and persisted["results"][0]["rows"] == [["3"]], persisted
                     passed("ClickHouse DDL and all three inserted rows persist when the result limit is two")
+
+                    for mutation, expected in (
+                            ("UPDATE n = -17 WHERE id = 1", [["0","0"],["1","-17"],["2","0"]]),
+                            ("DELETE WHERE id = 1 AND n = 0", [["0","0"],["1","-17"],["2","0"]]),
+                            ("DELETE WHERE id = 1 AND n = -17", [["0","0"],["2","0"]])):
+                        status, outcome = execute(writer, "ALTER TABLE workspace_probe " + mutation +
+                                                  " SETTINGS mutations_sync=1")
+                        assert status == 200, outcome
+                        status, check = execute(writer, "SELECT id,n FROM workspace_probe ORDER BY id", 10)
+                        assert status == 200 and check["results"][0]["rows"] == expected, check
+                    passed("ClickHouse MergeTree update, stale delete and matched delete verified by SQL readback")
 
                     status, format_error = execute(saved, "SELECT 1 FORMAT TSV")
                     assert status == 422 and format_error["code"] == "SQL_WORKSPACE_FORMAT_UNSUPPORTED", format_error

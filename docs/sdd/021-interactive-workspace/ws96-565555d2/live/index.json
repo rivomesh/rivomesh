@@ -1,0 +1,57 @@
+[
+  {
+    "product": "KINGBASE",
+    "role": "SOURCE",
+    "routeId": "KINGBASE_DECODERBUFS_V1",
+    "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+    "version": "V009R001C001B0025",
+    "topology": "single primary decoderbufs to PostgreSQL",
+    "level": "LIVE",
+    "file": "KINGBASE.json",
+    "sha256": "d4760ecde076e834a63ad7dba559496d8738b58ffbcf5dcec407ed2b815b65b1"
+  },
+  {
+    "product": "GBASE_8C",
+    "role": "SOURCE",
+    "routeId": "GBASE8C_MPPDB_V1",
+    "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+    "version": "V6 S1.3.0B19",
+    "topology": "single primary mppdb_decoding to PostgreSQL",
+    "level": "LIVE",
+    "file": "GBASE_8C.json",
+    "sha256": "260bedaa1ebfb84ddd5b8034894793f7b32ce8ed0eb989b9341ab0cf71f3aace"
+  },
+  {
+    "product": "REDIS",
+    "role": "SOURCE",
+    "routeId": "REDIS_PSYNC_V1",
+    "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+    "version": "7.4.2",
+    "topology": "single primary strings DB 0 to PostgreSQL",
+    "level": "LIVE",
+    "file": "REDIS.json",
+    "sha256": "c84817369b820aae0ebf0ce9c7427e76951ed05cc9d7680a6394d1fed7623313"
+  },
+  {
+    "product": "APACHE_AGE",
+    "role": "SOURCE",
+    "routeId": "AGE_PGOUTPUT_V1",
+    "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+    "version": "PG16 AGE 1.6.0",
+    "topology": "single primary pgoutput to PostgreSQL",
+    "level": "LIVE",
+    "file": "APACHE_AGE.json",
+    "sha256": "78a6dd2cf9014c24232f2fdf789906c223ba7532078c7644b651f67d9cead4d9"
+  },
+  {
+    "product": "H2_DATABASE",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "565555d2fa8d33801d72b12a2147a0198827b1d69b2572f54466f907e3dbe66c",
+    "version": "2.2.224",
+    "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+    "level": "LIVE",
+    "file": "H2_DATABASE.json",
+    "sha256": "28c8501659a79c447e9ef35cec1d01b5550891edcbdde7323a5aa23bcd6888fe"
+  }
+]

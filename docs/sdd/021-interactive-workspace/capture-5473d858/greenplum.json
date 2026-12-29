@@ -1,0 +1,185 @@
+{
+  "product": "GREENPLUM",
+  "version": "6.25.3",
+  "image": "sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+  "nodes": {
+    "coordinator": {
+      "connection": [
+        "1"
+      ],
+      "settings": [],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/5E3FC58",
+        "end": "0/5E3FDC8",
+        "records": [
+          "rmgr: Transaction len (rec/tot):     84/   116, tx:          0, lsn: 0/05E3FC58, prev 0/05E3FC20, bkp: 0000, desc: distributed commit 2026-12-27 15:04:36.079050 UTC gid = 1798383865-0000000008, gxid = 8",
+          "rmgr: Transaction len (rec/tot):     28/    60, tx:          0, lsn: 0/05E3FCD0, prev 0/05E3FC58, bkp: 0000, desc: distributed forget  gid = 1798383865-0000000008, gxid = 8",
+          "rmgr: Transaction len (rec/tot):     84/   116, tx:          0, lsn: 0/05E3FD10, prev 0/05E3FCD0, bkp: 0000, desc: distributed commit 2026-12-27 15:04:36.207815 UTC gid = 1798383865-0000000007, gxid = 7",
+          "rmgr: Transaction len (rec/tot):     28/    60, tx:          0, lsn: 0/05E3FD88, prev 0/05E3FD10, bkp: 0000, desc: distributed forget  gid = 1798383865-0000000007, gxid = 7"
+        ]
+      },
+      "events": {
+        "error": "ERROR:  unexpected RM_XACT_ID record type: 112 (decode.c:341)\n"
+      }
+    },
+    "0": {
+      "connection": [
+        "1"
+      ],
+      "settings": [],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/5E28218",
+        "end": "0/5E295D0",
+        "records": [
+          "rmgr: Transaction len (rec/tot):     32/    64, tx:        716, lsn: 0/05E282E0, prev 0/05E28298, bkp: 0000, desc: abort: 2026-12-27 15:04:35.152364 UTC",
+          "rmgr: Transaction len (rec/tot):    376/   408, tx:        718, lsn: 0/05E28830, prev 0/05E287E8, bkp: 0000, desc: prepare",
+          "rmgr: Transaction len (rec/tot):     72/   104, tx:          0, lsn: 0/05E289C8, prev 0/05E28830, bkp: 0000, desc: commit prepared 718: 2026-12-27 15:04:36.082507 UTC gid = 1458075056-0000021845 gid = 1798383865-0000000008 gxid = 8",
+          "rmgr: Transaction len (rec/tot):    424/   456, tx:        717, lsn: 0/05E292E8, prev 0/05E292A0, bkp: 0000, desc: prepare",
+          "rmgr: Transaction len (rec/tot):     72/   104, tx:          0, lsn: 0/05E294B0, prev 0/05E292E8, bkp: 0000, desc: commit prepared 717: 2026-12-27 15:04:36.211400 UTC gid = 1458074880-0000021845 gid = 1798383865-0000000007 gxid = 7"
+        ]
+      },
+      "events": [
+        "0/5E283B0|718|BEGIN",
+        "0/5E283B0|718|INSERT - 2 2",
+        "0/5E28440|718|INSERT - 3 3",
+        "0/5E284D0|718|INSERT - 4 4",
+        "0/5E28560|718|INSERT - 6 6",
+        "0/5E285F0|718|INSERT - 7 7",
+        "0/5E28680|718|INSERT - 8 8",
+        "0/5E28710|718|INSERT - 9 9",
+        "0/5E287A0|718|INSERT - 10 10",
+        "0/5E28A30|718|COMMIT",
+        "0/5E28320|717|BEGIN",
+        "0/5E28320|717|INSERT - 13 13",
+        "0/5E28A30|717|DELETE 13 null -",
+        "0/5E28A78|717|INSERT - 13 63",
+        "0/5E28B08|717|DELETE 2 null -",
+        "0/5E28B50|717|INSERT - 2 52",
+        "0/5E28BE0|717|DELETE 3 null -",
+        "0/5E28C28|717|INSERT - 3 53",
+        "0/5E28CB8|717|DELETE 4 null -",
+        "0/5E28D00|717|INSERT - 4 54",
+        "0/5E28D90|717|DELETE 6 null -",
+        "0/5E28DD8|717|INSERT - 6 56",
+        "0/5E28E68|717|DELETE 7 null -",
+        "0/5E28EB0|717|INSERT - 7 57",
+        "0/5E28F40|717|DELETE 8 null -",
+        "0/5E28F88|717|INSERT - 8 58",
+        "0/5E29018|717|DELETE 9 null -",
+        "0/5E29060|717|INSERT - 9 59",
+        "0/5E290F0|717|DELETE 10 null -",
+        "0/5E29138|717|INSERT - 10 60",
+        "0/5E291C8|717|DELETE 13 null -",
+        "0/5E29210|717|DELETE 2 null -",
+        "0/5E29258|717|DELETE 3 null -",
+        "0/5E292A0|717|DELETE 4 null -",
+        "0/5E29518|717|COMMIT"
+      ]
+    },
+    "1": {
+      "connection": [
+        "1"
+      ],
+      "settings": [],
+      "interfaces": [
+        "pg_create_logical_replication_slot",
+        "pg_export_snapshot",
+        "pg_logical_slot_get_changes"
+      ],
+      "slot": [
+        "rm_disposable_probe"
+      ],
+      "physical": {
+        "start": "0/5E439F0",
+        "end": "0/5E44628",
+        "records": [
+          "rmgr: Transaction len (rec/tot):    376/   408, tx:        717, lsn: 0/05E43C30, prev 0/05E43BE8, bkp: 0000, desc: prepare",
+          "rmgr: Transaction len (rec/tot):     72/   104, tx:          0, lsn: 0/05E43DC8, prev 0/05E43C30, bkp: 0000, desc: commit prepared 717: 2026-12-27 15:04:36.082495 UTC gid = 1458075008-0000021845 gid = 1798383865-0000000008 gxid = 8",
+          "rmgr: Transaction len (rec/tot):    424/   456, tx:        718, lsn: 0/05E44340, prev 0/05E442F8, bkp: 0000, desc: prepare",
+          "rmgr: Transaction len (rec/tot):     72/   104, tx:          0, lsn: 0/05E44508, prev 0/05E44340, bkp: 0000, desc: commit prepared 718: 2026-12-27 15:04:36.211340 UTC gid = 1458074880-0000021845 gid = 1798383865-0000000007 gxid = 7"
+        ]
+      },
+      "events": [
+        "0/5E439F0|717|BEGIN",
+        "0/5E439F0|717|INSERT - 1 1",
+        "0/5E43A80|717|INSERT - 5 5",
+        "0/5E43B10|717|INSERT - 11 11",
+        "0/5E43BA0|717|INSERT - 12 12",
+        "0/5E43E30|717|COMMIT",
+        "0/5E43E30|718|BEGIN",
+        "0/5E43E30|718|DELETE 0 null -",
+        "0/5E43E78|718|INSERT - 0 50",
+        "0/5E43F08|718|DELETE 1 null -",
+        "0/5E43F50|718|INSERT - 1 51",
+        "0/5E43FE0|718|DELETE 5 null -",
+        "0/5E44028|718|INSERT - 5 55",
+        "0/5E440B8|718|DELETE 11 null -",
+        "0/5E44100|718|INSERT - 11 61",
+        "0/5E44190|718|DELETE 12 null -",
+        "0/5E441D8|718|INSERT - 12 62",
+        "0/5E44268|718|DELETE 0 null -",
+        "0/5E442B0|718|DELETE 1 null -",
+        "0/5E442F8|718|DELETE 5 null -",
+        "0/5E44570|718|COMMIT"
+      ]
+    }
+  },
+  "topology": [
+    "-1|1|5432|p|u",
+    "0|2|6000|p|u",
+    "1|3|6001|p|u"
+  ],
+  "snapshot": [
+    "1|0|0"
+  ],
+  "overlap": true,
+  "expected": [
+    "6|56",
+    "7|57",
+    "8|58",
+    "9|59",
+    "10|60",
+    "11|61",
+    "12|62"
+  ],
+  "localCommitPositions": {
+    "0": "0/5E29518",
+    "1": "0/5E44570"
+  },
+  "scope": "bounded two-primary 2PC WAL, isolated quiesced snapshot, int4 fixture only",
+  "recovery": [
+    {
+      "gid": "1798383865-0000000008",
+      "decision": "0/05E3FC58",
+      "positions": {
+        "0": "0/5E28A30",
+        "1": "0/5E43E30"
+      }
+    },
+    {
+      "gid": "1798383865-0000000007",
+      "decision": "0/05E3FD10",
+      "positions": {
+        "0": "0/5E29518",
+        "1": "0/5E44570"
+      }
+    }
+  ],
+  "splitAckChecked": true
+}

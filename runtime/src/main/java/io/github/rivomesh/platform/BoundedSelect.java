@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /** Parses the small SQL subset exposed to query users and emits SQL from typed, allowlisted tokens. */
 final class BoundedSelect {
     static final int MAX_ROWS = Math.clamp(Integer.getInteger("rivomesh.query.maxRows", 200), 1, 1000);
-    static final int MAX_COLUMNS = 12;
+    static final int MAX_COLUMNS = 32;
     static final int MAX_CELL_CODE_POINTS = 128;
     private static final int MAX_SQL_LENGTH = 4096;
     private static final int MAX_PREDICATES = 8;
@@ -176,6 +176,7 @@ final class BoundedSelect {
     Table table() { return table; }
     List<Selection> selections() { return selections; }
     int limit() { return limit; }
+    List<Object> parameters() { return filters.stream().map(Filter::value).toList(); }
 
     RestrictedJdbcQueryProvider.Select restrictedSelect() {
         if (plan != null) return plan.inputs().getFirst().check();

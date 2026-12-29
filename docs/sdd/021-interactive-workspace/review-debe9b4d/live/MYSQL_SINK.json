@@ -1,0 +1,41 @@
+{
+  "product": "MYSQL",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "version": "8.4.13",
+  "topology": "H2 TCP to single MYSQL, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "MYSQL"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS MYSQL packaged snapshot insert crash offline update delete readback",
+      "PASS MYSQL target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "8.4.13",
+    "image": "sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+    "driverSha256": "bundled",
+    "outputSha256": "d9f4887d8422a691dbd5b5347d328125a8c154721695e8a84bd9c6b07410fb8d"
+  }
+}

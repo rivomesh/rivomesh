@@ -1,0 +1,16 @@
+{
+  "task": "WS-89",
+  "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+  "source": "11.4.13",
+  "target": "17.12",
+  "checks": [
+    "original outbox snapshot and insert",
+    "rehearsal discarded and original checkpoint resumed",
+    "fresh native snapshot matched and insert captured without outbox",
+    "restart update and delete with outbox removed and original checkpoint unchanged"
+  ],
+  "sourceImage": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+  "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "result": "PASS",
+  "releaseQualified": false
+}

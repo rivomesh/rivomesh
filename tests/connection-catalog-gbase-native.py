@@ -10,6 +10,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
@@ -175,12 +176,12 @@ GRANT SELECT ON role_rows TO rm_viewer;
 GRANT DEFAULT ROLE rm_viewer TO rm_reader;
 """)
 
-    def endpoint(self):
+    def endpoint(self, database="rm_catalog"):
         if self.engine == "8a":
             return ("jdbc:gbase://" + self.address + "/rm_catalog?vcName=vc1"
                     "&useSSL=false&characterEncoding=UTF-8")
         return ("jdbc:gbasedbt-sqli://" + self.address
-                + "/rm_catalog:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y")
+                + f"/{database}:GBASEDBTSERVER=gbase01;DB_LOCALE=zh_CN.utf8;CLIENT_LOCALE=zh_CN.utf8;DELIMIDENT=Y")
 
     def close(self):
         if self.created:
@@ -350,6 +351,7 @@ def main():
     parser.add_argument("--image-8s", default=GBASE_8S)
     parser.add_argument("--java", default="java")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--outbox", action="store_true")
     args = parser.parse_args()
     profiles = [("8a", args.image_8a, args.driver_8a), ("8s", args.image_8s, args.driver_8s)]
     report = {"status": "FAIL", "artifactSha256": sha256(args.artifact), "profiles": {}}
@@ -366,6 +368,24 @@ def main():
                 entry["databaseVersion"] = fixture.run()
                 entry["imageId"] = fixture.image_id
                 verify(args, fixture, driver, entry)
+                if engine == "8a":
+                    sys.path.insert(0,str(Path(__file__).parent/"fixtures/workspace"))
+                    from analytical_reader import verify as member_read
+                    from controller import controller
+                    fixture.sql("INSERT INTO orders (id,label) VALUES (1,'one'),(2,'two');")
+                    with controller(args.artifact,driver) as (api,_):
+                        member_read(api,"GBASE_8A",fixture.endpoint(),"rm_reader",fixture.reader_password,"rm_catalog","SINK")
+                if args.outbox and engine == "8s":
+                    # The catalog fixture deliberately has an incompatible rm_sink_job sentinel.
+                    fixture.sql("CREATE DATABASE rm_delivery WITH LOG;", db="-")
+                    for probe, database in (("JdbcTableProbe.java","rm_delivery"),("JdbcConflictProbe.java","rm_delivery"),("OutboxProbe.java","rm_catalog"),("JdbcDeliveryProbe.java","rm_delivery")):
+                        subprocess.run([args.java, "-cp", os.pathsep.join(map(str,(args.artifact,driver))),
+                                        Path(__file__).parent/"fixtures/workspace"/probe,"GBASE_8S",
+                                        fixture.endpoint(database),"gbasedbt"],
+                                       env=os.environ|dict(OUTBOX_PASSWORD=fixture.owner_password),check=True,timeout=80)
+                    subprocess.run([sys.executable,Path(__file__).parent/"fixtures/workspace/table_approval.py",
+                                    args.artifact,driver,"GBASE_8S",fixture.endpoint("rm_delivery")],
+                                   env=os.environ|dict(OUTBOX_PASSWORD=fixture.owner_password),check=True,timeout=80)
                 entry["status"] = "PASS"
             finally:
                 entry["fixtureRemoved"] = fixture.close()

@@ -5,7 +5,7 @@ import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.cdc.HiveRows;
 import io.github.rivomesh.cdc.SourceAdapter;
 
-public final class HiveSourceProvider implements DatabaseSourceProvider<DatabaseSourceProvider.NativeSettings> {
+public final class HiveSourceProvider implements io.github.rivomesh.api.PublishedAppendFeed.Database {
     @Override public String product() { return "HIVE"; }
     @Override public Class<NativeSettings> settingsType() { return NativeSettings.class; }
 
@@ -14,7 +14,7 @@ public final class HiveSourceProvider implements DatabaseSourceProvider<Database
                 || settings.clusterId() == null || !settings.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
                 || !settings.singlePrimary())
             throw new IllegalArgumentException("HIVE_SOURCE_CONFIGURATION_INVALID");
-        if (settings.streaming()) throw new IllegalArgumentException("HIVE_SOURCE_SNAPSHOT_ONLY");
+        if (settings.streaming()) io.github.rivomesh.api.PublishedAppendFeed.validate(settings.databases(),settings.tables());
         settings.databases().forEach(HiveRows::q);
         try (var ignored = HiveSnapshotSource.client(settings)) {
             return null;
@@ -26,7 +26,10 @@ public final class HiveSourceProvider implements DatabaseSourceProvider<Database
             throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
     }
 
-    @Override public SourceAdapter open(NativeSettings settings, Context context) throws Exception {
-        return new HiveSnapshotSource(settings);
+    @Override public SourceAdapter open(NativeSettings settings, DatabaseSourceProvider.Context context) throws Exception {
+        var base = new HiveSnapshotSource(settings);
+        if (!settings.streaming()) return base;
+        return io.github.rivomesh.api.PublishedAppendFeed.find(product()).attach(base,settings.endpoint(),
+                settings.username(),settings.credential(),settings.clusterId(),context.maximumRows());
     }
 }

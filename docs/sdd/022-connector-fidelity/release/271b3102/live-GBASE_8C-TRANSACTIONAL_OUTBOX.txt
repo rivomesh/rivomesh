@@ -1,0 +1,22 @@
+2026-12-29 FD-10/GBASE_8C/TRANSACTIONAL_OUTBOX/GBASE_8C/TARGET_APPLY
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+python3 tests/fidelity/release/vendor.py target/fd11/candidate.jar target/fd7/nine.jar GBASE_8C TRANSACTIONAL_OUTBOX && python3 tests/fidelity/release/outbox.py target/fd11/candidate.jar target/fd7/nine.jar GBASE_8C
+int4, varchar(8), bytea；JDBC 行接口，非原生日志采集。另用独立库验证 Worker。
+sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c
+fd_origin id int4 10,0
+fd_origin v varchar 8,0
+fd_origin b bytea 2147483647,0
+fd_dest id int4 10,0
+fd_dest v varchar 8,0
+fd_dest b bytea 2147483647,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8C TRANSACTIONAL_OUTBOX init native JDBC equality 6 fields
+PASS GBASE_8C TRANSACTIONAL_OUTBOX update native JDBC equality 6 fields
+PASS GBASE_8C TRANSACTIONAL_OUTBOX delete native JDBC equality 3 fields
+PASS GBASE_8C TRANSACTIONAL_OUTBOX verify native JDBC equality 3 fields
+CUT journal exit 81 snapshot c4d2de2b-7b97-44dd-b24c-f59c4c1553f0 rows 1
+CUT commit exit 82 snapshot c4d2de2b-7b97-44dd-b24c-f59c4c1553f0 rows 1
+PASS GBASE_8C independent readback 11 receipt 1
+PASS GBASE_8C independent readback 12 receipt 2
+PASS GBASE_8C independent readback 13 receipt 3
+COMPAT GBASE_8C candidate -> previous -> candidate; stable fingerprint and generation

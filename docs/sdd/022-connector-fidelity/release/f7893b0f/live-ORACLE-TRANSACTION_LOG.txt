@@ -1,0 +1,21 @@
+2026-12-29 FD-11/ORACLE/TRANSACTION_LOG/ORACLE/TARGET_APPLY
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+python3 tests/fidelity/release/vendor.py target/fd13/candidate.jar target/fd11/candidate.jar ORACLE TRANSACTION_LOG
+NUMBER(20,6), DATE with time, RAW, CLOB；JDBC 行接口，非原生日志采集。
+sha256:11ce1acdeb05f8eaebb9faa40007b85195a3565615ecdbe42666c79123a95fe0
+fd_origin ID NUMBER 9,0
+fd_origin N NUMBER 20,6
+fd_origin DT DATE 7,0
+fd_origin RAWVAL RAW 8,0
+fd_origin LOBVAL CLOB -1,0
+fd_dest ID NUMBER 9,0
+fd_dest N NUMBER 20,6
+fd_dest DT DATE 7,0
+fd_dest RAWVAL RAW 8,0
+fd_dest LOBVAL CLOB -1,0
+PASS TRANSACTION_LOG missing and mismatched decoder image refused
+PASS ORACLE TRANSACTION_LOG init native JDBC equality 10 fields
+PASS ORACLE lossy update rejected and rolled back
+PASS ORACLE TRANSACTION_LOG update native JDBC equality 10 fields
+PASS ORACLE TRANSACTION_LOG delete native JDBC equality 5 fields
+PASS ORACLE TRANSACTION_LOG verify native JDBC equality 5 fields

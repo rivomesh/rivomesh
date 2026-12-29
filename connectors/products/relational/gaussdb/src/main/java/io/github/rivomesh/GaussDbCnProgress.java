@@ -117,19 +117,18 @@ final class GaussDbCnProgress {
     boolean verifying(long openCsn, Commit commit, long durable, long now) {
         if (proof == null) return false;
         if (replayWait.expired(now)) throw proof.failedReplay(ReplayFailure.TIMEOUT);
+        long expected = !empty.isEmpty() ? empty.getFirst()
+                : latest == null ? proof.interruptedCsn : proof.followingCsn;
         if (commit != null) {
             if (Long.compareUnsigned(commit.csn(), durable) <= 0) return true;
-            if (commit.ddl() != null || !commit.changes().isEmpty()) throw proof.failedReplay(ReplayFailure.MISMATCH);
-            if (!empty.isEmpty()) {
-                if (empty.removeFirst() != commit.csn()) throw proof.failedReplay(ReplayFailure.MISMATCH);
-            } else {
-                if (latest != null || commit.csn() != proof.interruptedCsn) throw proof.failedReplay(ReplayFailure.MISMATCH);
-                latest = commit;
-            }
+            if (commit.ddl() != null || !commit.changes().isEmpty())
+                throw proof.mismatch("NONEMPTY_COMMIT",expected,commit.csn());
+            if (commit.csn() != expected || latest != null)
+                throw proof.mismatch("COMMIT",expected,commit.csn());
+            if (!empty.isEmpty()) empty.removeFirst();
+            else latest = commit;
         } else if (openCsn != 0 && Long.compareUnsigned(openCsn, durable) > 0) {
-            long expected = !empty.isEmpty() ? empty.getFirst()
-                    : latest == null ? proof.interruptedCsn : proof.followingCsn;
-            if (openCsn != expected) throw proof.failedReplay(ReplayFailure.MISMATCH);
+            if (openCsn != expected) throw proof.mismatch("BEGIN",expected,openCsn);
             if (latest != null) {
                 proof = null;
                 replayWait = null;

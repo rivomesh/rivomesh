@@ -1,0 +1,23 @@
+{
+  "product": "PULSAR",
+  "version": "apachepulsar/pulsar:4.0.14@sha256:eefc3bbe50639ee3feea05f49700dcccf4de6d3bdfe05acdade091e388de047b",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "PULSAR.json",
+  "fixture": "pulsar.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "daeaa2cdad6bcd840153e4a3e64614143f41c33abdd7134472789741c5e6e552",
+  "marker": "PASS unchanged Pulsar subscriptions, consumers and backlog",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "cancel",
+    "readback",
+    "recovery"
+  ]
+}

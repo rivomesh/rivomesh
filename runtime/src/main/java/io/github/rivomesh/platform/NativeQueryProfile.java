@@ -1,6 +1,7 @@
 package io.github.rivomesh.platform;
 
 import io.github.rivomesh.api.ConnectorProtocol;
+import io.github.rivomesh.api.StructuredQueryProvider;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
 
 import java.sql.Connection;
@@ -14,7 +15,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Bounded query backed by an installed native JDBC admission provider. */
-final class NativeQueryProfile implements ConnectionQuery.Profile {
+final class NativeQueryProfile implements ConnectionQuery.JdbcProfile {
     @FunctionalInterface
     interface Connector {
         Connection open() throws SQLException;
@@ -29,14 +30,19 @@ final class NativeQueryProfile implements ConnectionQuery.Profile {
         return provider != null && !provider.available();
     }
 
+    static boolean connectionRolesOnly(String product) {
+        var provider = PROVIDERS.get(product);
+        return provider != null && provider.connectionRolesOnly();
+    }
+
     static boolean supports(String product) {
         var provider = PROVIDERS.get(product);
-        return provider != null && provider.available() && provider.dialect() != null;
+        return provider != null && provider.available() && (provider.dialect() != null || provider instanceof StructuredQueryProvider);
     }
 
     static RestrictedJdbcQueryProvider provider(String product) {
         var provider = PROVIDERS.get(product);
-        if (provider == null || !provider.available() || provider.dialect() == null)
+        if (provider == null || !provider.available() || provider.dialect() == null && !(provider instanceof StructuredQueryProvider))
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
         ConnectorProtocol.SPI.requireSupported(provider.spiVersion());
         return provider;

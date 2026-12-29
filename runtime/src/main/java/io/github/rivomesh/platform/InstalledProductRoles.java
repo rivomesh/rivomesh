@@ -35,12 +35,21 @@ final class InstalledProductRoles {
             return peers == null || !peers.isEmpty() ? file.provider() : null;
         }
         return switch (role) {
-            case "SOURCE" -> firstProvider(MessageSources.find(product), DatabaseSources.find(product),
-                    CatalogSnapshots.find(product));
+            case "SOURCE" -> sourceProvider(product);
             case "SINK" -> targetProvider(product);
             case "JOURNAL" -> JournalStores.find(product);
             default -> null;
         };
+    }
+
+    private static Object sourceProvider(String product) {
+        var direct = firstProvider(MessageSources.find(product), DatabaseSources.find(product),
+                CatalogSnapshots.find(product));
+        if (direct != null) return direct;
+        if (AnalyticalConnectionV1.uses(product, AnalyticalConnectionV1.Transport.PG_MPP))
+            return AnalyticalJdbcProfile.mpp(product);
+        // Compatible products share the installed source implementation, independently of the sink.
+        return DatabaseSources.compatibleSnapshot(product);
     }
 
     private static Object targetProvider(String product) {

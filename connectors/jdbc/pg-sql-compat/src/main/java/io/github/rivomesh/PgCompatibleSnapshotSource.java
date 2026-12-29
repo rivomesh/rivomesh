@@ -36,12 +36,12 @@ final class PgCompatibleSnapshotSource implements SourceAdapter {
 
     private IllegalStateException failure(String code) { return new IllegalStateException(type() + "_SOURCE_" + code); }
 
-    private Connection open() throws SQLException {
+    Connection open() throws SQLException {
         var source = settings.source();
         return profile.open(jdbc, source.endpoint(), source.username(), source.credential());
     }
 
-    private SourcePosition identity(Connection connection) throws SQLException {
+    SourcePosition identity(Connection connection) throws SQLException {
         try (var query = connection.createStatement(); var rows = query.executeQuery("""
                 SELECT s.system_identifier::text, p.timeline_id::text, d.oid::text
                 FROM pg_catalog.pg_control_system() s, pg_catalog.pg_control_checkpoint() p, pg_catalog.pg_database d
@@ -54,7 +54,7 @@ final class PgCompatibleSnapshotSource implements SourceAdapter {
         }
     }
 
-    private Connection begin() throws SQLException {
+    Connection begin() throws SQLException {
         var connection = open();
         try {
             profile.check(connection);

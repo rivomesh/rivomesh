@@ -2,8 +2,8 @@
   {
     "id": "CLOUDBERRY",
     "nativeProfiles": "2.2.0 / TWO_PRIMARY_SEGMENTS_REGULAR_TABLES / SNAPSHOT",
-    "note": "Cloudberry 2.2.0 with two primary segments: verified coordinator SQL, regular-table full loads to PostgreSQL and journal recovery.",
-    "noteZh": "Cloudberry 2.2.0 已在双主 Segment 实例验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。",
+    "note": "Cloudberry 2.2.0 with two primary segments: verified coordinator SQL, regular-table full loads to PostgreSQL and journal recovery. Incremental sync requires one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged changes are not captured. Incremental delivery awaits Cloudberry qualification.",
+    "noteZh": "Cloudberry 2.2.0 已在双主 Segment 实例验证协调节点 SQL、非分区普通表全量到 PostgreSQL 及同步日志恢复。增量仅支持单模式单表，业务事务需同时写入 rm_cdc_head 和 rm_cdc_表名。未记录的写入无法捕获。增量待 Cloudberry 实库验收。",
     "role": "SOURCE",
     "sourcePositionVersion": "1",
     "status": "VERIFIED",

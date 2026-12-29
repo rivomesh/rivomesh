@@ -1,0 +1,41 @@
+{
+  "product": "OSCAR",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+  "topology": "MySQL 8.4.13 to single OSCAR, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "OSCAR"
+    ],
+    "scope": "MySQL 8.4.13 to Oscar",
+    "result": "PASS",
+    "assertions": [
+      "PASS OSCAR packaged snapshot insert crash offline update delete readback",
+      "PASS OSCAR target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+    "image": "sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220",
+    "driverSha256": "23712540e4bdf7bc9d8fc273ac6368b00dd8d4c0984990d950c3e71837f7b902",
+    "outputSha256": "b490f04d4764ebe0411769ed432e9d04ef70e942ff43d28557559926d8e5a004"
+  }
+}

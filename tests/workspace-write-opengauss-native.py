@@ -247,6 +247,14 @@ GRANT SELECT ON business.stock TO source_login;
                      "INSERT INTO business.direct_fixture VALUES (1, 0), (2, 0); "
                      "GRANT SELECT, UPDATE ON business.direct_fixture TO source_login;")
                 direct_connection = register("og-direct-sql", "controlled_write")
+                gsql("CREATE TABLE business.grid_rows(id bigint PRIMARY KEY,n bigint) WITH (orientation=row,storage_type=astore); "
+                     "INSERT INTO business.grid_rows VALUES (1,2),(2,3); "
+                     "GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_rows TO source_login;")
+                runpy.run_path(str(Path(__file__).parent/"fixtures/workspace/grid_http.py"))["exercise"](
+                    request, "/api/v1/connections/og-reviewed-sql",shared["revision"],"controlled_write","business",
+                    lambda statement:gsql(statement+";").stdout.strip().splitlines())
+                gsql("DROP TABLE business.grid_rows;")
+                accepted("Saved-account openGauss mixed grid and duplicate-key rollback")
                 direct_check = runpy.run_path(str(Path(__file__).with_name("workspace-write-postgres-native.py")))["direct_workspace_writes"]
 
                 def direct_request(path, body=None, actor=proposer, method=None, request_id=None):

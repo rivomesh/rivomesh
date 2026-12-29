@@ -20,7 +20,9 @@
       "SOURCE": "GBase 8s",
       "SINK": "GBase 8s (SQLI)"
     },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
     "snapshotWizard": {
+      "requirements": "jdbcOutboxRequirements",
       "databaseLabel": "wizardSourceDatabase",
       "text": {
         "zh": {

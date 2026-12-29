@@ -1,0 +1,25 @@
+{
+  "product": "KINGBASE",
+  "version": "kingbase_v009r001c001b0025_single_arm:v1@sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "KINGBASE.json",
+  "fixture": "compatible_matrix.py",
+  "sources_sha256": "851a67b04b52c20b9ddcb17587a91a7b0ebf40d3b13c9a97c2733b23f267a27e",
+  "log_sha256": "8a65f54008370da65148b810ac48fb6e142eed8b1015c7a2574a5755a645960b",
+  "marker": "PASS native SQL insert, conditional update, stale delete and cross-role readback",
+  "assertions": [
+    "PASS KINGBASE scoped saved reader,",
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete",
+    "PASS NULL, Unicode, stale row and changed index refusal"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

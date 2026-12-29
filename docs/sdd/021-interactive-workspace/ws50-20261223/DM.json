@@ -1,0 +1,17 @@
+{
+  "product": "DM",
+  "version": "dm8:dm8_20250924_rev288894_HWarm_kylin10_64@sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210 driver=DmJdbcDriver18-8.1.3.140.jar@sha256:9af4ff4d6ed15948507f528a18ab9b7196b3600d9169ad7998c19869031a3c6f",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "DM.json",
+  "fixture": "connection-workspace-dm-native.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "4cf4a6e10b0615f663a1ce76f6349e1b068dee3ba87f2bae2bfcbcfa4c2394d0",
+  "marker": "DAMENG_SAVED_ROLE_NATIVE_CATALOG_SQL_WRITE_AND_PERMISSION_REFUSAL_OK",
+  "assertions": [],
+  "actions": [
+    "query",
+    "direct",
+    "readback"
+  ]
+}

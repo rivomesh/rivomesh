@@ -1,0 +1,39 @@
+{
+  "product": "ROCKETMQ",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "5.5.0",
+  "topology": "single broker to PostgreSQL 17.12, group offset and worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "rocketmq-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single broker to PostgreSQL 17.12, group offset and worker takeover",
+    "version": "5.5.0",
+    "image": "sha256:5d03a8947780befd063f0ff37776f82e9f75fc8c8f2b1382f6afac4eb8fab761",
+    "result": "PASS",
+    "assertions": [
+      "ROCKETMQ_SOURCE_ROLE_NATIVE_PROBE_AND_REFERENCE_EXPORT_OK",
+      "ROCKETMQ_SOURCE_FOREIGN_ANCHOR_REFUSED",
+      "ROCKETMQ_SOURCE_NATIVE_ACK_AFTER_JOURNAL_REPLAY_AND_OFFSET_GUARD_OK",
+      "ROCKETMQ_5_5_0_POSTGRESQL_17_12_NATIVE_OFFSET_AND_WORKER_TAKEOVER_OK"
+    ],
+    "outputSha256": "57246afb6d5d53c48d98acc1c4511f2e3866844c2b51e31280ac2d40ff43d207"
+  }
+}

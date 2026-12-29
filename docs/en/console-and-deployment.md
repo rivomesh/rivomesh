@@ -99,6 +99,46 @@ Creation does not start replication. Check connections/objects first, then start
 
 Administrators use **Connections** to register database, analytics and messaging addresses. Enter sensitive values in the credential field. MySQL accepts a server address without a database. Oracle accepts a service name or SID. Enter a new credential or explicitly clear the stored one when changing the account or address.
 
+All connectors use the connection scopes granted to users and roles. Read, submit, approve and execute permissions apply without extra connection or data type switches. Approval alone does not grant data reads. Existing all-connection grants now cover supported resources that previously required activation. Review the affected roles. Cross-database write limits and database privileges still apply.
+
+List logical databases uses INFO to display DB 0 and populated databases on standalone Redis, up to 100. Cluster and unknown topology disable SELECT. Instance metrics reports the current node’s sample time, memory in bytes, clients and cumulative hit percentage. Missing samples are unavailable. Both features require Redis INFO access.
+
+Scan by glob and type, optionally grouped by colon. Expand a key and choose `TYPE`. Inspect string prefixes using `GET` or `HEX`, or use Browse members for hashes, lists, sets and sorted sets. Keys with spaces can be selected directly. Completion suggests supported read shortcuts and loaded single-token keys only. `KEYS *` requests one `SCAN` page. Empty pages can have successors. Concurrent mutations can cause duplicates or omissions. Restart the scan to refresh.
+
+In MongoDB, load collections, expand one and specify an equality field, type and value. Use comma-separated projection fields or leave blank for all. MongoDB includes _id by default. Open a document for extended JSON. Indexes require listIndexes permission. Counts cover only the first 500 matches in ascending _id order, grouped by one top-level field.
+
+With submit or direct execution access, open the MongoDB document change panel. Choose create, replace or delete and enter `collection/id`, such as `orders/123`. Use an Int32 or a lowercase 24-digit hexadecimal ObjectId. Insert a template for a new document or load the complete original for replacement or deletion. Use canonical Extended JSON with an Int64 `version` starting at 1. The editor increments it on replacement. Preview one document at a time, up to 8192 characters each for the original and proposed document. Replacement removes omitted fields. Submit for approval and execute after approval, or use direct execution when authorized. Reload and preview again if the collection was recreated or the document changed during review. The database account needs listCollections, read and corresponding write privileges. Views, capped collections and time-series collections cannot be edited.
+
+Restricted query history is separated by tenant, account, connection revision, query profile and database selection. The old shared history cannot be assigned to a database reliably and is omitted from the panel. Existing audit records are retained.
+
+For EMQX 5.8.8 create a separate source-only connection using the HTTPS management origin, API key as username and API secret as password. Use a system-trusted certificate. HTTP is limited to 127.0.0.1. MQTT connections remain for sync. Browse nodes and message counters, clients and sessions, subscriptions and current routes. Pages contain at most 50 items, responses are limited to 1 MiB and no payloads are fetched.
+
+- Kafka users can expand a topic and enter a known group ID. End offset minus committed offset measures offset distance. Actual record counts can differ. Refresh the same page after 1 to 60 seconds to compare offset rates. Missing commits remain missing.
+- Redis Streams users can expand a stream and group to see consumer count, last delivered ID, pending entries and undelivered entries. Unknown lag remains missing. Browsing reads no payloads and acknowledges no messages.
+- NATS JetStream users can expand a stream and consumer to inspect undelivered, unacknowledged and redelivered entries and waiting pull requests. Browsing creates no consumer.
+
+Expand a topic, insert its cursor and select Read by position. Specify a partition, position and a limit from 1 to 25. Use decimal offsets for Kafka and ledgerId:entryId for Pulsar. This form preserves the editor draft and does not show payloads or commit offsets.
+
+**Kafka consumer offsets**. Stop every instance in the group. Record the topic, partition and committed offset. Expand “Change consumer offset”, enter the group and the old and new positions, then preview. Review the direction and target before submission or direct execution. A different reviewer approves the request and the requester executes it. Read-only accounts cannot change offsets.
+
+Moving from 120 to 100 may process records again. Moving to 140 skips intervening records. Keep the group stopped and avoid concurrent offset changes through other tools. Refresh the group position before resuming consumption. If the outcome is unknown or readback fails, check the broker before submitting another request.
+
+Select “Sample masked structure once” in the position form to add a masked structure column and a clipping flag. Each sample uses up to 6000 bytes. Dots replace names and values. The next form opens with sampling off. Replay and skip operations require an inactive Kafka group with an existing committed offset.
+
+Enter a Pulsar tenant, namespace or full topic name directly to access an authorized path when root listing is denied. A successful connection probe does not establish topic listing permissions. Browsing creates no subscription.
+
+For a Pulsar connection with the source role, users with submission or direct execution rights can open the publication form. Enter an existing persistent topic such as `persistent://public/default/orders`, a partition number (0 for an unpartitioned topic) and up to 6000 UTF-8 bytes. Reviewers can see the payload. Refresh the preview if the topic tail changes. If readback fails after broker acknowledgement, check the receipt before considering another send.
+
+For Redis 7 strings, use the existing change permissions. In standalone mode, a member with submit or direct access runs a native query, expands “Preview string replacement” and fills in the key, full original and new value. Check the preview and confirm submission or direct execution. A reviewer selects the same connection and opens “String changes” to inspect both values and approve or reject. After approval the original applicant refreshes changes and executes. Read-only members cannot make changes.
+
+Requests expire after ten minutes or at key expiry, whichever comes first. A changed original value or expiration prevents replacement. Disabling data reads also revokes replacement access. After a standalone restart, refresh String changes to see submitted requests and receipts that are still valid. Preview-only drafts must be reentered. Approved changes never run automatically on restart. If a response is lost, check audit and actual data before attempting another write. Clusters currently support preview only.
+
+Redis readers can inspect supported key types, accessible logical databases, instance metrics and redacted slow logs. Submission, approval and direct execution retain their connection roles. Changes are limited to the configured database. Stream details page through entries by ID without advancing consumer offsets.
+
+- Collection drafts. Single-member commands include `HSETNX h field value`, `HDEL h field`, `SADD s member`, `SREM s member`, `RPUSH l value`, `ZADD z NX 2.5 member` and `ZREM z member`. Preview before submitting or confirming execution. An addition to a missing key prepares creation. Removing the last member requires explicit key deletion with DEL.
+- Collection search. Filter the current page and press Enter to search up to ten subsequent pages, stopping at the first match. Continue or go back using the page controls. Search checks visible content, stops at truncation and may miss concurrent changes.
+- Live metrics. Select Refresh every 5 s in instance metrics, then pause or close as needed. Memory, clients, hit rate and operations per second show the latest 30 samples scaled to individual peaks. Background tabs skip automatic requests. Switching databases clears trends.
+
 Test a supported JDBC connection from the current node or choose an online executor in a Ratis cluster. Run the source or destination test to test the shared connection account. The result identifies the executor, role, revision and time. Browsing shows visible JDBC objects and bounded row previews. A direct Redis Streams connection can list stream names in the selected logical database using the saved destination account. The Redis account requires `INFO CLUSTER`, `SCAN`, `TYPE`, `XRANGE`, access to readable stream keys and `SELECT` when a database is specified. The browser returns names and never returns stream entries. Use **Check connections and objects** on the data flow to verify synchronization privileges separately.
 
 In the structure browser, choose an enabled role and an online Ratis executor to page through catalogs, schemas, tables, columns and protocol metadata. The result identifies the collector and connection revision. The console serving your browser runs bounded business-row previews and needs access to the same endpoint.
@@ -243,6 +283,12 @@ ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified
 ### Read-only workspace queries
 
 Grant Workspace read access on the selected connection to run restricted queries with its saved database login. No connection management or write grant, sync role or business schema is required. This applies to supported PostgreSQL, GaussDB, openGauss, MySQL and SQL Server connections with valid credentials, trust settings and database privileges.
+
+MariaDB 11.4 and Percona Server 8.4 use connection permissions for queries and edits. Select all columns from one ordinary InnoDB table in the configured database. Use a single signed BIGINT primary key and signed BIGINT or utf8mb4 VARCHAR fields of at most 8192 characters. Submission requires visibility into physical table and trigger metadata.
+
+On KingbaseES V9 in PG mode and GBase 8c V6, members with read access can query ordinary tables accessible to the saved login in the configured database. Use a single-host JDBC URL without extra parameters. This read path does not support TLS and will not downgrade configured TLS connections. It supports lowercase identifiers and boolean, integer, bigint and text columns. Try SELECT note FROM business.report WHERE id = ? with a bound parameter. Views, inheritance, tables with triggers and grid changes are excluded.
+
+TiDB 8.5 follows the same connection permissions. Restricted reads use a transaction timestamp snapshot. Grid changes require a single clustered BIGINT primary key and exclude partitions, secondary indexes, foreign keys, generated columns and auto-increment columns. Verification requires the creation job and cross-database foreign key visibility. Only existing global SELECT grants are recognized. Avoid expanding database privileges to enable editing. Query and preview again after a SQL node or schema change.
 
 PostgreSQL, GaussDB and openGauss open the configured database by default. Members can switch to other non-template databases where the saved login has CONNECT privileges. The object browser and read-only SQL use the selected database. Restricted reads on MySQL and SQL Server continue to use the configured database.
 
@@ -459,6 +505,12 @@ Loopback is the default listener. Connect from an administrator workstation with
 
 ## Kubernetes: Helm and native manifests
 
+### Workspace authorization upgrade
+
+All connectors use the connection scopes granted to users and roles. Read, submit, approve and execute permissions apply without extra connection or data type switches. Approval alone does not grant data reads. Existing all-connection grants now cover supported resources that previously required activation. Review the affected roles. Cross-database write limits and database privileges still apply. Legacy switches no longer authorize access. Preview earlier drafts again if necessary.
+
+Back up the cluster before upgrading. Interim builds stored `workspaceAccess` inside connection records. Older nodes cannot read those records until a current node saves them again. Standalone installations still use the inline form. Test backups and pending requests in isolation before rollback. Avoid deleting fields by hand.
+
 Check the target cluster context, image registry and architecture, namespace and available StorageClass. Controller and Workers share the Pod memory budget. Defaults allow a 512 MiB Controller heap and two 256 MiB Worker heaps with a 2 GiB container limit. State under `/app/data` keeps task files, control state and LOCAL journals on the PVC.
 
 Build and push to a registry reachable by the cluster.
@@ -623,3 +675,99 @@ The worker-outage profile stops a worker in a disposable Minikube cluster while 
 The Docker build defaults to the Temurin 21 Maven image and the Temurin 21 JRE. Helm and native Kubernetes use the built application image. For Linux, confirm that the service's Java executable reports Java 21. For a rolling application update, keep one management entry available and follow the durable task checkpoints and owner lease through each replacement. Record the deployed image digest, Java version and application SHA in the deployment evidence.
 
 Before replacing a Java 21 application image, record the exact JAR and image IDs, confirm the old version's intended task state and take consistent backups of the Agent directory, control store and external journal where used. Keep the same persistent volume on a rolling restart. If restoration is necessary, stop writers, restore a coordinated point and reconcile target-native receipts before restarting from the saved position. A prior development-format application is outside the first-release rollback scope. [Live evidence](../verification/README.md#java-21-exact-release-candidate)
+
+### Mounted file schema
+
+Select a CSV or Parquet file, choose **View schema**, then run the query. To continue, use `DESCRIBE "orders" OFFSET 32 VERSION <sha256>` with the 64 hexadecimal digits from the previous page. Restart from the first page if the file changes. VERSION applies only to this schema request. CSV requires the optional plugin. Row groups apply only to Parquet.
+
+Flat mounts group files named like `orders__part_east.csv` and `orders__part_west.csv`. Choose **View partitions** on a member and run `SHOW PARTITIONS FROM "orders__part_east"`. Omit the extension. OFFSET is supported. Parquet follows the same convention. Only visible members in the current mount are listed.
+
+Choose **Watch metrics** on a message directory with metrics to refresh its first page every 10 seconds. Hiding the page, going offline or a failed request stops observation. Stopping the view leaves remote jobs and consumer positions unchanged.
+
+### Full and incremental synchronization for MySQL-compatible products
+
+All five products support JDBC snapshots and destinations. Percona Server 8.4 and PolarDB MySQL 8.0 use GTID capture on a primary with ROW logging, FULL images and a separate journal server. Managed PolarDB qualification is pending.
+
+MariaDB, OceanBase MySQL mode and TiDB default to snapshot only. For snapshot plus incremental, select one database and one primary-key table. Every writer must first lock and increment the table counter, then write business rows and complete images in the same transaction. Unlogged changes are invisible. Use snapshot only if any writer cannot participate.
+
+Use a lowercase table name starting with a letter, up to 57 lowercase letters, digits or underscores. Reserve rm_cdc_ table and _rm_ column prefixes. Initialize while writes are paused. Use transactional tables and mirror all business columns by name and type. This example assumes orders(id BIGINT PRIMARY KEY,n BIGINT NOT NULL).
+
+```sql
+CREATE TABLE rm_cdc_head(table_name VARCHAR(64) PRIMARY KEY, epoch VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL);
+CREATE TABLE rm_cdc_orders(
+  _rm_epoch VARCHAR(64) NOT NULL, _rm_seq BIGINT NOT NULL,
+  _rm_ordinal INT NOT NULL, _rm_side VARCHAR(2) NOT NULL, _rm_count INT NOT NULL,
+  id BIGINT NOT NULL, n BIGINT NOT NULL,
+  PRIMARY KEY(_rm_epoch,_rm_seq,_rm_ordinal,_rm_side)
+);
+INSERT INTO rm_cdc_head VALUES ('orders','run1',0);
+START TRANSACTION;
+UPDATE rm_cdc_head SET last_seq=last_seq+1 WHERE table_name='orders';
+INSERT INTO orders VALUES (1,10);
+INSERT INTO rm_cdc_orders SELECT epoch,last_seq,1,'I',1,id,n
+FROM rm_cdc_head CROSS JOIN orders WHERE table_name='orders' AND id=1;
+COMMIT;
+```
+
+Roll back unless each of the three writes affects exactly one row. Increment the sequence once per transaction without gaps. Repeat the operation count in _rm_count and number operations from 1 in _rm_ordinal. Record I after insert, D before delete, and U0 before and U1 after update with the same ordinal. Keep the epoch stable and retain immutable records. Gaps stop capture. Rebuild with a new epoch and a fresh snapshot.
+
+### Transactional outbox for other JDBC sources
+
+KingbaseES, GBase 8c, GBase 8s, DM, Oscar, Db2, H2 and SAP HANA use the preceding outbox protocol for incremental sources. Snapshot only remains the default. Select a single primary-key base table in one schema. Create both outbox tables in that schema and store the exact catalog name in table_name. Reserve the rm_cdc_ table and _rm_ column prefixes. Changes omitted by a writer cannot be recovered. Retain records until all tasks and recovery points have advanced past them. Verify isolation, driver behavior and type mappings in a disposable schema before rollout.
+
+KingbaseES and GBase 8c also support explicit logical capture. Dedicate a UTF-8 PG-mode database to one ordinary primary-key table with lowercase ASCII identifiers and int4 or varchar columns. After grants and REPLICA IDENTITY FULL, create a persistent logical slot for one consumer. Set the worker JVM property and select the matching task route below. The baseline briefly requires a shared lock. Monitor retained WAL. Exclude other table writes, DDL and TRUNCATE. Recheck the baseline after timeline changes or a slot ahead of the checkpoint.
+
+- `-Drivomesh.logical.<source.clusterId>.slot=fixture`
+- KingbaseES V009R001C001B0025 · decoderbufs · `source.captureRouteId=KINGBASE_DECODERBUFS_V1`
+- GBase 8c V6 S1.3.0B19 · mppdb_decoding · `source.captureRouteId=GBASE8C_MPPDB_V1`
+
+
+- Uppercase names are allowed. For a catalog table ORDERS, create the image table as "rm_cdc_ORDERS" with double quotes. Use default identifier folding for rm_cdc_head and protocol columns. Match business column case, types and precision exactly.
+- GBase 8s requires a logged database and an owner login for all three tables. Avoid duplicate outbox names under other owners.
+- These readers use application change records. Oracle keeps its existing Flashback and LogMiner positions.
+
+
+### Oscar and SAP HANA replication limits
+
+The [isolated Oscar V8.0.251217 system CDC test](../sdd/021-interactive-workspace/capture-5473d858/README.md) covers a quiesced snapshot, reverse commit order, simultaneous key and value updates, and interrupted delivery. A key-only update can be absent from the feed. The reader stops if the reconstructed state differs from the source. It requires a table share lock and full feed retention. The task wizard still uses the transactional outbox for Oscar.
+
+Select explicit business tables on the primary and a PostgreSQL destination. Incremental reads follow the transactional outbox contract above. Oscar requires access to v$database and system catalogs. Destinations accept MySQL or PostgreSQL sources with new tables and receipts in a dedicated schema. Use snapshot or snapshot plus incremental mode. Only ordinary scalars and bounded strings are supported. Existing table reuse, incremental-only mode, foreign keys and triggers are unavailable.
+
+Use jdbc:oscar://host:2003/OSRDB or the SAP HANA tenant port, for example jdbc:sap://host:30015/?encrypt=true. Install the vendor driver on each execution node. Verified Oscar 7.0.8 ARM64, 8.0.251217 AMD64 and single-tenant SAP HANA Express 2.00.089.06 with ngdbc 2.25.9. Use the tenant SQL port. Native tests covered HANA row and column SQL operations, snapshots, outbox capture and destination recovery. Qualify other versions and topologies separately.
+
+### Greenplum, Apache Cloudberry and Apache HBase replication
+
+Greenplum and Apache Cloudberry accept full and incremental JDBC writes. Sources default to snapshots. For one-table incremental capture, use TRANSACTIONAL_OUTBOX_V1 as described above. Align distribution keys with unique keys and commit every image with its business transaction. Unlogged changes are invisible. Greenplum 6.25.3 passed integration tests. Cloudberry incremental qualification remains pending.
+
+Pause writes during HBase Stargate snapshots. For HBASE_ORDERED_FEED_V1 create rm_cdc_<table> in the same namespace with family rm. One producer writes UTF-8 JSON into rm:data. Initialize head with `{"epoch":"run","sequence":0}`. Publish immutable records such as run-1 before advancing head. Example payload follows.
+
+```json
+{"epoch":"run","sequence":1,"row_key":"aw==","before":null,"after":[{"column_base64":"Zjp4","value_base64":"AQ==","timestamp":1714000000000}]}
+```
+
+Use null before inserts and after deletes, and complete images for updates. The producer owns consistency and recovery. Gaps, epoch changes and regressions stop capture. The application mode reads no WAL. Alternatively use the [single-region WAL plugin](../../connectors/products/nosql/hbase/README.md) with global replication, one version and no TTL. Pause writers through seeding and snapshot completion. Never run both producers for one feed.
+
+HBase targets accept PostgreSQL snapshots and optional incremental delivery. Incremental mode requires primary keys and full row images. Live Put and Delete operations may expose intermediate state. Read sealed version batches for committed results. Precreate a dedicated rm_ table per lowercase source table with only the rm family, no expiration and one writer. The rm:data cells contain schema, ordered row values (256 KiB maximum per encoded row), receipts and a final seal. Consume only verified snapshots with a -seal record. No business column families are updated in place.
+
+### Redis PSYNC capture for dedicated instances
+
+Automatic selection keeps the published feed `rm_feed_redis_strings`. For native replication, set `source.captureRouteId=REDIS_PSYNC_V1` on a new task. Use a dedicated standalone Redis 7.4 primary with string keys in DB 0 only. PSYNC reads the whole instance. The account needs INFO, PSYNC and REPLCONF. The RDB must include a length and checksum. Use rediss remotely. Cleartext is limited to 127.0.0.1.
+
+For source.clusterId sample, set these JVM options on the execution node. Match the task endpoint exactly.
+
+```text
+-Drivomesh.psync.sample.endpoint=rediss://redis.example.org:6379/0
+-Drivomesh.psync.sample.directory=/var/lib/rivomesh/psync/sample
+```
+
+Pre-create the directory with mode 0700 on an encrypted persistent volume. Images contain recoverable values. Move the journal and state together. Clean up retained baselines and orphaned files after retiring the task. Establish a new baseline after a replication ID change, history gap or state loss. See the [capture record](../sdd/021-interactive-workspace/native-capture.md) for command and size limits.
+
+### Apache AGE logical replication
+
+Automatic selection retains public.rm_graph_feed. For PostgreSQL 16 with AGE 1.6.0 and UTF8, select `source.captureRouteId=AGE_PGOUTPUT_V1` on a new task from one fixed graph to PostgreSQL. Enable logical replication. The account must be able to inspect database identity, read and briefly lock all label tables, and read and advance a dedicated logical slot.
+
+1. Set REPLICA IDENTITY FULL on every graph label table, including the default vertex and edge tables. Create a publication listing exactly these tables individually with ONLY. Include all columns, rows and operations. Keep labels and publication definitions fixed.
+2. Create a persistent pgoutput slot exclusively for this task. For source.clusterId sample, set `-Drivomesh.age.sample.slot=age_reader` and `-Drivomesh.age.sample.publication=age_labels` on the execution node, substituting the actual names.
+3. Pinning the initial snapshot briefly blocks graph writes. Monitor retained WAL, especially on idle graphs. Timeline changes, history gaps, schema changes or unsupported events stop capture. Investigate before starting with a fresh slot and baseline. Never advance the slot manually to skip errors.
+
+Only fixed graphs with fully decodable JSON properties are covered. See the [logical replication record](../sdd/021-interactive-workspace/native-capture.md) for limits and tests.

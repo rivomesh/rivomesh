@@ -1,0 +1,43 @@
+{
+  "product": "CLICKHOUSE",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "25.3.14.14",
+  "topology": "single node two-part published feed to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-84",
+    "script": "ch_live.py",
+    "scope": "two-part published feed to PostgreSQL 17.12",
+    "variant": [],
+    "version": "25.3.14.14",
+    "result": "PASS",
+    "assertions": [
+      "PASS ClickHouse packaged two-part snapshot insert and readback",
+      "PASS ClickHouse offline replay update delete and restart",
+      "PASS ClickHouse epoch replacement rejected",
+      "PASS ClickHouse partial cross-part batch rejected"
+    ],
+    "image": "sha256:7c7c951bc527d495251bda5c611a1381c8480678e63f95ecb25ba8a329890547",
+    "outputSha256": "4d48139bb38f4fb935d88e60d510e22da6c3c7e15430d9ca1ecfa11c2a15ca30"
+  }
+}

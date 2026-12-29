@@ -1,0 +1,43 @@
+{
+  "product": "KINGBASE",
+  "role": "SOURCE",
+  "routeId": "KINGBASE_DECODERBUFS_V1",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "V009R001C001B0025",
+  "topology": "single primary decoderbufs to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-71",
+    "scope": "source to PostgreSQL",
+    "script": "vendor_logical.py",
+    "variant": [
+      "kingbase"
+    ],
+    "result": "PASS",
+    "outputSha256": "1af0e85df8b6990b9076f08dbba04d5bcb82ae762d84f4f25b827024e43842f1",
+    "assertions": [
+      "PASS kingbase",
+      "PASS KINGBASE task",
+      "PASS KINGBASE replaced source rejected"
+    ]
+  }
+}

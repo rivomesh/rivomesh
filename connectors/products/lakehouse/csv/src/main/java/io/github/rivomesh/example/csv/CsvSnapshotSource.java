@@ -40,7 +40,7 @@ final class CsvSnapshotSource implements SourceAdapter {
                     if (keys.size() > CsvFormat.MAX_RECORDS) throw blocked("CSV_RECORD_LIMIT");
                 }
                 String digest = Codec.sha256(data);
-                files.put(name, new FileIdentity(digest, columns));
+                files.put(name, new FileIdentity(digest, columns, settings.sameFormat() && data.length>=3 && data[0]==(byte)0xef && data[1]==(byte)0xbb && data[2]==(byte)0xbf));
                 digests.put(name, digest);
             }
         }
@@ -64,6 +64,7 @@ final class CsvSnapshotSource implements SourceAdapter {
                 column.nullable = !column.name.equals(table.primaryKey.getFirst());
                 table.columns.add(column);
             }
+            if (file.bom()) table.properties.put("csv.bom","true");
             table.validate();
             tables.add(table);
         });
@@ -92,7 +93,7 @@ final class CsvSnapshotSource implements SourceAdapter {
             throw blocked("SNAPSHOT_FILE_SOURCE_FILE_CHANGED");
     }
 
-    private record FileIdentity(String digest, List<String> columns) {}
+    private record FileIdentity(String digest, List<String> columns, boolean bom) {}
 
     private final class Scan implements Snapshot {
         private final String name;

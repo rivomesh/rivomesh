@@ -1,0 +1,32 @@
+{
+  "product": "PARQUET",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+  "version": "bundled ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+  "topology": "local mount with PostgreSQL 17.12, local and external journals",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "parquet-relational-native.py",
+    "variant": [],
+    "scope": "local mount with PostgreSQL 17.12",
+    "result": "PASS",
+    "assertions": [
+      "PARQUET_RELATIONAL_SNAPSHOT_ACCEPTED artifact=ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e"
+    ],
+    "manifestSha256": "259d8485770bd4997b5bcc89481d8a5fe547ae158d188a83f811bf8bedac6c49",
+    "outputSha256": "2913ce1d8de1dc13c43e1cd33c086b0d027caf1a43c499878dd59206eb8c2ced",
+    "providerSha256": null
+  }
+}

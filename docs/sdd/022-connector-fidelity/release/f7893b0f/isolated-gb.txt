@@ -1,0 +1,17 @@
+bash tests/fidelity/analytics/check.sh target/fd13/candidate.jar GBASE_8A_PRECISION
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+9.5.3.28.12509af275af
+65536
+
+origin	CREATE TABLE "origin" (
+  "id" int(11) NOT NULL,
+  "v1" decimal(12,2) DEFAULT NULL,
+  "v2" char(8) DEFAULT NULL,
+  "v3" varbinary(8) DEFAULT NULL,
+  "v4" timestamp NULL DEFAULT NULL
+) ENGINE=EXPRESS DISTRIBUTED BY('id') DEFAULT CHARSET=utf8 TABLESPACE='sys_tablespace'
+1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+2	NULL	NULL	NULL	NULL	NULL
+PASS GBASE_8A precision loss rejected: 9 us -> 0 us

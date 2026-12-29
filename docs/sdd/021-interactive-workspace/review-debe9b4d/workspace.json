@@ -1,0 +1,88 @@
+{
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "scope": "isolated workspace probes only",
+  "cases": [
+    {
+      "fixture": "nosql.py",
+      "outputSha256": "f170fdd90473fde311177051d3f74fb55dec2c867dc829feedc4038befddc6de",
+      "assertions": [
+        "PASS conditional Redis value, type and absolute TTL, MongoDB version, scalar type, no upsert and ACL",
+        "PASS HMGET ordered fields, missing field and database counts",
+        "PASS Redis collection paging, scores, clipping, invalid cursors",
+        "PASS Redis bounded SCAN, type, TTL",
+        "PASS MongoDB projection, canonical BSON, truncation, restricted collections"
+      ]
+    },
+    {
+      "fixture": "nosql_browser.py",
+      "outputSha256": "747da684d8e3d5cd13fb9dda0f4e21a4c491f5cd0c327ebb83b288e0c547118a",
+      "assertions": [
+        "PASS Redis memory sample, slow log redaction and read-only controls",
+        "PASS Redis read-only browser, metrics, DB 2, configured DB, hash Chrome/159.0.8154.113",
+        "PASS MongoDB restricted collections, BSON projection, indexes, group counts",
+        "PASS Redis create via browser and conditional replacement draft",
+        "PASS Redis edit hash",
+        "PASS Redis edit list",
+        "PASS Redis edit set",
+        "PASS Redis edit zset",
+        "PASS Redis two-key expiry preview and direct execution",
+        "PASS Redis browser SUBMIT",
+        "PASS Redis browser APPROVE",
+        "PASS Redis browser EXECUTE",
+        "PASS four collection edits, physical readback and preserved hash expiry",
+        "PASS Redis batch approval did not write until applicant execution",
+        "PASS MongoDB indexes and grouping follow connection read access"
+      ]
+    },
+    {
+      "fixture": "streams.py",
+      "outputSha256": "017166a63a0698173c6a4a39ec55836ab82ac64d99e62f3ef3b6dea8ffb4273b",
+      "assertions": [
+        "PASS Redis Streams directory, lag and pending, unchanged groups and viewer denial"
+      ]
+    },
+    {
+      "fixture": "jetstream.py",
+      "outputSha256": "4280c190389656b75f8fa437539669eca0f3978dd771be91024d901ab30eb559",
+      "assertions": [
+        "PASS JetStream consumer metrics and bounded positions without delivery or acknowledgment",
+        "PASS JetStream approved and direct publication, stale tail, replay and independent readback"
+      ]
+    },
+    {
+      "fixture": "kafka.py",
+      "outputSha256": "61e589b80b3e5991c38c33e0fbee7005f9423eb360d89fb54b08d73cfbbe5d76",
+      "assertions": [
+        "PASS Kafka partial deadline, missing, denied, unavailable, zero and 64-bit offset",
+        "PASS Kafka lost response, durable claim, content mismatch, confirmed replay and exact broker count",
+        "PASS Kafka metadata, bounded body, partition offsets and group membership",
+        "PASS Kafka offset readback from independent admin",
+        "PASS Kafka independent partition readback",
+        "PASS Kafka group position and membership after HTTP directory and cursor",
+        "PASS Kafka inactive group rewind, approval, forward, stale offset and restart replay",
+        "PASS Kafka independent approval, submission, execution, stale position and restart replay",
+        "PASS KAFKA directory page boundaries and zero metrics",
+        "PASS KAFKA HTTP metadata, viewer denial and strict cursor",
+        "PASS Kafka HTTP boundary sizes, key, header and body isolation",
+        "PASS Kafka group grant, scoped lag and missing commit",
+        "PASS KAFKA connection grant, metadata only and revocation"
+      ]
+    },
+    {
+      "fixture": "pulsar.py",
+      "outputSha256": "eac8578ceeb4a192c33c559e0ee7b8744ddbc1b5c668072b7da6f39385b5af55",
+      "assertions": [
+        "PASS Pulsar metadata and exact message ID",
+        "PASS Pulsar bounded body, metadata and in-flight revocation",
+        "PASS Pulsar partial stats denial, gateway timeout, missing stats and recovery",
+        "PASS PULSAR directory page boundaries and zero metrics",
+        "PASS PULSAR HTTP metadata, viewer denial and strict cursor",
+        "PASS PULSAR connection grant, metadata only and revocation",
+        "PASS Pulsar independent approval, submission, execution, stale position and restart replay",
+        "PASS Pulsar independent retained payload readback",
+        "PASS Pulsar explicit partition isolation",
+        "PASS unchanged Pulsar subscriptions, consumers and backlog"
+      ]
+    }
+  ]
+}

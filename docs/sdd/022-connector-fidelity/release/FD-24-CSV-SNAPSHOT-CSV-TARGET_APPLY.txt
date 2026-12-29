@@ -1,0 +1,18 @@
+2026-12-29  FD-24/CSV/SNAPSHOT/CSV/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/check-pairs.sh target/fd7/nine.jar file
+BOM、换行、001、空串与空值
+解析记录一致，多余分隔符拒绝，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[dual-file]
+PASS search/vector/Redis guards
+CUT filescsv journal
+CUT filescsv commit
+CUT filescsv commit
+COMPAT filescsv old journal -> candidate commit -> old replay
+PASS csv bd4209dcc930020a9a755f9d943310c00f735774e74f26fd1113cd49b26dc749
+CUT filesparquet journal
+CUT filesparquet commit
+CUT filesparquet commit
+COMPAT filesparquet old journal -> candidate commit -> old replay
+PASS parquet 278caa745ce38a5b51522eb94167e7728d6cad4e6338142c659e3c5316d57274

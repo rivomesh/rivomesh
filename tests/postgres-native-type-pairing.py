@@ -16,7 +16,11 @@ def main():
     parser.add_argument("--image", default="postgres:17.12")
     parser.add_argument("--psql", default="psql")
     parser.add_argument("--java", default="java")
+    parser.add_argument("--rollback-check", action="store_true", help="Replay new writes on the baseline, then upgrade again")
+    parser.add_argument("--snapshot-cuts", action="store_true", help="Interrupt the test Worker before delivery and before ACK")
     args = parser.parse_args()
+    if args.rollback_check and (not args.baseline_artifact or args.baseline_artifact.samefile(args.artifact)):
+        parser.error("--rollback-check requires a separate --baseline-artifact")
 
     with tempfile.TemporaryDirectory(prefix="rm-native-pair-", dir="/tmp") as temporary:
         root = Path(temporary).resolve()
@@ -149,6 +153,9 @@ def main():
 
             start_worker(integer_config, args.baseline_artifact or args.artifact)
             wait_for_rows(integer_config, "native_copy", "legacy_copy")
+            if args.snapshot_cuts:
+                from fidelity.release.snapshot_cuts import exercise
+                exercise(args.artifact, scalar_config, java=args.java)
             start_worker(scalar_config, args.artifact)
             wait_for_rows(scalar_config, "scalar_copy")
 
@@ -188,6 +195,17 @@ def main():
             print("PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart")
             if args.baseline_artifact is not None:
                 print("PASS baseline default and integer-only targets resumed on the new artifact")
+            if args.rollback_check:
+                for number, version in enumerate((args.baseline_artifact, args.artifact), 1):
+                    prior = {label: receipt(label) for label in labels[:2]}
+                    stop_worker(integer_config, abrupt=True)
+                    require_sql(f"UPDATE sales.orders SET units={number} WHERE id=3")
+                    start_worker(integer_config, version)
+                    wait_for_rows(integer_config, "native_copy", "legacy_copy")
+                    for label, old in prior.items():
+                        now = receipt(label)
+                        assert old[:2] == now[:2] and now[2] == old[2] + 1
+                print("COMPAT PostgreSQL default and integer previous -> candidate -> previous -> candidate")
         finally:
             for config in list(workers):
                 stop_worker(config)

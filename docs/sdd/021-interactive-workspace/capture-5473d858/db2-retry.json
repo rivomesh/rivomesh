@@ -1,0 +1,22 @@
+{
+  "product": "IBM_DB2",
+  "image": "sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e",
+  "host": "aarch64",
+  "network": "none",
+  "version": "11.5.9.0",
+  "instanceCreated": true,
+  "sqlCode": "SQL1042C",
+  "reason": "DB2_SYSTEM_CONTROLLER_EXITED",
+  "limits": {
+    "Memory": 6442450944,
+    "ShmSize": 2147483648,
+    "Ulimits": [
+      {
+        "Name": "nofile",
+        "Hard": 65536,
+        "Soft": 65536
+      }
+    ]
+  },
+  "liveComplete": false
+}

@@ -54,7 +54,7 @@ final class HanaSnapshotSource implements SourceAdapter {
         }
     }
 
-    private Connection begin() throws SQLException {
+    Connection begin() throws SQLException {
         var source = settings.source();
         var connection = connect(source.endpoint(), source.username(), source.credential());
         try {

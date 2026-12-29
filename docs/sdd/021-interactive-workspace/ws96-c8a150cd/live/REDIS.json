@@ -1,0 +1,39 @@
+{
+  "product": "REDIS",
+  "role": "SOURCE",
+  "routeId": "REDIS_PSYNC_V1",
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "version": "7.4.2",
+  "topology": "single primary strings DB 0 to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-69",
+    "scope": "source to PostgreSQL",
+    "script": "redis_psync_source.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "2aeab5f5412f5dfcba31ab41c92b27b08b464f6129ff5bbbbeefea5b34c3a859",
+    "assertions": [
+      "PASS Redis PSYNC to PostgreSQL",
+      "PASS Redis PSYNC baseline, offline update, restart, atomic delete/insert, backlog and missing image"
+    ]
+  }
+}

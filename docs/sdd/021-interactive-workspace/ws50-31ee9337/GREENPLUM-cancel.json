@@ -1,0 +1,15 @@
+{
+  "artifact": "31ee933762a47063025ed002982e1bfad688d5c02a16160ba48094d53b388864",
+  "version": "6.25.3 sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+  "sources_sha256": "b7550d7c0eb747a5e93fc1aa3396ab87e9b5965565a4a40411ffa5eb4d1e49a9",
+  "product": "GREENPLUM",
+  "topology": "single host, 2 segments",
+  "reference": "GREENPLUM-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read GREENPLUM"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "connection-workspace-greenplum-native.py"
+}

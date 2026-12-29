@@ -1,0 +1,26 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "outbox_live.py",
+      "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+      "variant": [
+        "TIDB"
+      ],
+      "version": "8.0.11-TiDB-v8.5.4",
+      "image": "sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+      "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+      "result": "PASS",
+      "assertions": [
+        "snapshot and committed insert excluding rollback",
+        "restart and replay offline update delete with exact WAL readback",
+        "changed epoch rejected",
+        "missing transaction rejected"
+      ],
+      "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+    }
+  ]
+}

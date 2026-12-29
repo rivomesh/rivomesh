@@ -1,0 +1,79 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "MARIADB"
+      ],
+      "version": "11.4.13",
+      "result": "PASS",
+      "assertions": [
+        "PASS MARIADB snapshot insert rollback readback",
+        "PASS MARIADB offline transaction replay update delete restart",
+        "PASS MARIADB identity rejected",
+        "PASS MARIADB purged log rejected"
+      ],
+      "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+      "outputSha256": "d6f212251e8d0cb22700b15eb142c8cef7995a488dc150489332a51c09ccad6d"
+    },
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "MYSQL"
+      ],
+      "version": "8.4.13",
+      "result": "PASS",
+      "assertions": [
+        "PASS MYSQL snapshot insert rollback readback",
+        "PASS MYSQL offline transaction replay update delete restart",
+        "PASS MYSQL identity rejected",
+        "PASS MYSQL purged log rejected"
+      ],
+      "image": "sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+      "outputSha256": "3441add8fb9c2e335e3a6ce97aae4e627c5574c137185ed55c4b4b89a5ddb6be"
+    },
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "MYSQL57"
+      ],
+      "version": "5.7.44",
+      "result": "PASS",
+      "assertions": [
+        "PASS MYSQL57 snapshot insert rollback readback",
+        "PASS MYSQL57 offline transaction replay update delete restart",
+        "PASS MYSQL57 identity rejected",
+        "PASS MYSQL57 purged log rejected"
+      ],
+      "image": "sha256:5107333e08a87b836d48ff7528b1e84b9c86781cc9f1748bbc1b8c42a870d933",
+      "outputSha256": "8c17619685763599908b60244ba103c0094284b4455e7f38782938265d95a7ca"
+    },
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "PERCONA_SERVER"
+      ],
+      "version": "8.4.13-13",
+      "result": "PASS",
+      "assertions": [
+        "PASS PERCONA_SERVER snapshot insert rollback readback",
+        "PASS PERCONA_SERVER offline transaction replay update delete restart",
+        "PASS PERCONA_SERVER identity rejected",
+        "PASS PERCONA_SERVER purged log rejected"
+      ],
+      "image": "sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+      "outputSha256": "4344661fa30a12526c07e18c66b4d28241718868c3761e8d116f54fa31b9eeab"
+    }
+  ]
+}

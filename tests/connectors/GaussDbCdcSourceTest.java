@@ -17,6 +17,32 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GaussDbCdcSourceTest {
+    @Test void primaryRouteRequiresExactSlotEndpointAndDatabaseIdentity() {
+        var rule="task|slot|old:8000/test|123|1|54|new:8000";
+        var url="jdbc:postgresql://old:8000/test";
+        var route=GaussPrimaryRoute.find(rule,"task","slot",url);
+        assertEquals("jdbc:postgresql://new:8000/test",route.url());
+        route.verify(new GaussDbSnapshotSource.Identity("123","1","54"));
+        assertThrows(IllegalStateException.class,()->route.verify(new GaussDbSnapshotSource.Identity("123","2","54")));
+        assertTrue(GaussPrimaryRoute.find(rule,"other","slot",url)==null);
+        assertThrows(IllegalArgumentException.class,()->GaussPrimaryRoute.find(rule,"task","other",url));
+        assertThrows(IllegalArgumentException.class,()->GaussPrimaryRoute.find(rule,"task","slot",url+"x"));
+        for(String invalid:List.of(rule+";"+rule,rule+"?ssl=false",rule.replace("new:8000","new:65536")))
+            assertThrows(IllegalArgumentException.class,()->GaussPrimaryRoute.find(invalid,"task","slot",url));
+    }
+
+    @Test void retryHandshakeEofOnceButNeverAnAuthenticationRejection() throws Exception {
+        for (var state : List.of("08001","28000")) {
+            var attempts = new java.util.concurrent.atomic.AtomicInteger();
+            var eof = new java.sql.SQLException("closed",state,new java.io.EOFException());
+            assertSame(eof,assertThrows(java.sql.SQLException.class,()->GaussDbCdcSource.openTopologyProbe(()->{
+                attempts.incrementAndGet();
+                throw eof;
+            })));
+            assertEquals(state.equals("08001")?2:1,attempts.get());
+        }
+    }
+
     @Test void topologyRetriesOnlyOneTimedOutConnectionHandshake() throws Exception {
         var attempts = new java.util.concurrent.atomic.AtomicInteger();
         var timeout = new java.sql.SQLException("timeout","08001",new java.net.SocketTimeoutException());

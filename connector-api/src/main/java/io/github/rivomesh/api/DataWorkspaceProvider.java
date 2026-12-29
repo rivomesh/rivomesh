@@ -20,6 +20,15 @@ public interface DataWorkspaceProvider {
 
     record Preview(List<String> columns, List<List<String>> rows, boolean truncated) {}
 
+    /** Additional read surfaces require explicit opt-in on this connection revision. */
+    enum ReadSurface { COLLECTION_VALUES_V1, INSTANCE_METRICS_V1, LOGICAL_DATABASES_V1, DOCUMENT_INDEXES_V1, DOCUMENT_GROUPS_V1, SLOW_LOG_V1 }
+
+    default Set<ReadSurface> readSurfaces() { return Set.of(); }
+
+    default Preview queryScoped(Login login, JsonNode input, int limit, Set<ReadSurface> enabled) throws Exception {
+        return query(login, input, limit);
+    }
+
     String product();
     void validateEndpoint(String endpoint);
     String probe(Login login) throws Exception;

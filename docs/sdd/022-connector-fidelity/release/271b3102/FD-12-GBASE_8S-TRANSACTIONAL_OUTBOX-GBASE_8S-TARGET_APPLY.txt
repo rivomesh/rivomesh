@@ -1,0 +1,21 @@
+FD-12/GBASE_8S/TRANSACTIONAL_OUTBOX/GBASE_8S/TARGET_APPLY
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+8.8 3.6.3_3X2_1_377ee9
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/vendor.py target/fd11/candidate.jar target/fd7/nine.jar GBASE_8S TRANSACTIONAL_OUTBOX
+SERIAL, DATETIME, INTERVAL, MONEY；行接口与独立采集探针分开测试。
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+candidate only; no upgrade/rollback claim
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+PASS GBASE_8S lossy update rejected and rolled back
+PASS GBASE_8S TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+PASS GBASE_8S TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+PASS GBASE_8S TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields

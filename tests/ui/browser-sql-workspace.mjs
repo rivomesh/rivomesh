@@ -306,7 +306,7 @@ try {
         return Math.abs(toggle.left-panel.left)<16&&Math.abs(toggle.width-panel.width)<16
           &&panel.left>=0&&panel.right<=innerWidth&&panel.top>=0&&panel.bottom<=innerHeight;
       })()`),`${language} product dropdown at ${width}px`);
-      for(const product of ['APACHE_AGE','HBASE']){
+      for(const product of ['APACHE_AGE','HBASE','OSCAR','OPENSEARCH','QDRANT']){
         const layout=await evaluate(`(() => {
           const search=document.querySelector('#connection-form .connection-product-panel input');
           search.value=${JSON.stringify(product)};
@@ -319,6 +319,10 @@ try {
             aligned:Math.abs(roles.getBoundingClientRect().left-name.getBoundingClientRect().left)<1,
             bounded:row.scrollWidth===row.clientWidth};
         })()`);
+        await waitFor(()=>evaluate(`(() => {
+          const image=document.querySelector('#connection-form .connection-product-option[data-product=${product}] img');
+          return image?.complete && image.naturalWidth>0 && image.getBoundingClientRect().width>0;
+        })()`),`${language} ${product} connection icon`);
         assert(layout.lines===1&&layout.vertical&&layout.aligned&&layout.bounded&&layout.roles,
           `${language} ${product} option row at ${width}×${height}: ${JSON.stringify(layout)}`);
       }

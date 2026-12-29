@@ -1,0 +1,16 @@
+{
+  "product": "RABBITMQ_STREAM",
+  "version": "rabbitmq:4.1-management-alpine@sha256:b6d12658b1cd9624c48bdeb1383fa09606c1f219426e673e012c7c2e8fb3eed3",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated RabbitMQ, provider API",
+  "reference": "RABBITMQ_STREAM.json",
+  "fixture": "rabbit_queue.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "c4d0bb734ef2e32a29e19e0ed5c349d55b0e3ca76380141cf387d28b367ba88c",
+  "marker": "PASS live Stream empty and populated extents",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics"
+  ]
+}

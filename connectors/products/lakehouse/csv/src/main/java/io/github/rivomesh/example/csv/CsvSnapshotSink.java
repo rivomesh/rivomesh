@@ -184,8 +184,10 @@ final class CsvSnapshotSink implements SinkAdapter {
         try {
             byte[] header = CsvFormat.header(columns);
             long rows = 0;
-            long bytes = header.length;
+            boolean bom="true".equals(table.properties.get("csv.bom"));
+            long bytes = header.length+(bom?3:0);
             try (OutputStream writer = Files.newOutputStream(temporary)) {
+                if (bom) writer.write(new byte[]{(byte)0xef,(byte)0xbb,(byte)0xbf});
                 writer.write(header);
                 for (int part = 0; part < snapshot.nextPart; part++) {
                     byte[] receipt = MountedCsv.read(partPath(table, snapshot.snapshotId, part));

@@ -1,0 +1,1382 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "contracts": {
+    "CLICKHOUSE": {
+      "native": "UNKNOWN",
+      "pending": "Mutation metadata lacks deleted row images. Require durable ordered tombstones.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "SINGLE_TABLE"
+      ],
+      "route": "APPEND_FEED",
+      "version": "25.8.33.6"
+    },
+    "DORIS": {
+      "native": "UNKNOWN",
+      "pending": "FE snapshots and published events only. Need committed row deletes and retention checks.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "SINGLE_TABLE"
+      ],
+      "route": "APPEND_FEED",
+      "version": "4.1.3"
+    },
+    "GBASE_8A": {
+      "native": "UNKNOWN",
+      "pending": "Coordinator binlog disabled in lab. Data-node ordering and recovery not established.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "SINGLE_TABLE"
+      ],
+      "route": "APPEND_FEED",
+      "version": "9.5.3.28.12 FREE"
+    },
+    "HIVE": {
+      "native": "UNKNOWN",
+      "pending": "No row-level ACID replay across compaction and delete deltas in the adapter.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "SINGLE_TABLE"
+      ],
+      "route": "APPEND_FEED",
+      "version": "4.0.1"
+    },
+    "IBM_DB2": {
+      "native": "UNKNOWN",
+      "pending": "LRI decoder exercises synthetic records. Need real log chains and archive recovery.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "PRIMARY_KEY",
+        "SINGLE_TABLE"
+      ],
+      "route": "TRANSACTIONAL_OUTBOX",
+      "version": "11.5.9.0"
+    },
+    "OSCAR": {
+      "native": "UNKNOWN",
+      "pending": "SYS_CDC catalog observed. No proven subscription ordering and retention contract.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "PRIMARY_KEY",
+        "SINGLE_TABLE"
+      ],
+      "route": "TRANSACTIONAL_OUTBOX",
+      "version": "V8.0.251217"
+    },
+    "SAP_HANA": {
+      "native": "UNKNOWN",
+      "pending": "Monitoring views do not establish a resumable row subscription.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "PRIMARY_KEY",
+        "SINGLE_TABLE"
+      ],
+      "route": "TRANSACTIONAL_OUTBOX",
+      "version": "2.00.089.06"
+    },
+    "STARROCKS": {
+      "native": "UNKNOWN",
+      "pending": "Published events only. Need tablet offsets, delete images and reshard recovery.",
+      "requirements": [
+        "BUSINESS_COOPERATION",
+        "FULL_ROW_IMAGE",
+        "QUIESCED_SNAPSHOT",
+        "SINGLE_TABLE"
+      ],
+      "route": "APPEND_FEED",
+      "version": "3.5.8"
+    }
+  },
+  "missingActions": 250,
+  "missingRoutes": 55,
+  "products": 47,
+  "releaseBlocked": true,
+  "replication": [
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "ACTIVEMQ_ARTEMIS/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "ACTIVEMQ_CLASSIC/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "APACHE_AGE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "APACHE_AGE/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "CLICKHOUSE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "IDENTITY_CHANGED",
+        "INSERT",
+        "READBACK",
+        "REPLAY",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK"
+      ],
+      "path": "DM/SOURCE/DM_LOGMNR_V1",
+      "topology": "single primary retained archives ID and NOTE",
+      "version": "8.1.4.80"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "DORIS/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "DORIS/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "ELASTICSEARCH/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GAUSSDB/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GAUSSDB/SOURCE/LOGICAL_REPLICATION"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GBASE_8A/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GBASE_8A/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GBASE_8S/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GBASE_8S/SOURCE/GBASE8S_CDC_V66"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "GBASE_8S/SOURCE/TRANSACTIONAL_OUTBOX"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "HBASE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "HBASE/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "HBASE/SOURCE/WAL_REPLICATION"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "HIVE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "HIVE/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "IBM_DB2/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "IBM_DB2/SOURCE/TRANSACTIONAL_OUTBOX"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "IBM_MQ/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "path": "IBM_MQ/SOURCE/MESSAGE_STREAM"
+    },
+    {
+      "missing": [
+        "REPLAY"
+      ],
+      "path": "MARIADB/SOURCE/TRANSACTION_LOG",
+      "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+      "version": "11.4.13"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "MONGODB/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "MONGODB/SOURCE/CHANGE_STREAM"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "NATS_JETSTREAM/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "OCEANBASE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "OCEANBASE/SOURCE/OBCDC_V1"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "OCEANBASE/SOURCE/TRANSACTIONAL_OUTBOX"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "OPENSEARCH/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "ORACLE/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "ORACLE/SOURCE/TRANSACTION_LOG"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "OSCAR/SOURCE/TRANSACTIONAL_OUTBOX"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "POLARDB/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "POLARDB/SOURCE/TRANSACTION_LOG"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "path": "POSTGRESQL/SOURCE/LOGICAL_REPLICATION"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "PULSAR/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "path": "PULSAR/SOURCE/MESSAGE_STREAM"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "QDRANT/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "RABBITMQ/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "REDIS/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "REDIS/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "REDIS_STREAMS/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "path": "ROCKETMQ/SINK/STREAM_PUBLISH"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "path": "ROCKETMQ/SOURCE/MESSAGE_STREAM"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "SAP_HANA/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "SAP_HANA/SOURCE/TRANSACTIONAL_OUTBOX"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "SQLSERVER/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "SQLSERVER/SOURCE/DATABASE_CDC"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "STARROCKS/SINK/TARGET_APPLY"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "STARROCKS/SOURCE/APPEND_FEED"
+    },
+    {
+      "missing": [
+        "LIVE_REPORT",
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "path": "TIDB/SOURCE/TICDC_OPEN_V1"
+    }
+  ],
+  "routes": 102,
+  "simulated": [
+    "PASS CLICKHOUSE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS DORIS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS GBASE_8A simulated shard recovery, target rollback, replay and source replacement",
+    "PASS HIVE simulated shard recovery, target rollback, replay and source replacement",
+    "PASS STARROCKS simulated shard recovery, target rollback, replay and source replacement",
+    "PASS simulated Db2 LRI rollback delete chain gap and mirror",
+    "PASS simulated HANA rollback and update/delete replay after reopen"
+  ],
+  "workspace": {
+    "ACTIVEMQ_ARTEMIS": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "ACTIVEMQ_CLASSIC": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "APACHE_AGE": {
+      "cancel": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "recovery": "UNVERIFIED"
+    },
+    "CLICKHOUSE": {
+      "approve": "UNVERIFIED",
+      "cancel": "SIMULATED",
+      "preview": "UNVERIFIED",
+      "recovery": "SIMULATED",
+      "submit": "UNVERIFIED"
+    },
+    "CSV": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "DM": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "DORIS": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "ELASTICSEARCH": {
+      "cancel": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "recovery": "UNVERIFIED"
+    },
+    "EMQX": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "GAUSSDB": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "UNVERIFIED",
+      "readback": "SIMULATED",
+      "recovery": "SIMULATED",
+      "submit": "UNVERIFIED"
+    },
+    "GBASE_8A": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "GBASE_8S": {
+      "cancel": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "recovery": "UNVERIFIED"
+    },
+    "HBASE": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "HIVE": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "IBM_DB2": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "SIMULATED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "IBM_MQ": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "MONGODB": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "NATS_JETSTREAM": {
+      "cancel": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "recovery": "UNVERIFIED"
+    },
+    "OPENSEARCH": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "ORACLE": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "SIMULATED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "OSCAR": {
+      "cancel": "UNVERIFIED"
+    },
+    "PARQUET": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "POLARDB": {
+      "approve": "SIMULATED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "SIMULATED",
+      "query": "SIMULATED",
+      "readback": "SIMULATED",
+      "recovery": "UNVERIFIED",
+      "submit": "SIMULATED"
+    },
+    "QDRANT": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "RABBITMQ": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "RABBITMQ_QUEUE": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "RABBITMQ_STREAM": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "ROCKETMQ": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "SAP_HANA": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "SIMULATED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "SQLSERVER": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "SIMULATED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "SIMULATED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    },
+    "STARROCKS": {
+      "approve": "UNVERIFIED",
+      "cancel": "UNVERIFIED",
+      "direct": "UNVERIFIED",
+      "export": "UNVERIFIED",
+      "metrics": "UNVERIFIED",
+      "preview": "UNVERIFIED",
+      "query": "SIMULATED",
+      "readback": "UNVERIFIED",
+      "recovery": "UNVERIFIED",
+      "submit": "UNVERIFIED"
+    }
+  },
+  "workspaceActions": 470
+}

@@ -1,0 +1,12 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+bash tests/fidelity/release/recovery.sh target/fd13/candidate.jar MYSQL
+cutMYSQL exit=0
+PASS CLI previews native declarations and rejects a cross-product profile
+PASS existing tables require exact type, signedness, length, precision and scale
+CUT journal exit 81 snapshot c205665a-0ed8-4879-8c4e-82d259ae8d86 rows 2
+CUT commit exit 82 snapshot c205665a-0ed8-4879-8c4e-82d259ae8d86 rows 2
+PASS snapshot preserves native definitions and byte values while default projection still runs
+PASS CDC preserves unsigned limits, decimals, NULL and binary padding including fixed binary keys
+PASS the old artifact still writes its historical unpadded BLOB for fixed binary values
+PASS forced restart retains fingerprints, generations and receipt sequence without a new snapshot

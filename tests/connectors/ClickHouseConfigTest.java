@@ -33,7 +33,7 @@ class ClickHouseConfigTest {
         io.github.rivomesh.cdc.CatalogSnapshots.validateSourceEndpoint("CLICKHOUSE",url);
     }
 
-    @Test void analyticalCatalogSnapshotsPreserveSourceIdentityAndRejectIncrementalMode() {
+    @Test void analyticalCatalogSnapshotsPreserveSourceIdentityAndRejectMultiTableFeeds() {
         for (var source : Map.of("CLICKHOUSE", "https://clickhouse:8443/",
                 "DORIS", "jdbc:mysql://source:3306/?sslMode=VERIFY_IDENTITY").entrySet()) {
             var task = config();
@@ -48,7 +48,7 @@ class ClickHouseConfigTest {
             assertDoesNotThrow(task::validate, source.getKey());
             assertEquals(source.getKey(), task.effectiveSourceType());
             target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL;
-            assertEquals("CATALOG_SOURCE_SNAPSHOT_ONLY",
+            assertEquals("CATALOG_CHANGE_TABLE_REQUIRED",
                     assertThrows(IllegalArgumentException.class, task::validate).getMessage(), source.getKey());
         }
     }

@@ -1,0 +1,38 @@
+{
+  "product": "ACTIVEMQ_ARTEMIS",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "version": "2.57.0",
+  "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Artemis",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "artemis-target"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single Artemis",
+    "version": "2.57.0",
+    "image": "sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PASS Artemis retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+      "PASS Artemis preserves the original LSN and groups all three changes of the two-schema commit",
+      "PASS Offline WAL resumes from the original slot with unchanged Artemis positions and snapshot identifiers",
+      "PASS PostgreSQL progresses while Artemis is offline and Artemis resumes from its retained broker log"
+    ],
+    "outputSha256": "a40b76aac002c1f35717dcd1b7ef6167e60c31f92deabefebff240000214c751"
+  }
+}

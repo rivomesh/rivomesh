@@ -1,0 +1,62 @@
+{
+  "base": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "candidate": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "classCount": 90063,
+  "changedClasses": {
+    "io/github/rivomesh/OceanBaseLogSource$1Tail.class": [
+      "e61dcfd28d97f1c85e8dc4c99e3bfcc2f552a12c58c2a8c251fafaaffe761471",
+      "1c508d3c0e6a851550dcddbfff70d7dad3d821fd989a8e24acd1487c7c7a7c3b"
+    ],
+    "io/github/rivomesh/OceanBaseLogSource.class": [
+      "02d631a3358f46db1b90a81cf63e1d5c7ae35f5135a605aca4199ecab5ec019b",
+      "13d1a08519e6078072a951553750b36e49e50f4ba5da86da022c0b5f9388dcdc"
+    ]
+  },
+  "changedResources": [
+    "META-INF/maven/io.github.rivomesh/rivomesh-apache-age-snapshot-provider/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-clickhouse-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-cloudberry-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-connector-api/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-db2-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-dm-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-doris-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-emqx-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-gauss-catalog/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-gaussdb-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-gbase8a-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-gbase8c-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-gbase8s-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-greenplum-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-h2-database-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-h2-local-storage/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-hbase-snapshot-provider/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-hive-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-ibm-mq-transport/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-kafka-protocol/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-kafka-recovery/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-kafka-wire/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-kingbase-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-mongodb-target/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-mysql-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-mysql-wire/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-nats-jetstream-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-oceanbase-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-opengauss-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-opensearch-snapshot-provider/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-oracle-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-oscar-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-parquet-file-provider/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-pg-logical-decoder/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-pg-sql-compat/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-pgjdbc-client/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-postgresql-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-qdrant-snapshot-provider/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-redis-target/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-sap-hana-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-sqlserver-connector/pom.properties",
+    "META-INF/maven/io.github.rivomesh/rivomesh-starrocks-connector/pom.properties",
+    "console/app.js",
+    "console/operations/en/console-and-deployment.md",
+    "console/operations/zh-CN/console-and-deployment.md"
+  ]
+}

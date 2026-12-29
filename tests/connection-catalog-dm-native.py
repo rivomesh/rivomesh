@@ -92,6 +92,9 @@ CREATE USER CATALOG_HIDDEN IDENTIFIED BY "{owner}";
 CREATE USER CATALOG_READER IDENTIFIED BY "{reader}";
 GRANT CREATE SESSION TO CATALOG_READER;
 CREATE TABLE CATALOG_SALES.CUSTOMER(ID BIGINT PRIMARY KEY);
+INSERT INTO CATALOG_SALES.CUSTOMER VALUES(1);
+INSERT INTO CATALOG_SALES.CUSTOMER VALUES(9007199254740993);
+COMMIT;
 CREATE TABLE CATALOG_HIDDEN.BACKING(ID BIGINT PRIMARY KEY);
 CREATE TABLE CATALOG_SALES."Order & mail"(
  ID BIGINT PRIMARY KEY, CUSTOMER_ID BIGINT CONSTRAINT PUBLIC_FK REFERENCES CATALOG_SALES.CUSTOMER(ID),
@@ -185,6 +188,11 @@ GRANT SELECT ON CATALOG_SALES.PUBLIC_VIEW TO CATALOG_READER;
                     status, view = read("relation", scope | {"table": "PUBLIC_VIEW"})
                     assert status == 200 and "SELECT ID FROM" in view["relation"]["viewDefinition"], view
                     accepted("PostgreSQL projection preserves decimal scale and treats DM string and temporal semantics conservatively")
+                    statement = "SELECT ID FROM CATALOG_SALES.CUSTOMER ORDER BY ID LIMIT 1 OFFSET 1"
+                    status, result = request("/api/v1/connections/dm-native/sql",pin | {"sql":statement,"limit":10})
+                    assert status == 200, (status, result.get("code"))
+                    assert result["results"][0]["rows"] == [["9007199254740993"]]
+                    accepted("DM8 saved reader preserves BIGINT values through paginated native SQL")
                     report["status"] = "PASS"
                 finally:
                     process.terminate()

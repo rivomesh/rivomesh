@@ -42,7 +42,7 @@ public final class HBaseSnapshotNative {
         for (String journal : new String[] {null, args[2]}) {
             var config = configuration(args[0], args[1], journal);
             var provider = io.github.rivomesh.cdc.NativeSnapshots.find("HBASE");
-            if (provider != null && (provider.supportsSink() || !provider.catalogColumns()
+            if (provider != null && (!provider.supportsSink() || !provider.catalogColumns()
                     || !"HBASE CELL SNAPSHOT".equals(provider.profile().objectKind())))
                 throw new AssertionError("unexpected HBase snapshot profile");
             String table = config.sourceTables.get("default").getFirst();

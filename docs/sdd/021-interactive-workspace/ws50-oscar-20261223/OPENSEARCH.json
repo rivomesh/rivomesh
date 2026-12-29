@@ -1,0 +1,18 @@
+{
+  "product": "OPENSEARCH",
+  "version": "opensearchproject/opensearch:2.19.3@sha256:c49069f38d92a970bae78b3d5d988ae6ef38802361127b7a1d892d9b03f51193",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "OPENSEARCH.json",
+  "fixture": "search.py",
+  "sources_sha256": "b87bab22919ab628ed37d72c4fc8129cd251fecc38f540703c20683ef0986149",
+  "log_sha256": "aa19ff3f52f6d0b7dc7cd914f77d0cc029e1fcb101eafc3ac9a31b37f80b14e7",
+  "marker": "PASS OpenSearch conditional partial success with ordered item receipts",
+  "assertions": [
+    "PASS OPENSEARCH /api/ templates, scoped reads and revocation",
+    "PASS OPENSEARCH /api/tenants/default/ templates, scoped reads and revocation"
+  ],
+  "actions": [
+    "query"
+  ]
+}

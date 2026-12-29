@@ -1,0 +1,42 @@
+2026-12-29  FD-26/acceptance
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/release/workspace.sh target/fd7/nine.jar data
+类型、导出、条件变更、撤权、审批失效
+原生回读、拒绝、浏览器与导出断言通过
+[ws-writes]
+# pass 22
+# fail 0
+[ws-fidelity]
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+[ws-key-value]
+Key browser interaction passed Chrome/159.0.8154.113
+[ws-pg]
+PASS slot unchanged, SQL connections 0/2/0, same active CDC reader, checkpoint delivery ms [198, 152, 232]
+PASS source and sink, default and explicit database, empty grid insert and delete
+PASS index and trigger added after preview reject stale updates
+PASS ROLLED_BACK durable receipt, business rows, audit and replay rejection
+PASS OUTCOME_UNKNOWN durable receipt, business rows, audit and replay rejection
+PASS independent approval, initiator execution and SELECT-only source and sink
+PASS restricted member query, DML rejection and ungranted native endpoint
+PASS archive/restore on both roles and ALL member revocation during PostgreSQL reads
+PASS POSTGRESQL approval readback and mixed transaction rollback
+[ws-nosql]
+PASS conditional Redis value, type and absolute TTL, MongoDB version, scalar type, no upsert and ACL
+PASS HMGET ordered fields, missing field and database counts
+PASS Redis collection paging, scores, clipping, invalid cursors
+PASS Redis bounded SCAN, type, TTL
+PASS MongoDB projection, canonical BSON, truncation, restricted collections
+[ws-mongo]
+PASS invalid version, identity, duplicate, trailing JSON and restricted collection rejected
+PASS ObjectId create, submit, approval, execute, stale deletion rejection, direct delete
+PASS MongoDB browser Int32 insert, readback and version increment
+PASS external edit with unchanged version rejected
+PASS collection identity change rejected
+[esretry]
+PASS filtered terms, numeric stats, bounded timeline and invalid aggregations
+PASS nodes, shards, combined filters, pagination and invalid options
+PASS document create, submitted replacement, stale delete refusal and direct delete
+PASS ELASTICSEARCH /api/ templates, scoped reads and revocation
+PASS ELASTICSEARCH /api/tenants/default/ templates, scoped reads and revocation
+PASS Elasticsearch scoped document read and stale access refusal

@@ -6,22 +6,23 @@
       "wholeDatabase": false,
       "endpointPrefix": "jdbc:h2:tcp://"
     },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
     "snapshotWizard": {
       "requirements": "h2SnapshotRequirements",
       "targetProducts": ["H2_DATABASE", "POSTGRESQL"]
     },
     "consoleText": {
       "zh": {
-        "h2SnapshotRequirements": "使用 H2 2.2.224 TCP 连接，选择普通表并执行全量同步。",
+        "h2SnapshotRequirements": "使用 H2 2.2.224 TCP 连接，选择普通表并执行全量同步。 增量需选择一个有主键的表，并在业务事务中维护变更表。未记录的写入不会同步。",
         "H2_ENDPOINT_INVALID": "请填写 H2 TCP 连接地址，例如 jdbc:h2:tcp://127.0.0.1:9092/database。",
         "H2_PROFILE_UNSUPPORTED": "请连接 H2 2.2.224 实例。",
-        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "H2 源端支持仅全量模式。"
+        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "当前任务未启用变更表采集。请选择仅全量，或为单张主键表配置同事务变更表。"
       },
       "en": {
-        "h2SnapshotRequirements": "Use an H2 2.2.224 TCP connection and select ordinary tables for a full load.",
+        "h2SnapshotRequirements": "Use an H2 2.2.224 TCP connection and select ordinary tables for a full load. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured.",
         "H2_ENDPOINT_INVALID": "Enter an H2 TCP endpoint such as jdbc:h2:tcp://127.0.0.1:9092/database.",
         "H2_PROFILE_UNSUPPORTED": "Connect to an H2 2.2.224 instance.",
-        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "Use snapshot-only mode for H2 sources."
+        "H2_DATABASE_SOURCE_SNAPSHOT_ONLY": "Change capture is inactive for this task. Use snapshot only or configure a transactional outbox for one primary-key table."
       }
     }
   }

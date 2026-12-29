@@ -1,0 +1,41 @@
+{
+  "product": "IBM_DB2",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "cf4cb0ecbabd4a255a69fc8f350b2916e4f02661e03fd486472bc0a7b39efc78",
+  "version": "DB2 v11.5.9.0",
+  "topology": "MySQL 8.4.13 to single IBM_DB2, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "IBM_DB2"
+    ],
+    "scope": "MySQL 8.4.13 to IBM_DB2",
+    "result": "PASS",
+    "assertions": [
+      "PASS IBM_DB2 packaged snapshot insert crash offline update delete readback",
+      "PASS IBM_DB2 target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "DB2 v11.5.9.0",
+    "image": "sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e",
+    "driverSha256": "bundled",
+    "outputSha256": "4cfd12f6aafcff0876872c28918eb97b23dc3d85a2d4f5458a325e443c0ac85e"
+  }
+}

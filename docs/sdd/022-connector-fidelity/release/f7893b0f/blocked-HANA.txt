@@ -1,0 +1,13 @@
+python3 tests/fidelity/release/vendor.py target/fd13/candidate.jar target/fd11/candidate.jar SAP_HANA TRANSACTIONAL_OUTBOX
+SAP_HANA TRANSACTIONAL_OUTBOX f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+Exception in thread "main" java.lang.IllegalArgumentException: NATIVE_ROW_UNKNOWN_TYPE
+	at io.github.rivomesh.fidelity.NativeRows.invalid(NativeRows.java:27)
+	at io.github.rivomesh.fidelity.NativeRows.require(NativeRows.java:30)
+	at io.github.rivomesh.fidelity.NativeRows.column(NativeRows.java:49)
+	at io.github.rivomesh.fidelity.NativeRows.inspect(NativeRows.java:83)

@@ -3,6 +3,7 @@ package io.github.rivomesh.platform;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
+import io.github.rivomesh.api.StructuredQueryProvider;
 import io.github.rivomesh.cdc.SnapshotFiles;
 
 import java.io.IOException;
@@ -38,6 +39,11 @@ final class ConnectionQueryProfiles {
         @com.fasterxml.jackson.annotation.JsonProperty("maxRows")
         public int maxRows() { return BoundedSelect.MAX_ROWS; }
 
+        @com.fasterxml.jackson.annotation.JsonProperty("maxColumns")
+        public int maxColumns() { return BoundedSelect.MAX_COLUMNS; }
+        @com.fasterxml.jackson.annotation.JsonProperty("tablePageSize")
+        public int tablePageSize() { return WorkspaceTablePages.SIZE; }
+
         View(String connectionId, String connectionRevision, String profileRevision, String executor,
              State state, int tableCount, List<String> readers) {
             this(connectionId, connectionRevision, profileRevision, executor, state, tableCount, readers, false);
@@ -63,10 +69,19 @@ final class ConnectionQueryProfiles {
         }
 
         boolean permits(Stored stored, ConnectionRegistry.Definition definition) {
-            return permitsJdbc(definition) || isDirectReader(stored);
+            return permitsJdbc(definition) || isDirectReader(stored) && !connectionRolesOnly(definition);
+        }
+
+        private boolean connectionRolesOnly(ConnectionRegistry.Definition definition) {
+            return WorkspaceReadAccess.JDBC.equals(WorkspaceReadAccess.capability(definition));
+        }
+
+        boolean permitsNative(ConnectionRegistry.Definition definition) {
+            return !connectionRolesOnly(definition) && WorkspaceReadAccess.allows(definition,this);
         }
 
         boolean permitsJdbc(ConnectionRegistry.Definition definition) {
+            if (connectionRolesOnly(definition) && !WorkspaceReadAccess.allows(definition,this)) return false;
             if (tenantAccess != null && (!tenantAccess.owns(definition.id()) || !tenantAccess.canUseTrust(definition))) return false;
             return workspaceConnections.contains(definition.id())
                     || writerConnections.contains(definition.id()) && WorkspaceWriter.supports(definition.product());
@@ -82,7 +97,47 @@ final class ConnectionQueryProfiles {
     }
     record Entry(String id, String name, String revision, String product,
                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                 boolean filePreview) {
+                 boolean filePreview,
+                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                 Map<String,Object> nativeRead) {
+        @com.fasterxml.jackson.annotation.JsonProperty("workspaceCapabilities")
+        public WorkspaceResourceCapabilities capabilities() {
+            return WorkspaceResourceCapabilities.read(product,nativeRead);
+        }
+        Entry(String id, String name, String revision, String product, boolean filePreview) {
+            this(id,name,revision,product,filePreview,null);
+        }
+        static Entry nativeEntry(ConnectionRegistry.Definition row,ReaderAccess access) {
+            var view = new java.util.LinkedHashMap<String,Object>();
+            view.put("version",WorkspaceReadAccess.version(row,access));
+            view.put("nativeData",true);
+            var surfaces = WorkspaceReadAccess.surfaces(row);
+            if (!surfaces.isEmpty()) view.put("readSurfaces", surfaces);
+            for (String key : WorkspaceReadAccess.operations(row)) switch(key) {
+                case WorkspaceReadAccess.DATA -> view.put("nativeSql",true);
+                case WorkspaceReadAccess.LIFECYCLE -> { if (access.writerConnections().contains(row.id())) view.put("keyLifecycle",true); }
+                case WorkspaceReadAccess.MEMBER -> { if (access.writerConnections().contains(row.id())) view.put("memberPreview",true); }
+                case WorkspaceReadAccess.OFFSET -> { if (access.writerConnections().contains(row.id())) view.put("offsetPreview",true); }
+                case WorkspaceReadAccess.PUBLISH -> { if (access.writerConnections().contains(row.id())) {
+                    view.put("publishPreview",true);
+                    switch (WorkspaceExtensions.local().publisher(row.product()).selector()) {
+                        case SUBJECT -> view.put("publishSubject",true);
+                        case PARTITION -> view.put("publishPartition",true);
+                        case FIELD -> { }
+                    }
+                } }
+                case WorkspaceReadAccess.REPLACE -> { if (access.writerConnections().contains(row.id())) view.put("replacementPreview",true); }
+                case WorkspaceReadAccess.POSITION -> view.put("messageCursor",MessageWorkspace.example(row.product()));
+                case WorkspaceReadAccess.GROUP_PROGRESS -> view.put("groupProgress",true);
+                case WorkspaceReadAccess.DIRECTORY -> view.put("messageDirectory",true);
+                case "STREAM_NAMES_V1" -> view.put("streamCatalog",true);
+                default -> {
+                    if (surfaces.stream().noneMatch(s -> s.name().equals(key))) throw new SecurityException("FORBIDDEN");
+                }
+            }
+            return new Entry(row.id(),row.name(),row.revision(),row.product(),false,Map.copyOf(view));
+        }
+
         Entry(String id, String name, String revision, String product) {
             this(id, name, revision, product, false);
         }
@@ -151,7 +206,7 @@ final class ConnectionQueryProfiles {
     private static final Pattern EXECUTOR_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final Pattern REVISION = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final int MAX_TABLES = 32;
-    private static final int MAX_COLUMNS_PER_TABLE = 32;
+    private static final int MAX_COLUMNS_PER_TABLE = BoundedSelect.MAX_COLUMNS;
     private static final int MAX_TOTAL_COLUMNS = 256;
     private static final int MAX_CREDENTIAL_LENGTH = 4096;
     private static final int MAX_RECORD_BYTES = 96 * 1024;
@@ -313,8 +368,13 @@ final class ConnectionQueryProfiles {
                     !explicit.contains(candidate.id())
                             && (files && access.workspaceConnections().contains(candidate.id())
                                       && SnapshotFiles.supports(candidate.product())
+                            || jdbc && access.permitsNative(candidate)
                             || jdbc && access.permitsJdbc(candidate)
                                       && savedConnection(candidate) != null))) {
+                if (jdbc && access.permitsNative(definition)) {
+                    entries.put(definition.id(),Entry.nativeEntry(definition,access));
+                    continue;
+                }
                 entries.put(definition.id(), new Entry(definition.id(), definition.name(), definition.revision(),
                         definition.product(), SnapshotFiles.supports(definition.product())));
             }
@@ -326,10 +386,15 @@ final class ConnectionQueryProfiles {
     // Include unavailable reasons only within the authorized tenant connection scope.
     private Page tenantPage(String after, int limit, ReaderAccess access) throws IOException {
         var candidates = registry.queryCandidates(after, limit, entry ->
-                access.mayRead(entry.id()) && access.tenantAccess().owns(entry.id()));
+                access.mayRead(entry.id()) && access.tenantAccess().owns(entry.id())
+                        && (WorkspaceReadAccess.capability(entry)==null || WorkspaceReadAccess.allows(entry,access)));
         var available = new ArrayList<Entry>();
         var unavailable = new ArrayList<Unavailable>();
         for (var entry : candidates.stream().limit(limit).toList()) {
+            if (access.permitsNative(entry)) {
+                available.add(Entry.nativeEntry(entry,access));
+                continue;
+            }
             String reason;
             if (!access.permitsJdbc(entry)) reason = "TRUST";
             else if (!NativeQueryProfile.supports(entry.product()))
@@ -405,11 +470,35 @@ final class ConnectionQueryProfiles {
         var address = selected.address();
         var tables = tables(stored.tables());
         var provider = NativeQueryProfile.provider(address.product());
+        if(provider instanceof StructuredQueryProvider nativeReader){
+            if(!current.usesConnectionCredential())return null;
+            var endpoint=structuredEndpoint(selected);
+            return new ConnectionQuery.StructuredProfile(){
+                public String database(){return endpoint.database();}
+                public BoundedSelect parse(String sql,List<?> args,int limit){
+                    return BoundedSelect.parse(sql,args,limit,
+                            table->connectionTables(selected,table.schema(),table.name()).get(table),false);
+                }
+                public List<List<String>> structured(BoundedSelect query)throws SQLException{
+                    requireActive(request,stored.profileRevision());
+                    return java.util.Objects.requireNonNull(nativeReader.read(endpoint,query.restrictedSelect(),
+                            query.parameters(),query.limit()+1));
+                }
+            };
+        }
         return new NativeQueryProfile(provider, address.database(), stored.login(), tables, () -> {
             requireActive(request, stored.profileRevision());
             return openConnection(provider, address, stored);
         }, current.usesConnectionCredential(), current.usesConnectionCredential()
                 ? table -> connectionTables(selected, table.schema(), table.name()).get(table) : null);
+    }
+
+    private static RestrictedJdbcQueryProvider.Endpoint structuredEndpoint(Active profile){
+        var a=profile.address();
+        if(a.managedTrust()!=null||a.certificatePath()!=null||a.trustServerCertificate())
+            throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_REJECTED);
+        return new RestrictedJdbcQueryProvider.Endpoint(a.host(),a.port(),a.database(),profile.stored().login(),
+                profile.stored().credential(),null,a.transport(),"rivomesh-connection-query");
     }
 
     private java.sql.Connection openConnection(RestrictedJdbcQueryProvider provider, Address address, Stored stored)
@@ -451,7 +540,8 @@ final class ConnectionQueryProfiles {
         if (schema != null && (!profile.usesConnectionCredential() || !BoundedSelect.identifier(schema)))
             throw new ConnectionQuery.Failure(ConnectionQuery.Code.INVALID);
         if (profile.usesConnectionCredential() && schema == null) {
-            var schemas = connectionCatalog(profile, (provider, connection) -> provider.querySchemas(connection));
+            var schemas = NativeQueryProfile.provider(profile.address().product()) instanceof StructuredQueryProvider
+                    ? List.of(profile.address().database()) : connectionCatalog(profile, (provider, connection) -> provider.querySchemas(connection));
             var databases = scope.database() == null ? databases(profile) : List.<String>of();
             requireActive(scope, profile.stored().profileRevision());
             return new Catalog(profile.address().database(), List.of(), schemas, databases);
@@ -484,8 +574,7 @@ final class ConnectionQueryProfiles {
         var rule = access.stored().tables().stream()
                 .filter(table -> table.schema().equals(selection.schema()) && table.table().equals(selection.name()))
                 .findFirst().orElseThrow(() -> new ConnectionQuery.Failure(ConnectionQuery.Code.FORBIDDEN));
-        var profile = resolve(scope);
-        if (profile == null) throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
+        if (!(resolve(scope) instanceof ConnectionQuery.JdbcProfile profile)) throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_UNAVAILABLE);
         if (!catalogSlots.tryAcquire()) throw new ConnectionQuery.Failure(ConnectionQuery.Code.BUSY);
         try (var connection = profile.open()) {
             if (NativeQueryProfile.supports(access.address().product())) {
@@ -558,6 +647,7 @@ final class ConnectionQueryProfiles {
     }
 
     private List<String> databases(Active profile) {
+        if(NativeQueryProfile.provider(profile.address().product()) instanceof StructuredQueryProvider)return List.of();
         return connectionCatalog(profile, (provider, connection) -> provider.queryDatabases(connection));
     }
 
@@ -627,7 +717,13 @@ final class ConnectionQueryProfiles {
     private Map<BoundedSelect.Table, Map<String, BoundedSelect.Column>> connectionTables(
             Active profile, String schema, String tableName) {
         if (!BoundedSelect.identifier(schema)) return Map.of();
-        var rows = connectionCatalog(profile, (provider, connection) -> tableName == null
+        List<RestrictedJdbcQueryProvider.QueryTable> rows;
+        if(NativeQueryProfile.provider(profile.address().product()) instanceof StructuredQueryProvider reader){
+            if(!catalogSlots.tryAcquire())throw new ConnectionQuery.Failure(ConnectionQuery.Code.BUSY);
+            try{rows=reader.tables(structuredEndpoint(profile),schema,tableName);}
+            catch(SQLException failure){throw new ConnectionQuery.Failure(ConnectionQuery.Code.PROFILE_REJECTED);}
+            finally{catalogSlots.release();}
+        }else rows = connectionCatalog(profile, (provider, connection) -> tableName == null
                 ? provider.queryTables(connection, schema) : provider.queryTables(connection, schema, tableName));
         var tables = new LinkedHashMap<BoundedSelect.Table, Map<String, BoundedSelect.Column>>();
         for (var table : rows) {

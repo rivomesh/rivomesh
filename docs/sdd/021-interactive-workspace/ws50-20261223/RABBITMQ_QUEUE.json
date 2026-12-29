@@ -1,0 +1,16 @@
+{
+  "product": "RABBITMQ_QUEUE",
+  "version": "rabbitmq:4.1-management-alpine@sha256:b6d12658b1cd9624c48bdeb1383fa09606c1f219426e673e012c7c2e8fb3eed3",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated RabbitMQ, provider API",
+  "reference": "RABBITMQ_QUEUE.json",
+  "fixture": "rabbit_queue.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "64a69cac950be7e1a3c17550280e3f1717520b398c85050a7b91df3b4c7181ca",
+  "marker": "PASS live exchanges and bidirectional routing",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics"
+  ]
+}

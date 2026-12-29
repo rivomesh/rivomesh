@@ -58,7 +58,7 @@ public final class RocketMqCdcSource implements SourceAdapter {
         return value != null && value.length() <= maximum && value.matches("[A-Za-z0-9][A-Za-z0-9_-]*");
     }
 
-    private static List<String> addresses(Settings options) {
+    static List<String> addresses(Settings options) {
         if (options.endpoints == null || options.endpoints.size() > 9)
             throw new IllegalArgumentException("ROCKETMQ_SOURCE_NAMESERVER_INVALID");
         List<String> addresses = new ArrayList<>();

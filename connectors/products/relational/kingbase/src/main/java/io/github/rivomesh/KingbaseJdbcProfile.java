@@ -7,7 +7,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
 
-public final class KingbaseJdbcProfile implements JdbcVendorProfile {
+public final class KingbaseJdbcProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final PgTarget TARGET = new PgTarget(new PgCatalogReceiptLayout(false, true),
             "c.relkind='r' AND c.relpersistence='p'", "CASE WHEN c.relrowsecurity THEN 'ROW_SECURITY_ENABLED' END",
             true, true, true);

@@ -1,0 +1,47 @@
+{
+  "product": "HIVE",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "4.0.1 r3af4517eb8cfd9407ad34ed78a0b48b57dfaa264",
+  "topology": "HiveServer2, Derby metastore, local ORC ACID tables, PostgreSQL 17.12 peer, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "analytical_live.py",
+    "variant": [
+      "HIVE",
+      "SOURCE"
+    ],
+    "scope": "HiveServer2, Derby metastore, local ORC ACID tables, PostgreSQL 17.12 peer, persistent local journal",
+    "version": "4.0.1 r3af4517eb8cfd9407ad34ed78a0b48b57dfaa264",
+    "result": "PASS",
+    "image": "sha256:e0e865f33ecfbaeba4a96b3f15ab67aa4dd2602102962aa3dcca082879c68367",
+    "driverSha256": "bundled",
+    "assertions": [
+      "snapshot pass",
+      "offline replay pass",
+      "epoch pass",
+      "gap pass"
+    ],
+    "outputSha256": "829458c7546fe51544f74367f8bb8c34c97c8ea3fccfcfa3875269e029c86e63"
+  }
+}

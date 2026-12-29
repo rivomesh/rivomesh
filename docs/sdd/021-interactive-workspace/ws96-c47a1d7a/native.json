@@ -1,0 +1,369 @@
+{
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "feasibleScopes": 29,
+  "coveredScopes": 0,
+  "unknownScopes": 16,
+  "excludedScopes": 0,
+  "products": [
+    {
+      "product": "APACHE_AGE",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 1,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "CLICKHOUSE",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "CLOUDBERRY",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "DM",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "DORIS",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "GAUSSDB",
+      "feasible": 1,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "GBASE_8A",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "GBASE_8C",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 1,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "GBASE_8S",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "GREENPLUM",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "H2_DATABASE",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "HBASE",
+      "feasible": 1,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "HIVE",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "IBM_DB2",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "KINGBASE",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 1,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "MARIADB",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "MONGODB",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "MYSQL",
+      "feasible": 4,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 2,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "OCEANBASE",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "OPENGAUSS",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 1,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "OPENSEARCH",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "ORACLE",
+      "feasible": 3,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "OSCAR",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 1,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "POLARDB",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "POSTGRESQL",
+      "feasible": 2,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "QDRANT",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "REDIS",
+      "feasible": 2,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 2,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "SAP_HANA",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "SQLSERVER",
+      "feasible": 4,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    },
+    {
+      "product": "STARROCKS",
+      "feasible": 0,
+      "unknown": 1,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "REVIEW_REQUIRED"
+    },
+    {
+      "product": "TIDB",
+      "feasible": 1,
+      "unknown": 0,
+      "excluded": 0,
+      "live": 0,
+      "verified": 0,
+      "state": "INCOMPLETE"
+    }
+  ],
+  "verifiedProducts": [],
+  "nativeCoverageComplete": false,
+  "liveCompleteScopes": 9,
+  "liveCompleteProducts": [
+    "APACHE_AGE",
+    "GBASE_8C",
+    "KINGBASE",
+    "MYSQL",
+    "OPENGAUSS",
+    "PERCONA_SERVER",
+    "REDIS"
+  ],
+  "inventoryComplete": false,
+  "unresolvedDependencies": 0,
+  "migrations": [],
+  "blockers": [
+    "APACHE_AGE/PG16 AGE 1.6.0/single primary pgoutput to PostgreSQL/DECLARATION",
+    "CLICKHOUSE/25.8.33.6/no qualified native topology/FEASIBILITY",
+    "CLOUDBERRY/2.2.0/no qualified native topology/FEASIBILITY",
+    "DM/8.1.4.80/single primary retained archives ID and NOTE/NATIVE_COVERAGE",
+    "DORIS/4.1.3/no qualified native topology/FEASIBILITY",
+    "ELASTICSEARCH/8.17/no qualified native topology/FEASIBILITY",
+    "GAUSSDB/505.2.1.SPC0800/fixed CN distributed/NATIVE_COVERAGE",
+    "GAUSSDB/507.0.T1/no qualified native topology/FEASIBILITY",
+    "GBASE_8A/9.5.3.28.12 FREE/no qualified native topology/FEASIBILITY",
+    "GBASE_8C/V6 S1.3.0B19/single primary mppdb_decoding to PostgreSQL/DECLARATION",
+    "GBASE_8S/8.8/single primary syscdcv1 full row logging/NATIVE_COVERAGE",
+    "GREENPLUM/6.25.3/no qualified native topology/FEASIBILITY",
+    "H2_DATABASE/2.2.224/no qualified native topology/FEASIBILITY",
+    "HBASE/2.1.3/single region WAL plugin/NATIVE_COVERAGE",
+    "HBASE/2.6.7/no qualified native topology/FEASIBILITY",
+    "HIVE/4.0.1/no qualified native topology/FEASIBILITY",
+    "IBM_DB2/11.5.9.0/no qualified native topology/FEASIBILITY",
+    "KINGBASE/V009R001C001B0025/single primary decoderbufs to PostgreSQL/DECLARATION",
+    "MARIADB/11.4.13/single primary file offset, single table ROW FULL to PostgreSQL 17.12/NATIVE_COVERAGE",
+    "MONGODB/8.0/replica set/NATIVE_COVERAGE",
+    "MYSQL/5.7.44/single primary GTID ROW FULL to PostgreSQL 17.12/DECLARATION",
+    "MYSQL/8.0.46/single primary ROW FULL/NATIVE_COVERAGE",
+    "MYSQL/8.2.0/single primary ROW FULL/NATIVE_COVERAGE",
+    "MYSQL/8.4.13/single primary GTID ROW FULL to PostgreSQL 17.12/DECLARATION",
+    "OCEANBASE/4.4.2.1/single tenant libobcdc full row SCN/NATIVE_COVERAGE",
+    "OPENGAUSS/7.0.0-RC3/single primary logical slot to PostgreSQL 17.12/DECLARATION",
+    "OPENSEARCH/2.19.3/no qualified native topology/FEASIBILITY",
+    "ORACLE/19c/single PDB archived LogMiner/NATIVE_COVERAGE",
+    "ORACLE/21c XE/single PDB archived LogMiner/NATIVE_COVERAGE",
+    "ORACLE/26ai Free/single PDB archived LogMiner/NATIVE_COVERAGE",
+    "OSCAR/V8.0.251217/no qualified native topology/FEASIBILITY",
+    "PERCONA_SERVER/8.4.13-13/single primary GTID ROW FULL to PostgreSQL 17.12/DECLARATION",
+    "POLARDB/MySQL 8.0/MySQL dedicated writer/NATIVE_COVERAGE",
+    "POSTGRESQL/17.12/pgoutput primary/NATIVE_COVERAGE",
+    "POSTGRESQL/18.7/pgoutput primary/NATIVE_COVERAGE",
+    "QDRANT/1.16.3/no qualified native topology/FEASIBILITY",
+    "REDIS/7.4.2/primary with replica hashtable hashes DB 3 to PostgreSQL/DECLARATION",
+    "REDIS/7.4.2/single primary strings DB 0 to PostgreSQL/DECLARATION",
+    "SAP_HANA/2.00.089.06/no qualified native topology/FEASIBILITY",
+    "SQLSERVER/2017/database CDC primary/NATIVE_COVERAGE",
+    "SQLSERVER/2019/database CDC primary/NATIVE_COVERAGE",
+    "SQLSERVER/2022/database CDC primary/NATIVE_COVERAGE",
+    "SQLSERVER/2025/database CDC primary/NATIVE_COVERAGE",
+    "STARROCKS/3.5.8/no qualified native topology/FEASIBILITY",
+    "TASK_INVENTORY_INCOMPLETE",
+    "TIDB/8.5.4/TiCDC Open Protocol Kafka/NATIVE_COVERAGE"
+  ]
+}

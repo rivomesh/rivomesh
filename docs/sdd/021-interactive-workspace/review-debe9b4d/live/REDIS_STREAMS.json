@@ -1,0 +1,40 @@
+{
+  "product": "REDIS_STREAMS",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "version": "7.4.2",
+  "topology": "single Redis Streams AOF to PostgreSQL 17.12, worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "redis-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single Redis Streams AOF to PostgreSQL 17.12, worker takeover",
+    "version": "7.4.2",
+    "image": "sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+    "result": "PASS",
+    "assertions": [
+      "REDIS_SOURCE_PEL_REPLAY_AND_POST_JOURNAL_ACK_OK",
+      "REDIS_SOURCE_ROLE_TEST_PICKER_AND_REFERENCE_EXPORT_OK",
+      "REDIS_SOURCE_STREAM_IDENTITY_CHANGED_REFUSED",
+      "REDIS_SOURCE_RETENTION_REFUSAL_OK",
+      "REDIS_7_4_2_POSTGRESQL_17_12_WORKER_TAKEOVER_OK"
+    ],
+    "outputSha256": "5177e8e7807fddd23ad473d6ee7de56ed1c9f5e39c915efb7f7a44959b4b634f"
+  }
+}

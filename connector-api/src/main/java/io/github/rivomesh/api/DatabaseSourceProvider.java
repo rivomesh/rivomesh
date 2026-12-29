@@ -20,7 +20,12 @@ public interface DatabaseSourceProvider<S> {
 
     record Context(String pipelineId, String generation, int maximumRows, List<String> databases,
                    Map<String, List<String>> tables, NativeSnapshotProvider.JdbcAccess jdbc,
-                   Function<String, String> resolveVariables) {
+                   Function<String, String> resolveVariables, boolean sameProduct) {
+        public Context(String pipelineId, String generation, int maximumRows, List<String> databases,
+                       Map<String,List<String>> tables, NativeSnapshotProvider.JdbcAccess jdbc,
+                       Function<String,String> resolveVariables) {
+            this(pipelineId,generation,maximumRows,databases,tables,jdbc,resolveVariables,false);
+        }
         public Context(String pipelineId, String generation, int maximumRows, List<String> databases,
                        Map<String, List<String>> tables, NativeSnapshotProvider.JdbcAccess jdbc) {
             this(pipelineId, generation, maximumRows, databases, tables, jdbc, Function.identity());
@@ -117,6 +122,8 @@ public interface DatabaseSourceProvider<S> {
 
     /** A source that translates the task's versioned options into its own settings. */
     interface Configured<S> extends DatabaseSourceProvider<S> {
+        default boolean transactionalOutbox() { return false; }
+
         S settings(NativeSettings source, String database, JsonNode options);
 
         /** Canonical option values to retain in the original persisted configuration. */
@@ -151,7 +158,13 @@ public interface DatabaseSourceProvider<S> {
         default CompatibleCapture compatibleCapture(String product) { return null; }
 
         /** A pre-provider JDBC profile may share the wire adapter for snapshot-only sources. */
-        interface CompatibleSnapshot {
+        interface CompatibleSnapshot extends CaptureProvider {
+            default String changeProtocol() { return null; }
+            default String captureLabel() { return changeProtocol(); }
+            default SourceAdapter openChanges(NativeSnapshotProvider.SourceSettings settings, String journalNamespace,
+                                              int maxRows) throws Exception {
+                throw new UnsupportedOperationException("CATALOG_SOURCE_SNAPSHOT_ONLY");
+            }
             default void requireInstalled() {}
             SourceAdapter open(NativeSnapshotProvider.SourceSettings settings, String journalNamespace) throws Exception;
             Connection openInspection(NativeSnapshotProvider.Login login) throws java.sql.SQLException;
@@ -250,6 +263,7 @@ public interface DatabaseSourceProvider<S> {
     default boolean coversRetainedPosition(SourcePosition captured, SourcePosition required) { return false; }
 
     String product();
+    default String publishedChangeProtocol(){return null;}
 
     /** Whether the adapter implements a source snapshot tied to a CDC position. */
     default boolean supportsCommonCutValidation() { return false; }

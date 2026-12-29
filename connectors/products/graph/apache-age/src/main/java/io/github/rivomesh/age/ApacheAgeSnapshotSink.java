@@ -71,7 +71,7 @@ final class ApacheAgeSnapshotSink implements SinkAdapter {
 
     @Override public Checkpoint activate(long epoch) throws Exception {
         var checkpoint = store.activate(epoch);
-        if (checkpoint.sequence != 0) throw blocked("AGE_SNAPSHOT_ONLY");
+        if (!settings.incremental() && checkpoint.sequence != 0) throw blocked("AGE_SNAPSHOT_ONLY");
         String pinned = store.progress();
         try (var db = transaction()) {
             try (var lock = db.prepareStatement("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(?, 0))")) {
@@ -143,6 +143,7 @@ final class ApacheAgeSnapshotSink implements SinkAdapter {
         store.check(epoch);
         validateTable(table);
         store.schemaPrepared(epoch, table);
+        publication.register(table);
     }
 
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema schema, Journal.SnapshotState snapshot) throws Exception {
@@ -240,12 +241,18 @@ final class ApacheAgeSnapshotSink implements SinkAdapter {
             create.setString(1, graph);
             create.execute();
         }
+        project(db);
+    }
+
+    private void project(Connection db) throws Exception {
+        int count=0;
         var vertices = new HashMap<String, Vertex>();
         try (var query = db.createStatement()) {
             query.setFetchSize(32);
             try (var rows = query.executeQuery("SELECT entity_id,kind,label,start_id,end_id,properties::text FROM "
                     + name("entities") + " ORDER BY kind DESC,entity_id")) {
                 while (rows.next()) {
+                    if (++count>MAX_ENTITIES) throw blocked("AGE_TARGET_ENTITY_LIMIT");
                     String key = rows.getString(1), kind = rows.getString(2), label = label(rows.getString(3));
                     var properties = Codec.JSON.readTree(rows.getString(6));
                     if (!properties.isObject()) throw blocked("AGE_PROPERTIES_JSON_REQUIRED");
@@ -314,8 +321,48 @@ final class ApacheAgeSnapshotSink implements SinkAdapter {
     }
 
     private static IllegalStateException blocked(String code) { return new IllegalStateException(code); }
-    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) {
-        throw new UnsupportedOperationException("AGE_SNAPSHOT_ONLY");
+    private final io.github.rivomesh.cdc.KeyedPublication publication = new io.github.rivomesh.cdc.KeyedPublication();
+
+    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) throws Exception {
+        if (!settings.incremental()) throw new UnsupportedOperationException("AGE_SNAPSHOT_ONLY");
+        publication.apply(store, epoch, sequence, transaction, (digest, rows) -> {
+            try (var db=transaction()) {
+                var state=fence(db,epoch);
+                if (state.seal==null || state.graphId==null || !state.graphId.equals(ApacheAgeJdbc.graphId(db,graph)))
+                    throw blocked("AGE_TARGET_GRAPH_CHANGED");
+                String batch="delta-"+sequence;
+                var previous=part(db,batch,0);
+                if (previous!=null) {
+                    if (!previous.equals(digest)) throw blocked("AGE_TARGET_RECEIPT_CHANGED");
+                    db.rollback();
+                    return;
+                }
+                try (var remove=db.prepareStatement("DELETE FROM "+name("entities")+" WHERE entity_id=?");
+                     var insert=db.prepareStatement("INSERT INTO "+name("entities")+" VALUES (?,?,?,?,?,?::jsonb)")) {
+                    for (var row:rows) {
+                        remove.setString(1,row.key().getFirst().value);
+                        remove.executeUpdate();
+                        if (row.image()!=null) {
+                            for (int i=0;i<COLUMNS.size();i++)
+                                insert.setString(i+1,row.image().get(row.schema().column(COLUMNS.get(i))).value);
+                            insert.executeUpdate();
+                        }
+                    }
+                }
+                // Dedicated bounded projection. Rebuild edges after all endpoint changes in this commit.
+                try (var sql=db.createStatement()) {
+                    sql.execute("SELECT * FROM ag_catalog.cypher('"+graph+"', $$ MATCH (v) DETACH DELETE v $$) AS (v ag_catalog.agtype)");
+                }
+                project(db);
+                try (var insert=db.prepareStatement("INSERT INTO "+name("parts")+" VALUES (?,?)")) {
+                    insert.setString(1,batch+":0");
+                    insert.setString(2,digest);
+                    insert.executeUpdate();
+                }
+                store.check(epoch);
+                db.commit();
+            }
+        });
     }
     @Override public Map<String, Object> diagnostics() { return Map.of("id", id(), "consistency", consistency().name()); }
     @Override public void close() { }

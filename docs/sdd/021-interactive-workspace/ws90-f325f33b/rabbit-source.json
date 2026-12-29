@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "artifactSha256": "f325f33b0ff9e399b564bd9790fe83139bd2e73813d19802808aeef9402e5a70",
+  "rabbitImage": "rabbitmq:4.3.8-alpine",
+  "tls": false,
+  "cluster": false,
+  "superStream": false,
+  "simulatedHosts": false,
+  "checks": [
+    "RabbitMQ named native offset 0 is confirmed and PostgreSQL has the exact first row",
+    "Restarting the broker preserves the named offset and the running task resumes without duplicating the first row",
+    "The controller restarts from the retained message witness and reconciles the durable native offset",
+    "A replacement stream without the retained offset is refused without changing delivered rows"
+  ],
+  "postgresVersion": "postgres (PostgreSQL) 17.12 (Debian 17.12-1.pgdg13+1)"
+}

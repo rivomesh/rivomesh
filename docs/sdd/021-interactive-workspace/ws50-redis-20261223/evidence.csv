@@ -1,0 +1,9 @@
+product,action,state,version,artifact,topology,reference
+REDIS,query,READ_ONLY,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,preview,READ_ONLY,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,submit,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,approve,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,direct,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,cancel,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,readback,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json
+REDIS,recovery,WRITTEN,redis:7.4.2-alpine@sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba,0c892e1ad8aac377c71c77efca13514f06ab939ca45e2316ce90f0cf406be625,"isolated Redis, three control voters",REDIS.json

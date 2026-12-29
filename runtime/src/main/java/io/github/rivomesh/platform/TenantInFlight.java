@@ -8,6 +8,34 @@ final class TenantInFlight {
     private record Key(String tenant,TenantDirectory.Quota quota) {}
     private final Map<Key,Integer> active = new HashMap<>();
 
+    private record Resource(String tenant, String connection) {}
+    private final Map<Resource,Integer> readers = new HashMap<>();
+
+    // Hold both reservations through worker shutdown, even after the requesting thread times out.
+    synchronized Permit query(String tenant, String connection, Permit configured) {
+        String owner = tenant == null ? "@platform" : tenant;
+        var group = new Resource(owner,null);
+        var key = new Resource(owner,java.util.Objects.requireNonNull(connection));
+        int total = readers.getOrDefault(group,0), used = readers.getOrDefault(key,0);
+        if (total >= 4 || used >= 2) {
+            if (configured != null) configured.close();
+            throw new TaskService.Conflict("SQL_WORKSPACE_BUSY");
+        }
+        readers.put(group,total+1);
+        readers.put(key,used+1);
+        return new Permit(() -> {
+            synchronized (this) {
+                for (var resource : java.util.List.of(group,key))
+                    readers.compute(resource,(ignored,n) -> n==1 ? null : n-1);
+            }
+            if (configured != null) configured.close();
+        });
+    }
+
+    synchronized int queryCount(String tenant) {
+        return readers.getOrDefault(new Resource(tenant,null),0);
+    }
+
     synchronized boolean busy(String tenant) {
         return active.keySet().stream().anyMatch(key -> key.tenant().equals(tenant));
     }

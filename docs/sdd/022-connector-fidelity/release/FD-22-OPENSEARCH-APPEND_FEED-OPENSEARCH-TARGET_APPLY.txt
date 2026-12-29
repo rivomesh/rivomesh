@@ -1,0 +1,13 @@
+2026-12-29  FD-22/OPENSEARCH/APPEND_FEED/OPENSEARCH/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/check-pairs.sh target/fd7/nine.jar OPENSEARCH
+索引定义、路由、别名、nested、分桶
+别名精确查询命中，分桶计数 1，other 经 I/U/D 后不存在，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[dual-OPENSEARCH]
+PASS search/vector/Redis guards
+CUT nativepair journal
+CUT nativepair commit
+CUT nativepair commit
+COMPAT nativepair old journal -> candidate commit -> old replay
+PASS OPENSEARCH

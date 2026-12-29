@@ -15,7 +15,7 @@ import java.util.TreeMap;
 
 import static io.github.rivomesh.cdc.AnalyticalTableStructure.*;
 
-public final class Gbase8aTargetProvider implements AnalyticalOperations, AnalyticalCatalog.Provider, JdbcAnalyticalProfile {
+public final class Gbase8aTargetProvider implements AnalyticalOperations, AnalyticalCatalog.Provider, JdbcAnalyticalProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final String PREFIX = "GBASE8A_SEALED_EXPORT_";
 
     @Override public Profile profile() {

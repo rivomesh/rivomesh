@@ -11,6 +11,7 @@
   </licenses>
   <modules>
     <module>connector-api</module>
+    <module>connectors/jdbc/native-rows</module>
     <module>connectors/jdbc/pg-sql-compat</module>
     <module>connectors/jdbc/pg-jdbc-client</module>
     <module>connectors/jdbc/pg-logical-decoder</module>

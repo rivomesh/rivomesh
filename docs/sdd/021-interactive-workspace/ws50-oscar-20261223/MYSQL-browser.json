@@ -1,0 +1,24 @@
+{
+  "product": "MYSQL",
+  "version": "mysql:8.4@sha256:ae113cae2661960c4665a586812ae8150b2a133772a9f3ad63d1f1ae4f9e8ce7",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node, Chrome",
+  "reference": "MYSQL-browser.json",
+  "actions": [
+    "export",
+    "metrics"
+  ],
+  "fixture": "mysql.py",
+  "assertions": [
+    "PASS downloaded CSV and single-row statistics SELECT",
+    "PASS tenant completion, insertion and live result SELECT"
+  ],
+  "hashes": {
+    "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+    "sources": "b87bab22919ab628ed37d72c4fc8129cd251fecc38f540703c20683ef0986149",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "b924e02c30d7df6b464d88981916787129e64a3a50d201542aaf83773a625fbd"
+}

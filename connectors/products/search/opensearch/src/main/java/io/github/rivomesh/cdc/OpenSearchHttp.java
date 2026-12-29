@@ -13,15 +13,21 @@ import java.util.Set;
 /** Bounded native OpenSearch requests. Credentials stay on the configured origin. */
 public final class OpenSearchHttp {
     private final ConnectorHttp http;
+    private final boolean elastic;
 
     public record Cluster(String uuid, String version) { }
     public record Result(int status, JsonNode body) { }
 
     public OpenSearchHttp(String endpoint, String username, String password) {
+        this(endpoint,username,password,false);
+    }
+
+    public OpenSearchHttp(String endpoint, String username, String password, boolean elastic) {
+        this.elastic = elastic;
         URI origin = address(endpoint);
         String auth = username == null || username.isEmpty() ? null : "Basic " + Base64.getEncoder()
                 .encodeToString((username + ":" + (password == null ? "" : password)).getBytes(StandardCharsets.UTF_8));
-        http = new ConnectorHttp(origin, "Authorization", auth, "OPENSEARCH");
+        http = new ConnectorHttp(origin, "Authorization", auth, elastic ? "ELASTICSEARCH" : "OPENSEARCH");
     }
 
     public static URI address(String endpoint) {
@@ -38,13 +44,30 @@ public final class OpenSearchHttp {
         return name != null && name.matches("[a-z][a-z0-9_-]{0,62}") && !name.startsWith("rivo-os-");
     }
 
+    public void checkWorkspace() throws Exception {
+        if (!elastic) {
+            cluster();
+            return;
+        }
+        var root = json("GET", "/", null);
+        var version = root.path("version");
+        if (!version.path("number").asText().matches("[78]\\.[0-9]+\\.[0-9]+")
+                || !Set.of("default", "oss").contains(version.path("build_flavor").asText())
+                || version.hasNonNull("distribution")
+                || !root.path("cluster_uuid").asText().matches("[A-Za-z0-9_-]{20,32}"))
+            throw failure("ELASTICSEARCH_WORKSPACE_VERSION_REQUIRED", false);
+    }
+
     public Cluster cluster() throws Exception {
         var root = json("GET", "/", null);
         String version = root.path("version").path("number").asText();
         String uuid = root.path("cluster_uuid").asText();
-        if (!"opensearch".equals(root.path("version").path("distribution").asText())
-                || !version.matches("2\\.19\\.[0-9]+") || !uuid.matches("[A-Za-z0-9_-]{20,32}"))
-            throw failure("OPENSEARCH_219_REQUIRED", false);
+        boolean supported = elastic
+                ? version.matches("8\\.17\\.[0-9]+") && "default".equals(root.at("/version/build_flavor").asText())
+                    && !root.at("/version/distribution").isTextual()
+                : "opensearch".equals(root.at("/version/distribution").asText()) && version.matches("2\\.19\\.[0-9]+");
+        if (!supported || !uuid.matches("[A-Za-z0-9_-]{20,32}"))
+            throw failure(elastic ? "ELASTICSEARCH_817_REQUIRED" : "OPENSEARCH_219_REQUIRED", false);
         return new Cluster(uuid, version);
     }
 
@@ -84,9 +107,13 @@ public final class OpenSearchHttp {
     }
 
     JsonNode search(String index, int limit, int from, Map<String,?> query) throws Exception {
+        return search(index,limit,from,query,List.of("_doc"));
+    }
+
+    JsonNode search(String index,int limit,int from,Map<String,?> query,List<?> sort) throws Exception {
         if (!index(index)) throw new IllegalArgumentException("OPENSEARCH_INDEX_INVALID");
         var result = json("POST", "/" + index + "/_search?allow_partial_search_results=false",
-                Map.of("size", limit, "from", from, "sort", List.of("_doc"), "query", query,
+                Map.of("size", limit, "from", from, "sort", sort, "query", query,
                         "timeout", "3s", "track_total_hits", false));
         completeSearch(result);
         return result.path("hits").path("hits");

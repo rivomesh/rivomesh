@@ -82,10 +82,14 @@ public final class JdbcSnapshotRows {
             while (rows.next()) keys.put(rows.getInt("KEY_SEQ"), rows.getString("COLUMN_NAME"));
         }
         table.primaryKey.addAll(keys.values());
-        if (primaryKeyNotNull)
-            table.columns.stream().filter(column -> table.primaryKey.contains(column.name)).forEach(column -> column.nullable = false);
+        if (primaryKeyNotNull) requireNonNullPrimaryKey(table);
         table.validate();
         return table;
+    }
+
+    public static void requireNonNullPrimaryKey(TableSchema table) {
+        table.columns.stream().filter(column -> table.primaryKey.contains(column.name))
+                .forEach(column -> column.nullable = false);
     }
 
     public static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline) throws SQLException {
@@ -246,6 +250,6 @@ public final class JdbcSnapshotRows {
         return quote(table.database) + "." + quote(table.name);
     }
     private static String mysqlQuote(String name) { return "`" + name.replace("`", "``") + "`"; }
-    private static String quote(String name) { return "\"" + name.replace("\"", "\"\"") + "\""; }
+    static String quote(String name) { return "\"" + name.replace("\"", "\"\"") + "\""; }
 
 }

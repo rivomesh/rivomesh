@@ -220,6 +220,17 @@ public final class NatsIngressAcceptance {
             } catch (IllegalStateException missing) {
                 require("NATS_SOURCE_RETENTION_GAP".equals(missing.getMessage()), missing.getMessage());
             }
+            connection.jetStreamManagement().deleteStream(STREAM);
+            initialize();
+            seed(1);
+            seed(2);
+            try {
+                source.validateFailover(original, List.of());
+                throw new AssertionError("Replacement stream accepted");
+            } catch (IllegalStateException changed) {
+                require("NATS_SOURCE_STREAM_CHANGED".equals(changed.getMessage()), changed.getMessage());
+            }
+            System.out.println("NATS_SOURCE_STREAM_CHANGED_REFUSED");
         }
         System.out.println("NATS_SOURCE_LATEST_AND_RETENTION_BOUNDARY_OK");
     }

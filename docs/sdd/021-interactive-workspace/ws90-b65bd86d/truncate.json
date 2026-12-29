@@ -1,0 +1,23 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "status": "PASS",
+  "checks": [
+    "Preflight refuses to start a publication that silently omits TRUNCATE",
+    "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+    "TRUNCATE on an unpublished table leaves both destinations receiving published commits",
+    "A published multi-table TRUNCATE retains the original LSN and both original receipts with no partial inserts",
+    "The native TRUNCATE message retains both relation OIDs, CASCADE, RESTART IDENTITY and the original LSN binding",
+    "Current publication distinguishes the renamed OID and removed relation while native evidence and target cuts remain unchanged",
+    "Worker restart retains the paused DDL evidence and the same snapshot generations",
+    "A changed LOCAL evidence hash is rejected while the original capture cut and target receipts remain intact",
+    "Restoring the stopped LOCAL journal preserves the original TRUNCATE evidence, failure generation and target snapshots"
+  ],
+  "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "cleanupExitCode": 0,
+  "remaining": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0
+  }
+}

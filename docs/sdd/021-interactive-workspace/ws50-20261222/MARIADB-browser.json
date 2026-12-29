@@ -1,0 +1,24 @@
+{
+  "product": "MARIADB",
+  "version": "mariadb:11.4@sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node, Chrome",
+  "reference": "MARIADB-browser.json",
+  "actions": [
+    "export",
+    "metrics"
+  ],
+  "fixture": "mariadb.py",
+  "assertions": [
+    "PASS downloaded CSV and single-row statistics SELECT",
+    "PASS tenant completion, insertion and live result SELECT"
+  ],
+  "hashes": {
+    "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+    "sources": "94f3aa5fd6715a2701d3de132bfa00b113f866f8ad5639bac240f28eb8a626e4",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "33331a300c84f61683726fda73c7aa79887e4d032d12cdbcddb5387d34172deb"
+}

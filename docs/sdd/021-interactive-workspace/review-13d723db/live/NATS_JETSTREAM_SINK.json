@@ -1,0 +1,40 @@
+{
+  "product": "NATS_JETSTREAM",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "2.11.8",
+  "topology": "PostgreSQL 17.12 WAL to PostgreSQL and three JetStream replicas",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "jetstream-target"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 WAL to PostgreSQL and three JetStream replicas",
+    "version": "2.11.8",
+    "image": "sha256:f21abd46018664ec1d774ed0ccf028420f6687e33f812018fc3a910dc1ce6014",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PASS JetStream retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+      "PASS JetStream preserves the original LSN and groups all three changes of the two-schema commit",
+      "PASS Offline WAL resumes from the original slot with unchanged JetStream positions and snapshot identifiers",
+      "PASS JetStream elects a new leader after SIGKILL and preserves earlier PostgreSQL events",
+      "PASS PostgreSQL progresses while JetStream is offline and JetStream resumes from its retained broker log",
+      "PASS JetStream preserves the original cut across deletion of a confirmed message and Worker restart while SQL advances"
+    ],
+    "outputSha256": "109e8751e7209b7e5caa929526599fc0a0a16e22ecb442f01d6ebab0ae3d5284"
+  }
+}

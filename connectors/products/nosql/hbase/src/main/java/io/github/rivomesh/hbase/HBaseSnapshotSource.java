@@ -36,7 +36,7 @@ final class HBaseSnapshotSource implements SourceAdapter {
 
     private void checkProfile() throws Exception {
         String version = call(() -> rest.get("/version/cluster", 262_144)).path("Version").asText();
-        if (!version.matches("2\\.6\\.[0-9]+")
+        if (!version.matches("2\\.(?:1|6)\\.[0-9]+")
                 || settings.expectedVersion() != null && !version.equals(settings.expectedVersion()))
             throw failure("HBASE_SOURCE_26_REQUIRED", false, null);
     }

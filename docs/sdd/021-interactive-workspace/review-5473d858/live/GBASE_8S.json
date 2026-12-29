@@ -1,0 +1,45 @@
+{
+  "product": "GBASE_8S",
+  "role": "SOURCE",
+  "routeId": "GBASE8S_CDC_V66",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "8.8",
+  "topology": "GBase 8s single owner syscdcv1 with frozen baseline to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "gbase_live.py",
+    "variant": [],
+    "task": "WS-72",
+    "scope": "GBase 8s single owner syscdcv1 with frozen baseline to PostgreSQL 17.12",
+    "result": "PASS",
+    "version": "8.8",
+    "assertions": [
+      "PASS GBase task snapshot and committed inserts excluding rollback",
+      "PASS GBase task offline update and delete recovery",
+      "PASS GBase changed epoch rejected",
+      "PASS GBase invalid commit anchor rejected"
+    ],
+    "image": "sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb",
+    "driverSha256": "d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654",
+    "outputSha256": "ed3558446bcf9ca76aa72769585ea2fe822cabf85dc464902668c19bcab939ba"
+  }
+}

@@ -24,7 +24,7 @@ final class QdrantSnapshotSink implements SinkAdapter {
     private final int dimensions;
     private final Map<String, Binding> tables = new HashMap<>();
     private String root;
-    private record Binding(String collection, String alias, String identity, String owner) {}
+    private record Binding(String collection, String alias, String identity, String owner, QdrantLayout layout) {}
 
     QdrantSnapshotSink(SinkSettings settings, PublicationStore store) throws Exception {
         this.settings = settings;
@@ -55,10 +55,10 @@ final class QdrantSnapshotSink implements SinkAdapter {
 
     @Override public Checkpoint activate(long epoch) throws Exception {
         var checkpoint = store.activate(epoch);
-        if (checkpoint.sequence != 0) throw blocked("QDRANT_SNAPSHOT_ONLY");
+        if (!settings.incremental() && checkpoint.sequence != 0) throw blocked("QDRANT_SNAPSHOT_ONLY");
         server.version();
         String pinned = store.progress();
-        String identity = ensure(control, owner, 1, pinned == null);
+        String identity = ensure(control, owner, new QdrantLayout(1,List.of(),List.of()), pinned == null);
         root = "QDRANT_SNAPSHOT_V1:" + identity;
         if (pinned != null && !pinned.equals(root)) throw blocked("QDRANT_TARGET_IDENTITY_CHANGED");
         store.identity(epoch, root);
@@ -76,24 +76,26 @@ final class QdrantSnapshotSink implements SinkAdapter {
         String receiptId = hash("schema", schema.id);
         String recorded = receipt(receiptId);
         if (store.schemaPrepared(schema) && recorded == null) throw blocked("QDRANT_TARGET_RECEIPT_MISSING");
-        String identity = ensure(collection, binding, dimensions, recorded == null);
+        var layout = QdrantLayout.from(schema,dimensions);
+        String identity = ensure(collection, binding, layout, recorded == null);
         if (recorded != null && !recorded.equals(identity)) throw blocked("QDRANT_TARGET_IDENTITY_CHANGED");
         if (aliasExists(collection, alias) && receipt(hash("seal", schema.id)) == null) throw blocked("QDRANT_TARGET_ALIAS_IN_USE");
         confirm(receiptId, identity);
         store.schemaPrepared(epoch, schema);
-        tables.put(schema.id, new Binding(collection, alias, identity, binding));
+        publication.register(schema);
+        tables.put(schema.id, new Binding(collection, alias, identity, binding, layout));
     }
 
-    private String ensure(String name, String binding, int size, boolean mayCreate) throws Exception {
+    private String ensure(String name, String binding, QdrantLayout layout, boolean mayCreate) throws Exception {
         var meta = server.collection(name);
         if (meta == null && mayCreate) {
-            server.raw("PUT", "/collections/" + name, Map.of("vectors", Map.of("size", size, "distance", "Dot"),
-                    "metadata", Map.of("rivomesh_owner", binding, "rivomesh_identity", UUID.randomUUID().toString())),
-                    200, 201, 400, 409);
+            var definition = layout.definition();
+            definition.put("metadata", Map.of("rivomesh_owner", binding, "rivomesh_identity", UUID.randomUUID().toString()));
+            server.raw("PUT", "/collections/" + name, definition, 200, 201, 400, 409);
             meta = server.collection(name);
         }
         if (meta == null) throw blocked("QDRANT_TARGET_IDENTITY_CHANGED");
-        if (!binding.equals(meta.owner()) || size != meta.size() || meta.identity() == null
+        if (!binding.equals(meta.owner()) || !layout.equals(meta.shape()) || meta.identity() == null
                 || !meta.identity().matches("[a-f0-9-]{36}"))
             throw blocked("QDRANT_TARGET_NAMESPACE_IN_USE");
         return meta.identity();
@@ -141,7 +143,7 @@ final class QdrantSnapshotSink implements SinkAdapter {
             var vector = json(row.get(schema.column("vector")).value);
             var payload = json(row.get(schema.column("payload")).value);
             if (!payload.isObject()) throw blocked("QDRANT_TARGET_PAYLOAD_OBJECT_REQUIRED");
-            QdrantHttp.verifyVector(vector, dimensions);
+            binding(schema).layout.validate(vector);
             var point = Codec.JSON.createObjectNode();
             point.set("id", QdrantHttp.pointId(row.get(schema.column("point_id")).value));
             point.set("vector", vector);
@@ -189,7 +191,7 @@ final class QdrantSnapshotSink implements SinkAdapter {
         if (vector.size() != actual.size() || !(expected.path("payload").equals(payload)
                 || expected.path("payload").isEmpty() && (payload.isNull() || payload.isMissingNode())))
             throw blocked("QDRANT_TARGET_POINT_CHANGED");
-        for (int i = 0; i < vector.size(); i++) if (Float.compare(vector.get(i).floatValue(), actual.get(i).floatValue()) != 0)
+        if (!QdrantLayout.same(vector,actual))
             throw blocked("QDRANT_TARGET_POINT_CHANGED");
     }
 
@@ -220,7 +222,9 @@ final class QdrantSnapshotSink implements SinkAdapter {
         String expected = hash(data.identity, data.alias, snapshot.snapshotId, snapshot.rows, snapshot.nextPart);
         String recorded = receipt(ready);
         if (recorded != null && !expected.equals(recorded)) throw blocked("QDRANT_TARGET_RECEIPT_CHANGED");
-        if (server.count(data.collection) != snapshot.rows) throw blocked("QDRANT_TARGET_COUNT_MISMATCH");
+        // A sealed baseline can have fewer or more rows after a keyed change.
+        if ((!settings.incremental() || !"COMPLETE".equals(cp.state))
+                && server.count(data.collection) != snapshot.rows) throw blocked("QDRANT_TARGET_COUNT_MISMATCH");
         if ("COMPLETE".equals(cp.state)) {
             if (recorded == null || !aliasExists(data.collection, data.alias)) throw blocked("QDRANT_TARGET_RECEIPT_MISSING");
             return;
@@ -247,7 +251,7 @@ final class QdrantSnapshotSink implements SinkAdapter {
     }
 
     private void verify(Binding target) throws Exception {
-        if (!target.identity.equals(ensure(target.collection, target.owner, dimensions, false)))
+        if (!target.identity.equals(ensure(target.collection, target.owner, target.layout, false)))
             throw blocked("QDRANT_TARGET_IDENTITY_CHANGED");
     }
 
@@ -291,8 +295,41 @@ final class QdrantSnapshotSink implements SinkAdapter {
     }
     private static String hash(Object... parts) { return Codec.sha256(Codec.encode(List.of(parts))); }
     private static IllegalStateException blocked(String code) { return new IllegalStateException(code); }
-    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) {
-        throw new UnsupportedOperationException("QDRANT_SNAPSHOT_ONLY");
+    private final io.github.rivomesh.cdc.KeyedPublication publication = new io.github.rivomesh.cdc.KeyedPublication();
+
+    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) throws Exception {
+        if (!settings.incremental()) throw new UnsupportedOperationException("QDRANT_SNAPSHOT_ONLY");
+        publication.apply(store, epoch, sequence, transaction, (digest, rows) -> {
+            confirm(hash("intent",sequence),digest);
+            for (var row : rows) {
+                var data = binding(row.schema());
+                verify(data);
+                if (!aliasExists(data.collection,data.alias)) throw blocked("QDRANT_TARGET_IDENTITY_CHANGED");
+                var id = QdrantHttp.pointId(row.key().getFirst().value);
+                store.check(epoch);
+                if (row.image()==null) {
+                    var result = server.json("POST","/collections/"+data.collection+"/points/delete?wait=true&ordering=strong",
+                            Map.of("points",List.of(id)));
+                    if (!"completed".equals(result.path("status").asText()) || !points(data.collection,List.of(id),false).isEmpty())
+                        throw QdrantHttp.failure("QDRANT_TARGET_DELETE_UNCONFIRMED",true);
+                } else {
+                    var point = Codec.JSON.createObjectNode();
+                    var vector = json(row.image().get(row.schema().column("vector")).value);
+                    var payload = json(row.image().get(row.schema().column("payload")).value);
+                    data.layout.validate(vector);
+                    if (!payload.isObject()) throw blocked("QDRANT_TARGET_PAYLOAD_OBJECT_REQUIRED");
+                    point.set("id",id);
+                    point.set("vector",vector);
+                    point.set("payload",payload);
+                    if (Codec.encode(point).getBytes(StandardCharsets.UTF_8).length>MAX_POINT_BYTES)
+                        throw blocked("QDRANT_POINT_LIMIT");
+                    upsert(data.collection,List.of(point));
+                    var saved = points(data.collection,List.of(id),true).get(id.asText());
+                    if (saved==null) throw QdrantHttp.failure("QDRANT_TARGET_WRITE_UNCONFIRMED",true);
+                    samePoint(point,saved);
+                }
+            }
+        });
     }
     @Override public Map<String, Object> diagnostics() { return Map.of("id", id(), "consistency", consistency().name()); }
     @Override public void close() { }

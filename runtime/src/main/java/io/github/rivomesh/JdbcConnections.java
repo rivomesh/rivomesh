@@ -19,6 +19,15 @@ public final class JdbcConnections {
     private static final String MANAGED_FILE_SCHEME = "rivomesh://";
     public static final String MANAGED_CA_FILE_PREFIX = MANAGED_FILE_SCHEME + "files/";
 
+    /** For bounded metadata probes with independent statement and request deadlines. */
+    public static void tryNetworkTimeout(Connection connection, int millis) throws SQLException {
+        try {
+            connection.setNetworkTimeout(Runnable::run, millis);
+        } catch (SQLFeatureNotSupportedException | AbstractMethodError unsupported) {
+            // Pre-JDBC 4.1 drivers (including Oscar JDBC16) can lack the method entirely.
+        }
+    }
+
     public static boolean isManagedCaOption(String key, String value) {
         return key.equalsIgnoreCase("rivomeshCa") || value != null
                 && value.regionMatches(true, 0, MANAGED_FILE_SCHEME, 0, MANAGED_FILE_SCHEME.length());

@@ -1,0 +1,10 @@
+2026-12-29 FD-12/GBASE_8S/TRANSACTIONAL_OUTBOX/GBASE_8S/TARGET_APPLY
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+python3 tests/fidelity/release/vendor_recovery.py target/fd13/candidate.jar target/fd11/candidate.jar GBASE_8S
+同库日志复用，候选包写入回执 1 后切换旧版。
+GBASE_8S f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968 gbasedbt-jdbc-3.6.3.32.jar d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+CUT journal exit 81 snapshot 75e33024-81c0-4fcb-ae76-843f1615af92 rows 1
+CUT commit exit 82 snapshot 75e33024-81c0-4fcb-ae76-843f1615af92 rows 1
+PASS GBASE_8S independent readback 11 receipt 1
+previous Worker: GBASE8S_ONE_LOGGED_DATABASE_REQUIRED

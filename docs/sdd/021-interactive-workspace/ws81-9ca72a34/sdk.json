@@ -1,0 +1,20 @@
+{
+  "artifactSha256": "9ca72a34e029ff6b14310c634ac7f5e4da05d89637c8f507f8f57813fd7c55ba",
+  "liveDb2": false,
+  "releaseQualified": false,
+  "route": "DB2_READ_LOG_V1",
+  "result": "PASS registered Db2 task, missing SDK, idle, growth, resume, rollback, delete, chain change, regression",
+  "sidecar": "PASS registered Db2 task, missing SDK, idle, growth, resume, rollback, delete, chain change, regression",
+  "isolatedSdk": {
+    "image": "icr.io/db2_community/db2:11.5.9.0",
+    "platform": "linux/amd64",
+    "worker": "linux/arm64",
+    "network": "none",
+    "compile": "PASS",
+    "clientInit": "PASS",
+    "health": "PASS",
+    "crossContainer": "PASS",
+    "login": "EXPECTED_DB2_SDK_CONNECT",
+    "liveCapture": "NOT_RUN"
+  }
+}

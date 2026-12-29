@@ -100,6 +100,27 @@ public final class IbmMqTransport implements AutoCloseable {
         }
     }
 
+    /** Open for inquiry alone, without input, output, browsing or a unit of work. */
+    public static java.util.Map<String,String> statistics(String endpoint, String username, String password,
+                                                          String ca, String name) throws Failure {
+        IbmMqAddress.validateQueue(name);
+        try {
+            var connection = connect(endpoint, username, password, ca);
+            try {
+                var handle = connection.accessQueue(name, MQOO_INQUIRE | MQOO_FAIL_IF_QUIESCING);
+                try {
+                    int[] selectors = {MQIA_CURRENT_Q_DEPTH, MQIA_MAX_Q_DEPTH, MQIA_OPEN_INPUT_COUNT, MQIA_OPEN_OUTPUT_COUNT};
+                    int[] values = new int[selectors.length];
+                    handle.inquire(selectors, values, new char[0]);
+                    return java.util.Map.of("messages",Integer.toString(values[0]),"maxDepth",Integer.toString(values[1]),
+                            "inputHandles",Integer.toString(values[2]),"outputHandles",Integer.toString(values[3]));
+                } finally { handle.close(); }
+            } finally { connection.disconnect(); }
+        } catch (MQException failure) {
+            throw translated(failure, false);
+        }
+    }
+
     public static void probe(String endpoint, String username, String password, String ca) throws Failure {
         try {
             connect(endpoint, username, password, ca).disconnect();

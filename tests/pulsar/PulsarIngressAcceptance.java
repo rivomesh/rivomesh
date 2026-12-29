@@ -125,6 +125,13 @@ public final class PulsarIngressAcceptance {
                         && Codec.encode(first.get()).equals(Codec.encode(replayed.get())), "Pulsar replay changed payload");
                 source.validateFailover(replayed.get().position, List.of(capture));
             }
+            try {
+                source.validateFailover(capture, List.of(capture));
+                throw new AssertionError("Subscription ahead of restored journal was accepted");
+            } catch (IllegalStateException rejected) {
+                require("PULSAR_SOURCE_SUBSCRIPTION_POSITION_CHANGED".equals(rejected.getMessage()), rejected.getMessage());
+            }
+            System.out.println("PULSAR_SOURCE_CURSOR_AHEAD_REFUSED");
         }
         System.out.println("PULSAR_SOURCE_JOURNAL_BEFORE_ACK_AND_NATIVE_REPLAY_OK");
     }

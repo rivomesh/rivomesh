@@ -1,0 +1,41 @@
+{
+  "product": "H2_DATABASE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "version": "2.2.224 (2023-09-17)",
+  "topology": "H2 TCP to single H2_DATABASE, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "H2_DATABASE"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS H2_DATABASE packaged snapshot insert crash offline update delete readback",
+      "PASS H2_DATABASE target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "2.2.224 (2023-09-17)",
+    "image": "bundled",
+    "driverSha256": "bundled",
+    "outputSha256": "14a165278f626d77b4f0b2eee60bc5e4cbd6953d95d644105e23cb8c9339be2d"
+  }
+}

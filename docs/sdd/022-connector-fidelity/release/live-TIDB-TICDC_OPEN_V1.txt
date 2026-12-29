@@ -1,0 +1,13 @@
+2026-12-29 FD-09/TIDB/TICDC_OPEN_V1/TIDB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fixtures/workspace/ticdc_lab.py target/fd7/nine.jar --same-product target/fd6/verified.jar && FD_TYPED=1 python3 tests/fixtures/workspace/ticdc_lab.py target/fd7/nine.jar --same-product target/fd6/verified.jar
+BIGINT/VARCHAR，回滚、插入、停机更新删除、过期位点。另跑 BIGINT UNSIGNED、BIT(3)、VARBINARY、DATETIME(6)。
+CUT journal exit 81 snapshot f11a95f3-7519-48a1-8c93-1cd18cec0d94 rows 1
+CUT commit exit 82 snapshot f11a95f3-7519-48a1-8c93-1cd18cec0d94 rows 1
+PASS snapshot and committed insert excluding rollback
+PASS previous version update and delete
+PASS expired offset refused
+CUT journal exit 81 snapshot 1c77917c-e5d2-43c6-88bf-a75d4316f64f rows 2
+CUT commit exit 82 snapshot 1c77917c-e5d2-43c6-88bf-a75d4316f64f rows 2
+PASS TiCDC UINT64_MAX BIT VARBINARY DATETIME(6) null rollback
+PASS TiCDC typed offline update delete and resumed candidate update

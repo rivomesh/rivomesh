@@ -38,7 +38,7 @@ public final class ParquetSnapshotSink implements SinkAdapter {
     public static void validateTable(TableSchema table) {
         if (!table.name.matches("[a-z][a-z0-9_]{0,30}"))
             throw new IllegalArgumentException("PARQUET_TARGET_TABLE_NAME_INVALID");
-        if (!documentTable(table)) ParquetRelationalRows.validate(table);
+        if (!documentTable(table) && !table.properties.containsKey(ParquetOriginal.DIGEST)) ParquetRelationalRows.validate(table);
     }
 
     @Override public String id() { return settings.subscriptionId(); }
@@ -141,6 +141,13 @@ public final class ParquetSnapshotSink implements SinkAdapter {
     private void buildFile(TableSchema table, Journal.SnapshotState snapshot, Path output) throws Exception {
         Path temporary = Files.createTempFile(control, ".publish_", ".parquet");
         try (var db = ParquetFiles.engine(); var ddl = db.createStatement()) {
+            if (table.properties.containsKey(ParquetOriginal.DIGEST)) {
+                ParquetOriginal.assemble(i->read(part(table,snapshot.snapshotId,i),ParquetFiles.MAX_FILE_BYTES),
+                        snapshot,temporary,table.properties.get(ParquetOriginal.DIGEST));
+                ParquetFiles.force(temporary);
+                ParquetFiles.link(output,temporary);
+                return;
+            }
             if (!documentTable(table)) {
                 buildRelational(table, snapshot, db, temporary);
                 ParquetFiles.force(temporary);

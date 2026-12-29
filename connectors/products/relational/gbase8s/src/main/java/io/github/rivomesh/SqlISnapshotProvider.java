@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.TableSchema;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -8,7 +9,27 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-public final class SqlISnapshotProvider extends JdbcCatalogSnapshotProvider {
+public final class SqlISnapshotProvider extends JdbcCatalogSnapshotProvider implements io.github.rivomesh.api.CaptureProvider {
+    @Override public String capturePresentationKey() { return "SQLI_CDC_OR_OUTBOX"; }
+    @Override public Map<String,Factory> captureFactories() {
+        return Map.of("TRANSACTIONAL_OUTBOX", c -> selected(c,false), "GBASE8S_CDC_V66", c -> selected(c,true));
+    }
+
+    private io.github.rivomesh.cdc.SourceAdapter selected(io.github.rivomesh.api.CaptureProvider.Context c,
+                                                         boolean nativeLog) throws Exception {
+        var input=c.settings();
+        var login=input.login();
+        var source=new NativeSettings(input.clusterId(),login.endpoint(),login.username(),login.credential(),
+                input.expectedVersion(),true,!nativeLog,input.namespaces(),input.sourceTables());
+        var settings=new Settings(source,c.database());
+        validate(settings,c.maxRows());
+        var catalog=open(settings,new io.github.rivomesh.api.DatabaseSourceProvider.Context(
+                c.journalNamespace(),null,c.maxRows(),input.namespaces(),input.sourceTables(),login.jdbc()));
+        if (!nativeLog) return catalog;
+        try { return new GbaseLiveSource(catalog,c); }
+        catch(Exception e){ catalog.close(); throw e; }
+    }
+
     private static final SqlIConnectionProfile PROFILE = new SqlIConnectionProfile();
 
     @Override public String product() { return "GBASE_8S"; }
@@ -30,6 +51,34 @@ public final class SqlISnapshotProvider extends JdbcCatalogSnapshotProvider {
     }
 
     @Override protected boolean matchesDatabase(Connection connection) throws SQLException { return SqlIConnectionProfile.matches(connection); }
+
+    // SQLI resolves these names in the connected owner scope. Reject ambiguous or foreign objects.
+    @Override protected boolean qualifyChangeTables() { return false; }
+
+    @Override protected void verifyChangeKey(Connection db, TableSchema table) throws SQLException {
+        try (var query = db.prepareStatement("SELECT owner,tabname,tabtype FROM systables WHERE tabname IN (?,?)")) {
+            var expected = new HashSet<>(Set.of("rm_cdc_head", "rm_cdc_" + table.name));
+            query.setString(1,"rm_cdc_head");
+            query.setString(2,"rm_cdc_" + table.name);
+            query.setQueryTimeout(10);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    if (!table.database.equals(rows.getString(1).trim()) || !"T".equals(rows.getString(3))
+                            || !expected.remove(rows.getString(2).trim())) throw new SQLException("OUTBOX_SCHEMA_INVALID");
+                }
+            }
+            if (!expected.isEmpty()) throw new SQLException("OUTBOX_SCHEMA_INVALID");
+        }
+    }
+
+    @Override protected void resolvePrimaryKey(Connection db, TableSchema table) throws SQLException {
+        var keys = Gbase8sCatalog.primaryColumns(db, table.database, table.name);
+        if (!table.primaryKey.isEmpty() && !table.primaryKey.equals(keys))
+            throw new SQLException("OUTBOX_SCHEMA_INVALID");
+        table.primaryKey = keys;
+        JdbcSnapshotRows.requireNonNullPrimaryKey(table);
+        table.validate();
+    }
 
     @Override protected void checkScope(Connection connection, String schema) throws SQLException {
         if (!schema.equalsIgnoreCase(connection.getMetaData().getUserName()))

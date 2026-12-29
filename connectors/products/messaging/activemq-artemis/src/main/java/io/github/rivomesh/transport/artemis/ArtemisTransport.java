@@ -103,6 +103,30 @@ public final class ArtemisTransport implements AutoCloseable {
             throw reject("ARTEMIS_DISCARD_POLICY_REJECTED");
     }
     public static void check(Settings settings)throws Exception{try(ArtemisTransport transport=new ArtemisTransport(settings,null)){try{transport.capabilities(settings.queuePrefix+"._capability_check");}catch(Exception failure){throw classify(failure);}}}
+    public Set<String> directoryNames() throws Exception {
+        if (settings.brokerName != null && !settings.brokerName.equals(attribute("broker","name")))
+            throw reject("ARTEMIS_BROKER_BINDING_MISMATCH");
+        Object raw = attribute("broker","queueNames");
+        if (!(raw instanceof Object[]) || ((Object[])raw).length > 100000) throw reject("ARTEMIS_DIRECTORY_INVALID");
+        Set<String> names = new TreeSet<>();
+        for (Object name : (Object[])raw)
+            if (name instanceof String && ((String)name).matches("[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
+                    && !((String)name).startsWith("activemq.")) names.add((String)name);
+        return names;
+    }
+
+    public Map<String,String> directoryStats(String name) throws Exception {
+        ClientSession.QueueQuery result = data.queueQuery(new SimpleString(name));
+        if (!result.isExists() || result.isTemporary()) throw reject("ARTEMIS_DIRECTORY_INVALID");
+        Map<String,String> fields = new LinkedHashMap<>();
+        fields.put("address",result.getAddress().toString());
+        fields.put("durable",Boolean.toString(result.isDurable()));
+        fields.put("messages",Long.toString(result.getMessageCount()));
+        fields.put("consumers",Integer.toString(result.getConsumerCount()));
+        fields.put("routingType",String.valueOf(result.getRoutingType()));
+        return fields;
+    }
+
     private ClientSession.QueueQuery queue()throws Exception{return data.queueQuery(new SimpleString(queue));}
     private void shape(ClientSession.QueueQuery result)throws Exception{
         if(!result.isExists())throw reject("MESSAGE_DESTINATION_MISSING_REBUILD_REQUIRED");if(!result.isDurable()||result.isTemporary()||!Boolean.TRUE.equals(result.isNonDestructive())||result.isPurgeOnNoConsumers()||!Boolean.FALSE.equals(result.isLastValue())||!Boolean.FALSE.equals(result.isAutoDelete())||!Long.valueOf(-1).equals(result.getRingSize())||result.getFilterString()!=null||result.getRoutingType()!=RoutingType.ANYCAST||!queue.equals(result.getAddress().toString()))throw reject("ARTEMIS_QUEUE_CONFIGURATION_REQUIRES_PLAN");

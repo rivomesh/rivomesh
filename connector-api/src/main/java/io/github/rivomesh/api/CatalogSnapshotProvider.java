@@ -12,7 +12,23 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /** Opens a catalog-based snapshot with the product's native identity and read protocol. */
-public interface CatalogSnapshotProvider {
+public interface CatalogSnapshotProvider extends CaptureProvider {
+    @Override default Map<String,Factory> captureFactories() {
+        var feed = PublishedAppendFeed.find(product());
+        if (feed == null) return Map.of();
+        return Map.of(PublishedAppendFeed.ROUTE, context -> {
+            var input = context.settings();
+            PublishedAppendFeed.validate(input.namespaces(), input.sourceTables());
+            var login = input.login();
+            var snapshot = open(input, context.journalNamespace());
+            if (snapshot == null || !product().equals(snapshot.type()) || !snapshot.hasRelationalSnapshot()) {
+                try (snapshot) { throw new IllegalStateException("CATALOG_SOURCE_ADAPTER_INVALID"); }
+            }
+            return feed.attach(snapshot, login.endpoint(), login.username(), login.credential(),
+                    input.clusterId(), context.maxRows());
+        });
+    }
+
     String KIND = "CATALOG_SNAPSHOT";
 
     String product();
@@ -128,6 +144,7 @@ public interface CatalogSnapshotProvider {
 
     /** A native full-snapshot publisher using the host's publication store and JDBC retry policy. */
     interface Target extends CatalogSnapshotProvider {
+        default String sinkChangeProtocol(){return null;}
         SinkAdapter openTarget(NativeSnapshotProvider.SinkSettings settings, PublicationStore store,
                                Predicate<SQLException> retryPolicy) throws Exception;
 

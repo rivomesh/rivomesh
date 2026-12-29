@@ -43,6 +43,22 @@ class ResultOriginProbe {
                     if (provider.inspect(connection,rows.getMetaData(),query).denial()==null) throw new AssertionError(query);
                 }
             }
+            for (String definition : List.of(
+                    "id bigint, note bigint, PRIMARY KEY(id,note)",
+                    "id bigint UNIQUE NOT NULL, note text",
+                    "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, note text",
+                    "id bigint PRIMARY KEY, note bigint GENERATED ALWAYS AS (id+1) STORED",
+                    "id bigint PRIMARY KEY, note bytea",
+                    "id bigint PRIMARY KEY, note numeric(35,15)",
+                    "id bigint PRIMARY KEY, note timestamptz")) {
+                statement.execute("CREATE TABLE origin_probe.guarded ("+definition+")");
+                String query="SELECT * FROM origin_probe.guarded";
+                try (var rows=statement.executeQuery(query)) {
+                    if (provider.inspect(connection,rows.getMetaData(),query).denial()==null)
+                        throw new AssertionError(definition);
+                }
+                statement.execute("DROP TABLE origin_probe.guarded");
+            }
             var planner = (Planner) ServiceLoader.load(WorkspaceExtension.class).stream()
                     .map(ServiceLoader.Provider::get).filter(p -> p instanceof Planner
                             && p.descriptor().product().equals("POSTGRESQL")).findFirst().orElseThrow();

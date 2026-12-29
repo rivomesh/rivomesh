@@ -114,7 +114,9 @@ final class WorkspaceWrites {
         @Override public String toString() { return operation.name(); }
     }
 
-    record PlanEvidence(String planId, int version, String database, String reason) {
+    record PlanEvidence(String planId, int version, String database, String reason,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                        JdbcWorkspaceWriteProvider.Identity identity) {
         @Override public String toString() { return "Workspace plan " + planId; }
     }
 
@@ -132,6 +134,8 @@ final class WorkspaceWrites {
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                           boolean direct,
                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) PlanEvidence plan) {
+        boolean connectionGrid() { return plan!=null && plan.identity()!=null; }
+
         Operation operation() { return reviewedSql == null ? change.operation() : reviewedSql.operation(); }
 
         List<Change> changes() { return rows == null ? List.of(change) : rows; }
@@ -365,6 +369,7 @@ final class WorkspaceWrites {
         requireOperation(initial, ddl);
         var address = address(initial);
         var provider = WorkspaceWriter.requireProvider(address.product());
+        if (provider.gridOnly()) throw conflict("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
         if (allowDelete && !provider.supportsDelete()) throw conflict("WORKSPACE_WRITE_DELETE_UNAVAILABLE");
         if (maxRows > 1 && !provider.supportsBatch())
             throw conflict("WORKSPACE_WRITE_BATCH_UNAVAILABLE");
@@ -424,8 +429,24 @@ final class WorkspaceWrites {
         return WorkspaceDatabaseGrant.key(id, actor.writeScope()==null ? "@platform" : actor.writeScope().tenant(), database);
     }
 
-    // Owner-only until the cluster admission gate is satisfied. Null rights revoke a specific revision.
-    String configureDatabase(String id, String revision, String parent, String database, String expected,
+    record DatabaseAccess(String parent, String revision, WorkspaceDatabaseGrant.Rights rights) {}
+
+    synchronized DatabaseAccess databaseAccess(String id, String revision, String database,
+            AccessControl.Principal principal, ConnectionRegistry.ProbeGuard guard) throws IOException {
+        var operator = actor(principal);
+        authorize(operator.proof(),id,null);
+        guard.check();
+        var definition = connection(id,revision);
+        if (database==null || !database.matches("[a-zA-Z_][a-zA-Z_0-9]{0,62}")
+                || database.equals(address(definition).database()) || WorkspaceExtensions.local().planner(definition.product())==null)
+            throw invalid();
+        var grant = store.read(grantKey(id,operator.proof(),database),WorkspaceDatabaseGrant.class);
+        if (grant==null || !grant.parent().equals(revision)) return new DatabaseAccess(revision,null,null);
+        return new DatabaseAccess(revision,grant.revision(),grant.rights());
+    }
+
+    // Only the write owner manages database grants. Null rights revoke a specific revision.
+    String configureDatabase(String id, String revision, String database, String expected,
                              WorkspaceDatabaseGrant.Rights rights, AccessControl.Principal principal,
                              ConnectionRegistry.ProbeGuard guard) throws IOException {
         var operator = actor(principal);
@@ -435,9 +456,7 @@ final class WorkspaceWrites {
         var base = address(definition);
         if (database.equals(base.database()) || WorkspaceExtensions.local().planner(definition.product()) == null)
             throw invalid();
-        var target = base.withDatabase(database);
-        var profile = activeProfile(id, revision, parent, false);
-        requireSeparate(definition, profile.login(), profile.credential(), false);
+        base.withDatabase(database);
         var key = grantKey(id, operator.proof(), database);
         var action = rights == null ? Action.REVOKE : Action.PROVISION;
         var next = UUID.randomUUID().toString();
@@ -445,17 +464,16 @@ final class WorkspaceWrites {
         if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
         try {
             record(action, Stage.REQUESTED, operator, id, next, null);
-            var identity = rights == null ? null : writer.inspect(target, profile.login(), profile.credential(),
-                    profile.table(), false, profile.allowDelete());
             synchronized (this) {
                 authorize(operator.proof(), id, null);
-                activeProfile(id, revision, parent, false);
+                connection(id, revision);
                 var old = store.read(key, WorkspaceDatabaseGrant.class);
+                if (old!=null && !revision.equals(old.parent())) old=null;
                 if (!Objects.equals(expected, old == null ? null : old.revision()) || rights == null && old == null)
                     throw changed();
                 guard.check();
                 if (rights == null) store.delete(key);
-                else store.put(key, new WorkspaceDatabaseGrant(next, parent, database, rights, identity));
+                else store.put(key, new WorkspaceDatabaseGrant(next, revision, database, rights, null));
                 record(action, Stage.FINISHED, operator, id, next, rights == null
                         ? "WORKSPACE_DATABASE_REVOKED" : "WORKSPACE_DATABASE_GRANTED");
                 return rights == null ? null : next;
@@ -465,56 +483,143 @@ final class WorkspaceWrites {
         }
     }
 
-    private Profile planProfile(String id, String revision, String expected, String database, Actor proposer,
-                                Actor reviewer, WorkspacePlanAdmission.Path path) throws IOException {
-        if (address(connection(id, revision)).database().equals(database))
-            return activeProfile(id, revision, expected, false);
-        var grant = store.read(grantKey(id, proposer, database), WorkspaceDatabaseGrant.class);
-        if (grant == null || !grant.database().equals(database) || !grant.revision().equals(expected)
-                || !grant.rights().allows(proposer.id(), path)
-                || reviewer != null && (!grantKey(id, reviewer, database).equals(grantKey(id, proposer, database))
-                || !grant.rights().approve().contains(reviewer.id()))) throw changed();
-        return grant.bind(activeProfile(id, revision, grant.parent(), false));
+    // Only the table identity and revisions survive approval. Credentials always come from the live connection.
+    // Revoking and re-enabling a workspace must not revive an outstanding proposal.
+    private static String gridRevision(ConnectionRegistry.Definition row, Actor actor, String revision) {
+        if (!NativeQueryProfile.connectionRolesOnly(row.product())) return revision;
+        if (row.archivedAt()!=null || !WorkspaceReadAccess.operations(row).contains(WorkspaceReadAccess.GRID)) return null;
+        return java.util.UUID.nameUUIDFromBytes((revision + "/" + WorkspaceReadAccess.version(row,gridTenant(actor.writeScope())))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    private static boolean defaultGridCatalog(ConnectionQueryProfiles.Address address, String catalog) {
+        return address.database().equals(catalog)
+                || WorkspaceWriter.requireProvider(address.product()).gridCatalog(address.database()).equals(catalog);
+    }
+
+    private static ConnectionQueryProfiles.Address gridDestination(ConnectionQueryProfiles.Address address,String catalog) {
+        return defaultGridCatalog(address,catalog) ? address : address.withDatabase(catalog);
+    }
+
+    private Profile gridBinding(ConnectionRegistry.Definition definition, String expected, String database,
+                                Actor proposer, Actor reviewer, WorkspacePlanAdmission.Path path,
+                                TableSpec table, JdbcWorkspaceWriteProvider.Identity identity) throws IOException {
+        var id = definition.id();
+        var target = writer.reviewedTarget(address(definition),definition.username(),definition.credential());
+        if (identity == null || WorkspaceExtensions.local().planner(definition.product()) == null) throw changed();
+        if (defaultGridCatalog(target.address(),database)) {
+            if (!expected.equals(gridRevision(definition,proposer,definition.revision()))) throw changed();
+        } else {
+            var key = grantKey(id, proposer, database);
+            var grant = store.read(key, WorkspaceDatabaseGrant.class);
+            if (grant == null || !grant.parent().equals(definition.revision()) || !grant.database().equals(database)
+                    || !expected.equals(gridRevision(definition,proposer,grant.revision())) || !grant.rights().allows(proposer.id(), path)
+                    || reviewer != null && (!key.equals(grantKey(id, reviewer, database))
+                    || !grant.rights().approve().contains(reviewer.id()))) throw changed();
+        }
+        return new Profile(id,definition.revision(),expected,target.login(),target.credential(),table,identity,
+                null,MAX_BATCH_ROWS,target.address().transport(),WorkspaceWriter.supportsDelete(definition.product()));
+    }
+
+    // Pre-connection-account plans stored identity in the exact profile (or database grant).
+    // Never substitute the live connection login if that binding is no longer present.
+    private Profile legacyGridProfile(Intent intent, Actor reviewer) throws IOException {
+        String id=intent.connectionId(), revision=intent.connectionRevision();
+        var definition=connection(id,revision);
+        String database=intent.plan().database();
+        String expected=intent.profileRevision();
+        WorkspaceDatabaseGrant grant=null;
+        if (!address(definition).database().equals(database)) {
+            String key=grantKey(id,intent.proposer(),database);
+            grant=store.read(key,WorkspaceDatabaseGrant.class);
+            if (grant==null || !database.equals(grant.database()) || !expected.equals(grant.revision())
+                    || grant.identity()==null || !grant.rights().submit().contains(intent.proposer().id())
+                    || reviewer==null || !key.equals(grantKey(id,reviewer,database))
+                    || !grant.rights().approve().contains(reviewer.id())) throw changed();
+            expected=grant.parent();
+        }
+        var profile=activeProfile(id,revision,expected,false);
+        if (!id.equals(profile.connectionId()) || profile.identity()==null || !profile.table().equals(intent.table())
+                || intent.changes().size()>profile.maxRows()
+                || !profile.allowDelete() && intent.changes().stream().anyMatch(row->row.operation()==Operation.DELETE))
+            throw changed();
+        requireSeparate(definition,profile.login(),profile.credential(),false);
+        return grant==null ? profile : new Profile(id,revision,grant.revision(),profile.login(),profile.credential(),
+                profile.table(),grant.identity(),null,profile.requestedMaxRows(),profile.transport(),profile.allowDelete());
     }
 
     private Profile reviewedProfile(Intent intent, Actor reviewer) throws IOException {
         if (intent.plan() == null) return activeProfile(intent.connectionId(), intent.connectionRevision(),
                 intent.profileRevision(), intent.operation().ddl());
-        return planProfile(intent.connectionId(), intent.connectionRevision(), intent.profileRevision(),
-                intent.plan().database(), intent.proposer(), reviewer, WorkspacePlanAdmission.Path.SUBMIT);
+        var plan = intent.plan();
+        // A legacy approval must never be silently executed by a different account.
+        if (!intent.connectionGrid()) return legacyGridProfile(intent,reviewer);
+        return gridBinding(connection(intent.connectionId(),intent.connectionRevision()),intent.profileRevision(),
+                plan.database(),intent.proposer(),reviewer,WorkspacePlanAdmission.Path.SUBMIT,intent.table(),plan.identity());
+    }
+
+    private record GridRoutes(ConnectionQueryProfiles.Address address, String binding,
+                              Set<WorkspacePlanAdmission.Path> paths) {}
+
+    private GridRoutes gridRoutes(WorkspaceResultReferences.Scope scope, ConnectionRegistry.Definition definition,
+                                  Actor proof, AccessControl.Principal actor, Set<WorkspacePlanAdmission.Path> paths)
+            throws IOException {
+        String id = scope.connection();
+        var address = address(definition);
+        String binding = scope.revision();
+        if (!defaultGridCatalog(address,scope.database())) {
+            var grant = store.read(grantKey(id,proof,scope.database()), WorkspaceDatabaseGrant.class);
+            if (grant == null || !grant.database().equals(scope.database()) || !grant.parent().equals(binding)) return null;
+            paths = paths.stream().filter(path -> grant.rights().allows(actor.id,path))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            if (paths.isEmpty()) return null;
+            binding = grant.revision();
+            address = address.withDatabase(scope.database());
+        }
+        binding = gridRevision(definition,proof,binding);
+        return binding == null ? null : new GridRoutes(address,binding,paths);
+    }
+
+    // Display only. Preview and execution independently recheck the current grants.
+    synchronized List<String> gridRouteHints(WorkspaceResultReferences.Scope scope,
+                                            AccessControl.Principal principal) throws IOException {
+        var proof = actor(principal).proof();
+        var actor = current(proof);
+        if (!scope.actor().equals(actor.id) || !scope.tenant().equals(gridTenant(actor)))
+            throw new SecurityException("FORBIDDEN");
+        var paths = WorkspacePlanAdmission.paths(actor,scope.connection(),true);
+        if (paths.isEmpty()) return List.of();
+        var routes = gridRoutes(scope,connection(scope.connection(),scope.revision()),proof,actor,paths);
+        return routes == null ? List.of() : routes.paths().stream().sorted().map(Enum::name).toList();
     }
 
     synchronized WorkspaceResultReferences.Plan authorizePlan(WorkspaceResultReferences snapshots,
             WorkspaceResultReferences.Scope scope, String result, WorkspaceResultReferences.Plan preview,
             AccessControl.Principal principal, boolean compatibleOwner, ConnectionRegistry.ProbeGuard guard) throws IOException {
-        var actor = current(actor(principal).proof());
+        var proof = actor(principal).proof();
+        var actor = current(proof);
         if (!scope.actor().equals(actor.id) || !scope.tenant().equals(gridTenant(actor))) throw new SecurityException("FORBIDDEN");
         String id = scope.connection();
         var candidate = snapshots.requirePlan(scope,result,preview.planId(),preview.version());
-        if (candidate.profileRevision()!=null) throw changed();
+        if (candidate.bindingRevision()!=null) throw changed();
         var paths = WorkspacePlanAdmission.paths(actor,id,compatibleOwner);
         if (paths.isEmpty()) return candidate;
         guard.check();
         var definition = connection(id,scope.revision());
-        var profile = savedProfile(id,false);
+        var origin = snapshots.origin(scope,result);
         var compiler = WorkspaceExtensions.local().planner(definition.product());
-        if (profile==null || compiler==null || !profile.connectionRevision().equals(scope.revision())) return candidate;
-        var address = address(definition);
-        if (!address.database().equals(scope.database())) {
-            var grant = store.read(WorkspaceDatabaseGrant.key(id,scope.tenant(),scope.database()), WorkspaceDatabaseGrant.class);
-            if (grant == null || !grant.database().equals(scope.database())
-                    || !grant.parent().equals(profile.profileRevision())) return candidate;
-            paths = paths.stream().filter(path -> grant.rights().allows(actor.id,path))
-                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            if (paths.isEmpty()) return candidate;
-            profile = grant.bind(profile);
-            address = address.withDatabase(scope.database());
-        }
-        requireSeparate(definition,profile.login(),profile.credential(),false);
+        if (origin.identity()==null || compiler==null) return candidate;
+        var routes = gridRoutes(scope,definition,proof,actor,paths);
+        if (routes == null) return candidate;
+        paths = routes.paths();
+        var binding = routes.binding();
+        var address = routes.address();
+        var profile = gridBinding(definition,binding,scope.database(),proof,null,
+                paths.iterator().next(),WorkspacePlanAdmission.table(origin),origin.identity());
         writer.validateTransport(address,profile);
-        WorkspacePlanAdmission.bind(candidate,snapshots.origin(scope,result),profile,address.database(),compiler,clock.millis());
+        WorkspacePlanAdmission.bind(candidate,snapshots.origin(scope,result),profile,scope.database(),compiler,clock.millis());
         guard.check();
-        return snapshots.authorize(scope,result,candidate,profile.profileRevision(),paths);
+        return snapshots.authorize(scope,result,candidate,binding,paths);
     }
 
     IntentView submitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
@@ -522,13 +627,20 @@ final class WorkspaceWrites {
                           ConnectionRegistry.ProbeGuard guard) throws IOException {
         var submission = WorkspacePlanAdmission.resolve(snapshots,scope,input);
         var plan = submission.plan();
-        return admitPlan(snapshots,scope,submission.result(),plan.planId(),plan.version(),plan.profileRevision(),
+        return admitPlan(snapshots,scope,submission.result(),plan.planId(),plan.version(),plan.bindingRevision(),
                 submission.path(),submission.reason(),requestId,principal,guard);
+    }
+
+    private static WorkspaceReviewPolicy.FrozenPlan<WorkspaceResultReferences.Plan> frozenGrid(
+            WorkspaceResultReferences.Plan plan) {
+        var paths = plan.availableActions().stream().map(io.github.rivomesh.api.WorkspaceMutation.Path::valueOf)
+                .collect(java.util.stream.Collectors.toSet());
+        return new WorkspaceReviewPolicy.FrozenPlan<>(plan, java.time.Instant.ofEpochMilli(plan.expiresAt()), paths);
     }
 
     // Internal owner-only entry point. The legacy HTTP SQL contracts do not accept result plans.
     IntentView admitPlan(WorkspaceResultReferences snapshots, WorkspaceResultReferences.Scope scope,
-                         String result, String planId, int version, String expectedProfile,
+                         String result, String planId, int version, String expectedBinding,
                          WorkspacePlanAdmission.Path path, String reason, String requestId,
                          AccessControl.Principal principal, ConnectionRegistry.ProbeGuard guard) throws IOException {
         String id = scope.connection();
@@ -545,17 +657,22 @@ final class WorkspaceWrites {
             authorize(actor.proof(),id,permission);
             guard.check();
             var plan = snapshots.requirePlan(scope,result,planId,version);
-            if (plan.profileRevision()==null || !plan.profileRevision().equals(expectedProfile)) throw changed();
+            if (plan.bindingRevision()==null || !plan.bindingRevision().equals(expectedBinding)) throw changed();
             var origin = snapshots.origin(scope,result);
             var definition = connection(id,scope.revision());
             var compiler = WorkspaceExtensions.local().planner(definition.product());
             if (compiler == null || !scope.database().equals(plan.database())) throw changed();
-            profile = planProfile(id,scope.revision(),expectedProfile,scope.database(),actor.proof(),null,path);
-            requireSeparate(definition,profile.login(),profile.credential(),false);
-            address = address(definition).withDatabase(scope.database());
+            profile = gridBinding(definition,expectedBinding,scope.database(),actor.proof(),null,path,
+                    WorkspacePlanAdmission.table(origin),origin.identity());
+            address = gridDestination(address(definition),scope.database());
             writer.validateTransport(address,profile);
-            var changes = WorkspacePlanAdmission.bind(plan,origin,profile,address.database(),compiler,clock.millis());
-            var claim = WorkspacePlanAdmission.reserve(store,scope,plan,expectedProfile,path,reason,requestId);
+            var changes = WorkspacePlanAdmission.bind(plan,origin,profile,scope.database(),compiler,clock.millis());
+            // Transport validation and typed binding can outlive the preview or a grant.
+            guard.check();
+            var current = snapshots.requirePlan(scope,result,planId,version);
+            if (!frozenGrid(plan).accepts(frozenGrid(current),
+                    io.github.rivomesh.api.WorkspaceMutation.Path.valueOf(path.name()),clock.instant())) throw changed();
+            var claim = WorkspacePlanAdmission.reserve(store,scope,plan,expectedBinding,path,reason,requestId);
             String key = direct ? directKey(id,claim.intentId()) : intentKey(id,claim.intentId());
             var prior = store.read(key,Intent.class);
             if (prior != null) {
@@ -564,10 +681,10 @@ final class WorkspaceWrites {
                 return view(publishAudit(key,prior));
             }
             Instant now = clock.instant();
-            started = new Intent(claim.intentId(),1,id,scope.revision(),expectedProfile,actor.proof(),null,
+            started = new Intent(claim.intentId(),1,id,scope.revision(),expectedBinding,actor.proof(),null,
                     profile.table(),changes.getFirst(),direct?State.EXECUTING:State.PROPOSED,null,now.toString(),
                     now.plus(PROPOSAL_LIFETIME).toString(),changes,null,null,null,null,null,direct,
-                    new PlanEvidence(plan.planId(),plan.version(),plan.database(),reason));
+                    new PlanEvidence(plan.planId(),plan.version(),plan.database(),reason,origin.identity()));
             if (!direct) return recordProposal(key,started,actor);
             observation = executionObservation(started);
             if (!slots.tryAcquire()) throw conflict("WORKSPACE_WRITE_BUSY");
@@ -584,10 +701,10 @@ final class WorkspaceWrites {
             long began = System.nanoTime();
             var outcome = writer.execute(address,profile,started.changes(),()->{
                 authorize(actor.proof(),id,permission);
-                var refreshed = planProfile(id,scope.revision(),expectedProfile,scope.database(),actor.proof(),null,path);
-                requireSeparate(connection(id,scope.revision()),refreshed.login(),refreshed.credential(),false);
+                gridBinding(connection(id,scope.revision()),expectedBinding,scope.database(),actor.proof(),null,
+                        path,profile.table(),profile.identity());
                 guard.check();
-            });
+            },true);
             return finishExecution(started,actor,Action.EXECUTE_DIRECT,observation,began,outcome);
         } finally {
             synchronized (this) { executing.remove(started.id()); }
@@ -625,7 +742,7 @@ final class WorkspaceWrites {
         var definition = connection(id, revision);
         var role = executionRole(definition, requestedRole, authorized);
         definition.roleSettings(role);
-        return new SqlTarget(address(definition).database(), role.name(), definition.username());
+        return new SqlTarget(reviewedTarget(definition,role).database(), role.name(), definition.username());
     }
 
     void requireReviewedSqlConnection(String id, JsonNode input) throws IOException {
@@ -870,7 +987,7 @@ final class WorkspaceWrites {
         switch (decision) {
             case APPROVE -> {
                 if (state != State.PROPOSED) throw changed();
-                if (actor.id().equals(stored.proposer().id())) throw conflict("WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED");
+                if (!WorkspaceReviewPolicy.independent(stored.proposer().id(),actor.id())) throw conflict("WORKSPACE_WRITE_DISTINCT_REVIEWER_REQUIRED");
                 authorize(stored.proposer(), connectionId, ddl ? null : WORKSPACE_WRITE_SUBMIT);
                 if (stored.reviewedSql() != null) {
                     reviewedTarget(connection(connectionId, stored.connectionRevision()));
@@ -880,7 +997,7 @@ final class WorkspaceWrites {
                 updated = stored.transition(State.APPROVED, actor.proof(), "WORKSPACE_WRITE_APPROVED");
             }
             case REJECT -> {
-                if (state != State.PROPOSED || actor.id().equals(stored.proposer().id())) throw changed();
+                if (state != State.PROPOSED || !WorkspaceReviewPolicy.independent(stored.proposer().id(),actor.id())) throw changed();
                 updated = stored.transition(State.REJECTED, null, "WORKSPACE_WRITE_REJECTED");
             }
             case CANCEL -> {
@@ -908,11 +1025,12 @@ final class WorkspaceWrites {
             synchronized (this) {
                 var current = authorize(actor.proof(), connectionId, WORKSPACE_WRITE_SUBMIT);
                 Intent stored = expectedIntent(connectionId, id, version, current);
-                if (stored.direct() || state(stored) != State.APPROVED || !actor.id().equals(stored.proposer().id())) throw changed();
+                if (stored.direct() || state(stored) != State.APPROVED || stored.approver()==null
+                        || !WorkspaceReviewPolicy.mayExecute(stored.proposer().id(),stored.approver().id(),actor.id())) throw changed();
                 profile = validateExecution(stored);
                 var definition = connection(connectionId, stored.connectionRevision());
                 address = address(definition);
-                if (stored.plan()!=null) address = address.withDatabase(stored.plan().database());
+                if (stored.plan()!=null) address = gridDestination(address,stored.plan().database());
                 endpoint = profile == null ? reviewedTarget(definition) : null;
                 if (profile != null) writer.validateTransport(address, profile);
                 observation = executionObservation(stored);
@@ -932,7 +1050,7 @@ final class WorkspaceWrites {
                     guard.check();
                 };
                 var result = started.reviewedSql() == null
-                        ? writer.execute(address, profile, started.changes(), verify)
+                        ? writer.execute(address, profile, started.changes(), verify, started.connectionGrid())
                         : writer.executeReviewedSql(endpoint, started.reviewedSql().sql(), verify);
                 return finishExecution(started, actor, Action.EXECUTE.scoped(started.operation().ddl()), observation, began, result);
             } finally {
@@ -987,7 +1105,7 @@ final class WorkspaceWrites {
             return null;
         }
         Profile profile = reviewedProfile(stored, stored.approver());
-        requireSeparate(connection(connectionId, stored.connectionRevision()), profile.login(), profile.credential(), ddl);
+        if (stored.plan()==null) requireSeparate(connection(connectionId, stored.connectionRevision()), profile.login(), profile.credential(), ddl);
         return profile;
     }
 
@@ -1152,6 +1270,8 @@ final class WorkspaceWrites {
     }
 
     private WorkspaceWriter.ReviewedTarget reviewedTarget(ConnectionRegistry.Definition definition, ConnectionRegistry.Role role) {
+        if (WorkspaceWriter.requireProvider(definition.product()).gridOnly())
+            throw conflict("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
         definition.roleSettings(role);
         return writer.reviewedTarget(address(definition), definition.username(), definition.credential());
     }

@@ -21,7 +21,6 @@ public final class H2WorkspaceProvider implements JdbcWorkspaceProvider {
     @Override public String currentDatabaseSql() { return "SELECT CURRENT_CATALOG"; }
     @Override public String databaseListSql() { return currentDatabaseSql(); }
     @Override public Status sqlRoleStatus() { return Status.VERIFIED; }
-    @Override public boolean snapshotOnlySource() { return true; }
     @Override public String roleIdentityEvidence() { return "H2_ENGINE_OBSERVED"; }
     @Override public List<String> identityQueries() { return List.of("SELECT H2VERSION()"); }
     @Override public BoundRead boundRead() { return new BoundRead(256, true, true); }
@@ -38,9 +37,9 @@ public final class H2WorkspaceProvider implements JdbcWorkspaceProvider {
     @Override public CatalogEvidence jdbcCatalogEvidence(Role role) {
         return switch (role) {
             case SOURCE -> new CatalogEvidence(Status.VERIFIED,
-                    "H2 2.2.224 TCP table snapshots to H2 and PostgreSQL.",
-                    "H2 2.2.224 通过 TCP 将普通表全量同步到 H2 和 PostgreSQL。",
-                    List.of(new Profile(H2Connection.VERSION, "TCP", List.of(Mode.SNAPSHOT))));
+                    "H2 2.2.224 TCP table snapshots to H2 and PostgreSQL. Scoped member reads verified. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured.",
+                    "H2 2.2.224 通过 TCP 将普通表全量同步到 H2 和 PostgreSQL。已验证成员受限读取。增量需选择一张有主键的表并在同一事务中维护变更表，未记录的写入不会同步。",
+                    List.of(new Profile(H2Connection.VERSION, "TCP", List.of(Mode.SNAPSHOT, Mode.INCREMENTAL))));
             case SINK -> new CatalogEvidence(Status.VERIFIED,
                     "H2 2.2.224 accepts full loads from H2, MySQL and PostgreSQL, with incremental delivery and checkpoint restart for MySQL and PostgreSQL.",
                     "H2 2.2.224 可接收 H2、MySQL 和 PostgreSQL 的全量同步，支持 MySQL 和 PostgreSQL 的增量与断点续传。",

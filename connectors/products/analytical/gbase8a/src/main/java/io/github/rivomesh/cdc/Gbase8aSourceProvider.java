@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-public final class Gbase8aSourceProvider implements DatabaseSourceProvider<DatabaseSourceProvider.NativeSettings> {
+public final class Gbase8aSourceProvider implements io.github.rivomesh.api.PublishedAppendFeed.Database {
     private static final Set<String> SYSTEM_DATABASES =
             Set.of("mysql", "sys", "performance_schema", "information_schema", "system", "__internal_schema", "gbase");
 
@@ -23,7 +23,7 @@ public final class Gbase8aSourceProvider implements DatabaseSourceProvider<Datab
                 || !settings.singlePrimary())
             throw new IllegalArgumentException("CATALOG_SOURCE_CONFIGURATION_INVALID");
         if (!settings.endpoint().startsWith("jdbc:gbase://")) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        if (settings.streaming()) throw new IllegalArgumentException("CATALOG_SOURCE_SNAPSHOT_ONLY");
+        if (settings.streaming()) io.github.rivomesh.api.PublishedAppendFeed.validate(settings.databases(),settings.tables());
         if (settings.databases().stream().anyMatch(database -> SYSTEM_DATABASES.contains(database.toLowerCase(Locale.ROOT))))
             throw new IllegalArgumentException("CATALOG_SOURCE_SCOPE_UNAVAILABLE");
         return null;
@@ -34,13 +34,16 @@ public final class Gbase8aSourceProvider implements DatabaseSourceProvider<Datab
             throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
     }
 
-    @Override public SourceAdapter open(NativeSettings settings, Context context) throws Exception {
+    @Override public SourceAdapter open(NativeSettings settings, DatabaseSourceProvider.Context context) throws Exception {
         var login = new NativeSnapshotProvider.Login(settings.endpoint(), settings.username(), settings.credential(),
                 (driver, url, user, password, options) -> Gbase8aJdbc.open(url, user, password, options));
         var source = new NativeSnapshotProvider.SourceSettings(login, settings.clusterId(), settings.expectedVersion(),
                 settings.databases(), settings.tables());
-        return new JdbcOlapSnapshotSource(product(), source, Gbase8aSourceProvider::version, "EXPRESS"::equalsIgnoreCase,
+        var base = new JdbcOlapSnapshotSource(product(), source, Gbase8aSourceProvider::version, "EXPRESS"::equalsIgnoreCase,
                 false, Gbase8aMaterializer.DRIVER, Map.of("connectTimeout", "5000", "socketTimeout", "60000"), true);
+        if (!settings.streaming()) return base;
+        return io.github.rivomesh.api.PublishedAppendFeed.find(product()).attach(base,settings.endpoint(),
+                settings.username(),settings.credential(),settings.clusterId(),context.maximumRows());
     }
 
     public static String version(Connection db) throws SQLException {

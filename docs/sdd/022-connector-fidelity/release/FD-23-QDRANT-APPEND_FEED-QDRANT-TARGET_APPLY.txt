@@ -1,0 +1,13 @@
+2026-12-29  FD-23/QDRANT/APPEND_FEED/QDRANT/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/check-pairs.sh target/fd7/nine.jar QDRANT
+稠密和稀疏向量、载荷、过滤
+Top-2 为 2、1，得分误差小于 1e-6，删除后点 99 不存在，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[dual-QDRANT]
+PASS search/vector/Redis guards
+CUT nativepair journal
+CUT nativepair commit
+CUT nativepair commit
+COMPAT nativepair old journal -> candidate commit -> old replay
+PASS QDRANT

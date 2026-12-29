@@ -1,0 +1,9 @@
+2026-12-29 FD-13/CLICKHOUSE/APPEND_FEED/CLICKHOUSE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/analytics/check.sh target/fd7/nine.jar CLICKHOUSE CLOUDBERRY
+实库行编码两版交替及旧版目标回读
+两版交替编解码，旧版复核候选版目标业务行。
+PASS CLICKHOUSE snapshot, I/U/D, post-merge counts and model guards
+COMPAT CLICKHOUSE native rows old -> candidate -> old -> candidate
+PASS CLICKHOUSE old reader independently verified candidate output
+PASS ClickHouse MergeTree 3/3 and ReplacingMergeTree 2/3 rejected

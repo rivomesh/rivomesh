@@ -1,0 +1,26 @@
+{
+  "product": "ELASTICSEARCH",
+  "version": "docker.elastic.co/elasticsearch/elasticsearch:8.17.4@sha256:430923108e45869ec0d06b1b3431fbfee85c977dbfe0b5cffe07e6ca34bf80f8",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "ELASTICSEARCH.json",
+  "fixture": "elastic.py",
+  "sources_sha256": "b87bab22919ab628ed37d72c4fc8129cd251fecc38f540703c20683ef0986149",
+  "log_sha256": "50babe3dcffbecf1e5f66b8a6092dfa71e3ebf5ff2d0a95c38f37d8d941109b4",
+  "marker": "PASS Elasticsearch scoped document read and stale access refusal",
+  "assertions": [
+    "PASS ELASTICSEARCH /api/ templates, scoped reads and revocation",
+    "PASS ELASTICSEARCH /api/tenants/default/ templates, scoped reads and revocation",
+    "PASS nodes, shards, combined filters, pagination and invalid options",
+    "PASS document create, submitted replacement, stale delete refusal and direct delete"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "metrics"
+  ]
+}

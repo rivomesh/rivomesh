@@ -1,0 +1,47 @@
+{
+  "product": "GREENPLUM",
+  "role": "SOURCE",
+  "routeId": "TRANSACTIONAL_OUTBOX",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "6.25.3",
+  "topology": "two primaries to PostgreSQL 17.12, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "scope": "two primaries to PostgreSQL 17.12",
+    "script": "mpp_recovery.py",
+    "variant": [
+      "GREENPLUM"
+    ],
+    "version": "6.25.3 sha256:5444a4f11b76addbeee203f7cfa9b8fa56e338162e9932b793b14da242a6a773",
+    "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+    "result": "PASS",
+    "assertions": [
+      "PASS GREENPLUM -> PostgreSQL snapshot, rollback, replay and resume",
+      "PASS rejected previous outbox epoch",
+      "PASS GREENPLUM snapshot, ordered insert/update/delete, resume and gap",
+      "PASS PostgreSQL WAL confirms one insert, update and delete",
+      "PASS packaged local journal task crash, restart and target readback"
+    ],
+    "outputSha256": "ee977011773fff01190fb87c9fb963eb2505f5861d4b7abacf202d4104d78a0b"
+  }
+}

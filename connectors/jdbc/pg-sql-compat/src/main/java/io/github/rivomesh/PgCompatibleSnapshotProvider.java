@@ -2,6 +2,7 @@ package io.github.rivomesh;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.DatabaseSourceProvider;
+import io.github.rivomesh.api.CaptureProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess;
 import io.github.rivomesh.cdc.SourceAdapter;
 
@@ -11,7 +12,9 @@ import java.util.Map;
 import java.util.Set;
 
 /** Shared repeatable-read snapshots for PostgreSQL-compatible databases with the V1 lineage tuple. */
-public abstract class PgCompatibleSnapshotProvider implements DatabaseSourceProvider.Configured<PgCompatibleSnapshotProvider.Settings> {
+public abstract class PgCompatibleSnapshotProvider implements DatabaseSourceProvider.Configured<PgCompatibleSnapshotProvider.Settings>, CaptureProvider {
+    @Override public final boolean transactionalOutbox() { return true; }
+
     @FunctionalInterface
     protected interface Admission { void check(Connection connection) throws SQLException; }
 
@@ -37,7 +40,26 @@ public abstract class PgCompatibleSnapshotProvider implements DatabaseSourceProv
     final String generatedColumn() { return generatedColumn; }
     final void check(Connection connection) throws SQLException { admission.check(connection); }
 
-    public record Settings(NativeSettings source, String database) {}
+    public record Settings(NativeSettings source, String database) implements CaptureProvider.DatabaseSelection {}
+
+    protected abstract PgSlotProtocol protocol();
+
+    @Override public Map<String,Factory> captureFactories() {
+        return Map.of("TRANSACTIONAL_OUTBOX", ctx -> selected(ctx,false),
+                protocol().route(), ctx -> selected(ctx,true));
+    }
+
+    private SourceAdapter selected(CaptureProvider.Context context, boolean logical) throws Exception {
+        var input=context.settings();
+        var login=input.login();
+        var source=new NativeSettings(input.clusterId(),login.endpoint(),login.username(),login.credential(),
+                input.expectedVersion(),true,true,input.namespaces(),input.sourceTables());
+        var selection=new Settings(source,context.database());
+        validate(selection,context.maxRows());
+        var base=new PgCompatibleSnapshotSource(this,selection,login.jdbc());
+        if (!logical) return JdbcOutboxSource.bind(source,context.maxRows(),base,base::begin,null);
+        return new PgSlotSource(base,protocol(),input.clusterId(),context.maxRows());
+    }
 
     @Override public String product() { return product; }
     @Override public Class<Settings> settingsType() { return Settings.class; }
@@ -54,12 +76,13 @@ public abstract class PgCompatibleSnapshotProvider implements DatabaseSourceProv
                 || !source.singlePrimary())
             throw new IllegalArgumentException(product + "_SOURCE_CONFIGURATION_INVALID");
         if (!source.endpoint().startsWith(prefix)) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        if (source.streaming()) throw new IllegalArgumentException(product + "_SOURCE_SNAPSHOT_ONLY");
+        JdbcOutboxSource.validate(source);
         return null;
     }
 
-    @Override public SourceAdapter open(Settings settings, Context context) throws SQLException {
-        return new PgCompatibleSnapshotSource(this, settings, context.jdbc());
+    @Override public SourceAdapter open(Settings settings, DatabaseSourceProvider.Context context) throws Exception {
+        var catalog = new PgCompatibleSnapshotSource(this, settings, context.jdbc());
+        return JdbcOutboxSource.bind(settings.source(), context.maximumRows(), catalog, catalog::begin, null);
     }
 
     @Override public Connection openInspection(Settings settings, JdbcAccess jdbc) throws SQLException {

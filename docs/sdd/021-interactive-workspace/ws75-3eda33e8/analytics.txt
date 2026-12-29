@@ -1,0 +1,12 @@
+PASS CLOUDBERRY simulation bounded query, lineage, CRUD, stale batch and revocation rollback
+PASS DORIS simulated shard recovery, target rollback, replay and source replacement
+PASS DORIS endpoint and simulated shared read/append contract
+PASS STARROCKS simulated shard recovery, target rollback, replay and source replacement
+PASS STARROCKS endpoint and simulated shared read/append contract
+PASS GBASE_8A simulated shard recovery, target rollback, replay and source replacement
+PASS GBASE_8A endpoint and simulated shared read/append contract
+PASS HIVE simulated shard recovery, target rollback, replay and source replacement
+PASS HIVE endpoint and simulated shared read/append contract
+PASS CLICKHOUSE simulated shard recovery, target rollback, replay and source replacement
+PASS CLICKHOUSE endpoint and simulated shared read/append contract
+PASS StarRocks simulated sealed inserts, keyed update/delete, replay, gap and lost ack

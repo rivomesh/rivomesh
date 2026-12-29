@@ -1,0 +1,21 @@
+{
+  "product": "GAUSSDB",
+  "version": "tokenhub-dev-gaussdb:9508a5d903f5@sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "single-node GaussDB, simulated CN loss",
+  "reference": "GAUSSDB-simulation.json",
+  "actions": [
+    "direct",
+    "readback",
+    "recovery"
+  ],
+  "fixture": "gauss_local_fault.py",
+  "assertions": [
+    "PASS simulated CN b'never' COMMITTED",
+    "PASS simulated CN b'never' ROLLED_BACK",
+    "PASS simulated CN b'INSERT ' ROLLED_BACK",
+    "PASS simulated CN b'COMMIT' OUTCOME_UNKNOWN"
+  ],
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "7b69c091c170cc3314e2ed67defca34f4462dbc924160c7f6e5f00044c3ce092"
+}

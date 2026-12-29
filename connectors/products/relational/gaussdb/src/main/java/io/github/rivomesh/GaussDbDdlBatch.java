@@ -70,8 +70,8 @@ public final class GaussDbDdlBatch {
             + QUALIFIED_NAME + "(?:\\s+CONTINUE\\s+IDENTITY)?(?:\\s+RESTRICT)?");
     private static final Pattern DROP_TABLE = sql("DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?" + QUALIFIED_NAME
             + "(?:\\s+RESTRICT)?");
-    private static final Pattern ADD_BIGINT_DEFAULT = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
-            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(?:int8|bigint)\\s+"
+    private static final Pattern ADD_INTEGER_DEFAULT = sql(ALTER + "\\s+ADD\\s+COLUMN\\s+" + ID
+            + "\\s+(?:pg_catalog\\s*\\.\\s*)?(int2|smallint|int4|integer|int8|bigint)\\s+"
             + "(?:NOT\\s+NULL\\s+DEFAULT\\s+(-?[0-9]{1,19})|DEFAULT\\s+(-?[0-9]{1,19})\\s+NOT\\s+NULL)");
     private static final Pattern ALTER_INTEGER_DEFAULT = sql(ALTER + "\\s+ALTER\\s+(?:COLUMN\\s+)?" + ID
             + "\\s+(?:SET\\s+DEFAULT\\s+([+-]?[0-9]{1,19})|DROP\\s+DEFAULT)");
@@ -99,7 +99,15 @@ public final class GaussDbDdlBatch {
                          @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Addition> additionalColumns,
                          @JsonInclude(JsonInclude.Include.NON_NULL) DropRename dropRename,
                          @JsonInclude(JsonInclude.Include.NON_NULL) ZeroFilteredIndex filteredIndex,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) String binaryConstraint) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String binaryConstraint,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Integer constantOid) {
+        public Change(String schema,String table,String baseColumn,String column,int width,String index,
+                      String formerConstraint,String comment,String nullableType,Long defaultInteger,
+                      ColumnDefault columnDefault,Boolean dropColumn,Action action,List<Widen> additionalWidths,
+                      List<Addition> additionalColumns,DropRename dropRename,ZeroFilteredIndex filteredIndex,String binaryConstraint) {
+            this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,defaultInteger,
+                    columnDefault,dropColumn,action,additionalWidths,additionalColumns,dropRename,filteredIndex,binaryConstraint,null);
+        }
         public Change(String schema,String table,String baseColumn,String column,int width,String index,
                       String formerConstraint,String comment,String nullableType,Long defaultInteger,
                       ColumnDefault columnDefault,Boolean dropColumn,Action action,List<Widen> additionalWidths,
@@ -152,6 +160,11 @@ public final class GaussDbDdlBatch {
                       String index, String formerConstraint, String comment, String nullableType) {
             this(schema,table,baseColumn,column,width,index,formerConstraint,comment,nullableType,null);
         }
+        public boolean automaticAddition() {
+            return action==null && filteredIndex==null && binaryConstraint==null && dropRename==null && index==null
+                    && (constantAddition() && comment!=null
+                        || nullableAddition() && additions().stream().allMatch(c -> c.comment()!=null));
+        }
         public boolean nullableAddition() { return nullableType != null; }
         public boolean constantAddition() { return defaultInteger != null; }
         public boolean varcharTypeChange() { return width > 0 && baseColumn == null && !nullableAddition(); }
@@ -160,14 +173,25 @@ public final class GaussDbDdlBatch {
             return action!=null && (action.kind()==ActionKind.INDEX_REPLACE || action.kind()==ActionKind.INDEX_AFTER_CONSTRAINT);
         }
         Change withComment(String value) {
-            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action,additionalWidths);
+            return new Change(schema,table,baseColumn,column,width,index,formerConstraint,value,nullableType,defaultInteger,columnDefault,dropColumn,action,additionalWidths,
+                    additionalColumns,dropRename,filteredIndex,binaryConstraint,constantOid);
         }
     }
     public record Widen(String column, int width, String comment) {}
     public enum ActionKind { COLUMN_RENAME, COLUMN_COMMENT, COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL,
         TABLE_COMMENT, TABLE_TRUNCATE, TABLE_RENAME, TABLE_DROP,
         INDEX_CREATE, INDEX_DROP, INDEX_RENAME, INDEX_REBUILD, INDEX_REPLACE, INDEX_AFTER_CONSTRAINT }
-    public record Action(ActionKind kind, String name, String replacement, List<String> columns, boolean unique) {}
+    public record ColumnNote(String column, String value) {}
+    public record Action(ActionKind kind, String name, String replacement, List<String> columns, boolean unique,
+                         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ColumnNote> additionalNotes) {
+        public Action(ActionKind kind, String name, String replacement, List<String> columns, boolean unique) {
+            this(kind,name,replacement,columns,unique,List.of());
+        }
+        public Action {
+            additionalNotes = additionalNotes == null ? List.of() : List.copyOf(additionalNotes);
+            if (!additionalNotes.isEmpty() && kind != ActionKind.COLUMN_COMMENT) throw rejected("BATCH_UNSUPPORTED");
+        }
+    }
 
     public static JdbcTargetSchemaChanges.IndexChange targetIndex(Change change) {
         if (change.action() == null) return null;
@@ -287,7 +311,10 @@ public final class GaussDbDdlBatch {
 
     static boolean allowedInterval(boolean manual, boolean outside, List<Change> changes) {
         if (outside) return !manual && changes.isEmpty();
-        if (!manual || changes.isEmpty()) return false;
+        if (changes.isEmpty()) return false;
+        // An automatic interval must consist entirely of supported additions.
+        // Keep composite index/constraint operations and destructive DDL under review.
+        if (!manual) return changes.stream().allMatch(Change::automaticAddition);
         // A CN can assign distinct XIDs to the DDL and filtered row streams.
         // Require an explicit review, a reproduced interval and a comment per added column.
         if (changes.stream().allMatch(Change::nullableAddition)
@@ -371,7 +398,10 @@ public final class GaussDbDdlBatch {
                 }
                 column.name = action.replacement();
             }
-            case COLUMN_COMMENT -> table.column(change.column());
+            case COLUMN_COMMENT -> {
+                table.column(change.column());
+                for (var note : action.additionalNotes()) table.column(note.column());
+            }
             case COLUMN_SET_NOT_NULL, COLUMN_DROP_NOT_NULL -> {
                 var column = table.columns.get(table.column(change.column()));
                 require(column.generationKind==null && !table.primaryKey.contains(column.name)
@@ -444,7 +474,8 @@ public final class GaussDbDdlBatch {
         require(after.columns.stream().noneMatch(col -> change.column().equals(col.name)), "CATALOG_CHANGED");
         var added = new TableSchema.Column();
         added.name = change.column();
-        int oid=change.binaryConstraint()!=null ? 21 : 20;
+        // Older journal records used bigint unless paired with a binary check.
+        int oid=change.constantOid()!=null ? change.constantOid() : change.binaryConstraint()!=null ? 21 : 20;
         added.sourceType = Integer.toString(oid);
         added.nullable = false;
         PostgresFamilySql.configureType(added,oid,-1);
@@ -658,12 +689,15 @@ public final class GaussDbDdlBatch {
                 }
                 continue;
             }
-            var add = ADD_BIGINT_DEFAULT.matcher(statement);
+            var add = ADD_INTEGER_DEFAULT.matcher(statement);
             if (add.matches() && ordinaryIdentifier(add.group(1),add.group(2),add.group(3))) {
                 Long value;
-                try { value = Long.valueOf(add.group(4) == null ? add.group(5) : add.group(4)); }
+                try { value = Long.valueOf(add.group(5) == null ? add.group(6) : add.group(5)); }
                 catch (NumberFormatException range) { return List.of(); }
-                var change = new Change(add.group(1),add.group(2),null,add.group(3),0,null,null,null,null,value);
+                int oid = Integer.parseInt(ADD_TYPES.get(add.group(4).toLowerCase(java.util.Locale.ROOT)));
+                if ((oid == 21 && value != value.shortValue()) || (oid == 23 && value != value.intValue())) return List.of();
+                var change = new Change(add.group(1),add.group(2),null,add.group(3),0,null,null,null,null,value,
+                        null,null,null,null,null,null,null,null,oid == 20 ? null : oid);
                 if (changes.putIfAbsent(change.schema()+"."+change.table(),change)!=null) return List.of();
                 continue;
             }
@@ -724,6 +758,17 @@ public final class GaussDbDdlBatch {
             if (change==null) {
                 changes.put(table,action(comment.group(1),comment.group(2),comment.group(3),value,
                         ActionKind.COLUMN_COMMENT,null,null,List.of(),false));
+                continue;
+            }
+            if (change.action()!=null && change.action().kind()==ActionKind.COLUMN_COMMENT
+                    && change.binaryConstraint()==null) {
+                String column=comment.group(3);
+                var notes=new ArrayList<>(change.action().additionalNotes());
+                if (column.equals(change.column()) || notes.stream().anyMatch(n -> column.equals(n.column()))) return List.of();
+                notes.add(new ColumnNote(column,value));
+                var action=new Action(ActionKind.COLUMN_COMMENT,null,null,List.of(),false,notes);
+                changes.put(table,new Change(change.schema(),change.table(),null,change.column(),0,null,null,
+                        change.comment(),null,null,null,null,action,null));
                 continue;
             }
             if (change.nullableAddition()) {

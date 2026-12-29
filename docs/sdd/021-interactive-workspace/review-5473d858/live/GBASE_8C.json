@@ -1,0 +1,43 @@
+{
+  "product": "GBASE_8C",
+  "role": "SOURCE",
+  "routeId": "GBASE8C_MPPDB_V1",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "V6 S1.3.0B19",
+  "topology": "single primary mppdb_decoding to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-71",
+    "scope": "source to PostgreSQL",
+    "script": "vendor_logical.py",
+    "variant": [
+      "gbase8c"
+    ],
+    "result": "PASS",
+    "outputSha256": "8d0e1a54ce09cbe311177e2b1469083da0da45512e336df6d68b9e83347d9cc4",
+    "assertions": [
+      "PASS gbase8c",
+      "PASS GBASE_8C task",
+      "PASS GBASE_8C replaced source rejected"
+    ]
+  }
+}

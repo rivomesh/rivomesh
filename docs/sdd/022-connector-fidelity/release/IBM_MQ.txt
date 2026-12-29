@@ -1,0 +1,3 @@
+9.4.5.1-r1 / allclient 9.4.4.0、JMS 2.0.1
+FDSOURCE → FDTARGET，DEV.QUEUE.1，MQMD、RFH2、CCSID 1208、关联 ID。同步点回退后 backoutCount 递增，完整数据区逐字节相同，目标新 ID。隐式转换及过期拒绝
+PASS IBM_MQ MQMD RFH2 CCSID correlation, no conversion, syncpoint backout

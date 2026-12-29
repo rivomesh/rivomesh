@@ -1,0 +1,15 @@
+{
+  "product": "RABBITMQ",
+  "version": "rabbitmq:4.1-management-alpine@sha256:b6d12658b1cd9624c48bdeb1383fa09606c1f219426e673e012c7c2e8fb3eed3",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "RABBITMQ.json",
+  "fixture": "rabbit_queue.py",
+  "sources_sha256": "5d06449613226f8dcfcab7fc803d8429be62634d8a264e53c1244f05b0d1bbcb",
+  "log_sha256": "64a69cac950be7e1a3c17550280e3f1717520b398c85050a7b91df3b4c7181ca",
+  "marker": "PASS RabbitMQ directory, queue and exchange routes, stale version",
+  "assertions": [],
+  "actions": [
+    "query"
+  ]
+}

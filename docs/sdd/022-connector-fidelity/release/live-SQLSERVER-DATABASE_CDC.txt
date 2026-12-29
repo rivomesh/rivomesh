@@ -1,0 +1,21 @@
+2026-12-29 FD-11/SQLSERVER/DATABASE_CDC/SQLSERVER/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar SQLSERVER DATABASE_CDC
+DATETIME2(7), DATETIMEOFFSET(7), UNIQUEIDENTIFIER, NVARCHAR；JDBC 行接口，非原生日志采集。
+sha256:3223804284a41012588f40a2078f0b996e19a0541a661b4e2926d665b24adfca
+fd_origin id int 10,0
+fd_origin ts datetime2 27,7
+fd_origin g uniqueidentifier 36,0
+fd_origin v nvarchar 8,0
+fd_origin tz datetimeoffset 34,7
+fd_dest id int 10,0
+fd_dest ts datetime2 27,7
+fd_dest g uniqueidentifier 36,0
+fd_dest v nvarchar 8,0
+fd_dest tz datetimeoffset 34,7
+PASS DATABASE_CDC missing and mismatched decoder image refused
+PASS SQLSERVER DATABASE_CDC init native JDBC equality 10 fields
+PASS SQLSERVER lossy update rejected and rolled back
+PASS SQLSERVER DATABASE_CDC update native JDBC equality 10 fields
+PASS SQLSERVER DATABASE_CDC delete native JDBC equality 5 fields
+PASS SQLSERVER DATABASE_CDC verify native JDBC equality 5 fields

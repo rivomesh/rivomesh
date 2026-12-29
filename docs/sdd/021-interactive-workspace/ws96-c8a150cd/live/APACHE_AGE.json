@@ -1,0 +1,42 @@
+{
+  "product": "APACHE_AGE",
+  "role": "SOURCE",
+  "routeId": "AGE_PGOUTPUT_V1",
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "version": "PG16 AGE 1.6.0",
+  "topology": "single primary pgoutput to PostgreSQL",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-71",
+    "scope": "source and protocol",
+    "script": "age_logical.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "a408dda125874fafb63e2162b6ff78fae4a2598cf565b33fbd42e031a73f618d",
+    "assertions": [
+      "PASS AGE slot",
+      "PASS AGE rejected foreign binding and excluded rollback",
+      "PASS AGE Java",
+      "PASS AGE pgoutput to PostgreSQL"
+    ]
+  }
+}

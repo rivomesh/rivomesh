@@ -1,0 +1,24 @@
+2026-12-29  FD-18/PULSAR/MESSAGE_STREAM/PULSAR/STREAM_PUBLISH
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+mkdir -p target/fd8/brokers && javac -proc:none -cp target/fd7/nine.jar -d target/fd8/brokers tests/fidelity/broker/OriginalUpgrade.java tests/fidelity/routes/BrokerRoutes.java && FD_PREVIOUS_JAR=target/fd6/verified.jar python3 tests/fidelity/routes/brokers.py target/fd8/brokers:target/fd7/nine.jar
+C4 STRING、二进制键、事件时间
+独立订阅重投，拒绝批次、延迟和错误绑定。原件由旧版和候选版 Codec 交替编解码，回退后逐项相同，再投递并独立回读。
+[cross]
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+PASS Kafka RAW / PostgreSQL inbox
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+PASS Pulsar STRING redelivery
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+PASS four cross-route replays, cursor conflict and malformed event rejection
+PASS batch, delay, collision, schema conflict and nanosecond guards
+PASS Kafka <-> Pulsar and event envelope

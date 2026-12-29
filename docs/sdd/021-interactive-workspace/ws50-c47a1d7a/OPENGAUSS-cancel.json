@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "opengauss/opengauss-server:latest@sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566",
+  "sources_sha256": "f5d3ef4cdecd8f0cf3dd93d092fd7f36dac88cd823c379a63f9879587c4b70e8",
+  "product": "OPENGAUSS",
+  "topology": "isolated single node",
+  "reference": "OPENGAUSS-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read OPENGAUSS"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "pg_grid_matrix.py"
+}

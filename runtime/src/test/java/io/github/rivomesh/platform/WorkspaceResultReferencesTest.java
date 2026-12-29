@@ -23,6 +23,44 @@ class WorkspaceResultReferencesTest {
     };
     private final WorkspaceResultReferences references = new WorkspaceResultReferences(clock);
 
+    @Test void emptyDefaultDatabaseRetainsReferencesButNeverPhysicalIdentity() {
+        var identity = new io.github.rivomesh.api.JdbcWorkspaceWriteProvider.Identity("db","1","2","fingerprint");
+        var source = new Origin("db","schema","items",origin.columns(),null,identity);
+        var table = new NativeSqlWorkspace.Tabular(List.of("id","value"),List.of(),null,false).describe(source,null);
+        var execution = new NativeSqlWorkspace.Execution(List.of(table),1,false);
+        assertEquals("db",execution.editDatabase(null));
+        assertEquals("other",execution.editDatabase("other"));
+        assertNull(new NativeSqlWorkspace.Execution(List.of(table,table),1,false).editDatabase(null));
+        assertNull(new NativeSqlWorkspace.Execution(List.of(table),1,true).editDatabase(null));
+        var bound = references.bind(execution,owner);
+        assertEquals(identity,bound.results().getFirst().origin().identity());
+        var output = bound.publicResult(List.of()).results().getFirst();
+        assertNull(output.origin().identity());
+        assertNotNull(output.references());
+        assertTrue(output.references().rows().isEmpty());
+        assertNull(execution.publicResult(List.of()).results().getFirst().origin().identity());
+    }
+
+    @Test void restrictedSnapshotsRequireExactCompleteProjection() throws Exception {
+        var id=new ConnectionQuery.OutputColumn("id",false);
+        var text=new ConnectionQuery.OutputColumn("value",false);
+        var masked=new ConnectionQuery.OutputColumn("value",true);
+        WorkspaceResultReferences.Issuer issuer=rows->references.issue(owner,rows.origin(),rows.originals());
+        for (var columns:List.of(List.of(id),List.of(text,id),List.of(id,masked),List.of(id,text))) {
+            for (boolean clipped:List.of(false,true)) {
+                var result=new ConnectionQuery.Result(java.util.UUID.randomUUID(),"rev","node",Instant.EPOCH,
+                        columns,List.of(List.of("1",""),java.util.Arrays.asList("2",null)),false,origin,false,clipped);
+                var ticket=references.bind(result,issuer);
+                if (clipped || !columns.equals(List.of(id,text))) {
+                    assertNull(ticket);
+                    continue;
+                }
+                assertEquals("",references.resolve(owner,origin,ticket.result(),ticket.rows().getFirst()).getLast().value());
+                assertNull(references.resolve(owner,origin,ticket.result(),ticket.rows().getLast()).getLast().value());
+            }
+        }
+    }
+
     @Test void boundToSnapshotAndOwner() {
         var a = references.issue(owner,origin,List.of(row));
         var b = references.issue(owner,origin,List.of(row));
@@ -76,7 +114,7 @@ class WorkspaceResultReferencesTest {
         references.authorize(owner,ticket.result(),preview,"profile",java.util.Set.of(WorkspacePlanAdmission.Path.SUBMIT));
         var resolved=WorkspacePlanAdmission.resolve(references,owner,admission);
         assertEquals(ticket.result(),resolved.result());
-        assertEquals("profile",resolved.plan().profileRevision());
+        assertEquals("profile",resolved.plan().bindingRevision());
         for (String fieldName : List.of("sql","changes","database","profileRevision","result","requestId")) {
             admission.put(fieldName,"forged");rejectAdmission.run();admission.remove(fieldName);
         }

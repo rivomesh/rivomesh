@@ -1,1 +1,5 @@
 io.github.rivomesh.MysqlRestrictedQuery
+io.github.rivomesh.MariaDbRestrictedQuery
+io.github.rivomesh.PerconaWorkspace$Queries
+io.github.rivomesh.PolarDbWorkspace$Queries
+io.github.rivomesh.TidbWorkspace$Queries

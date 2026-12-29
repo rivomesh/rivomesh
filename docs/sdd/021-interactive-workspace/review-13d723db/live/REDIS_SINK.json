@@ -1,0 +1,41 @@
+{
+  "product": "REDIS",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "7.4.2",
+  "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "document_live.py",
+    "variant": [
+      "REDIS"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+    "version": "7.4.2",
+    "image": "sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+    "result": "PASS",
+    "assertions": [
+      "PASS REDIS snapshot readback",
+      "PASS REDIS online insert readback",
+      "PASS REDIS SIGKILL offline update and delete replay readback"
+    ],
+    "outputSha256": "688d4ccf5636c10b45fe742ded0f0485c0d21ed28b6cdc25b7e56466a52eecfe"
+  }
+}

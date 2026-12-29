@@ -1,0 +1,45 @@
+{
+  "product": "REDIS",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "7.4.2",
+  "topology": "single published batch feed to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "published_live.py",
+    "variant": [
+      "REDIS"
+    ],
+    "task": "WS-85",
+    "scope": "single published batch feed to PostgreSQL 17.12",
+    "image": "sha256:dc11e3ccde3c4defde0194f58c3ec2cf270ed7401560d82d8bd548284b82dfba",
+    "version": "7.4.2",
+    "result": "PASS",
+    "assertions": [
+      "PASS REDIS feed snapshot and insert",
+      "PASS REDIS feed offline update and delete replay",
+      "PASS REDIS feed changed epoch refused",
+      "PASS REDIS feed missing batch refused"
+    ],
+    "outputSha256": "31a0290b58fd944aaa5cef0f245b6688bc7c512e6feb3d252a10bc2fac638929"
+  }
+}

@@ -1,0 +1,482 @@
+{
+  "artifact": "70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8",
+  "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+  "missingPrerequisites": [],
+  "invalidArchives": [],
+  "ready": false,
+  "rows": {
+    "FD-06/GAUSSDB/LOGICAL_REPLICATION/GAUSSDB/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "PASS",
+      "recovery": "MISSING",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-07/POSTGRESQL/LOGICAL_REPLICATION/POSTGRESQL/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-08/MYSQL/TRANSACTION_LOG/MYSQL/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/MARIADB/TRANSACTION_LOG/MARIADB/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/MARIADB/TRANSACTIONAL_OUTBOX/MARIADB/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/PERCONA_SERVER/TRANSACTION_LOG/PERCONA_SERVER/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/POLARDB/TRANSACTION_LOG/POLARDB/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-09/OCEANBASE/TRANSACTIONAL_OUTBOX/OCEANBASE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/OCEANBASE/OBCDC_V1/OCEANBASE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/TIDB/TRANSACTIONAL_OUTBOX/TIDB/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-09/TIDB/TICDC_OPEN_V1/TIDB/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-10/OPENGAUSS/LOGICAL_REPLICATION/OPENGAUSS/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "PASS",
+      "recovery": "MISSING",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-10/KINGBASE/TRANSACTIONAL_OUTBOX/KINGBASE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-10/KINGBASE/KINGBASE_DECODERBUFS_V1/KINGBASE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-10/GBASE_8C/TRANSACTIONAL_OUTBOX/GBASE_8C/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-10/GBASE_8C/GBASE8C_MPPDB_V1/GBASE_8C/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-11/ORACLE/TRANSACTION_LOG/ORACLE/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "PASS",
+      "recovery": "MISSING",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-11/SQLSERVER/DATABASE_CDC/SQLSERVER/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "PASS",
+      "recovery": "MISSING",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-11/IBM_DB2/TRANSACTIONAL_OUTBOX/IBM_DB2/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-11/IBM_DB2/DB2_READ_LOG_V1/IBM_DB2/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/DM/TRANSACTIONAL_OUTBOX/DM/TARGET_APPLY": {
+      "positive": "BLOCKED",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/DM/DM_LOGMNR_V1/DM/TARGET_APPLY": {
+      "positive": "BLOCKED",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/GBASE_8S/TRANSACTIONAL_OUTBOX/GBASE_8S/TARGET_APPLY": {
+      "positive": "BLOCKED",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/GBASE_8S/GBASE8S_CDC_V66/GBASE_8S/TARGET_APPLY": {
+      "positive": "BLOCKED",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/OSCAR/TRANSACTIONAL_OUTBOX/OSCAR/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-12/SAP_HANA/TRANSACTIONAL_OUTBOX/SAP_HANA/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "BLOCKED"
+    },
+    "FD-12/H2_DATABASE/TRANSACTIONAL_OUTBOX/H2_DATABASE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-13/GREENPLUM/TRANSACTIONAL_OUTBOX/GREENPLUM/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-13/CLOUDBERRY/TRANSACTIONAL_OUTBOX/CLOUDBERRY/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "BLOCKED",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-13/CLICKHOUSE/APPEND_FEED/CLICKHOUSE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "BLOCKED",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-13/DORIS/APPEND_FEED/DORIS/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-13/STARROCKS/APPEND_FEED/STARROCKS/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-13/HIVE/APPEND_FEED/HIVE/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-13/GBASE_8A/APPEND_FEED/GBASE_8A/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-14/MONGODB/CHANGE_STREAM/MONGODB/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-15/REDIS/APPEND_FEED/REDIS/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-15/REDIS/REDIS_PSYNC_V1/REDIS/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-16/HBASE/WAL_REPLICATION/HBASE/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "BLOCKED",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-16/HBASE/APPEND_FEED/HBASE/TARGET_APPLY": {
+      "positive": "MISSING",
+      "negative": "MISSING",
+      "recovery": "BLOCKED",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-18/KAFKA/MESSAGE_STREAM/KAFKA/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-18/PULSAR/MESSAGE_STREAM/PULSAR/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/RABBITMQ_QUEUE/MESSAGE_STREAM/RABBITMQ/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/RABBITMQ_STREAM/MESSAGE_STREAM/RABBITMQ_STREAM/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/ROCKETMQ/MESSAGE_STREAM/ROCKETMQ/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/REDIS_STREAMS/MESSAGE_STREAM/REDIS_STREAMS/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/NATS_JETSTREAM/MESSAGE_STREAM/NATS_JETSTREAM/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/IBM_MQ/MESSAGE_STREAM/IBM_MQ/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/ACTIVEMQ_CLASSIC/MESSAGE_STREAM/ACTIVEMQ_CLASSIC/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/ACTIVEMQ_ARTEMIS/MESSAGE_STREAM/ACTIVEMQ_ARTEMIS/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-19/EMQX/MESSAGE_STREAM/EMQX/STREAM_PUBLISH": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-21/APACHE_AGE/APPEND_FEED/APACHE_AGE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-21/APACHE_AGE/AGE_PGOUTPUT_V1/APACHE_AGE/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-21/NEBULAGRAPH/APPEND_FEED/NEBULAGRAPH/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "BLOCKED",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-22/ELASTICSEARCH/APPEND_FEED/ELASTICSEARCH/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-22/OPENSEARCH/APPEND_FEED/OPENSEARCH/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-23/QDRANT/APPEND_FEED/QDRANT/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-24/CSV/SNAPSHOT/CSV/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-24/PARQUET/SNAPSHOT/PARQUET/TARGET_APPLY": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-25/TIME_SERIES": {
+      "positive": "PASS",
+      "negative": "PASS"
+    },
+    "FD-25/API": {
+      "positive": "PASS",
+      "negative": "PASS"
+    },
+    "FD-25/SAAS": {
+      "positive": "PASS",
+      "negative": "PASS"
+    },
+    "FD-25/IOT": {
+      "positive": "PASS",
+      "negative": "PASS"
+    },
+    "FD-25/OBSERVABILITY": {
+      "positive": "PASS",
+      "negative": "PASS"
+    },
+    "FD-06/GAUSSDB/POSTGRESQL": {
+      "positive": "BLOCKED",
+      "negative": "MISSING",
+      "recovery": "MISSING",
+      "readback": "MISSING",
+      "upgradeRollback": "MISSING"
+    },
+    "FD-20/KAFKA/PULSAR": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-20/PULSAR/KAFKA": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-20/POSTGRESQL/KAFKA": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-20/KAFKA/POSTGRESQL": {
+      "positive": "PASS",
+      "negative": "PASS",
+      "recovery": "PASS",
+      "readback": "PASS",
+      "upgradeRollback": "PASS"
+    },
+    "FD-26/acceptance": {
+      "acceptance": "PASS"
+    },
+    "FD-27/acceptance": {
+      "acceptance": "PASS"
+    },
+    "FD-28/acceptance": {
+      "acceptance": "PASS"
+    },
+    "FD-29/acceptance": {
+      "acceptance": "PASS"
+    }
+  }
+}

@@ -71,6 +71,41 @@ public final class RocketIngressTransport implements AutoCloseable {
         }
     }
 
+    // NameServer RPC only. Never start a producer, pull consumer or offset store.
+    public static java.util.Map<String,java.util.Map<String,String>> directory(String servers,String cluster,
+            String broker,String user,String password,String topic) throws Exception {
+        var config = new org.apache.rocketmq.remoting.netty.NettyClientConfig();
+        config.setConnectTimeoutMillis(3000);
+        config.setClientWorkerThreads(1);
+        config.setClientCallbackExecutorThreads(1);
+        config.setUseTLS(false);
+        var hook = user == null || user.isEmpty() ? null : new AclClientRPCHook(new SessionCredentials(user,password));
+        var client = new MQClientAPIImpl(config,new org.apache.rocketmq.client.impl.ClientRemotingProcessor(null),
+                hook,new org.apache.rocketmq.client.ClientConfig());
+        try {
+            client.updateNameServerAddressList(servers);
+            client.start();
+            var info = client.getBrokerClusterInfo(TIMEOUT);
+            if (!Set.of(broker).equals(info.getClusterAddrTable().get(cluster)))
+                throw rejected("ROCKETMQ_SOURCE_STANDALONE_BROKER_REQUIRED");
+            var topics = client.getTopicsByCluster(cluster,TIMEOUT).getTopicList();
+            if (topics.size()>100000) throw rejected("ROCKETMQ_DIRECTORY_INVALID");
+            var rows = new java.util.TreeMap<String,java.util.Map<String,String>>();
+            if (topic.isEmpty()) {
+                for (var name : topics) if (name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,126}"))
+                    rows.put(name,java.util.Map.of());
+            } else {
+                if (!topics.contains(topic)) throw rejected("ROCKETMQ_DIRECTORY_INVALID");
+                var route = client.getTopicRouteInfoFromNameServer(topic,TIMEOUT);
+                for (var q : route.getQueueDatas()) if (broker.equals(q.getBrokerName()))
+                    rows.put(topic,java.util.Map.of("brokerName",broker,"clusterName",cluster,
+                            "readQueues",String.valueOf(q.getReadQueueNums()),"writeQueues",String.valueOf(q.getWriteQueueNums())));
+                if (rows.isEmpty()) throw rejected("ROCKETMQ_DIRECTORY_INVALID");
+            }
+            return rows;
+        } finally { client.shutdown(); }
+    }
+
     private String nativeBroker() throws Exception {
         var metadata = api.getBrokerClusterInfo(TIMEOUT);
         var selected = metadata.getBrokerAddrTable().get(broker);

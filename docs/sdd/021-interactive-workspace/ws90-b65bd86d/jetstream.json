@@ -1,0 +1,43 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "status": "PASS",
+  "checks": [
+    "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+    "JetStream retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+    "JetStream preserves the original LSN and groups all three changes of the two-schema commit",
+    "Offline WAL resumes from the original slot with unchanged JetStream positions and snapshot identifiers",
+    "JetStream elects a new leader after SIGKILL and preserves earlier PostgreSQL events",
+    "PostgreSQL progresses while JetStream is offline and JetStream resumes from its retained broker log",
+    "JetStream preserves the original cut across deletion of a confirmed message and Worker restart while SQL advances"
+  ],
+  "jdk": 21,
+  "runtimeImage": "eclipse-temurin:21-jre-jammy",
+  "sourceImage": "postgres:17.12",
+  "failover": false,
+  "rejectOldPrimary": false,
+  "uuid": false,
+  "dateValues": false,
+  "timestampValues": false,
+  "clockValues": false,
+  "deliveryTiming": false,
+  "tls": false,
+  "jetstream": true,
+  "jetstreamImage": "nats:2.11.8-alpine",
+  "project": "rivomesh-pg-source-1312882acd",
+  "harnessSha256": "fe6dc70cf48e78ec9b71d62d18d27bf3b438a17343bf0e48d116e65afe720e9a",
+  "jetstreamReaderSha256": "d89fba92c9a7df0d32983e64b9fbf120e31af6f28afcb42a38bf2db2496488da",
+  "jetstreamVersion": "nats-server: v2.11.8",
+  "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "runtimeVersion": "21.0.13",
+  "runtimeImageId": "sha256:5dc4a70c407354e9efde7ee2c63a4b2fbe149683e466cc306f7af65281b414b4",
+  "runtimeArchitecture": "arm64",
+  "jetstreamLostSequence": 35,
+  "jetstreamPreservedAcknowledgement": 4,
+  "cleanupExitCode": 0,
+  "remaining": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "product": "ACTIVEMQ_CLASSIC",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "version": "5.19.12",
+  "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Classic",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "classic-target"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single Classic",
+    "version": "5.19.12",
+    "image": "sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PASS ActiveMQ Classic retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+      "PASS ActiveMQ Classic preserves the original LSN and groups all three changes of the two-schema commit",
+      "PASS Offline WAL resumes from the original slot with unchanged ActiveMQ Classic positions and snapshot identifiers",
+      "PASS PostgreSQL progresses while ActiveMQ Classic is offline and ActiveMQ Classic resumes from its retained broker log"
+    ],
+    "outputSha256": "741e82ef7cc08eb4df131829c7fbda668051f2faf47556809921e3c531558ab5"
+  }
+}

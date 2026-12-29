@@ -9,7 +9,7 @@ import java.sql.SQLException;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-public final class Db2ConnectionProfile implements JdbcVendorProfile {
+public final class Db2ConnectionProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     static final Db2ConnectionProfile INSTANCE = new Db2ConnectionProfile();
     static final String PRODUCT = "IBM_DB2";
     static final String DRIVER = "com.ibm.db2.jcc.DB2Driver";

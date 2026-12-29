@@ -1,0 +1,19 @@
+{
+  "jarSha256": "cded8520aa3e39b127d6fd0574498a9fb87216181eb96cdff91e6d5b1d5cdd81",
+  "input": "SIMULATED Db2",
+  "journal": "JdbcJournal LOCAL H2",
+  "liveDb2": false,
+  "releaseQualified": false,
+  "checks": {
+    "162": {
+      "crash": "exit 81",
+      "resume": "PASS resume journal=2 new=1 host generation, bound route and exact resume",
+      "tail": "PASS tail journal=2 new=0 host generation, bound route and exact resume"
+    },
+    "165": {
+      "crash": "exit 81",
+      "resume": "PASS resume journal=2 new=1 host generation, bound route and exact resume",
+      "tail": "PASS tail journal=2 new=0 host generation, bound route and exact resume"
+    }
+  }
+}

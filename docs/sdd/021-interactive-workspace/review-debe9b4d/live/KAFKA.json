@@ -1,0 +1,41 @@
+{
+  "product": "KAFKA",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+  "version": "3.9.2",
+  "topology": "two partitions on single Kafka broker to PostgreSQL 17.12, worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "kafka-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "two partitions on single Kafka broker to PostgreSQL 17.12, worker takeover",
+    "version": "3.9.2",
+    "image": "sha256:5b8b0495077ca724c06b253f7d94ed27a36a3211c6c6e84ff54a758f109d3d0f",
+    "result": "PASS",
+    "assertions": [
+      "KAFKA_DURABLE_CAPTURE_BEFORE_GROUP_CONFIRMATION_OK",
+      "KAFKA_OFFSET_START_RETENTION_AND_TOPIC_IDENTITY_OK",
+      "KAFKA_SOURCE_ROLE_SASL_SSL_NATIVE_CATALOG_AND_DESTINATION_PROBE_OK",
+      "KAFKA_RAW_RELAY_AND_POSTGRES_ROWS_OK:2",
+      "KAFKA_RAW_RELAY_AND_POSTGRES_ROWS_OK:4",
+      "KAFKA_3_9_2_INGRESS_AND_POSTGRESQL_17_12_WORKER_RESTART_OK"
+    ],
+    "outputSha256": "bdf135a6b55c7d8231ac23b8ffc9591b7311ef0e4b8cc24f7bc31d4039eeb5bc"
+  }
+}

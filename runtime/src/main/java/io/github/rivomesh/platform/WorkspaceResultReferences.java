@@ -17,14 +17,21 @@ final class WorkspaceResultReferences {
                     .stream().anyMatch(String::isBlank)) throw invalid();
         }
     }
-    record Ticket(String result, List<String> rows, long expiresAt) {}
+    record Ticket(String result, List<String> rows, long expiresAt, List<String> routeHints) {
+        Ticket(String result, List<String> rows, long expiresAt) {
+            this(result,rows,expiresAt,List.of());
+        }
+        Ticket {
+            routeHints = routeHints == null ? List.of() : List.copyOf(routeHints);
+        }
+    }
     private record Snapshot(Scope owner, Origin origin, long expiresAt, Map<String,List<Value>> rows) {}
     private static final int MAX_RESULTS = 64, MAX_ROWS = 500, MAX_COLUMNS = 64, MAX_CHARS = 262144;
     private final Map<String,Snapshot> results = new LinkedHashMap<>();
     private final Map<String,Plan> previews = new LinkedHashMap<>();
     record Plan(String planId, int version, long expiresAt, String product, int capabilityVersion,
                 String database, String schema, String table, List<WorkspaceBatchPreview.Line> lines,
-                String profileRevision, List<String> availableActions) {
+                String bindingRevision, List<String> availableActions) {
         Plan {
             lines = List.copyOf(lines);
             availableActions = List.copyOf(availableActions);
@@ -50,19 +57,32 @@ final class WorkspaceResultReferences {
                 || result.columns().size()!=origin.columns().size()) return execution;
         for (int i=0; i<result.columns().size(); i++)
             if (!result.columns().get(i).equals(origin.columns().get(i).name())) return execution;
-        var originals = new ArrayList<List<Value>>();
-        for (var row : result.rows()) {
-            var values = new ArrayList<Value>();
-            for (int i=0; i<row.size(); i++) values.add(new Value(i,row.get(i)));
-            originals.add(values);
-        }
         try {
-            var bound = result.describe(origin,issuer.issue(new WorkspaceGridProtocol.Rows(origin,originals)));
+            var bound = result.describe(origin,issueRows(issuer,origin,result.rows()));
             return new NativeSqlWorkspace.Execution(List.of(bound),execution.elapsedMillis(),false,
                     execution.automaticLimit(),execution.editActions());
         } catch (IllegalArgumentException invalid) {
             return execution;
         }
+    }
+
+    Ticket bind(ConnectionQuery.Result result, Issuer issuer) throws Exception {
+        if (result.origin()==null || result.origin().denial()!=null || result.truncated()
+                || result.clipped() || result.moreRows() || result.columns().size()!=result.origin().columns().size()
+                || result.columns().stream().anyMatch(ConnectionQuery.OutputColumn::redacted)) return null;
+        for (int i=0; i<result.columns().size(); i++)
+            if (!result.columns().get(i).name().equals(result.origin().columns().get(i).name())) return null;
+        return issueRows(issuer,result.origin(),result.rows());
+    }
+
+    private static Ticket issueRows(Issuer issuer,Origin origin,List<List<String>> rows) throws Exception {
+        var originals = new ArrayList<List<Value>>();
+        for (var row : rows) {
+            var values = new ArrayList<Value>();
+            for (int i=0; i<row.size(); i++) values.add(new Value(i,row.get(i)));
+            originals.add(values);
+        }
+        return issuer.issue(new WorkspaceGridProtocol.Rows(origin,originals));
     }
 
     synchronized Ticket issue(Scope owner, Origin origin, List<List<Value>> originals) {
@@ -132,13 +152,13 @@ final class WorkspaceResultReferences {
         return plan;
     }
 
-    synchronized Plan authorize(Scope scope,String result,Plan preview,String profileRevision,
+    synchronized Plan authorize(Scope scope,String result,Plan preview,String bindingRevision,
                                 Set<WorkspacePlanAdmission.Path> actions) {
         var current = requirePlan(scope,result,preview.planId(),preview.version());
-        if (current.profileRevision()!=null || profileRevision==null || profileRevision.isBlank()) throw invalid();
+        if (current.bindingRevision()!=null || bindingRevision==null || bindingRevision.isBlank()) throw invalid();
         var bound = new Plan(current.planId(),current.version(),current.expiresAt(),current.product(),
                 current.capabilityVersion(),current.database(),current.schema(),current.table(),current.lines(),
-                profileRevision,actions.stream().map(Enum::name).sorted().toList());
+                bindingRevision,actions.stream().map(Enum::name).sorted().toList());
         previews.put(result,bound);
         return bound;
     }

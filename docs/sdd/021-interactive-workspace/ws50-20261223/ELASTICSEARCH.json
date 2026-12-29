@@ -1,0 +1,18 @@
+{
+  "product": "ELASTICSEARCH",
+  "version": "docker.elastic.co/elasticsearch/elasticsearch:8.17.4@sha256:430923108e45869ec0d06b1b3431fbfee85c977dbfe0b5cffe07e6ca34bf80f8",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "ELASTICSEARCH.json",
+  "fixture": "elastic.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "6c140316039e13b01942885f6f494f647dad0b81d08200d0b2c1502cfb6f18ee",
+  "marker": "PASS Elasticsearch scoped document read and stale access refusal",
+  "assertions": [
+    "PASS ELASTICSEARCH /api/ templates, scoped reads and revocation",
+    "PASS ELASTICSEARCH /api/tenants/default/ templates, scoped reads and revocation"
+  ],
+  "actions": [
+    "query"
+  ]
+}

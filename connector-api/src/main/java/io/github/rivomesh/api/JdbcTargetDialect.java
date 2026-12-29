@@ -26,6 +26,9 @@ public interface JdbcTargetDialect {
                 throws SQLException;
     }
 
+    /** A possible race on the initial receipt insert. The engine still locks and verifies identity after rollback. */
+    default boolean possibleReceiptConflict(SQLException failure) { return false; }
+
     /** Opt into connector-owned provisioning. Participating dialects also provide `ensureOwnership`. */
     default Bootstrap bootstrap() { return null; }
 

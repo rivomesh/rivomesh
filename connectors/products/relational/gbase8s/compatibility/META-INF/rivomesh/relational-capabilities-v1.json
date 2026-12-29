@@ -3,14 +3,15 @@
     {
       "role": "SOURCE",
       "status": "VERIFIED",
-      "note": "8.8 SQLI JDBC: owner tables in an unbuffered logged UTF-8 database, native snapshot to PostgreSQL verified.",
-      "noteZh": "8.8 已验证使用 SQLI JDBC 从启用无缓冲事务日志的 UTF-8 库读取账号自有表，全量写入 PostgreSQL。",
+      "note": "8.8 SQLI JDBC: owner tables in an unbuffered logged UTF-8 database, native snapshot to PostgreSQL verified. Explicit GBASE8S_CDC_V66 uses experimental syscdcv1 capture. The outbox route requires one primary-key table and a transactional outbox. Unlogged writes cannot be captured.",
+      "noteZh": "8.8 已验证使用 SQLI JDBC 从启用无缓冲事务日志的 UTF-8 库读取账号自有表，全量写入 PostgreSQL。可显式选择实验性 GBASE8S_CDC_V66 通过 syscdcv1 采集。兼容路径需单表主键和同事务变更表，未记录的写入不会同步。",
       "profiles": [
         {
           "version": "8.8",
           "topology": "SINGLE_LOGGED_UTF8_DATABASE",
           "modes": [
-            "SNAPSHOT"
+            "SNAPSHOT",
+            "INCREMENTAL"
           ]
         }
       ],

@@ -150,6 +150,15 @@ public final class RedisIngressAcceptance {
             } catch (IllegalStateException failure) {
                 require("REDIS_SOURCE_RETENTION_CHANGED".equals(failure.getMessage()), failure.getMessage());
             }
+            client.sendCommand(Command.DEL, RedisIngressStream.binary(STREAM));
+            seed("3-0");
+            try {
+                source.validateFailover(position, List.of());
+                throw new AssertionError("Replacement stream accepted");
+            } catch (IllegalStateException changed) {
+                require("REDIS_SOURCE_STREAM_IDENTITY_CHANGED".equals(changed.getMessage()), changed.getMessage());
+            }
+            System.out.println("REDIS_SOURCE_STREAM_IDENTITY_CHANGED_REFUSED");
         }
         System.out.println("REDIS_SOURCE_RETENTION_REFUSAL_OK");
     }

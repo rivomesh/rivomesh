@@ -83,13 +83,34 @@ final class WorkspaceExtensions {
 
     private static boolean compatible(WorkspaceExtension extension, Descriptor d) {
         return switch (d.capability()) {
+            case "observe.read" -> extension instanceof io.github.rivomesh.api.WorkspaceObservation observer
+                    && d.actions().equals(Set.of(Action.QUERY))
+                    && observer.operation().budget().rows() <= d.rowLimit();
+            case "query.estimate" -> extension instanceof WorkspaceExtension.Estimate
+                    && d.actions().equals(Set.of(Action.QUERY));
             case "result.origin" -> extension instanceof WorkspaceExtension.Lineage
                     && d.actions().equals(Set.of(Action.QUERY));
+            case "mutation.plan" -> extension instanceof io.github.rivomesh.api.WorkspaceMutation
+                    && !d.actions().contains(Action.QUERY) && !d.actions().contains(Action.BROWSE);
             case "change.plan" -> extension instanceof WorkspaceExtension.Planner
                     && Set.of(Action.INSERT, Action.UPDATE, Action.DELETE).containsAll(d.actions());
             default -> extension instanceof WorkspaceExtension.Browser
                     && d.actions().equals(Set.of(Action.BROWSE));
         };
+    }
+
+    ObservationLease observe(String product, java.util.function.Supplier<Scope> rights,
+            io.github.rivomesh.api.WorkspaceObservation.Scope binding,
+            io.github.rivomesh.api.WorkspaceObservation.Window window,
+            io.github.rivomesh.api.WorkspaceObservation.Budget budget,
+            ObservationLease.Resume resume, int ttl) throws Exception {
+        var key = new Key(product, "observe.read");
+        Runnable authorize = () -> {
+            if (!decide(key, 1, Action.QUERY, rights.get()).allowed()) throw new SecurityException("FORBIDDEN");
+        };
+        authorize.run();
+        var provider = (io.github.rivomesh.api.WorkspaceObservation) entries.get(key).implementation();
+        return new ObservationLease(provider,binding,window,budget,authorize,resume,ttl);
     }
 
     record Availability(Descriptor declared, List<Decision> actions) {}
@@ -110,9 +131,62 @@ final class WorkspaceExtensions {
         return entry != null && entry.implementation() instanceof WorkspaceExtension.Planner planner ? planner : null;
     }
 
+    WorkspaceExtension.Estimate estimate(String product) {
+        var entry = entries.get(new Key(product, "query.estimate"));
+        return entry != null && entry.implementation() instanceof WorkspaceExtension.Estimate estimate ? estimate : null;
+    }
+
     WorkspaceExtension.Lineage lineage(String product) {
         var entry = entries.get(new Key(product, "result.origin"));
         return entry != null && entry.implementation() instanceof WorkspaceExtension.Lineage lineage ? lineage : null;
+    }
+
+    boolean scalarReplacement(String product) {
+        var entry = entries.get(new Key(product,"mutation.plan"));
+        return entry != null && entry.failure()==null && entry.descriptor().actions().contains(Action.UPDATE)
+                && entry.implementation() instanceof io.github.rivomesh.api.WorkspaceMutation.ScalarReplacement;
+    }
+
+    boolean publication(String product) {
+        var entry = entries.get(new Key(product,"mutation.plan"));
+        return entry != null && entry.failure()==null && entry.descriptor().actions().contains(Action.PUBLISH)
+                && entry.implementation() instanceof io.github.rivomesh.api.WorkspaceMutation.Publication;
+    }
+
+    io.github.rivomesh.api.WorkspaceMutation.Publication publisher(String product) {
+        if (!publication(product)) throw new SecurityException("FORBIDDEN");
+        return (io.github.rivomesh.api.WorkspaceMutation.Publication)
+                entries.get(new Key(product,"mutation.plan")).implementation();
+    }
+
+    boolean groupOffset(String product) {
+        var entry=entries.get(new Key(product,"mutation.plan"));
+        return entry!=null && entry.failure()==null && entry.descriptor().actions().contains(Action.OPERATE)
+                && entry.implementation() instanceof io.github.rivomesh.api.WorkspaceMutation.GroupOffset;
+    }
+
+    boolean keyLifecycle(String product) {
+        return scalarReplacement(product) && entries.get(new Key(product,"mutation.plan")).implementation()
+                instanceof io.github.rivomesh.api.WorkspaceMutation.KeyLifecycle;
+    }
+
+    boolean memberReplacement(String product) {
+        return scalarReplacement(product) && entries.get(new Key(product,"mutation.plan")).implementation()
+                instanceof io.github.rivomesh.api.WorkspaceMutation.MemberReplacement;
+    }
+
+    String changeResourceHandle(String product,String resource) {
+        if (!scalarReplacement(product) && !publication(product) && !groupOffset(product)) throw new SecurityException("FORBIDDEN");
+        var provider=(io.github.rivomesh.api.WorkspaceMutation.ResourceChange)
+                entries.get(new Key(product,"mutation.plan")).implementation();
+        return provider.resourceHandle(resource);
+    }
+
+    Entry mutation(io.github.rivomesh.api.WorkspaceMutation.Target target, Scope scope) {
+        var key = new Key(target.product(), "mutation.plan");
+        if (!decide(key, 1, target.action(), scope).allowed())
+            throw new IllegalArgumentException("WORKSPACE_MUTATION_INVALID");
+        return entries.get(key);
     }
 
     Collection<Entry> inventory() { return entries.values(); }

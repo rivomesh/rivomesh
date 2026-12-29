@@ -7,7 +7,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
 
-public final class SqlServerVendorProfile implements JdbcVendorProfile {
+public final class SqlServerVendorProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     @Override public String product() { return "SQLSERVER"; }
     @Override public String driver() { return SqlServerTargetDialect.DRIVER; }
     @Override public String endpointPrefix() { return "jdbc:sqlserver://"; }

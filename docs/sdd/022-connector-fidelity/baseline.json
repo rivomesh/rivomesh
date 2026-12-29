@@ -1,0 +1,2481 @@
+{
+  "specId": "RM-SDD-022",
+  "version": "0.1",
+  "artifactSha256": "6bd595f517e666791cf7656df3a684d0efd8fddf0fa2615284323ba8cca48dc2",
+  "source": "Development tenant capability inventory, 2026-12-29",
+  "evidenceKind": "INVENTORY_ONLY",
+  "review": "../021-interactive-workspace/fidelity-review-20261229.md",
+  "journal": "H2_DATABASE",
+  "pairs": [
+    {
+      "source": "GAUSSDB",
+      "sink": "GAUSSDB",
+      "owner": "FD-06",
+      "sourceRoutes": [
+        {
+          "route": "LOGICAL_REPLICATION",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "NUMERIC(20,6), NVARCHAR2, CLOB, BYTEA, JSONB, text[], TIMESTAMPTZ",
+      "challenge": "array→text, offset/scale loss"
+    },
+    {
+      "source": "POSTGRESQL",
+      "sink": "POSTGRESQL",
+      "owner": "FD-07",
+      "sourceRoutes": [
+        {
+          "route": "LOGICAL_REPLICATION",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "TRUNCATE",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DDL_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "int2, int4, varchar(8), numeric(12,2), uuid, json/jsonb, enum, domain, int4[], timestamp(6), stored generated",
+      "challenge": "negative scale, changed enum order, unknown extension"
+    },
+    {
+      "source": "MYSQL",
+      "sink": "MYSQL",
+      "owner": "FD-08",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTION_LOG",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "BIGINT UNSIGNED max, DECIMAL(20,6), BINARY(4), BIT(3), ENUM, SET, utf8mb4, DATETIME(6)",
+      "challenge": "trailing zero key, collation collision, keyless duplicates"
+    },
+    {
+      "source": "MARIADB",
+      "sink": "MARIADB",
+      "owner": "FD-09",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTION_LOG",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "TABLE_READ_LOCK",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "signed INT, utf8mb4 VARCHAR(8), DECIMAL(12,2)",
+      "challenge": "unsupported binlog column"
+    },
+    {
+      "source": "PERCONA_SERVER",
+      "sink": "PERCONA_SERVER",
+      "owner": "FD-09",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTION_LOG",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "BIGINT UNSIGNED, BINARY(4), DECIMAL(12,2)",
+      "challenge": "short binary column"
+    },
+    {
+      "source": "POLARDB",
+      "sink": "POLARDB",
+      "owner": "FD-09",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTION_LOG",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "BIGINT UNSIGNED, utf8mb4 VARCHAR(8), DATETIME(6)",
+      "challenge": "wrong writer identity, log gap, precision loss"
+    },
+    {
+      "source": "OCEANBASE",
+      "sink": "OCEANBASE",
+      "owner": "FD-09",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "OBCDC_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "MySQL mode INT, VARCHAR(8), DECIMAL(12,2)",
+      "challenge": "empty vs null, incomplete before image"
+    },
+    {
+      "source": "TIDB",
+      "sink": "TIDB",
+      "owner": "FD-09",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "TICDC_OPEN_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "DATABASE_CDC",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "BIGINT UNSIGNED, BIT(3), VARBINARY(8), DATETIME(6)",
+      "challenge": "JSON number above 2^53"
+    },
+    {
+      "source": "OPENGAUSS",
+      "sink": "OPENGAUSS",
+      "owner": "FD-10",
+      "sourceRoutes": [
+        {
+          "route": "LOGICAL_REPLICATION",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "FULL_ROW_IMAGE",
+            "REPLICATION_PRIVILEGE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "int4, numeric(12,2), timestamp(6), empty varchar",
+      "challenge": "A vs PG empty string behavior"
+    },
+    {
+      "source": "KINGBASE",
+      "sink": "KINGBASE",
+      "owner": "FD-10",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "KINGBASE_DECODERBUFS_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "int4, varchar(8), numeric(12,2)",
+      "challenge": "missing decoder image"
+    },
+    {
+      "source": "GBASE_8C",
+      "sink": "GBASE_8C",
+      "owner": "FD-10",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "GBASE8C_MPPDB_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "int4, varchar(8), bytea",
+      "challenge": "decoder field type mismatch"
+    },
+    {
+      "source": "ORACLE",
+      "sink": "ORACLE",
+      "owner": "FD-11",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTION_LOG",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "REPLICATION_PRIVILEGE",
+            "SUPPLEMENTAL_LOGGING"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "NUMBER(20,6), DATE with time, RAW, CLOB",
+      "challenge": "negative scale, truncated LOB"
+    },
+    {
+      "source": "SQLSERVER",
+      "sink": "SQLSERVER",
+      "owner": "FD-11",
+      "sourceRoutes": [
+        {
+          "route": "DATABASE_CDC",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "DATABASE_CDC",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "DATETIME2(7), DATETIMEOFFSET(7), UNIQUEIDENTIFIER, NVARCHAR",
+      "challenge": "lost seventh digit or offset"
+    },
+    {
+      "source": "IBM_DB2",
+      "sink": "IBM_DB2",
+      "owner": "FD-11",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "DB2_READ_LOG_V1",
+          "modes": [
+            "INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "INTEGER, nullable VARCHAR(8), DECFLOAT, TIMESTAMP",
+      "challenge": "partial rollback, filtered empty page, log-only handoff"
+    },
+    {
+      "source": "DM",
+      "sink": "DM",
+      "owner": "FD-12",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "DM_LOGMNR_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "TRANSACTION_LOG",
+          "requires": [
+            "PRIMARY_KEY",
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "ID, NOTE, NUMBER(12,2), VARCHAR2",
+      "challenge": "archive out of scope"
+    },
+    {
+      "source": "GBASE_8S",
+      "sink": "GBASE_8S",
+      "owner": "FD-12",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "GBASE8S_CDC_V66",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "DATABASE_CDC",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY",
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "SERIAL, DATETIME, INTERVAL, MONEY",
+      "challenge": "fraction lost"
+    },
+    {
+      "source": "OSCAR",
+      "sink": "OSCAR",
+      "owner": "FD-12",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "INTEGER, DECIMAL(12,2), CHAR(8), TIMESTAMP",
+      "challenge": "trailing space, precision loss"
+    },
+    {
+      "source": "SAP_HANA",
+      "sink": "SAP_HANA",
+      "owner": "FD-12",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "INTEGER, SMALLDECIMAL, NVARCHAR, SECONDDATE",
+      "challenge": "scale loss"
+    },
+    {
+      "source": "H2_DATABASE",
+      "sink": "H2_DATABASE",
+      "owner": "FD-12",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "INTEGER, UUID, ARRAY, JSON, TIMESTAMP WITH TIME ZONE",
+      "challenge": "loss of offset"
+    },
+    {
+      "source": "GREENPLUM",
+      "sink": "GREENPLUM",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "integer, numeric(12,2), int[], distribution key",
+      "challenge": "changed uniqueness"
+    },
+    {
+      "source": "CLOUDBERRY",
+      "sink": "CLOUDBERRY",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "TRANSACTIONAL_OUTBOX",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "PROVIDER_MANAGED",
+          "mechanism": "TRANSACTIONAL_OUTBOX",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "PRIMARY_KEY",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "integer, varchar(8), numeric(12,2), distribution key",
+      "challenge": "incompatible partition definition"
+    },
+    {
+      "source": "CLICKHOUSE",
+      "sink": "CLICKHOUSE",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1"
+      ],
+      "samples": "MergeTree UInt64, DateTime64, Nullable, Array, Map, Tuple, LowCardinality",
+      "challenge": "merge loses duplicate"
+    },
+    {
+      "source": "DORIS",
+      "sink": "DORIS",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1"
+      ],
+      "samples": "LARGEINT, DECIMAL, ARRAY, MAP, STRUCT",
+      "challenge": "aggregate on same key"
+    },
+    {
+      "source": "STARROCKS",
+      "sink": "STARROCKS",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1"
+      ],
+      "samples": "LARGEINT, DECIMAL, JSON, ARRAY",
+      "challenge": "aggregate on same key"
+    },
+    {
+      "source": "HIVE",
+      "sink": "HIVE",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1"
+      ],
+      "samples": "partition, DECIMAL, ARRAY, MAP, STRUCT",
+      "challenge": "empty vs missing list"
+    },
+    {
+      "source": "GBASE_8A",
+      "sink": "GBASE_8A",
+      "owner": "FD-13",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1"
+      ],
+      "samples": "DECIMAL, CHAR, binary, timestamp",
+      "challenge": "encoding loss"
+    },
+    {
+      "source": "MONGODB",
+      "sink": "MONGODB",
+      "owner": "FD-14",
+      "sourceRoutes": [
+        {
+          "route": "CHANGE_STREAM",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "CHANGE_STREAM",
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "REPLICA_SET"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "DATA_V1",
+        "DOCUMENT_GROUPS_V1",
+        "DOCUMENT_INDEXES_V1",
+        "SCALAR_REPLACE_V1"
+      ],
+      "samples": "ObjectId, Int32/64, Decimal128, Binary subtype, Date, Timestamp, nested array, ordered fields, unique index",
+      "challenge": "absent vs null, $numberLong literal"
+    },
+    {
+      "source": "REDIS",
+      "sink": "REDIS",
+      "owner": "FD-15",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "REDIS_PSYNC_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "ONLINE",
+          "mechanism": "CHANGE_STREAM",
+          "requires": [
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "COLLECTION_VALUES_V1",
+        "DATA_V1",
+        "INSTANCE_METRICS_V1",
+        "KEY_LIFECYCLE_V1",
+        "LOGICAL_DATABASES_V1",
+        "MEMBER_REPLACE_V1",
+        "SCALAR_REPLACE_V1",
+        "SLOW_LOG_V1"
+      ],
+      "samples": "DB0/1, binary String, Hash, List, Set, ZSet, Stream, TTL, rename",
+      "challenge": "expired replay, unsupported module"
+    },
+    {
+      "source": "HBASE",
+      "sink": "HBASE",
+      "owner": "FD-16",
+      "sourceRoutes": [
+        {
+          "route": "WAL_REPLICATION",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "WAL_REPLICATION",
+          "requires": [
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_REGION",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "DATA_V1"
+      ],
+      "samples": "binary row, family, qualifier, two versions, tombstone",
+      "challenge": "region change, wrong delete range"
+    },
+    {
+      "source": "KAFKA",
+      "sink": "KAFKA",
+      "owner": "FD-18",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1",
+        "MESSAGE_GROUP_PROGRESS_V1",
+        "MESSAGE_POSITION_V1",
+        "STREAM_OFFSET_V1",
+        "STREAM_PUBLISH_V1"
+      ],
+      "samples": "two partitions, null and empty bytes, duplicate headers, key, timestamp",
+      "challenge": "partition mismatch, tombstone loss"
+    },
+    {
+      "source": "PULSAR",
+      "sink": "PULSAR",
+      "owner": "FD-18",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1",
+        "MESSAGE_POSITION_V1",
+        "STREAM_PUBLISH_V1"
+      ],
+      "samples": "persistent topic, key, event time, properties, schema",
+      "challenge": "batch index or delayed delivery loss"
+    },
+    {
+      "source": "RABBITMQ_QUEUE",
+      "sink": "RABBITMQ",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "exchange, routing key, typed headers, priority, TTL",
+      "challenge": "expired redelivery"
+    },
+    {
+      "source": "RABBITMQ_STREAM",
+      "sink": "RABBITMQ_STREAM",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "stream offset, annotations, properties, binary body",
+      "challenge": "partition order loss"
+    },
+    {
+      "source": "ROCKETMQ",
+      "sink": "ROCKETMQ",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "tags, keys, properties, queue order, delayed message",
+      "challenge": "delay loss"
+    },
+    {
+      "source": "REDIS_STREAMS",
+      "sink": "REDIS_STREAMS",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1",
+        "MESSAGE_GROUP_PROGRESS_V1",
+        "MESSAGE_POSITION_V1",
+        "STREAM_PUBLISH_V1"
+      ],
+      "samples": "entry ID, ordered repeated binary fields",
+      "challenge": "duplicate ID"
+    },
+    {
+      "source": "NATS_JETSTREAM",
+      "sink": "NATS_JETSTREAM",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1",
+        "MESSAGE_GROUP_PROGRESS_V1",
+        "MESSAGE_POSITION_V1",
+        "STREAM_PUBLISH_V1"
+      ],
+      "samples": "subject, reply, repeated headers, sequence",
+      "challenge": "dedup window mismatch"
+    },
+    {
+      "source": "IBM_MQ",
+      "sink": "IBM_MQ",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "MQMD, MQRFH2, CCSID, correlation ID",
+      "challenge": "implicit transcoding"
+    },
+    {
+      "source": "ACTIVEMQ_CLASSIC",
+      "sink": "ACTIVEMQ_CLASSIC",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "JMS text, bytes, typed properties, expiration",
+      "challenge": "opaque object body"
+    },
+    {
+      "source": "ACTIVEMQ_ARTEMIS",
+      "sink": "ACTIVEMQ_ARTEMIS",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "CORE binary message, properties, routing",
+      "challenge": "AMQP type loss"
+    },
+    {
+      "source": "EMQX",
+      "sink": "EMQX",
+      "owner": "FD-19",
+      "sourceRoutes": [
+        {
+          "route": "MESSAGE_STREAM",
+          "modes": [
+            "STREAM_CONSUME"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": "MESSAGE_STREAM",
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "STREAM_PUBLISH",
+          "modes": [
+            "STREAM_PUBLISH"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "MESSAGE_DIRECTORY_V1"
+      ],
+      "samples": "MQTT 5 QoS 1, retain, user properties, expiry",
+      "challenge": "duplicate property loss"
+    },
+    {
+      "source": "APACHE_AGE",
+      "sink": "APACHE_AGE",
+      "owner": "FD-21",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        },
+        {
+          "route": "AGE_PGOUTPUT_V1",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "LOGICAL_REPLICATION",
+          "requires": [
+            "DEDICATED_SLOT",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "REPLICATION_PRIVILEGE",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "BOUNDED_SQL_V1",
+        "GRID_CHANGES_V1",
+        "GRID_DELETE_V1"
+      ],
+      "samples": "graph ID, labels, directed edges, agtype number",
+      "challenge": "vertex-only projection"
+    },
+    {
+      "source": "NEBULAGRAPH",
+      "sink": "NEBULAGRAPH",
+      "owner": "FD-21",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": [
+            "FULL_ROW_IMAGE",
+            "PRIMARY_KEY"
+          ]
+        }
+      ],
+      "workspace": [
+        "DATA_V1"
+      ],
+      "samples": "VID, tags, directed edges, rank 0/1",
+      "challenge": "lost parallel edge"
+    },
+    {
+      "source": "ELASTICSEARCH",
+      "sink": "ELASTICSEARCH",
+      "owner": "FD-22",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "DATA_V1",
+        "SCALAR_REPLACE_V1"
+      ],
+      "samples": "ID, source, routing, keyword, nested, analyzer, alias",
+      "challenge": "missing analyzer"
+    },
+    {
+      "source": "OPENSEARCH",
+      "sink": "OPENSEARCH",
+      "owner": "FD-22",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "DATA_V1"
+      ],
+      "samples": "ID, source, routing, keyword, nested, analyzer, alias",
+      "challenge": "keyword→text"
+    },
+    {
+      "source": "QDRANT",
+      "sink": "QDRANT",
+      "owner": "FD-23",
+      "sourceRoutes": [
+        {
+          "route": "APPEND_FEED",
+          "modes": [
+            "INCREMENTAL",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "QUIESCED",
+          "mechanism": "APPEND_FEED",
+          "requires": [
+            "BUSINESS_COOPERATION",
+            "FULL_ROW_IMAGE",
+            "QUIESCED_SNAPSHOT",
+            "SINGLE_TABLE"
+          ]
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "INCREMENTAL_APPLY",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [
+            "DELETE",
+            "INSERT",
+            "UPDATE"
+          ],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "DATA_V1"
+      ],
+      "samples": "point ID, 3D dense Dot, named vector, sparse vector, payload filter",
+      "challenge": "dimension, precision or metric change"
+    },
+    {
+      "source": "CSV",
+      "sink": "CSV",
+      "owner": "FD-24",
+      "sourceRoutes": [
+        {
+          "route": "SNAPSHOT",
+          "modes": [
+            "SNAPSHOT"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "FILE_PREVIEW_V1"
+      ],
+      "samples": "UTF-8 BOM, quoted newline, leading zero, null vs empty",
+      "challenge": "unescaped delimiter"
+    },
+    {
+      "source": "PARQUET",
+      "sink": "PARQUET",
+      "owner": "FD-24",
+      "sourceRoutes": [
+        {
+          "route": "SNAPSHOT",
+          "modes": [
+            "SNAPSHOT"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "sinkRoutes": [
+        {
+          "route": "TARGET_APPLY",
+          "modes": [
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY"
+          ],
+          "operations": [],
+          "handoff": "NOT_APPLICABLE",
+          "mechanism": null,
+          "requires": []
+        }
+      ],
+      "workspace": [
+        "FILE_PREVIEW_V1"
+      ],
+      "samples": "DECIMAL, timestamp unit, nested list, null",
+      "challenge": "unit loss, empty vs absent"
+    }
+  ],
+  "reserved": {
+    "TIME_SERIES": [
+      "ns points",
+      "1ns collision at ms"
+    ],
+    "API": [
+      "idempotent cursor",
+      "retry after commit without key"
+    ],
+    "SAAS": [
+      "external ID",
+      "hidden field interpreted as delete"
+    ],
+    "IOT": [
+      "quality and unit",
+      "replay implies actuation"
+    ],
+    "OBSERVABILITY": [
+      "cumulative counter",
+      "reset interpreted as negative delta"
+    ]
+  }
+}

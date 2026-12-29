@@ -140,6 +140,7 @@ project = 'rivomesh-pg-source-' + uuid.uuid4().hex[:10]
 image='eclipse-temurin:'+str(args.jdk)+'-jre-jammy'
 version_major='18' if args.generated else '17'
 report = dict(artifactSha256=digest,status='RUNNING',checks=[],jdk=args.jdk,runtimeImage=image,
+              harnessSha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               sourceImage=args.source_image,failover=args.failover,rejectOldPrimary=args.reject_old_primary,
               uuid=args.uuid,dateValues=args.date_values,timestampValues=args.timestamp_values,
               clockValues=args.clock_values,deliveryTiming=args.delivery_timing,tls=args.tls)
@@ -2412,10 +2413,14 @@ print(json.dumps(versions))
             dual_target_slot=sql('source',"SELECT slot_name FROM pg_replication_slots WHERE plugin='pgoutput' AND NOT temporary")
         if args.truncate_review:
             require(lambda:mysql('SELECT COUNT(*) FROM copy_sales.duplicates')=='2','MySQL keyless snapshot')
+            sql('source',"BEGIN; INSERT INTO billing.ledger VALUES(99,'rolled back'); ROLLBACK")
             sql('source',"CREATE TABLE sales.outside_publication(id bigint); INSERT INTO sales.outside_publication VALUES(1); "
                          "TRUNCATE sales.outside_publication; UPDATE billing.ledger SET label='predecessor' WHERE id=1")
             require(lambda:sql('target','SELECT label FROM copy_billing.ledger')==mysql('SELECT label FROM copy_billing.ledger')
                     =='predecessor','unpublished truncate leaves the replication stream healthy')
+            for query in (lambda stmt: sql('target',stmt), mysql):
+                assert query('SELECT count(*) FROM copy_billing.ledger WHERE id=99') == '0'
+            passed('Rolled back insert is absent on both targets after the next published commit')
             predecessor=require(bytea_receipt,'exact preceding source and target receipts')
             passed('TRUNCATE on an unpublished table leaves both destinations receiving published commits')
             sql('source',"BEGIN; INSERT INTO billing.ledger VALUES(2,'before truncate'); "

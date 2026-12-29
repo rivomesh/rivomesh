@@ -31,15 +31,21 @@ public final class RedisKeyValueSource implements SourceAdapter {
             repeat
                 pages = pages + 1
                 if pages > 1024 then return redis.error_reply('REDIS_SOURCE_SCAN_LIMIT') end
-                local page = redis.call('SCAN', cursor, 'COUNT', 256, 'TYPE', 'string')
+                local native = ARGV[2] == 'native'
+                local page = native and redis.call('SCAN',cursor,'COUNT',256) or redis.call('SCAN', cursor, 'COUNT', 256, 'TYPE', 'string')
                 cursor = page[1]
                 for _, key in ipairs(page[2]) do
-                    if not seen[key] then
-                        local size = redis.call('STRLEN', key)
+                    if not seen[key] and not (native and key=='rm_feed_redis_strings' and ARGV[3]=='feed') then
+                        if native then
+                            local types={string=true,hash=true,list=true,set=true,zset=true,stream=true}
+                            if not types[redis.call('TYPE',key).ok] then return redis.error_reply('REDIS_SOURCE_MODULE_UNSUPPORTED') end
+                        end
+                        local size = native and redis.call('MEMORY','USAGE',key) or redis.call('STRLEN', key)
                         if #key > 512 or size > 262144 then
                             return redis.error_reply('REDIS_SOURCE_ROW_LIMIT')
                         end
-                        local value = redis.call('GET', key)
+                        local value = native and redis.call('DUMP',key) or redis.call('GET', key)
+                        if value and #value>262144 then return redis.error_reply('REDIS_SOURCE_ROW_LIMIT') end
                         if value then
                             seen[key] = true
                             bytes = bytes + #key + #value
@@ -75,7 +81,11 @@ public final class RedisKeyValueSource implements SourceAdapter {
         }
     }
 
-    public RedisKeyValueSource(Settings settings) throws SyncFailure {
+    private final boolean original;
+    private boolean feed;
+    public RedisKeyValueSource(Settings settings) throws SyncFailure { this(settings,false); }
+    RedisKeyValueSource(Settings settings,boolean original) throws SyncFailure {
+        this.original=original;
         expectedVersion = settings.expectedVersion();
         URI endpoint = address(settings.endpoint());
         String path = endpoint.getPath();
@@ -91,6 +101,7 @@ public final class RedisKeyValueSource implements SourceAdapter {
         table.columns.add(column("redis_value", TableSchema.Type.BYTES, false));
         table.columns.add(column("expires_at_ms", TableSchema.Type.INT64, true));
         table.primaryKey.add("redis_key");
+        if(original) table.properties.put("redis.encoding","DUMP");
         table.validate();
 
         client = RedisConnections.direct(endpoint, settings.username(), settings.password(), 3000, 8000);
@@ -110,7 +121,17 @@ public final class RedisKeyValueSource implements SourceAdapter {
         return column;
     }
 
-    private void checkProfile() throws SyncFailure {
+    synchronized String replicationId() throws SyncFailure {
+        try {
+            var info = RedisConnections.info(client.info("replication"));
+            if (!"master".equals(info.get("role"))) throw failure("REDIS_SOURCE_STANDALONE_74_REQUIRED", null);
+            return info.get("master_replid");
+        } catch (JedisException failure) {
+            throw classified(failure);
+        }
+    }
+
+    private synchronized void checkProfile() throws SyncFailure {
         try {
             String version = RedisConnections.info(client.info("server")).getOrDefault("redis_version", "");
             if (!version.matches("7\\.4\\.[0-9]+")
@@ -143,13 +164,27 @@ public final class RedisKeyValueSource implements SourceAdapter {
         read(List.of());
     }
 
-    private List<?> read(List<byte[]> arguments) throws SyncFailure {
+    private synchronized List<?> read(List<byte[]> arguments) throws SyncFailure {
         try {
+            if(original) arguments=List.of(arguments.isEmpty()?new byte[0]:arguments.getFirst(),
+                    "native".getBytes(StandardCharsets.UTF_8),(feed?"feed":"").getBytes(StandardCharsets.UTF_8));
             if (client.evalReadonly(READ, List.of(), arguments) instanceof List<?> rows) return rows;
             throw failure("REDIS_SOURCE_RESPONSE_INVALID", null);
         } catch (JedisException failure) {
             throw classified(failure);
         }
+    }
+
+    SourceAdapter publishedChanges(String cluster,int maximumRows)throws Exception {
+        feed=true;
+        return new PublishedAppendSource(this,cluster,maximumRows,new PublishedBatchFeed(){
+            @Override protected com.fasterxml.jackson.databind.JsonNode fetch(TableSchema table,String record)throws Exception {
+                String value;
+                synchronized(RedisKeyValueSource.this){value=client.hget("rm_feed_redis_strings",record);}
+                if(value==null||value.length()>1048576)throw new IllegalStateException("SOURCE_LOG_GAP");
+                return Codec.JSON.readTree(value);
+            }
+        });
     }
 
     @Override public String type() { return TYPE; }

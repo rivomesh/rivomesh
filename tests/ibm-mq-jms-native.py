@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk-classpath", required=True, help="IBM MQ allclient, JMS 2.0 and required SDK dependencies")
     parser.add_argument("--jdk", type=Path, required=True)
+    parser.add_argument("--workspace-jar", type=Path, help="Also verify workspace MQINQ before and after consumption")
     parser.add_argument("--image", default="icr.io/ibm-messaging/mq:9.4.5.1-r1")
     parser.add_argument("--platform", default="linux/amd64")
     parser.add_argument("--accept-ibm-developer-license", action="store_true", required=True)
@@ -54,6 +55,14 @@ def main():
             "RIVOMESH_JMS_TEST_BAD_PASSWORD": secrets.token_hex(18),
         }
 
+        def check_depth(expected):
+            if args.workspace_jar:
+                import sys
+                sys.path.insert(0, str(root.parent / "fixtures" / "workspace"))
+                from ibm_depth import verify
+                port = docker("port", broker, "1414/tcp", check=True).stdout.strip().rsplit(":", 1)[-1]
+                verify(args.workspace_jar, args.sdk_classpath, port, password, expected)
+
         def probe(*command, tls=False, peer="CN=rivomesh-mq-fixture"):
             port = docker("port", broker, "1414/tcp", check=True).stdout.strip().rsplit(":", 1)[-1]
             trust = home / "ca.p12"
@@ -79,12 +88,15 @@ def main():
                    "--platform", args.platform, "--memory", "1g", "-p", "127.0.0.1::1414",
                    "-e", "LICENSE=accept", "-e", "MQ_QMGR_NAME=RIVOMESH", "-e", "MQ_APP_PASSWORD",
                    "-e", "MQ_ADMIN_PASSWORD", "-v", f"{volume}:/mnt/mqm", args.image, check=True)
-            await_value(ready, bool, "IBM MQ listener", 90)
+            await_value(ready, bool, "IBM MQ listener", 300)
             committed = successful("publish").splitlines()
             native_id = next(line.split(maxsplit=1)[1] for line in committed if line.startswith("VENDOR_JMS_COMMITTED_ID "))
+            check_depth(1)
             docker("restart", broker, check=True)
-            await_value(ready, bool, "restarted IBM MQ listener", 90)
+            await_value(ready, bool, "restarted IBM MQ listener", 300)
+            check_depth(1)
             print(successful("consume", native_id), end="", flush=True)
+            check_depth(0)
             print("IBM_MQ_SAME_MANAGER_VOLUME_RESTART_OK", flush=True)
 
             configured = docker("exec", "-i", broker, "sh", input=TLS_SETUP, check=True)

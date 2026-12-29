@@ -69,6 +69,9 @@ public final class PipelineConfig {
     public List<String> databases=new ArrayList<>();
     public Map<String,List<String>> sourceTables=new TreeMap<>();
     public List<Target> targets=new ArrayList<>();
+    /** Absent on legacy pipelines, including named native type profiles. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public FidelityPlan.Reference fidelityPlan;
     /** Provenance of the connection revisions materialized by the controller at task creation. */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public com.fasterxml.jackson.databind.node.ObjectNode connectionBindings;
@@ -259,7 +262,7 @@ public final class PipelineConfig {
             var options = optionFields("NATIVE_SNAPSHOT");
             legacyNativeOptions.forEach((group, value) -> options.put(NativeSnapshotV1.option(group).key(), value.toString()));
             return new NativeSnapshotProvider.SinkSettings(NativeSnapshots.login(url, username, password), id, fingerprint,
-                    metadataSchema, mappings == null ? Map.of() : mappings, options);
+                    metadataSchema, mappings == null ? Map.of() : mappings, options, effectiveSyncMode()==SyncMode.SNAPSHOT_AND_INCREMENTAL);
         }
 
         public boolean providedFile() { return product == TargetProduct.PROVIDED_FILE; }
@@ -551,6 +554,12 @@ public final class PipelineConfig {
         return DatabaseSources.supportsLegacyTask(effectiveSourceType(), feature);
     }
 
+    /** Legacy coordinator snapshots bind their ordered outbox directly, without a service factory. */
+    public boolean coordinatedOutbox() {
+        return VendorJdbcSnapshotSource.supports(effectiveSourceType())
+                && "TRANSACTIONAL_OUTBOX".equals(source.captureRouteId);
+    }
+
     public String effectiveSourceType(){
         return source == null || source.type == null ? DatabaseSources.defaultV1Product() : source.type;
     }
@@ -689,7 +698,7 @@ public final class PipelineConfig {
             if (sqlTarget != null) sqlTarget.validateTask(taskScope, configuredDatabaseSource);
             if (t.product.mppCatalog() && (t.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY
                     || t.uniquePolicy != JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS
-                    || !configuredDatabaseSource))
+                    || (!configuredDatabaseSource && !(coordinatedOutbox() && effectiveSourceType().equals(t.productId())))))
                 throw new IllegalArgumentException("MPP_TARGET_PROFILE_UNSUPPORTED");
             if (t.product.mppCatalog()) AnalyticalJdbcProfile.mpp(t.productId());
             t.validateLegacyNativeOptions();
@@ -743,6 +752,7 @@ public final class PipelineConfig {
             }
             t.validateLegacyJdbcOptions();
             if (t.preserveNativeTypes || t.nativeTypeProfile != null) {
+                if (fidelityPlan != null) throw new IllegalArgumentException("FIDELITY_LEGACY_PROFILE_CONFLICT");
                 if (t.preserveNativeTypes && t.nativeTypeProfile != null)
                     throw new IllegalArgumentException("TARGET_NATIVE_TYPE_PROFILE_CONFLICT");
                 var pairing = JdbcTargetPairings.find(effectiveSourceType(), t.productId());
@@ -886,6 +896,7 @@ public final class PipelineConfig {
                 ||!supportsLegacyTask(LegacyTaskFeature.WRITER_ASSIGNMENT)||targets.size()>8
                 ||targets.stream().anyMatch(target->!JournalStores.supportsWriterTarget(journal.productId(),target.productId()))))
             throw new IllegalArgumentException("WRITER_ASSIGNMENT_PROFILE_UNSUPPORTED");
+        io.github.rivomesh.platform.ReplicationDirectory.validateTask(this, null);
     }
     private JournalStoreProvider.ConnectionProfile externalJournalConnection() {
         if (journal.providedProduct()) return JournalStores.requireExternalConnection(journal.productId());
@@ -1181,7 +1192,10 @@ public final class PipelineConfig {
     public String fingerprintWithoutTableRoutes(){return fingerprint(false);}
 
     private String fingerprint(boolean includeTableRoutes){
-        Map<String,Object> identity=new TreeMap<>();identity.put("version",PHYSICAL_IDENTITY_VERSION);identity.put("pipelineId",pipelineId);identity.put("sourceId",source.clusterId);identity.put("topology",source.topology);identity.put("jdbcOptions",source.jdbcOptions);identity.put("databases",new TreeSet<>(databases));
+        Map<String,Object> identity=new TreeMap<>();identity.put("version",PHYSICAL_IDENTITY_VERSION);identity.put("pipelineId",pipelineId);identity.put("sourceId",source.clusterId);
+        if (fidelityPlan != null) identity.put("fidelityPlan", fidelityPlan);
+        if(source.captureRouteId!=null)identity.put("captureRouteId",source.captureRouteId);
+        identity.put("topology",source.topology);identity.put("jdbcOptions",source.jdbcOptions);identity.put("databases",new TreeSet<>(databases));
         if ("EXTERNAL".equals(journal.mode) && journal.providedProduct()) {
             var profile = JournalStores.require(journal.productId()).profile();
             identity.put("journalConnector", Map.of("product", profile.product(), "profile", profile.id()));
@@ -1212,6 +1226,14 @@ public final class PipelineConfig {
                 identity.put("sourceConnectorProfile", NativeSnapshots.require(effectiveSourceType()).profile().id());
             var compatibility = compatibleCapture();
             if (compatibility != null) identity.putAll(compatibility.identity(Model.JSON.valueToTree(source)));
+            else if (!onlySnapshots()) {
+                var adapter=DatabaseSources.compatibleSnapshot(effectiveSourceType());
+                if (io.github.rivomesh.api.PublishedAppendFeed.find(effectiveSourceType())!=null)
+                    identity.put("captureProtocol",io.github.rivomesh.api.PublishedAppendFeed.PROTOCOL);
+                else if (adapter!=null && adapter.changeProtocol()!=null) identity.put("captureProtocol",adapter.changeProtocol());
+                else if (VendorJdbcSnapshotSource.supports(effectiveSourceType())) identity.put("captureProtocol","TRANSACTIONAL_OUTBOX_V1");
+                else if (PipelineNativeSnapshots.selected(this)) identity.put("captureProtocol",NativeSnapshots.require(effectiveSourceType()).changeProtocol());
+            }
         }
         if (BrokerMessageBindings.source(effectiveSourceType()))
             BrokerMessageBindings.fingerprintSource(this, identity);
@@ -1255,6 +1277,9 @@ public final class PipelineConfig {
         }else if(t.providedNative()&&!NativeSnapshots.legacy(t.productId())){
             output.put("connectorProfile", NativeSnapshots.require(t.productId()).profile().id());
             output.put("connectorOptions", t.nativeSettings(null).options());
+            var protocol=NativeSnapshots.require(t.productId()).sinkChangeProtocol();
+            if(protocol!=null && t.effectiveSyncMode()==SyncMode.SNAPSHOT_AND_INCREMENTAL)
+                output.put("deliveryProtocol",protocol);
         }else if(t.providedFile()&&!SnapshotFiles.legacy(t.productId())){
             output.put("connectorProfile", SnapshotFiles.require(t.productId()).profile().id());
         }else if(t.providedAnalytical()){

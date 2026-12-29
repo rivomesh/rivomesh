@@ -67,7 +67,8 @@ const metrics = {kind: 'GAUGE', from: '2026-11-26T14:00:00Z', to: statusTime,
     maximum: 600, latest: 600}]};
 const ready = {revision, role: 'SOURCE', nodeId: longNode, observedAt: statusTime,
   checks: [{id: 'LOGIN', status: 'VERIFIED'}, {id: 'SOURCE_READ', status: 'UNKNOWN', evidence: longObject}]};
-const oracleCapability = {id: 'ORACLE', role: 'SOURCE', status: 'EXPERIMENTAL',
+const oracleCapability = {registered: true, id: 'ORACLE', role: 'SOURCE', status: 'EXPERIMENTAL',
+  sourceCapture: 'CDC', nativeProfiles: '19c / SINGLE_PDB / SNAPSHOT,INCREMENTAL',
   note: 'Oracle 19c, 21c XE and 26ai Free single-PDB archive capture resumes from the original SCN.',
   noteZh: 'Oracle 19c、21c XE 和 26ai Free 单 PDB 归档采集可从原 SCN 续传。'};
 const replies = new Map(Object.entries({
@@ -120,7 +121,7 @@ const replies = new Map(Object.entries({
   [route + '/metrics']: metrics,
   [route + '/query-profile']: {profile: {profileRevision: revision, state: 'ACTIVE', tableCount: 1,
     connectionRevision: revision, executor: 'layout-node'}},
-  '/api/capabilities': [{id: 'POSTGRESQL', role: 'SOURCE', status: 'AVAILABLE', note: ''}, oracleCapability],
+  '/api/capabilities': [{registered: true, id: 'POSTGRESQL', role: 'SOURCE', status: 'AVAILABLE', note: ''}, oracleCapability],
   '/api/setup': {managed: false, required: false}, '/auth/oidc/available': {enabled: false},
   '/api/nodes': {mode: 'SHARED_REGISTRY', localNodeId: 'layout-node', observedAt: statusTime,
     nodes: [{id: 'layout-node', lastHeartbeat: statusTime, role: 'CONTROLLER_WORKER', state: 'HEALTHY', tasks: []},
@@ -607,6 +608,8 @@ try {
           if (view === 'adapters') {
             const capability = await evaluate(`document.querySelector('#adapter-list [data-adapter-product="ORACLE"]')?.textContent`);
             const own = language === 'en' ? 'note' : 'noteZh', other = language === 'en' ? 'noteZh' : 'note';
+            assert.ok(capability?.includes(own === 'noteZh' ? '全量 · 增量（CDC）' : 'Snapshot · Change data capture')
+              && capability.includes(oracleCapability.nativeProfiles), caseName + ' separates capture from tested profiles');
             assert.ok(capability?.includes(oracleCapability[own]) && !capability.includes(oracleCapability[other]),
               caseName + ' uses the localized version and recovery evidence');
           }

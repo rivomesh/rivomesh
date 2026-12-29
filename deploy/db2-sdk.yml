@@ -1,0 +1,32 @@
+# Opt-in overlay. Use only with a locally licensed SDK base and keep the resulting image private.
+services:
+  rivomesh:
+    depends_on:
+      db2-sdk:
+        condition: service_healthy
+    environment:
+      RIVOMESH_DB2_SDK_SOCKET: /run/rm-sdk/db2.sock
+    volumes:
+      - db2-reader-socket:/run/rm-sdk:ro
+  db2-sdk:
+    platform: linux/amd64
+    image: rivomesh-db2-sdk:local
+    build:
+      context: ../connectors/products/relational/ibm-db2/native
+      network: none
+      args:
+        LICENSE: ${RIVOMESH_DB2_LICENSE:?Set only after accepting the IBM license}
+    environment:
+      LICENSE: ${RIVOMESH_DB2_LICENSE}
+    volumes:
+      - db2-reader-socket:/run/rm-sdk
+    mem_limit: 768m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3", "-B", "/opt/rm-reader/sdk_service.py", "--health"]
+      interval: 10s
+      timeout: 6s
+      start_period: 20s
+      retries: 4
+volumes:
+  db2-reader-socket:

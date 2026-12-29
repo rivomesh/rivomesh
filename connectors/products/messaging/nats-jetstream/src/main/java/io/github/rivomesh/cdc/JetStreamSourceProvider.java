@@ -5,6 +5,8 @@ import io.github.rivomesh.api.NativeSnapshotProvider.CatalogEvidence;
 
 import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.MessageSourceProvider;
+import io.github.rivomesh.api.MessageDirectory;
+import io.github.rivomesh.api.MessageBrowse;
 import io.nats.client.AuthenticationException;
 import io.nats.client.JetStreamApiException;
 
@@ -13,7 +15,29 @@ import java.io.IOException;
 
 import java.util.List;
 
-public final class JetStreamSourceProvider implements MessageSourceProvider {
+public final class JetStreamSourceProvider implements MessageSourceProvider, MessageDirectory.StreamProgress, MessageBrowse.Factory {
+    @Override public MessageBrowse.Cursor example() {
+        return new MessageBrowse.Cursor("orders", 0, "0", 10);
+    }
+
+    @Override public MessageBrowse browser(Settings settings, MessageBrowse.Cursor selected) {
+        validateLogin(settings.login());
+        return (cursor, guard) -> {
+            if (!selected.equals(cursor) || cursor.partition()!=0 || !validStream(cursor.topic())
+                    || !cursor.position().matches("0|[1-9][0-9]{0,18}"))
+                throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+            long start = Long.parseLong(cursor.position());
+            guard.require(cursor);
+            try (var transport = new NatsIngressStream(settings.login(), null, null, null)) {
+                return transport.sample(cursor, start, guard);
+            }
+        };
+    }
+
+    private static boolean validStream(String name) {
+        return name.matches("[A-Za-z][A-Za-z0-9_-]{0,62}");
+    }
+
     public static final String PRODUCT = "NATS_JETSTREAM";
 
     @Override public CatalogEvidence catalogEvidence() {
@@ -55,6 +79,36 @@ public final class JetStreamSourceProvider implements MessageSourceProvider {
             return "CONNECTION_PROFILE_MISMATCH";
         } catch (Exception unavailable) {
             return "CONNECTION_PROBE_FAILED";
+        }
+    }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        if (request.kind()!=Kind.STREAM || !validStream(request.name()))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        validateLogin(settings.login());
+        try (var transport = new NatsIngressStream(settings.login(), null, null, null)) {
+            var consumers = transport.consumers(request.name());
+            if (consumers.size()>2000) throw new Failure(Problem.UNAVAILABLE);
+            var items = new java.util.ArrayList<Item>();
+            for (var consumer : consumers) {
+                if (!request.name().equals(consumer.getStreamName())) throw new Failure(Problem.UNAVAILABLE);
+                var fields = java.util.Map.of(
+                        "deliverySequence", Long.toString(consumer.getDelivered().getConsumerSequence()),
+                        "streamSequence", Long.toString(consumer.getDelivered().getStreamSequence()),
+                        "ackFloor", Long.toString(consumer.getAckFloor().getStreamSequence()),
+                        "streamLag", Long.toString(consumer.getNumPending()),
+                        "pendingEntries", Long.toString(consumer.getNumAckPending()),
+                        "waitingPulls", Long.toString(consumer.getNumWaiting()),
+                        "redelivered", Long.toString(consumer.getRedelivered()));
+                items.add(new Item(Kind.CONSUMER,consumer.getName(),false,fields));
+            }
+            items.sort(java.util.Comparator.comparing(Item::name));
+            return Page.of(request,items);
+        } catch (JetStreamApiException rejected) {
+            throw new Failure(rejected.getErrorCode()==401 || rejected.getErrorCode()==403
+                    ? Problem.AUTHORIZATION : Problem.UNAVAILABLE);
+        } catch (AuthenticationException rejected) {
+            throw new Failure(Problem.AUTHENTICATION);
         }
     }
 

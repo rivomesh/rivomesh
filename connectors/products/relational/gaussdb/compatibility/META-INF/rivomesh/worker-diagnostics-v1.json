@@ -66,7 +66,7 @@
   "evidence": {
     "GAUSSDB_CDC_CSN_ORDER_INVALID": {
       "key": "gaussCnOrder",
-      "optional": ["openRows", "openDdlFrames", "replayFailure"],
+      "optional": ["openRows", "openDdlFrames", "replayFailure", "replayFrame", "expectedCsn", "observedCsn"],
       "fields": {
         "kind": "NESTED_BEGIN|REPEATED_CSN|REGRESSED_CSN",
         "wirePosition": "[0-9]{1,20}",
@@ -74,6 +74,9 @@
         "currentCsn": "[0-9]{1,20}",
         "openRows": "[0-9]{1,10}",
         "openDdlFrames": "[0-9]{1,10}",
+        "replayFrame": "BEGIN|COMMIT|NONEMPTY_COMMIT",
+        "expectedCsn": "[0-9]{1,20}",
+        "observedCsn": "[0-9]{1,20}",
         "replayFailure": "SLOT_BUSY|REOPEN|READ|TIMEOUT|FRAME|MISMATCH",
         "nextCsn": "[1-9][0-9]{0,19}"
       }

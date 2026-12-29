@@ -8,6 +8,31 @@
       "endpointHelp": {
         "zh": "填写原生 JDBC 地址和数据库名。执行节点需要厂商提供的 Oscar JDBC 驱动。",
         "en": "Enter a native JDBC endpoint including the database. Install the vendor Oscar JDBC driver on the execution node."
+      },
+      "targetEndpointExample": "jdbc:oscar://oscar.example:2003/OSRDB"
+    },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
+    "objectScope": {
+      "level": "SCHEMA",
+      "explicitTables": true,
+      "wholeDatabase": false,
+      "endpointPrefix": "jdbc:oscar://"
+    },
+    "snapshotWizard": {
+      "databaseLabel": "oscarSourceDatabase",
+      "requirements": "oscarRequirements",
+      "targetProducts": [
+        "POSTGRESQL"
+      ],
+      "text": {
+        "zh": {
+          "oscarSourceDatabase": "神通数据库名",
+          "oscarRequirements": "请选择主库普通表，目标使用 PostgreSQL。增量限单张主键表，业务事务需维护变更表，未记录的写入不会同步。"
+        },
+        "en": {
+          "oscarSourceDatabase": "Oscar database",
+          "oscarRequirements": "Select ordinary tables on the primary and a PostgreSQL destination. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured."
+        }
       }
     }
   }

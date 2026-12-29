@@ -1,0 +1,8 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+python3 tests/fidelity/routes/cells.py target/fd13/candidate.jar
+PASS HBase snapshot/append exact delete
+PASS HBase WAL version/range/family
+candidate.jar f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+wal.jar 16b886679a0ba1883cfc76065e9dc92675c4f366a92fa7bcee8edfaa00723559
+BLOCKED WAL_REPLICATION ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: HBASE_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED'])
+BLOCKED APPEND_FEED ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: HBASE_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED'])

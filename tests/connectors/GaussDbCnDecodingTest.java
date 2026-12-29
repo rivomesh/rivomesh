@@ -13,6 +13,31 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GaussDbCnDecodingTest {
+    @Test void missingBufferedCommitOnCnRereadCannotBecomeAnIdleCheckpoint() throws Exception {
+        long durable = 31117987460L;
+        var progress = new GaussDbCnProgress();
+        var original = new GaussDbCnDecoding(10);
+        original.accept(frame("BEGIN CSN: 31117987495 first_lsn: 0/10"),0);
+        var buffered = original.accept(frame("COMMIT XID: 100"),31117987495L);
+        assertNull(progress.select(buffered,false,durable,null,0));
+        String interrupted = "BEGIN CSN: 31117987595 first_lsn: 0/20";
+        original.accept(frame(interrupted),0);
+        var failure = assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> original.accept(frame("BEGIN CSN: 31117987716 first_lsn: 0/30"),0));
+        assertTrue(progress.retry(failure,durable,null,1));
+        var reread = new GaussDbCnDecoding(10);
+        var packet = reread.accept(frame(interrupted),0);
+        assertSame(failure,assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> progress.verifying(reread.openCsn(),packet,durable,2)));
+        var fields=assertInstanceOf(Map.class,failure.contextValue());
+        assertEquals("MISMATCH",fields.get("replayFailure"));
+        assertEquals("BEGIN",fields.get("replayFrame"));
+        assertEquals("31117987495",fields.get("expectedCsn"));
+        assertEquals("31117987595",fields.get("observedCsn"));
+        assertSame(failure,assertThrows(GaussDbCnDecoding.BoundaryFailure.class,
+                () -> progress.select(null,false,durable,null,GaussDbCnProgress.FLUSH_NANOS+3)));
+    }
+
     @Test void interruptedCnStreamRequiresMatchingCommitBeforeResumingAtFollowingBegin() throws Exception {
         long durable = 31107793116L;
         var progress = new GaussDbCnProgress();
@@ -344,7 +369,29 @@ class GaussDbCnDecodingTest {
         assertTrue(GaussDbCdcSource.verifiedApproval(ddl,30,digest,false));
     }
 
-    @Test void automaticIntervalProofOnlyCoversEntirelyUnsubscribedComments() throws Exception {
+    @Test void automaticAdditionsRequireEmptyCompanionAndReproducibleInterval() throws Exception {
+        var scope = Map.of("app",List.of("orders","items"));
+        long csn = 31118702641L;
+        for (boolean complete : List.of(true,false)) {
+            var decoder = new GaussDbCnDecoding(10);
+            decoder.accept(frame("BEGIN CSN: "+csn+" first_lsn: 0/12"),csn);
+            for (String table : scope.get("app"))
+                decoder.accept(frame("{\"TDDL\":\"ALTER TABLE app."+table+" ADD COLUMN version bigint NOT NULL DEFAULT 1\"}"),csn);
+            for (String table : complete ? scope.get("app") : List.of("orders"))
+                decoder.accept(frame("{\"TDDL\":\"COMMENT ON COLUMN app."+table+".version IS 'v'\"}"),csn);
+            var first = decoder.accept(frame("COMMIT XID: 75"),csn);
+            var rows = new GaussDbCnDecoding.Commit("76",csn,List.of(),null);
+            assertEquals(complete,GaussDbCdcSource.canCrossCheck(first,rows,false,scope));
+            var row = new GaussDbSqlDecoding.Change("app.orders","INSERT",List.of(),List.of());
+            assertFalse(GaussDbCdcSource.canCrossCheck(first,new GaussDbCnDecoding.Commit("76",csn,List.of(row),null),false,scope));
+            var repeated = new GaussDbCdcSource.ProofPass(first,csn+1);
+            assertEquals(64,GaussDbCdcSource.intervalProof(first,rows,repeated,new GaussDbCdcSource.ProofPass(rows,csn+1)).length());
+            assertThrows(IllegalStateException.class,()->GaussDbCdcSource.intervalProof(first,rows,repeated,
+                    new GaussDbCdcSource.ProofPass(new GaussDbCnDecoding.Commit("77",csn,List.of(),null),csn+1)));
+        }
+    }
+
+    @Test void automaticCommentOnlyProofRequiresEntirelyUnsubscribedComments() throws Exception {
         var decoder = new GaussDbCnDecoding(10);
         var scope = Map.of("app",List.of("orders"));
         long csn = 30;

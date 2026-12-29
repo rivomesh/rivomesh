@@ -1,0 +1,47 @@
+{
+  "product": "MARIADB",
+  "role": "SOURCE",
+  "routeId": "TRANSACTIONAL_OUTBOX",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "11.4.13-MariaDB-ubu2404",
+  "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "outbox_live.py",
+    "scope": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "variant": [
+      "MARIADB"
+    ],
+    "version": "11.4.13-MariaDB-ubu2404",
+    "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+    "targetImage": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+    "result": "PASS",
+    "assertions": [
+      "snapshot and committed insert excluding rollback",
+      "restart and replay offline update delete with exact WAL readback",
+      "changed epoch rejected",
+      "missing transaction rejected"
+    ],
+    "outputSha256": "f3cc44976df8a69ad63d1a6bbf9e0677b54b81b239ffa753b2b4aadffcd2de03"
+  }
+}

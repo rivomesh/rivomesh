@@ -13,6 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 public final class OceanBaseMysqlWireProfile implements MysqlWireProfile, JdbcSessionWriter {
+    @Override public Map<String,io.github.rivomesh.api.CaptureProvider.Factory> nativeCaptureFactories() {
+        return Map.of("OBCDC_V1", c -> new io.github.rivomesh.OceanBaseLogSource(
+                (MysqlCatalogSnapshot) openSnapshot(c.settings(), c.journalNamespace()), c));
+    }
+
     @Override public String product() { return "OCEANBASE"; }
 
     @Override public Map<String, String> observe(Connection connection) throws SQLException {

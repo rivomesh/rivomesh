@@ -1,0 +1,94 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+bash tests/fidelity/release/workspace.sh target/fd13/candidate.jar messages && bash tests/fidelity/release/ibm-workspace.sh target/fd13/candidate.jar --accept-ibm-developer-license
+messages through RabbitMQ; EMQX startup failed, repeated below
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+ok 1 - handoff refreshes signed projection and evidence adoption as read-only masked status
+ok 2 - the wizard previews actual column mappings without creating a task
+ok 3 - configuration mapping previews the unsaved draft and drops responses after an edit
+ok 4 - mapping preview presents failed distributed GaussDB catalog reads without stale object evidence
+ok 5 - global YAML import uses placement and never submits a file after session replacement
+ok 6 - Ratis YAML placement sends a chosen owner and exposes the shared creation receipt
+ok 7 - tenant directory previews a pinned import before creation and refreshes authorization for archive and restore
+ok 8 - message source workspaces send a bounded cursor without SQL, group or subscription
+ok 9 - Redis CLI shortcuts use bounded scan pages and Pulsar accepts a known tenant after failed listing
+ok 10 - Redis stream publication previews the exact fields and requires confirmation before submit
+ok 11 - JetStream stream publication previews the exact fields and requires confirmation before submit
+ok 12 - Kafka stream publication previews the exact fields and requires confirmation before submit
+ok 13 - Pulsar stream publication previews the exact fields and requires confirmation before submit
+ok 14 - ELASTICSEARCH workspace loads indexes and browses through the scoped reader
+ok 15 - OPENSEARCH workspace loads indexes and browses through the scoped reader
+# tests 15
+# pass 15
+# fail 0
+PASS Redis Streams directory, lag and pending, unchanged groups and viewer denial
+PASS stream publication submit, approval, execute, direct, stale tail, cancellation and restart replay
+PASS JetStream consumer metrics and bounded positions without delivery or acknowledgment
+PASS JetStream approved and direct publication, stale tail, replay and independent readback
+PASS Kafka partial deadline, missing, denied, unavailable, zero and 64-bit offset
+PASS Kafka lost response, durable claim, content mismatch, confirmed replay and exact broker count
+PASS Kafka metadata, bounded body, partition offsets and group membership
+PASS Kafka offset readback from independent admin
+PASS Kafka independent partition readback
+PASS Kafka group position and membership after HTTP directory and cursor
+PASS Kafka inactive group rewind, approval, forward, stale offset and restart replay
+PASS Kafka independent approval, submission, execution, stale position and restart replay
+PASS KAFKA directory page boundaries and zero metrics
+PASS KAFKA HTTP metadata, viewer denial and strict cursor
+PASS Kafka HTTP boundary sizes, key, header and body isolation
+PASS Kafka group grant, scoped lag and missing commit
+PASS KAFKA connection grant, metadata only and revocation
+PASS Pulsar metadata and exact message ID
+PASS Pulsar bounded body, metadata and in-flight revocation
+PASS Pulsar partial stats denial, gateway timeout, missing stats and recovery
+PASS PULSAR directory page boundaries and zero metrics
+PASS PULSAR HTTP metadata, viewer denial and strict cursor
+PASS PULSAR connection grant, metadata only and revocation
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar independent retained payload readback
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar explicit partition isolation
+PASS unchanged Pulsar subscriptions, consumers and backlog
+PASS live exchanges and bidirectional routing
+PASS live Stream empty and populated extents {vhost=/, earliestOffset=0, committedOffset=MISSING, committedChunkId=0}
+PASS RabbitMQ directory, queue and exchange routes, stale version
+message_tail EMQX passed; Classic startup failed, repeated below
+PASS /api/ NODES
+PASS /api/ CLIENTS
+PASS /api/ SUBSCRIPTIONS
+PASS /api/ ROUTES
+PASS /api/ METRICS
+PASS EMQX /api/ connection ACL, directory, detail and stale version
+PASS /api/tenants/default/ NODES
+PASS /api/tenants/default/ CLIENTS
+PASS /api/tenants/default/ SUBSCRIPTIONS
+PASS /api/tenants/default/ ROUTES
+PASS /api/tenants/default/ METRICS
+PASS EMQX /api/tenants/default/ connection ACL, directory, detail and stale version
+classic exit=0
+PASS classic {messages=0, expired=0, enqueued=0, consumers=0, messages_unacknowledged=0, dequeued=0}
+PASS classic /api/ connection ACL, directory, detail and stale version
+PASS classic /api/tenants/default/ connection ACL, directory, detail and stale version
+artemis exit=0
+PASS artemis {routingType=ANYCAST, durable=true, consumers=0, messages=0, address=Orders}
+PASS artemis /api/ connection ACL, directory, detail and stale version
+PASS artemis /api/tenants/default/ connection ACL, directory, detail and stale version
+rocket exit=0
+PASS rocket {clusterName=RivomeshTest, readQueues=2, writeQueues=3, brokerName=rivomesh-broker}
+PASS rocket /api/ connection ACL, directory, detail and stale version
+PASS rocket /api/tenants/default/ connection ACL, directory, detail and stale version
+ibmdir exit=0
+PASS IBM directory SDK present=false
+PASS IBM directory SDK present=true
+PASS IBM directory HTTP, SDK present False
+PASS IBM directory HTTP, SDK present True
+ibm_retry exit=0
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+VENDOR_JMS_WRONG_CREDENTIAL_REJECTED
+VENDOR_JMS_PERSISTENT_COMMIT_ROLLBACK_RECONNECT_AND_ACK_OK
+PASS IBM MQ repeated HTTP queue inquiry, depth 0
+IBM_MQ_SAME_MANAGER_VOLUME_RESTART_OK
+VENDOR_JMS_WRONG_CREDENTIAL_REJECTED
+VENDOR_JMS_PERSISTENT_COMMIT_ROLLBACK_RECONNECT_AND_ACK_OK
+IBM_MQ_TLS_WRONG_PEER_REJECTED

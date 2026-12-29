@@ -5,7 +5,6 @@ import io.github.rivomesh.cdc.AnalyticalJdbcProfile;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TargetProduct;
 
-import java.sql.SQLException;
 import java.util.Set;
 
 /** Binds the stored V1 coordinator snapshot settings to the JDBC connector. */
@@ -28,15 +27,16 @@ final class VendorJdbcSnapshotSource {
         var product = TargetProduct.fromName(type);
         PipelineConfig.url(product, source.jdbc.url);
         AnalyticalJdbcProfile.mpp(type);
-        if (!config.onlySnapshots()) throw new IllegalArgumentException(type + "_SOURCE_SNAPSHOT_ONLY");
+        if (!config.onlySnapshots()) JdbcOutboxSource.validateScope(config.databases,config.sourceTables);
     }
 
-    static SourceAdapter open(PipelineConfig config) throws SQLException {
+    static SourceAdapter open(PipelineConfig config) throws Exception {
         var source = config.source;
         String type = config.effectiveSourceType();
         var settings = new CoordinatedJdbcSnapshot.Settings(type, PipelineConfig.driver(TargetProduct.fromName(type)),
                 source.jdbc.url, source.username, source.password, source.database, source.clusterId,
                 config.databases, config.sourceTables);
-        return new CoordinatedJdbcSnapshot(settings, AnalyticalJdbcProfile.mpp(type), JdbcConnections::open);
+        var snapshot = new CoordinatedJdbcSnapshot(settings, AnalyticalJdbcProfile.mpp(type), JdbcConnections::open);
+        return config.onlySnapshots() ? snapshot : snapshot.withTransactionalOutbox(config.maxTransactionRows);
     }
 }

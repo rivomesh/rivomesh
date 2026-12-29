@@ -1,0 +1,16 @@
+{
+  "product": "HIVE",
+  "version": "H2 2.2.224",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "H2 compatibility simulation",
+  "reference": "HIVE-simulation.json",
+  "actions": [
+    "query"
+  ],
+  "fixture": "analytical_compat.py",
+  "assertions": [
+    "PASS HIVE endpoint and simulated shared read/append contract"
+  ],
+  "sources_sha256": "05204585c45b40fdcb68b7c6d8c40c738f04e884e55fe54af7a9ef3e7f5f4ea5",
+  "log_sha256": "9f40d514739a098ea22556d7e90f338f9d9aada3022c8e4c84fdb386e8c0f49f"
+}

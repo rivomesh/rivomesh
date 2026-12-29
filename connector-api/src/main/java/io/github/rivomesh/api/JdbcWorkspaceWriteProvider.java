@@ -92,6 +92,28 @@ public interface JdbcWorkspaceWriteProvider {
 
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     String product();
+    /** Server-generated result edits using the connection account, never arbitrary SQL or DDL. */
+    default Outcome executeGrid(RestrictedJdbcQueryProvider.Endpoint endpoint, Table table, Identity identity, List<Change> changes,
+                                BeforeCommit beforeCommit) {
+        throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
+    }
+
+    /** Logical catalog reported by the driver for the exact saved endpoint. */
+    default String gridCatalog(String database) { return database; }
+
+    /** A grid-only connector must not acquire a raw SQL approval route. */
+    default boolean gridOnly() { return false; }
+
+    default Outcome executeGrid(RestrictedJdbcQueryProvider.Endpoint endpoint, Table table, Identity identity,
+                                List<Change> changes, BeforeCommit beforeCommit, boolean allowPublicKeyRetrieval) {
+        return executeGrid(endpoint,table,identity,changes,beforeCommit);
+    }
+
+    default Outcome executeGrid(RestrictedJdbcQueryProvider.Endpoint endpoint, Table table, Identity identity,
+                                List<Change> changes, BeforeCommit beforeCommit, RestrictedJdbcQueryProvider.Transport transport) {
+        return executeGrid(endpoint,table,identity,changes,beforeCommit,transport.allowPublicKeyRetrieval());
+    }
+
     default boolean supportsBatch() { return false; }
     default boolean supportsDdl() { return true; }
     default boolean supportsDelete() { return false; }

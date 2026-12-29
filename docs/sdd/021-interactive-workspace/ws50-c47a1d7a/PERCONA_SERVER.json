@@ -1,0 +1,23 @@
+{
+  "product": "PERCONA_SERVER",
+  "version": "percona/percona-server:8.4@sha256:78833b7fe9515376f86f82a9f87be957486db14c8fd396734b16e7af611ee2b3",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "PERCONA_SERVER.json",
+  "fixture": "percona.py",
+  "sources_sha256": "9796815ce1d2deb96dcf93ec9c4b9c5c727c7b5c029126283aab7873f6d866be",
+  "log_sha256": "1d74319bdff52d3b26567b1a4e8198e6be96cbb9c4f5ef82444f02c630941123",
+  "marker": "PASS PERCONA_SERVER stale plan rejected",
+  "assertions": [
+    "PASS grid crash after approval and after commit, initiator execution and durable readback"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback",
+    "recovery"
+  ]
+}

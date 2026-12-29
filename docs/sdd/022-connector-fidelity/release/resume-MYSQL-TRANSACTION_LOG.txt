@@ -1,0 +1,13 @@
+2026-12-29 FD-08/MYSQL/TRANSACTION_LOG/MYSQL/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+bash tests/fidelity/release/recovery.sh target/fd7/nine.jar MYSQL
+非空快照、落盘与提交未回执断点、离线写入和重启
+两次强制退出快照 ID 及行数一致，原日志恢复，独立目标回读通过。
+PASS CLI previews native declarations and rejects a cross-product profile
+PASS existing tables require exact type, signedness, length, precision and scale
+CUT journal exit 81 snapshot 1287993c-4515-4a78-ac21-119572987d5a rows 2
+CUT commit exit 82 snapshot 1287993c-4515-4a78-ac21-119572987d5a rows 2
+PASS snapshot preserves native definitions and byte values while default projection still runs
+PASS CDC preserves unsigned limits, decimals, NULL and binary padding including fixed binary keys
+PASS the old artifact still writes its historical unpadded BLOB for fixed binary values
+PASS forced restart retains fingerprints, generations and receipt sequence without a new snapshot

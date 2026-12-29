@@ -105,6 +105,46 @@ java -Xmx128m -jar runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar serve config/p
 
 新建任务时可在源和各目标选择保存的连接。连接身份、角色和修订与任务配置一同保存。停止或暂停任务后，通过 **配置和历史** 预览并保存连接变更。原来的任务身份、路由和管理 schema 须与候选一致。连接更新后，已有任务在明确采用新修订时才会使用它。跨环境复制任务时，用导出的 V1 配置和接收环境的凭据。
 
+所有连接器直接使用账号或角色的连接范围。只读、变更申请、审批、直接执行分别检查，无需在连接上再开放工作区或勾选数据类型。审批不授予读取业务数据的权限。升级后，已有全部连接授权覆盖相应连接器支持的操作，包括原先未开放的内容。请复核角色范围。跨库写入限制和数据库自身权限仍生效。
+
+“列出逻辑库”使用 INFO 显示单机 DB 0 和有键的库，最多 100 个。集群或无法确认单机模式时不执行 SELECT。“实例指标”按当前节点显示采样时间、内存字节、连接数和累计命中率，无样本时显示暂无数据。指标和列库需要 Redis 账号可执行相应 INFO 命令。
+
+在键目录填写通配符、选择类型后扫描，可按冒号分组。展开键并点 `TYPE`，字符串可用 `GET` 或 `HEX` 读取前缀，Hash、List、Set、ZSet 可点“查看集合内容”逐页读取。含空格的键可直接点选。命令补全仅提示支持的只读快捷命令和已加载的单词键名。`KEYS *` 仅发起一页 `SCAN`，空页仍可能有下一页。分页期间若集合发生变化，结果可能重复或遗漏，请重新扫描。
+
+MongoDB 在“加载集合”后展开集合，填写等值筛选字段、类型和匹配值。返回字段用逗号分隔，默认全部，MongoDB 默认保留 _id。文档详情以扩展 JSON 展示 BSON 类型。读取索引需要数据库账号具备 listIndexes 权限。分组按 _id 升序取前 500 条匹配文档，仅按一个顶层字段统计，不能当作全库统计。
+
+有变更申请或直接执行权限时，打开 MongoDB 文档变更，选择新增、替换或删除，填写 `集合/主键`，例如 `orders/123`。主键支持 Int32 或 24 位小写十六进制 ObjectId。新增时填入模板，替换或删除时先读取完整原文档。使用规范扩展 JSON，`version` 必须为 Int64，新增从 1 开始，替换时自动加 1。每次预览一份文档，原文档和新文档各最多 8192 个字符。替换会移除新文档中省略的字段。预览后按权限提交申请或直接执行，申请通过后仍需执行。若集合被重建或文档在审批期间变化，请重新读取并生成预览。数据库账号需要列出集合、读取和对应的写入权限。普通集合以外的视图、固定集合和时序集合不能编辑。
+
+受限查询历史按租户、账号、连接修订、查询配置和所选数据库隔离。升级前的混合历史无法可靠归属到具体数据库，历史面板不再显示这部分记录。原审计记录保留。
+
+EMQX 5.8.8 使用独立的仅源端管理连接。地址填写 HTTPS 管理接口根地址，账号和密码分别填写 API Key 和 API Secret，使用系统信任的证书。仅 127.0.0.1 可使用 HTTP。普通 MQTT 连接继续用于同步。工作区显示节点和消息指标、客户端与会话、订阅和当前路由。每页最多 50 项，每次响应最多 1 MiB，不读取消息正文。
+
+- Kafka 展开主题后输入已知消费组 ID。分区末端位点减去提交位点得到位点差，实际消息数可能不同。间隔 1 到 60 秒刷新同一页可比较位点变化速率。缺失的提交位点不会按零计算。
+- Redis Streams 展开流和消费组可查看消费者数量、最后投递 ID、已投递待确认数和未投递数。服务端无法提供 lag 时显示缺失。查看不会确认消息或读取正文。
+- NATS JetStream 展开流和消费者可查看未投递、待确认、重投消息数和等待拉取的请求数。查看不会创建消费者。
+
+消息目录中展开主题，填入主题定位示例后点“按位点查询”。填写分区、起始位点和 1 至 25 条的上限。Kafka 使用十进制位点，Pulsar 使用 ledgerId:entryId。此表单不改动编辑器草稿，不展示正文，不提交消费位点。
+
+**Kafka 消费组位点**。先停止消费组所有实例，记录目标主题、分区和已提交位点。在工作区展开“调整消费组位点”，输入消费组、主题、分区、原位点和新位点，点击“预览位点变更”。核对方向和范围后，按授权申请或直接执行。审批由其他人完成，申请人负责执行。只读账号无法变更位点。
+
+例如原位点为 120，改到 100 后重新启动消费组会从 100 开始读取，已处理过的消息可能重复处理。改到 140 会跳过中间消息。执行期间保持消费组停止，避免其他管理工具同时改位点。刷新目录核对提交结果后再启动。遇到结果未知或回读失败时，先向 Broker 核实，避免重复提交。
+
+需要检查消息结构时，在“按位点查询”表单勾选“本次抽样查看脱敏结构”。结果增加脱敏结构和截断标志两列。每条最多读取 6000 字节用于展示，字段名和值替换为圆点。再次打开表单时默认关闭。只有 Kafka 已停止消费且存在已提交位点的消费组可以申请回退重放或前移跳过。
+
+Pulsar 目录中可以直接填写租户、命名空间或完整主题名。列举全部租户被拒绝时，仍可尝试已授权路径。连接测试通过不保证有权限列出主题。读取目录不会创建订阅。
+
+在启用源端角色的 Pulsar 连接上，有变更申请或直接执行权限的用户可展开消息发布表单。输入已有持久主题的完整名称（如 `persistent://public/default/orders`）、分区编号和最多 6000 字节的 UTF-8 正文。非分区主题填 0。审批人可以看到正文。预览后若主题末尾发生变化，请重新预览。若Broker已确认而回读失败，请按回执核对消息，避免重复发送。
+
+Redis 7 字符串替换使用原连接的变更权限。单机模式下，有变更申请或直接执行权限的成员运行原生查询后，在结果区展开“预览字符串替换”，填写键名、完整原值和新值。核对预览后，选择提交审批或直接执行并再次确认。审批人选择同一连接，展开“字符串变更”查看原值和新值，通过或拒绝申请。批准后由原申请人刷新变更并执行。只读成员无变更入口。
+
+申请最长有效 10 分钟，并受键的绝对过期时间限制。原值或过期时间变化时不会覆盖现值。关闭数据读取也会撤销替换能力。单机重启后，已提交且仍有效的申请和结果可从“字符串变更”刷新查看。仅做过预览的内容需要重新填写。重启不会自动执行已批准的申请。若执行响应丢失，请先核对审计和实际数据，勿直接重试。集群目前仅提供预览。
+
+Redis 可读取所有支持的键类型、可访问的逻辑库、实例指标与脱敏慢日志。申请、审批、直接执行沿用各自的连接权限，写入限定连接默认库。Stream 详情按消息 ID 分页，只读取字段，不移动消费位点。
+
+- 集合变更。命令行支持单成员 `HSETNX h field value`、`HDEL h field`、`SADD s member`、`SREM s member`、`RPUSH l value`、`ZADD z NX 2.5 member`、`ZREM z member`。只填入草稿，预览后再申请或确认执行。添加时若键不存在，会生成新建草稿。不能移除最后一个成员，删除整个键需显式使用 DEL。
+- 跨页查找。在集合详情输入关键词，即时筛选当前页。按 Enter 最多向后查找 10 页，在首个匹配页停止。可以继续查找或返回上一页。查找只检查返回的可见内容，截断时停下，不保证完整遍历并发变动的数据。
+- 实时指标。打开实例指标后选择「每 5 秒刷新」，可暂停或关闭。内存、客户端数、命中率和每秒操作数展示最近 30 次采样，各自按峰值缩放。后台标签暂停自动请求，切库清空趋势。
+
 测试 JDBC 连接可使用当前节点，Ratis 集群也可选择在线执行节点。源端和目标端测试共用连接账号，结果显示执行节点、角色、修订和时间。Redis Streams 可使用保存的目标账号浏览直连逻辑库的流名称。Redis 账号需要 `INFO CLUSTER`、`SCAN`、`TYPE`、`XRANGE` 和流键读权限，指定数据库时还需要 `SELECT`。浏览只返回流名称。
 
 打开 **浏览结构** 后，可按已启用的角色及在线 Ratis 执行节点浏览目录。库、schema、表、字段与协议对象分页返回，结果显示读取节点和连接修订。预览业务行由当前控制台节点执行，该节点需要能访问同一连接地址。
@@ -245,6 +285,12 @@ ClickHouse 使用已保存的 HTTP 端点，未限定库名的对象在所选数
 ### 数据工作区只读查询
 
 仅授予成员指定连接的「数据工作区 · 只读」，即可使用该连接保存的数据库账号执行受限查询。无需额外授权连接管理、写入或配置源端、目标端及业务 Schema。适用于支持受限查询的 PostgreSQL、GaussDB、openGauss、MySQL 和 SQL Server 连接。连接必须包含有效凭据，证书和数据库权限仍须满足连接器要求。
+
+MariaDB 11.4 和 Percona Server 8.4 按连接授权查询和编辑。仅支持连接配置库内的普通 InnoDB 表。请用含全部字段的单表查询，主键须为单列有符号 BIGINT，其他字段限有符号 BIGINT 和最多 8192 字符的 utf8mb4 VARCHAR。缺少物理表和触发器元数据可见性时不能提交。
+
+KingbaseES V9（PG 模式）和 GBase 8c V6 的只读成员可以查询连接默认库中有 SELECT 权限的普通表。请使用单节点、无附加参数的 JDBC 地址。此读取路径暂不支持 TLS，已配置的 TLS 连接不会自动降级。支持小写标识符、布尔、整数、长整数和文本列。可使用 SELECT note FROM business.report WHERE id = ? 并绑定参数。视图、继承表、触发器表和表格变更不在此范围。
+
+TiDB 8.5 受限查询读取事务时间戳对应的快照。表格变更要求单列聚簇 BIGINT 主键，且没有分区、二级索引、外键、生成列和自增列。必须能核实建表任务以及跨库外键，当前仅识别已有全局 SELECT 的数据库账号。不建议为编辑扩大数据库授权。切换 SQL 节点或发生结构变更后，请查询并重新预览。
 
 PostgreSQL、GaussDB 和 openGauss 默认打开连接配置的数据库。成员可以在工作区切换到保存账号具有 CONNECT 权限的其他非模板数据库。切换后，对象目录和只读 SQL 使用所选库。MySQL 和 SQL Server 的受限读取仍使用连接配置的数据库。
 
@@ -445,6 +491,12 @@ sudo journalctl -u rivomesh -n 100 -f
 - 从 `readyz` 确认控制面就绪，再检查原任务、快照 ID、订阅回执和积压是否继续推进。回退或恢复备份时核对业务目标与原日志的共同切点。[恢复场景](reconciliation-workflow.md)
 
 ## Kubernetes：Helm 与原生 YAML
+
+### 工作区权限升级
+
+所有连接器直接使用账号或角色的连接范围。只读、变更申请、审批、直接执行分别检查，无需在连接上再开放工作区或勾选数据类型。审批不授予读取业务数据的权限。升级后，已有全部连接授权覆盖相应连接器支持的操作，包括原先未开放的内容。请复核角色范围。跨库写入限制和数据库自身权限仍生效。 旧版单独开关不再参与授权。升级前的草稿可能需要重新预览。
+
+升级前备份集群状态。如果使用过直接在连接记录内保存 `workspaceAccess` 的过渡版本，该记录在新节点重新保存前仍不兼容旧节点。单机仍以内嵌格式保存。回退前请在隔离环境核验备份和未结申请，不要手工删除字段。
 
 在目标集群上下文核对镜像仓库、镜像架构、命名空间和可绑定的 StorageClass。控制容器和 Worker 共用 Pod 内存预算，默认控制进程堆 512 MiB，最多运行两个 256 MiB Worker，Pod 容器内存上限为 2 GiB。数据挂载在 `/app/data`，保留 PVC 中的任务、控制状态和 LOCAL 日志库。
 
@@ -757,3 +809,99 @@ Docker 默认使用 Temurin 21 构建镜像和 Temurin 21 JRE。Helm 和原生 K
 - 未给 JDBC URL 配置证书校验时，可以用连接的普通模式完成写入。显式设置 `sslmode=disable` 或 `sslmode=require` 时，执行节点沿用该模式，无需配置 CA 文件。
 - 使用 `sslmode=verify-ca` 或 `sslmode=verify-full` 时，可在单条连接的 JDBC URL 中设置 `sslrootcert`。把 CA 公共证书挂载到执行节点，并在控制器配置 `workspaceWriteCaDirectory`，例如 `/app/config/db-cas`。JDBC URL 示例为 `jdbc:postgresql://db.example/app?sslmode=verify-full&sslrootcert=/app/config/db-cas/db-ca.pem`。
 - 已有的 `postgresQueryCaFile` 仍可提供默认 CA。既有写入档案继续使用原来的完整证书校验；新建或更新档案时记录由连接配置决定的 TLS 模式。写入账号和表列范围在受控变更档案里配置。
+
+### 挂载文件结构
+
+在数据工作区选取 CSV 或 Parquet 文件，点击「查看结构」，再执行查询。可使用 `DESCRIBE "orders" OFFSET 32 VERSION <sha256>` 继续读取字段，把占位符换成上一页返回的 64 位校验值。文件内容变化后需从第一页重新核对。VERSION 只验证此次结构查询。CSV 需要安装对应插件，行组数仅适用于 Parquet。
+
+平铺目录按 `orders__part_east.csv`、`orders__part_west.csv` 这样的名称分组。选中成员后点击「查看分区」，执行 `SHOW PARTITIONS FROM "orders__part_east"`。名称不含扩展名，支持 OFFSET。Parquet 使用同一约定。该操作只列出当前挂载目录内的同组可见文件。
+
+消息目录有指标时可点击「观察指标」，每 10 秒重新读取当前首屏。隐藏页面、断网或请求失败后停止。停止观察只结束读取，不取消远程作业或修改消费位点。
+
+### MySQL 兼容产品的全量和增量
+
+五种产品都可作为 JDBC 全量源和目标。Percona Server 8.4 与 PolarDB MySQL 8.0 采用 GTID 增量，需主节点、ROW 日志、FULL 行镜像及独立日志实例。PolarDB 云端验收待完成。
+
+MariaDB、OceanBase MySQL 模式和 TiDB 默认仅全量。选择全量加增量时每个任务限定一个库和一个有主键的表。业务方必须在每个写事务中先锁定并递增该表的序号，再同时写入业务数据和完整变更镜像。未记录的写入不会同步。无法改造所有写入方时请使用仅全量。
+
+业务表名以小写字母开头，限小写字母、数字和下划线，最长 57 字符。保留 rm_cdc_ 表名前缀和 _rm_ 列名前缀。以下示例使用 orders(id BIGINT PRIMARY KEY,n BIGINT NOT NULL)。先在停写期间初始化，确保所有表支持事务。镜像列与业务列同名同类型。
+
+```sql
+CREATE TABLE rm_cdc_head(table_name VARCHAR(64) PRIMARY KEY, epoch VARCHAR(64) NOT NULL, last_seq BIGINT NOT NULL);
+CREATE TABLE rm_cdc_orders(
+  _rm_epoch VARCHAR(64) NOT NULL, _rm_seq BIGINT NOT NULL,
+  _rm_ordinal INT NOT NULL, _rm_side VARCHAR(2) NOT NULL, _rm_count INT NOT NULL,
+  id BIGINT NOT NULL, n BIGINT NOT NULL,
+  PRIMARY KEY(_rm_epoch,_rm_seq,_rm_ordinal,_rm_side)
+);
+INSERT INTO rm_cdc_head VALUES ('orders','run1',0);
+START TRANSACTION;
+UPDATE rm_cdc_head SET last_seq=last_seq+1 WHERE table_name='orders';
+INSERT INTO orders VALUES (1,10);
+INSERT INTO rm_cdc_orders SELECT epoch,last_seq,1,'I',1,id,n
+FROM rm_cdc_head CROSS JOIN orders WHERE table_name='orders' AND id=1;
+COMMIT;
+```
+
+示例中三个写操作必须各影响一行，否则回滚。每事务序号连续递增一次，_rm_count 为本事务业务操作总数，_rm_ordinal 从 1 连续编号。新增 I 写后像，删除 D 写前像，修改按相同编号写 U0 前像与 U1 后像。保持 epoch 不变并保留变更记录，缺口会停止同步。重建时更换 epoch 并重做全量。
+
+### 其他 JDBC 源的事务变更表
+
+KingbaseES、GBase 8c、GBase 8s、达梦、神通 Oscar、Db2、H2 和 SAP HANA 的增量源共用上节协议。默认仅全量。启用增量时选择单个模式中的一张普通主键表。变更表位于同一模式，头表的 table_name 保存目录返回的原始表名。保留表名前缀 rm_cdc_ 和列名前缀 _rm_。没有记录的写入无法采集，历史记录须保留到所有任务及恢复点均已越过对应序号。请先用测试表验证本机驱动、隔离级别和类型映射。
+
+金仓和 GBase 8c 也可显式选择逻辑复制。使用独立的 PG 模式 UTF-8 数据库，仅保留一张普通主键表，使用小写 ASCII 标识符和 int4、varchar 字段。完成授权及 REPLICA IDENTITY FULL 设置后，由管理员创建持久逻辑槽。每槽一个任务。执行节点添加下列 JVM 参数，任务指定对应路由。启动基线需要短暂共享锁。监控 WAL 保留空间，禁止其他表写入、DDL 和 TRUNCATE。切换时间线或槽已越过断点时停止并重新核对基线。
+
+- `-Drivomesh.logical.<source.clusterId>.slot=fixture`
+- KingbaseES V009R001C001B0025 · decoderbufs · `source.captureRouteId=KINGBASE_DECODERBUFS_V1`
+- GBase 8c V6 S1.3.0B19 · mppdb_decoding · `source.captureRouteId=GBASE8C_MPPDB_V1`
+
+
+- 支持大写表名。对于目录中的 ORDERS，镜像表的精确名称为 "rm_cdc_ORDERS"，应使用双引号建表。头表 rm_cdc_head 和协议列按方言默认规则解析。业务列应与源表的大小写、类型、精度完全一致。
+- GBase 8s 使用开启事务日志的数据库，源连接账号须为业务表和变更表属主。请避免其他属主创建同名变更表。
+- 以上协议不代表数据库原生日志订阅。Oracle 已有的 Flashback 和 LogMiner 任务继续使用原有位点。
+
+
+### 神通 Oscar 与 SAP HANA 同步限制
+
+Oscar V8.0.251217 的 [系统 CDC 独立测试](../sdd/021-interactive-workspace/capture-5473d858/README.md) 已验证停写快照、反向提交、主键和值同时修改及中断恢复。只修改主键可能没有订阅事件，读取器会对账并在终态不一致时停止。该读取器需要表级共享锁并保留全部订阅历史，仅供隔离测试。向导中的 Oscar 任务仍使用事务变更表。
+
+源端选择主库和明确的业务表，目标选择 PostgreSQL。增量遵循上述事务变更表协议。Oscar 需要读取 v$database 和系统目录。目标端支持 MySQL 或 PostgreSQL 源，新建业务表与回执表，使用全量或全量加增量模式。仅适用于普通标量和有界字符串。旧表复用、仅增量、外键和触发器尚未开放。请使用独立目标模式。
+
+Oscar 使用 jdbc:oscar://host:2003/OSRDB。SAP HANA 使用租户端口，例如 jdbc:sap://host:30015/?encrypt=true。两个产品均需在执行节点安装相应厂商驱动。已验证神通 7.0.8 ARM64、8.0.251217 AMD64，以及 SAP HANA Express 2.00.089.06 单租户搭配 ngdbc 2.25.9。HANA 必须连接业务租户 SQL 端口。实测覆盖行存表和列存表 SQL 操作、快照、事务变更表和目标端恢复。其他版本及多节点拓扑需单独验收。
+
+### Greenplum、Apache Cloudberry 与 Apache HBase 同步
+
+Greenplum 与 Apache Cloudberry 支持 JDBC 全量及增量目标。源端默认全量。增量使用上文的事务变更表协议 TRANSACTIONAL_OUTBOX_V1，限单表。按实际数据库方言建表，为序号表和变更表分别设置与唯一键匹配的分布键，确保业务写入和变更记录同事务提交。没有记录的变化无法捕获。Greenplum 6.25.3 已实测，Cloudberry 增量仍需实库验收。
+
+HBase 源通过 Stargate 读取最新单元格，全量期间须停写。增量可选择单 Region WAL 插件或应用事件，两者互斥。插件部署见 [HBase 连接器说明](../../connectors/products/nosql/hbase/README.md)。使用应用事件 HBASE_ORDERED_FEED_V1 时，在同一命名空间建立 rm_cdc_ 加业务表名的表，列族 rm。单一生产者在 rm:data 中写入 UTF-8 JSON。先初始化 head 行为 `{"epoch":"run","sequence":0}`。每次变更先发布不可变行 run-1、run-2 等，再推进 head。示例记录如下。
+
+```json
+{"epoch":"run","sequence":1,"row_key":"aw==","before":null,"after":[{"column_base64":"Zjp4","value_base64":"AQ==","timestamp":1714000000000}]}
+```
+
+新增的前镜像和删除的后镜像为 null，更新需完整前后镜像。生产者负责业务数据与事件一致性及故障补偿。缺号、代次变化或进度倒退会停止同步。应用事件模式不读取 WAL。使用 WAL 插件时所有列族须为全局复制、单版本、无 TTL。先停写，运行 SeedFeed 初始化历史行，并在全量结束且进入增量后恢复写入。禁止跳过 WAL、批量导入、历史时间戳、指定版本删除、分裂或合并 Region。
+
+HBase 目标接收 PostgreSQL 全量或全量加增量，默认仅全量。增量要求源表有主键并提供完整行镜像。当前行使用 Put 和 Delete，跨行读取可能看到中间状态。需要完整事务时，按协调表的完成标记、摘要和记录数消费不可变版本。预建 rm_ 加小写源表名的专用表，仅保留 rm 列族且不设过期时间，禁止其他写入者。rm:data 保存表定义、按列顺序编码的行、分片回执和完成标记。单行编码上限 256 KiB。只消费已通过回读校验且存在 -seal 的快照。目标不会原地更新业务列族。
+
+### Redis 专用实例的 PSYNC 采集
+
+自动模式继续使用发布表 `rm_feed_redis_strings`。要使用原生复制，在新任务中指定 `source.captureRouteId=REDIS_PSYNC_V1`。仅限专用 Redis 7.4 单主、DB 0、字符串键。PSYNC 能读取整个实例，请勿使用共享实例。账号需要 INFO、PSYNC、REPLCONF 权限，RDB 须带长度和校验和。远端使用 rediss，明文只允许 127.0.0.1。
+
+假设 source.clusterId 为 sample，在执行节点设置以下 JVM 参数。地址须与任务完全一致。
+
+```text
+-Drivomesh.psync.sample.endpoint=rediss://redis.example.org:6379/0
+-Drivomesh.psync.sample.directory=/var/lib/rivomesh/psync/sample
+```
+
+提前在加密持久卷上创建权限为 0700 的目录。镜像包含可还原的原始值。迁移任务时同时迁移日志和状态目录，任务退役后再清理基线及失败遗留文件。复制 ID 变化、历史缺口或状态丢失时需重新建立基线。容量与命令限制见[采集验证记录](../sdd/021-interactive-workspace/native-capture.md)。
+
+### Apache AGE 逻辑复制
+
+自动模式继续使用 public.rm_graph_feed。使用 PostgreSQL 16、AGE 1.6.0 和 UTF8 时，可为新任务指定 `source.captureRouteId=AGE_PGOUTPUT_V1`，从一个固定图同步到 PostgreSQL。源端需启用逻辑复制，账号需能检查数据库身份、读取并短暂锁定全部标签表、读取及推进专用逻辑槽。
+
+1. 为图内每个标签表（包括默认顶点和边）设置 REPLICA IDENTITY FULL。创建仅包含这些表的发布，显式逐表指定 ONLY，包含全部列、全部行和全部操作。任务运行期间保持标签和发布定义不变。
+2. 创建专用持久化 pgoutput 逻辑槽。不要与其他任务或客户端共用。若 source.clusterId 为 sample，在执行节点设置 `-Drivomesh.age.sample.slot=age_reader` 和 `-Drivomesh.age.sample.publication=age_labels`，名称替换为实际值。
+3. 任务建立快照视图时会短暂阻塞图写入。监控复制槽的 WAL 保留量，尤其是图长期无变更时。时间线变化、历史缺口、标签结构变化或不支持的事件会中止任务。确认原因后使用新槽和新基线恢复，不要手动推进原槽来跳过错误。
+
+当前只覆盖固定图和可完整解码的 JSON 属性。详细限制和测试记录见[逻辑复制验收](../sdd/021-interactive-workspace/native-capture.md)。

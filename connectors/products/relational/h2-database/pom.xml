@@ -6,6 +6,7 @@
   </parent>
   <artifactId>rivomesh-h2-database-connector</artifactId>
   <dependencies>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-native-rows</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-connector-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.2.224</version></dependency>
   </dependencies>

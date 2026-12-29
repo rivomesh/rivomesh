@@ -1,0 +1,22 @@
+2026-12-29 FD-10/KINGBASE/KINGBASE_DECODERBUFS_V1/KINGBASE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+python3 tests/fidelity/release/vendor.py target/fd7/nine.jar target/fd6/verified.jar KINGBASE KINGBASE_DECODERBUFS_V1 && python3 tests/fixtures/workspace/vendor_logical.py kingbase --pipeline target/fd7/nine.jar --same-product target/fd6/verified.jar
+int4, varchar(8), numeric(12,2)；JDBC 行接口，非原生日志采集。另用独立库验证 Worker。
+sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87
+fd_origin id int4 10,0
+fd_origin v varchar 8,0
+fd_origin n numeric 12,2
+fd_dest id int4 10,0
+fd_dest v varchar 8,0
+fd_dest n numeric 12,2
+PASS KINGBASE_DECODERBUFS_V1 missing and mismatched decoder image refused
+PASS KINGBASE KINGBASE_DECODERBUFS_V1 init native JDBC equality 6 fields
+PASS KINGBASE KINGBASE_DECODERBUFS_V1 update native JDBC equality 6 fields
+PASS KINGBASE KINGBASE_DECODERBUFS_V1 delete native JDBC equality 3 fields
+PASS KINGBASE KINGBASE_DECODERBUFS_V1 verify native JDBC equality 3 fields
+PASS kingbase decoderbufs full before images, rollback, offline replay, delete and acknowledgement
+CUT journal exit 81 snapshot b0f40664-9507-4650-b0d6-a203a92ceb81 rows 1
+CUT commit exit 82 snapshot b0f40664-9507-4650-b0d6-a203a92ceb81 rows 1
+PASS KINGBASE_DECODERBUFS_V1 1:first,2:next receipt 1
+PASS KINGBASE_DECODERBUFS_V1 1:changed receipt 3
+PASS KINGBASE_DECODERBUFS_V1 1:again receipt 4

@@ -1,0 +1,23 @@
+{
+  "product": "KAFKA",
+  "version": "apache/kafka:3.9.2@sha256:5b8b0495077ca724c06b253f7d94ed27a36a3211c6c6e84ff54a758f109d3d0f",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "KAFKA.json",
+  "fixture": "kafka.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "57590da5a0fbb47ee868285aacf8cad8dd7ab2188fab72fb6d8dd343df649a2e",
+  "marker": "PASS Kafka group position and membership after HTTP directory and cursor",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "cancel",
+    "readback",
+    "recovery"
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "product": "POSTGRESQL",
+  "role": "SOURCE",
+  "routeId": "LOGICAL_REPLICATION",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "17.12",
+  "topology": "PostgreSQL 17.12 pgoutput single primary, local journal, PostgreSQL readback and MySQL TRUNCATE review",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "TRUNCATE": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "pg_live.py",
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput single primary, local journal, PostgreSQL readback and MySQL TRUNCATE review",
+    "variant": [],
+    "result": "PASS",
+    "assertions": [
+      "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "A pgoutput transaction spans mapped schemas and updates exactly one keyless occurrence",
+      "Destination SQL failure retains the typed source transaction and replays after explicit resume",
+      "SIGKILL and restart reuse the original slot and snapshot with continuing LSN",
+      "The missing slot is refused and the last durable LSN remains available",
+      "Preflight refuses to start a publication that silently omits TRUNCATE",
+      "Rolled back insert is absent on both targets after the next published commit",
+      "A published multi-table TRUNCATE retains the original LSN and both original receipts with no partial inserts",
+      "The native TRUNCATE message retains both relation OIDs, CASCADE, RESTART IDENTITY and the original LSN binding",
+      "Current publication distinguishes the renamed OID and removed relation while native evidence and target cuts remain unchanged",
+      "Restoring the stopped LOCAL journal preserves the original TRUNCATE evidence, failure generation and target snapshots"
+    ],
+    "runs": [
+      {
+        "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+        "status": "PASS",
+        "checks": [
+          "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+          "Idle keepalives retain the original checkpoint as unpublished WAL advances",
+          "A pgoutput transaction spans mapped schemas and updates exactly one keyless occurrence",
+          "Destination SQL failure retains the typed source transaction and replays after explicit resume",
+          "SIGKILL and restart reuse the original slot and snapshot with continuing LSN",
+          "The missing slot is refused and the last durable LSN remains available",
+          "Capture recovery explains the missing slot and affected subscriptions while retaining the checkpoint"
+        ],
+        "harnessSha256": "27baff41181bb649891cb0db6a219b0b4ae367344ee918012fe129be646e8c71",
+        "sourceImage": "postgres:17.12",
+        "failover": false,
+        "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+        "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+        "cleanupExitCode": 0
+      },
+      {
+        "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+        "status": "PASS",
+        "checks": [
+          "Preflight refuses to start a publication that silently omits TRUNCATE",
+          "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+          "Rolled back insert is absent on both targets after the next published commit",
+          "TRUNCATE on an unpublished table leaves both destinations receiving published commits",
+          "A published multi-table TRUNCATE retains the original LSN and both original receipts with no partial inserts",
+          "The native TRUNCATE message retains both relation OIDs, CASCADE, RESTART IDENTITY and the original LSN binding",
+          "Current publication distinguishes the renamed OID and removed relation while native evidence and target cuts remain unchanged",
+          "Worker restart retains the paused DDL evidence and the same snapshot generations",
+          "A changed LOCAL evidence hash is rejected while the original capture cut and target receipts remain intact",
+          "Restoring the stopped LOCAL journal preserves the original TRUNCATE evidence, failure generation and target snapshots"
+        ],
+        "harnessSha256": "27baff41181bb649891cb0db6a219b0b4ae367344ee918012fe129be646e8c71",
+        "sourceImage": "postgres:17.12",
+        "failover": false,
+        "truncateReview": true,
+        "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+        "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+        "cleanupExitCode": 0,
+        "remaining": {
+          "containers": 0,
+          "volumes": 0,
+          "networks": 0
+        }
+      }
+    ],
+    "outputSha256": "1b826455a07b16645afa77bf7f016b9cd98b741c42bfd0b1611d73fff72283f4"
+  }
+}

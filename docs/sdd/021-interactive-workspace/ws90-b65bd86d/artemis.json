@@ -1,0 +1,39 @@
+{
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "status": "PASS",
+  "checks": [
+    "PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+    "Artemis retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+    "Artemis preserves the original LSN and groups all three changes of the two-schema commit",
+    "Offline WAL resumes from the original slot with unchanged Artemis positions and snapshot identifiers",
+    "PostgreSQL progresses while Artemis is offline and Artemis resumes from its retained broker log"
+  ],
+  "jdk": 21,
+  "runtimeImage": "eclipse-temurin:21-jre-jammy",
+  "sourceImage": "postgres:17.12",
+  "failover": false,
+  "rejectOldPrimary": false,
+  "uuid": false,
+  "dateValues": false,
+  "timestampValues": false,
+  "clockValues": false,
+  "deliveryTiming": false,
+  "tls": false,
+  "artemis": true,
+  "artemisImage": "apache/artemis:2.57.0",
+  "project": "rivomesh-pg-source-7010fa58d6",
+  "harnessSha256": "fe6dc70cf48e78ec9b71d62d18d27bf3b438a17343bf0e48d116e65afe720e9a",
+  "artemisReaderSha256": "a91d74ef504eae0a976f40418914b1132f6e9a2ecd92a1a02e80a13d0bfb9857",
+  "artemisImageId": "sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+  "sourceVersion": "17.12 (Debian 17.12-1.pgdg13+1)",
+  "sourceImageId": "sha256:238018f5393d12a95ed22bbddde1aa97e379d6f8238b6c4708208c06b101e33a",
+  "runtimeVersion": "21.0.13",
+  "runtimeImageId": "sha256:5dc4a70c407354e9efde7ee2c63a4b2fbe149683e466cc306f7af65281b414b4",
+  "runtimeArchitecture": "arm64",
+  "cleanupExitCode": 0,
+  "remaining": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0
+  }
+}

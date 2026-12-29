@@ -17,6 +17,58 @@ final class WorkspaceReaderRolesTest {
     private static final String ADMIN = PlatformTest.TOKEN;
     private static final String READER = "workspace-role-test-reader-token-at-least-32";
 
+    @Test void messageConnectionRolesApplyWithoutAdditionalSwitches() throws Exception {
+        var config = new PlatformConfig();
+        config.port = 0;
+        config.authToken = ADMIN;
+        config.accessMode = PlatformConfig.AccessMode.MANAGED;
+        config.sessions.secureCookie = false;
+        config.dataDirectory = directory.resolve("data").toString();
+        config.tasksDirectory = directory.resolve("tasks").toString();
+        try (var tasks = new TaskService(config, new PlatformTest.Backend(), new PlatformTest.Workers());
+             var server = new ConsoleServer(config, tasks)) {
+            server.start();
+            var accounts = call(server, "GET", "/api/accounts", ADMIN, null, 200);
+            accounts = call(server, "POST", "/api/accounts", ADMIN, Map.of(
+                    "expectedRevision", accounts.path("revision").asText(), "id", "analyst",
+                    "role", "MEMBER", "enabled", true, "token", READER), 201);
+
+            String base = "/api/connections/events";
+            var saved = call(server,"POST","/api/connections",ADMIN,Map.of(
+                    "id","events","name","Events","product","KAFKA","endpoint","kafka://127.0.0.1:9092",
+                    "username","","roles",Map.of("SOURCE",Map.of())),201);
+            String revision = saved.path("revision").asText();
+            call(server,"PUT","/api/accounts/roles/event-reader",ADMIN,Map.of(
+                    "expectedRevision",accounts.path("revision").asText(),"name","Event readers",
+                    "grants",List.of(Map.of("permission","WORKSPACE_READ","scope","ALL","resourceIds",List.of())),
+                    "members",List.of("analyst")),200);
+            assertFalse(saved.has("workspaceReadCapability"));
+            var view = call(server,"GET","/api/query-connections",READER,null,200)
+                    .path("connections").get(0).path("nativeRead");
+            assertTrue(view.path("messageDirectory").asBoolean());
+            assertTrue(view.has("messageCursor"));
+            String version=view.required("version").asText();
+            call(server,"POST",base+"/query/native",READER,Map.of("revision",revision,
+                    "accessVersion","wrong","resource",Map.of()),403);
+            var expected=Map.of("expectedRevision",revision);
+            call(server,"POST",base+"/archive",ADMIN,expected,200);
+            assertTrue(call(server,"GET","/api/query-connections",READER,null,200).required("connections").isEmpty());
+            var restored=call(server,"POST",base+"/restore",ADMIN,expected,200);
+            assertEquals(revision,restored.required("revision").asText());
+            var refreshed=call(server,"GET","/api/query-connections",READER,null,200)
+                    .required("connections").get(0).required("nativeRead");
+            assertNotEquals(version,refreshed.required("version").asText());
+            assertEquals(1,call(server,"GET","/api/query-connections",READER,null,200).required("connections").size());
+            var rebound=call(server,"PUT",base,ADMIN,Map.of("expectedRevision",revision,"name","Events",
+                    "endpoint","kafka://127.0.0.1:9093","username","","roles",Map.of("SOURCE",Map.of())),200);
+            assertNotEquals(revision,rebound.required("revision").asText());
+            assertEquals(1,call(server,"GET","/api/query-connections",READER,null,200).required("connections").size());
+            var stale=call(server,"POST",base+"/query/native",READER,Map.of("revision",revision,
+                    "accessVersion",refreshed.required("version").asText(),"resource",Map.of()),409).required("code");
+            assertEquals("CONNECTION_REVISION_CHANGED",stale.asText());
+        }
+    }
+
     @Test void roleOnlyExposesItsConnectionAndRevokesAccess() throws Exception {
         var config = new PlatformConfig();
         config.port = 0;
@@ -239,6 +291,23 @@ final class WorkspaceReaderRolesTest {
             call(server, "GET", catalog + "&database=private_db", READER, null, 403);
             call(server, "GET", catalog + "&database=second_db&schema=public&table=report", READER, null, 200);
             String route = "/api/connections/pg/query";
+            if ("1".equals(System.getenv("WS_PAGE_TEST"))) {
+                var start=Map.of("expectedRevision",revision,"schema","public","table","report",
+                        "database","second_db","queryId",UUID.randomUUID().toString());
+                var first=call(server,"POST",route,READER,start,200);
+                assertEquals(50,first.path("rows").size());
+                assertEquals(103,first.path("totalLoaded").asInt());
+                assertFalse(first.path("truncated").asBoolean());
+                var next=new java.util.HashMap<String,Object>(start);
+                next.remove("queryId");
+                next.put("pageToken",first.get("pageToken").asText());
+                next.put("start",100);
+                assertEquals(3,call(server,"POST",route,READER,next,200).path("rows").size());
+                next.put("start",0);
+                assertEquals(first.get("rows"),call(server,"POST",route,READER,next,200).get("rows"));
+                next.put("database","postgres");
+                call(server,"POST",route,READER,next,409);
+            }
             var body = new java.util.HashMap<>(query(revision, "SELECT id FROM public.report"));
             assertEquals("1", call(server, "POST", route, READER, body, 200).at("/rows/0/0").asText());
             body.put("database", "second_db");

@@ -1,0 +1,15 @@
+{
+  "product": "ACTIVEMQ_ARTEMIS",
+  "version": "apache/artemis:2.57.0@sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "ACTIVEMQ_ARTEMIS.json",
+  "fixture": "broker_directory.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "fc833be150e3598ecfd186b51c51678e7147cfb7a92d8c7e8ed369714be095d0",
+  "marker": "PASS artemis /api/tenants/default/ connection ACL",
+  "assertions": [],
+  "actions": [
+    "query"
+  ]
+}

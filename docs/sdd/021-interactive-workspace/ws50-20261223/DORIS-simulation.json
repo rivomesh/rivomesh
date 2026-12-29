@@ -1,0 +1,16 @@
+{
+  "product": "DORIS",
+  "version": "H2 2.2.224",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "H2 compatibility simulation",
+  "reference": "DORIS-simulation.json",
+  "actions": [
+    "query"
+  ],
+  "fixture": "analytical_compat.py",
+  "assertions": [
+    "PASS DORIS endpoint and simulated shared read/append contract"
+  ],
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "bf1e6ebfcdcc47745202c5647c82a021aa3c73f426d013a6a763fa8d912ec41d"
+}

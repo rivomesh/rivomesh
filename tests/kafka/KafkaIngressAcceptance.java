@@ -185,14 +185,21 @@ public final class KafkaIngressAcceptance {
     private static void sourceCatalog(String token) throws Exception {
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
             await(() -> request(http, "GET", "/api/v1/connections", token, null).statusCode() == 200, "console API");
+            var pem = "/fixture/kafka.pem";
+            var upload = request(http, "POST", "/api/managed-files", token,
+                    Codec.encode(Map.of("kind", "CA", "name", "kafka.pem",
+                            "base64", java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(Path.of(pem))))));
+            require(upload.statusCode() == 201, "Broker CA upload failed: " + upload.statusCode() + " " + Codec.JSON.readTree(upload.body()).path("code"));
+            var reference = "rivomesh://files/" + Codec.JSON.readTree(upload.body()).path("id").asText() + "@1";
+            io.github.rivomesh.api.BrokerCa.install(Map.of(reference, pem));
             var profile = Map.of("securityProtocol", "SASL_SSL", "saslMechanism", "PLAIN",
-                    "tlsTrustCertsFilePath", "/fixture/kafka.pem");
+                    "tlsTrustCertsFilePath", reference);
             for (String id : List.of("catalog-good", "catalog-rejected")) {
                 String credential = id.endsWith("good") ? "catalog-fixture" : "incorrect-fixture";
                 var definition = Map.of("id", id, "name", id, "product", "KAFKA", "endpoint", "kafka://kafka:9094",
-                        "roles", Map.of("SOURCE", Map.of("username", "catalog", "credential", credential, "kafka", profile)));
+                        "username", "catalog", "credential", credential, "roles", Map.of("SOURCE", Map.of("kafka", profile)));
                 var saved = request(http, "POST", "/api/connections", token, Codec.encode(definition));
-                require(saved.statusCode() == 201 && !saved.body().contains(credential), "source connection save failed: " + saved.statusCode());
+                require(saved.statusCode() == 201 && !saved.body().contains(credential), "source connection save failed: " + saved.statusCode() + " " + Codec.JSON.readTree(saved.body()).path("code"));
                 String revision = Codec.JSON.readTree(saved.body()).path("revision").asText();
                 var response = request(http, "GET", "/api/v1/connections/" + id + "/catalog?role=SOURCE&revision=" + revision,
                         token, null);
@@ -209,10 +216,10 @@ public final class KafkaIngressAcceptance {
                 boolean valid = id.endsWith("good");
                 String credential = valid ? "catalog-fixture" : "incorrect-fixture";
                 var definition = Map.of("id", id, "name", id, "product", "KAFKA", "endpoint", "kafka://kafka:9094",
-                        "roles", Map.of("SINK", Map.of("username", "catalog", "credential", credential, "kafka", profile)));
+                        "username", "catalog", "credential", credential, "roles", Map.of("SINK", Map.of("kafka", profile)));
                 var saved = request(http, "POST", "/api/connections", token, Codec.encode(definition));
                 require(saved.statusCode() == 201 && !saved.body().contains(credential),
-                        "Kafka destination save failed: " + saved.statusCode());
+                        "Kafka destination save failed: " + saved.statusCode() + " " + Codec.JSON.readTree(saved.body()).path("code"));
                 String revision = Codec.JSON.readTree(saved.body()).path("revision").asText();
                 var tested = request(http, "POST", "/api/connections/" + id + "/test", token,
                         Codec.encode(Map.of("expectedRevision", revision, "role", "SINK")));
@@ -231,7 +238,7 @@ public final class KafkaIngressAcceptance {
             destination.messaging = new PipelineConfig.Messaging();
             destination.messaging.topic = "secure-native-publication";
             destination.messaging.securityProtocol = "SASL_SSL";
-            destination.messaging.tlsTrustCertsFilePath = "/fixture/kafka.pem";
+            destination.messaging.tlsTrustCertsFilePath = reference;
             var message = new ConfirmedPublisher.Message();
             message.destination = "test";
             message.body = new byte[] {42};

@@ -1,0 +1,31 @@
+{
+  "product": "CSV",
+  "role": "SOURCE",
+  "routeId": "SNAPSHOT",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "provider 9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f",
+  "topology": "local mount with PostgreSQL 17.12, local and external journals",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "csv-native.py",
+    "variant": [],
+    "scope": "local mount with PostgreSQL 17.12",
+    "result": "PASS",
+    "assertions": [
+      "CSV_NATIVE_SNAPSHOTS_ACCEPTED 13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b"
+    ],
+    "manifestSha256": "aeb7fcb4a3ca9018ae230c9815e19b344406ea285071a5bea0da45d1667be492",
+    "outputSha256": "effb2dda398cc42d5aeec3bf7f36c69bd8ba7fb8096a824d4dda9b6af4c82fb2",
+    "providerSha256": "9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f"
+  }
+}

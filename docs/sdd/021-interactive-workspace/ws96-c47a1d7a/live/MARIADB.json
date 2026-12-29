@@ -1,0 +1,45 @@
+{
+  "product": "MARIADB",
+  "role": "SOURCE",
+  "routeId": "TRANSACTION_LOG",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "11.4.13",
+  "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "binlog_live.py",
+    "scope": "ROW FULL to PostgreSQL 17.12",
+    "variant": [
+      "MARIADB"
+    ],
+    "version": "11.4.13",
+    "result": "PASS",
+    "assertions": [
+      "PASS MARIADB snapshot insert rollback readback",
+      "PASS MARIADB offline transaction replay update delete restart",
+      "PASS MARIADB identity rejected",
+      "PASS MARIADB purged log rejected"
+    ],
+    "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+    "outputSha256": "d6f212251e8d0cb22700b15eb142c8cef7995a488dc150489332a51c09ccad6d"
+  }
+}

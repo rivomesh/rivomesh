@@ -1,0 +1,18 @@
+{
+  "product": "OCEANBASE",
+  "scope": "OceanBase CE 4.4.2.1 ARM64 isolated SDK only",
+  "releaseQualified": false,
+  "checks": [
+    "PASS OceanBase commit SCN before and after images",
+    "PASS OceanBase SDK tenant and row replay"
+  ],
+  "outputSha256": "43b7ae64a8b8a0b6ef6f3f37823f1f24ac83aa45fda71fd3306add290e08fd09",
+  "inputs": {
+    "oceanbase.py": "36b0174e93524aefe077e7275ee4e74ee7846976bc6aeef2ddd26b4c709205aa",
+    "oceanbase_cdc.py": "d4c92c02e56126e901ba3771a8c8eba44558e31dc31987d23c1de182d71f788a",
+    "oceanbase_sdk.cc": "30e5ac64bf1f539d4278efa90f8d556a54f3fd9230ac481a8df305a657ab6eec",
+    "build_oceanbase_sdk.sh": "905e929a63caabe79eb613fd4840d2f3fdef75fa7c8e2d61e0dc4c4f540fd550",
+    "probe": "352194e197680ad03a1fe8ec74e6fbaff752ec907fa2be6ea017a6807b0c0868",
+    "cdc.rpm": "b388f90b86617a4b51c65f85925863845e92f3f96d4a9d8f262175d540b15594"
+  }
+}

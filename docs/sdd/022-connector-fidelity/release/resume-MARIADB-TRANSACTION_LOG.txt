@@ -1,0 +1,8 @@
+2026-12-29 FD-09/MARIADB/TRANSACTION_LOG/MARIADB/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+bash tests/fidelity/release/recovery.sh target/fd7/nine.jar MARIADB
+非空快照、落盘与提交未回执断点、离线写入和重启
+两次强制退出快照 ID 及行数一致，原日志恢复，独立目标回读通过。
+CUT journal exit 81 snapshot 86252187-a32f-44d9-9c8c-8fd9e1e46666 rows 1
+CUT commit exit 82 snapshot 86252187-a32f-44d9-9c8c-8fd9e1e46666 rows 1
+PASS MARIADB Worker snapshot+binlog same-product fresh/reused targets, rollback, offline replay, twice restarted

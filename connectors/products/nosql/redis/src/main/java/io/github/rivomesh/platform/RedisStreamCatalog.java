@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.MessageDirectory;
 import io.github.rivomesh.api.MessageSourceProvider.CatalogFailure;
 import io.github.rivomesh.api.MessageSourceProvider.Login;
 import io.github.rivomesh.api.MessageSourceProvider.ResourcePage;
@@ -63,6 +64,42 @@ public final class RedisStreamCatalog {
         if (login.username() != null && !login.username().isEmpty() && login.credential() == null)
             throw rejected("AUTHENTICATION_REJECTED");
         return RedisConnections.direct(uri, login.username(), login.credential(), SOCKET_MILLIS, SOCKET_MILLIS, login.brokerCa());
+    }
+
+    /** XINFO GROUPS reports progress without fetching entries or attaching consumers. */
+    public static MessageDirectory.Page progress(Login login, MessageDirectory.Request request)
+            throws MessageDirectory.Failure {
+        if (request.kind()!=MessageDirectory.Kind.STREAM || !validName(request.name()))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        try (var client=connect(login)) {
+            if (!"0".equals(RedisConnections.info(client.info("cluster")).get("cluster_enabled")))
+                throw new MessageDirectory.Failure(MessageDirectory.Problem.UNAVAILABLE);
+            var groups=client.xinfoGroups(request.name());
+            if (groups.size()>2000) throw new MessageDirectory.Failure(MessageDirectory.Problem.UNAVAILABLE);
+            var items=new ArrayList<MessageDirectory.Item>();
+            for (var group:groups) {
+                Object lag=group.getGroupInfo().get("lag");
+                Object read=group.getGroupInfo().get("entries-read");
+                var fields=java.util.Map.of("consumers", Long.toString(group.getConsumers()),
+                        "pendingEntries", Long.toString(group.getPending()),
+                        "lastDeliveredId", group.getLastDeliveredId().toString(),
+                        "entriesRead", read instanceof Number count && count.longValue()>=0
+                                ? Long.toString(count.longValue()) : "MISSING",
+                        "streamLag", lag instanceof Number number && number.longValue()>=0
+                                ? Long.toString(number.longValue()) : "MISSING");
+                items.add(new MessageDirectory.Item(MessageDirectory.Kind.CONSUMER_GROUP,group.getName(),false,fields));
+            }
+            items.sort(java.util.Comparator.comparing(MessageDirectory.Item::name));
+            return MessageDirectory.Page.of(request, items);
+        } catch (JedisDataException denied) {
+            String message=denied.getMessage();
+            throw new MessageDirectory.Failure(hasCode(message,"NOPERM") ? MessageDirectory.Problem.AUTHORIZATION
+                    : hasCode(message,"NOAUTH") || hasCode(message,"WRONGPASS") ? MessageDirectory.Problem.AUTHENTICATION
+                    : MessageDirectory.Problem.UNAVAILABLE);
+        } catch (JedisConnectionException unavailable) {
+            throw new MessageDirectory.Failure(unavailable.getCause() instanceof SocketTimeoutException
+                    ? MessageDirectory.Problem.TIMEOUT : MessageDirectory.Problem.UNREACHABLE);
+        }
     }
 
     public static List<String> browse(Login login, ResourcePage page) {

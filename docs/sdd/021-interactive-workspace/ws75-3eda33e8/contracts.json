@@ -1,0 +1,7 @@
+{
+  "artifact.sha256": "7fafafc39d19de71cdcdeb52c4ce968b55bb5ca5563bff994ce69e1b0d46c219",
+  "replication.csv": "9521aa8864e7543f9193c127c1106de74261aa4587285893c44e0fa102738a8f",
+  "journal.txt": "27e82f2acc0b343317a2ba3019a28dae9c840e5bbd5aed263df2f37eec1dc43d",
+  "analytics.txt": "9f40d514739a098ea22556d7e90f338f9d9aada3022c8e4c84fdb386e8c0f49f",
+  "outbox.txt": "f086f86bc775055a36c9ea4276141363de03f9f8ac52cd4838b53271a1b76c63"
+}

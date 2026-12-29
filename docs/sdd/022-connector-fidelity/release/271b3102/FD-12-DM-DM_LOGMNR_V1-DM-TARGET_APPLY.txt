@@ -1,0 +1,24 @@
+FD-12/DM/DM_LOGMNR_V1/DM/TARGET_APPLY
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+8.1.4.80 8.1.3.140
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/vendor.py target/fd11/candidate.jar target/fd7/nine.jar DM DM_LOGMNR_V1 && python3 tests/fixtures/workspace/dm_log_probe.py target/fd11/candidate.jar
+ID, NOTE, NUMBER(12,2), VARCHAR2；行接口与独立采集探针分开测试。
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+candidate only; no upgrade/rollback claim
+fd_origin ID INTEGER 10,0
+fd_origin NOTE VARCHAR 8,0
+fd_origin N NUMBER 12,2
+fd_dest ID INTEGER 10,0
+fd_dest NOTE VARCHAR 8,0
+fd_dest N NUMBER 12,2
+PASS DM_LOGMNR_V1 missing and mismatched decoder image refused
+PASS DM DM_LOGMNR_V1 init native JDBC equality 6 fields
+PASS DM lossy update rejected and rolled back
+PASS DM DM_LOGMNR_V1 update native JDBC equality 6 fields
+PASS DM DM_LOGMNR_V1 delete native JDBC equality 3 fields
+PASS DM DM_LOGMNR_V1 verify native JDBC equality 3 fields
+PASS DM8 LogMiner package present, archive mode off
+PASS DM8 native archive snapshot rollback update SCN resume delete and corrupt prefix refusal
+PASS DM8 resume after retiring first archive with commit overlap
+PASS DM8 XID rollback, commit SCN resume and isolated target readback
+PASS DM8 archived log row operations

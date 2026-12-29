@@ -1,0 +1,8 @@
+2026-12-29 FD-07/POSTGRESQL/LOGICAL_REPLICATION/POSTGRESQL/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+bash tests/fidelity/release/recovery.sh target/fd7/nine.jar POSTGRESQL
+非空快照、落盘与提交未回执断点、离线写入和重启
+两次强制退出快照 ID 及行数一致，原日志恢复，独立目标回读通过。
+CUT journal exit 81 snapshot e72a8e57-5aef-4fc6-89e1-70f5b016311d rows 2
+CUT commit exit 82 snapshot e72a8e57-5aef-4fc6-89e1-70f5b016311d rows 2
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart

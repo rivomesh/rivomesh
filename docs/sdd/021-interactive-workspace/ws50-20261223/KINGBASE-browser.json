@@ -1,0 +1,24 @@
+{
+  "product": "KINGBASE",
+  "version": "kingbase_v009r001c001b0025_single_arm:v1@sha256:ac53980f8e722186239f4eb4ab9c1c357cae92d82ef76f0bbb6c37b393e16e87",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node, Chrome",
+  "reference": "KINGBASE-browser.json",
+  "actions": [
+    "export",
+    "metrics"
+  ],
+  "fixture": "compatible_matrix.py",
+  "assertions": [
+    "PASS downloaded CSV and single-row statistics COALESCE",
+    "PASS tenant completion, insertion and live result COALESCE"
+  ],
+  "hashes": {
+    "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+    "sources": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "8ddd4bec7bd64338b7a5c5a194ab68770e25b3ea43490e76d313c03948d4f0c3"
+}

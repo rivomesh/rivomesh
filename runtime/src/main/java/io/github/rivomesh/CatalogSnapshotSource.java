@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.CatalogSnapshotProvider;
+import io.github.rivomesh.api.PublishedAppendFeed;
 import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
 import io.github.rivomesh.cdc.CatalogSnapshots;
 import io.github.rivomesh.cdc.DatabaseSources;
@@ -24,13 +25,24 @@ final class CatalogSnapshotSource {
         if (!selected(config)) {
             var profile = DatabaseSources.compatibleSnapshot(type);
             if (profile == null) throw new IllegalStateException("SOURCE_ADAPTER_UNAVAILABLE");
-            return profile.open(settings, config.journal.namespace);
+            if (source.captureRouteId != null)
+                return profile.openCapture(source.captureRouteId,new io.github.rivomesh.api.CaptureProvider.Context(
+                        settings,config.journal.namespace,config.maxTransactionRows));
+            return config.onlySnapshots() ? profile.open(settings, config.journal.namespace)
+                    : profile.openChanges(settings,config.journal.namespace,config.maxTransactionRows);
         }
         var provider = CatalogSnapshots.require(type);
+        if (source.captureRouteId != null) {
+            return provider.openCapture(source.captureRouteId, new io.github.rivomesh.api.CaptureProvider.Context(
+                    settings, config.journal.namespace, config.maxTransactionRows));
+        }
         var adapter = provider.open(settings, config.journal.namespace);
         if (adapter == null || !type.equals(adapter.type()) || !adapter.hasRelationalSnapshot()) {
             try (adapter) { throw new IllegalStateException("CATALOG_SOURCE_ADAPTER_INVALID"); }
         }
+        var feed=PublishedAppendFeed.find(type);
+        if(!config.onlySnapshots()&&config.compatibleCapture()==null&&feed!=null)
+            return feed.attach(adapter,source.jdbc.url,source.username,source.password,source.clusterId,config.maxTransactionRows);
         return adapter;
     }
 
@@ -63,15 +75,36 @@ final class CatalogSnapshotSource {
         if (provided) {
             CatalogSnapshots.validateSourceEndpoint(productId, source.jdbc.url);
         } else PipelineConfig.url(product, source.jdbc.url);
-        if (!config.onlySnapshots() && config.compatibleCapture() == null)
-            throw new IllegalArgumentException("CATALOG_SOURCE_SNAPSHOT_ONLY");
         var compatible = DatabaseSources.compatibleSnapshot(productId);
+        if (!config.onlySnapshots() && config.compatibleCapture() == null) {
+            if (PublishedAppendFeed.find(productId)!=null)
+                PublishedAppendFeed.validate(config.databases,config.sourceTables);
+            else if (compatible==null || compatible.changeProtocol()==null)
+                throw new IllegalArgumentException("CATALOG_SOURCE_SNAPSHOT_ONLY");
+            if (config.databases.size()!=1 || config.sourceTables.size()!=1
+                    || config.sourceTables.values().iterator().next().size()!=1)
+                throw new IllegalArgumentException("CATALOG_CHANGE_TABLE_REQUIRED");
+        }
         if (compatible != null) compatible.requireInstalled();
         if (config.databases.stream().anyMatch(db -> DatabaseSources.reservedV1Catalog(db)
                 || compatible != null && compatible.reservedDatabase(db)))
             throw new IllegalArgumentException("CATALOG_SOURCE_SCOPE_UNAVAILABLE");
-        if (product.materialized() && config.targets.stream().anyMatch(target -> target != null && target.product != null && (target.product.materialized() || target.product.messaging())))
-            throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
+        if (product.materialized()) {
+            var feed = PublishedAppendFeed.find(productId);
+            for (var target : config.targets) {
+                if (target == null || target.product == null) continue;
+                if (target.product.messaging() || target.product.materialized()
+                        && !(feed != null && feed.supportsSameProductApply()
+                        && PublishedAppendFeed.ROUTE.equals(source.captureRouteId)
+                        && productId.equals(target.productId())
+                        && target.effectiveSyncMode() == PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL))
+                    throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
+                if (target.product.materialized() && target.mappings != null
+                        && (config.databases.contains(target.metadataSchema)
+                        || target.mappings.values().stream().anyMatch(config.databases::contains)))
+                    throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+            }
+        }
         if (CatalogSnapshots.external(productId)) source.connectorKind = CatalogSnapshotProvider.KIND;
     }
 

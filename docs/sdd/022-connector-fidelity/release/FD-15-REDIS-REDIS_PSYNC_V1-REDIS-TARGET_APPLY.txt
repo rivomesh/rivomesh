@@ -1,0 +1,28 @@
+2026-12-29  FD-15/REDIS/REDIS_PSYNC_V1/REDIS/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/check-pairs.sh target/fd7/nine.jar redis
+字符串改名、绝对到期和删除
+改名及更新后旧键消失，重启后删除未复活，旧包日志、候选包提交、旧包重放、候选包恢复均通过
+[redis3]
+PASS search/vector/Redis guards
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+PASS Redis feed f739bb05f9f26cbb309b46fa2d3234220b9053367dbab77a469aa395e33d429b
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+PASS Redis PSYNC 94880ae6f21fb9f65dcd66a110ebaa3066a45ad5673292982061fd91a47d1c50
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+PASS Redis DB0 d285aec5604b961fe0148f05b2a2056fcea94ae1f20f033a14860c166911038b
+CUT redis1 journal
+CUT redis1 commit
+CUT redis1 commit
+COMPAT redis1 old journal -> candidate commit -> old replay
+PASS Redis DB1 1741e94b285380a5ba376b76eae40de57d6e01a8f327fd78d582518c1fb74ded

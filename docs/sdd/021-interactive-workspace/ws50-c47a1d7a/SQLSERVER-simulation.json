@@ -1,0 +1,18 @@
+{
+  "product": "SQLSERVER",
+  "version": "H2 2.2.224",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "H2 MSSQLServer compatibility, bound grid plan",
+  "reference": "SQLSERVER-simulation.json",
+  "actions": [
+    "query",
+    "direct",
+    "readback"
+  ],
+  "fixture": "relational_compat.py",
+  "assertions": [
+    "PASS SQLSERVER simulated bound grid, stale NULL refusal, rollback and readback"
+  ],
+  "sources_sha256": "05204585c45b40fdcb68b7c6d8c40c738f04e884e55fe54af7a9ef3e7f5f4ea5",
+  "log_sha256": "54e9ca9d6c8619c7c07a9932cd6f6822f20ccf606e1de69668774ecf850f1f7d"
+}

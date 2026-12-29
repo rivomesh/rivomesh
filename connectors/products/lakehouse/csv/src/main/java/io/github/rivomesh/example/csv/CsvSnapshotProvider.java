@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 /** Local mounted UTF-8 CSV full snapshots. */
-public final class CsvSnapshotProvider implements SnapshotFileProvider {
+public final class CsvSnapshotProvider implements SnapshotFileProvider, SnapshotFileProvider.Inspector {
     static final String PRODUCT = "CSV";
     static final String NAMESPACE = "csv";
     static final String PROFILE = "CSV_UTF8_V1";
@@ -22,6 +22,8 @@ public final class CsvSnapshotProvider implements SnapshotFileProvider {
         return new Profile(PRODUCT, "CSV", PROFILE, NAMESPACE, ROOT_ENV,
                 "csv://local/dataset", "META-INF/rivomesh/csv/logo.png");
     }
+
+    @Override public java.util.Set<String> snapshotPeers(Role role) { return java.util.Set.of("POSTGRESQL",PRODUCT); }
 
     @Override public boolean verified(Role role) {
         return role == Role.SOURCE || role == Role.SINK;
@@ -59,6 +61,16 @@ public final class CsvSnapshotProvider implements SnapshotFileProvider {
 
     @Override public List<String> list(String endpoint) throws Exception {
         return MountedCsv.list(MountedCsv.directory(endpoint));
+    }
+
+    @Override public Description describe(String endpoint, String name) throws Exception {
+        var root = MountedCsv.directory(endpoint);
+        var data = MountedCsv.read(MountedCsv.file(root,name));
+        try (var reader = CsvFormat.reader(data)) {
+            var fields = reader.header().stream().map(column -> new Field(column,"UTF-8")).toList();
+            root.check();
+            return new Description(io.github.rivomesh.cdc.Codec.sha256(data), data.length, null, fields);
+        }
     }
 
     @Override public Preview preview(String endpoint, String file, int maxRows) throws Exception {

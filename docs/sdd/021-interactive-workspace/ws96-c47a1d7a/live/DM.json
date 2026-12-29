@@ -1,0 +1,35 @@
+{
+  "product": "DM",
+  "role": "SOURCE",
+  "routeId": "DM_LOGMNR_V1",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "8.1.4.80",
+  "topology": "single primary retained archives ID and NOTE",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "INCREMENTAL": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "RESTART": "PASS",
+    "ROLLBACK": "PASS",
+    "SNAPSHOT": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-80",
+    "scope": "archive SQL evidence",
+    "script": "dm_log_probe.py",
+    "variant": [],
+    "result": "PASS",
+    "outputSha256": "fb9268dfce7d6cb359ad3829c21651e76825d26d024cc9b3885e20a21e80cb62",
+    "assertions": [
+      "PASS DM8 native archive snapshot rollback update SCN resume delete and corrupt prefix refusal",
+      "PASS DM8 archived log row operations",
+      "PASS DM8 XID rollback, commit SCN resume and isolated target readback"
+    ]
+  }
+}

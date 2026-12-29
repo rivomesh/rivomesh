@@ -1,0 +1,38 @@
+{
+  "product": "ROCKETMQ",
+  "role": "SINK",
+  "routeId": "STREAM_PUBLISH",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "5.5.0",
+  "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single RocketMQ",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_PUBLISH": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "rocketmq-target"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single RocketMQ",
+    "version": "5.5.0",
+    "image": "sha256:5d03a8947780befd063f0ff37776f82e9f75fc8c8f2b1382f6afac4eb8fab761",
+    "result": "PASS",
+    "assertions": [
+      "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+      "PASS RocketMQ retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+      "PASS RocketMQ preserves the original LSN and groups all three changes of the two-schema commit",
+      "PASS Offline WAL resumes from the original slot with unchanged RocketMQ positions and snapshot identifiers",
+      "PASS PostgreSQL progresses while RocketMQ is offline and RocketMQ resumes from its retained broker log"
+    ],
+    "outputSha256": "138e356d49b15b22644e5f4491c28a00180f7a242740abb7e06c558d869bb1b9"
+  }
+}

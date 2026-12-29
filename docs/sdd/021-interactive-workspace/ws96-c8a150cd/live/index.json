@@ -1,0 +1,68 @@
+[
+  {
+    "product": "H2_DATABASE",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "2.2.224",
+    "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+    "level": "LIVE",
+    "file": "H2_DATABASE.json",
+    "sha256": "c6704476c7e374108ae88d6b23d722ca50892c85c4428e02c5bb4dda88c121a6"
+  },
+  {
+    "product": "KINGBASE",
+    "role": "SOURCE",
+    "routeId": "KINGBASE_DECODERBUFS_V1",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "V009R001C001B0025",
+    "topology": "single primary decoderbufs to PostgreSQL",
+    "level": "LIVE",
+    "file": "KINGBASE.json",
+    "sha256": "a36047e5a245dd96f3034244c000fab11d305f7cb489b986eed96308d82b6caa"
+  },
+  {
+    "product": "GBASE_8C",
+    "role": "SOURCE",
+    "routeId": "GBASE8C_MPPDB_V1",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "V6 S1.3.0B19",
+    "topology": "single primary mppdb_decoding to PostgreSQL",
+    "level": "LIVE",
+    "file": "GBASE_8C.json",
+    "sha256": "958ee62a182fb938e99f3b9d5409262183bf38d47eaa02ffbd1ba8cee83cc44a"
+  },
+  {
+    "product": "REDIS",
+    "role": "SOURCE",
+    "routeId": "REDIS_PSYNC_V1",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "7.4.2",
+    "topology": "single primary strings DB 0 to PostgreSQL",
+    "level": "LIVE",
+    "file": "REDIS.json",
+    "sha256": "b61a80576c60ab14e11646872d3c4b7761b8a3b68100285f77c6ab4740bce069"
+  },
+  {
+    "product": "REDIS",
+    "role": "SOURCE",
+    "routeId": "REDIS_PSYNC_V1",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "7.4.2",
+    "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+    "level": "LIVE",
+    "file": "REDIS_HASH.json",
+    "sha256": "4aa85178a7588b7d907017f3683139aa5cfecb6b1191356d83eba8d5c135132f"
+  },
+  {
+    "product": "APACHE_AGE",
+    "role": "SOURCE",
+    "routeId": "AGE_PGOUTPUT_V1",
+    "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+    "version": "PG16 AGE 1.6.0",
+    "topology": "single primary pgoutput to PostgreSQL",
+    "level": "LIVE",
+    "file": "APACHE_AGE.json",
+    "sha256": "297701c599bbfa58477e46d1511f7e4758ef81d997297d78bea5a2430a2a34d0"
+  }
+]

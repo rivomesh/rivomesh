@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "checks": [
+    "The reader sees only its native databases and tables across pages",
+    "ClickHouse types, comments, default and generated expressions, sorting and granted skipping index are preserved",
+    "The saved role can read its view and is refused on a private relation",
+    "ClickHouse SQL uses the selected database and saved reader, preserves NULL, limits results and enforces grants",
+    "ClickHouse DDL and all three inserted rows persist when the result limit is two",
+    "ClickHouse MergeTree update, stale delete and matched delete verified by SQL readback",
+    "The ClickHouse workspace reports output-format, response-budget and timeout failures"
+  ],
+  "databaseVersion": "25.3.14.14"
+}

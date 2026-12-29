@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 final class OpenSearchSnapshotSource implements SourceAdapter {
-    static final String TYPE = "OPENSEARCH";
+    private final Map<String,SearchDefinition> definitions=new java.util.HashMap<>();
+    private final boolean original;
+    private final String product;
     static final String SCOPE = "indices";
     private static final int MAX_DOCUMENT_BYTES = 256 * 1024;
     private static final int MAX_CHUNK_BYTES = 1024 * 1024;
@@ -19,16 +21,17 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
     private final SourcePosition baseline;
     private final Map<String, String> indexes;
 
-    OpenSearchSnapshotSource(SourceSettings settings) throws Exception {
+    OpenSearchSnapshotSource(SourceSettings settings,String product,OpenSearchHttp server) throws Exception {
         clusterId = settings.clusterId();
-        var login = settings.login();
-        server = new OpenSearchHttp(login.endpoint(), login.username(), login.credential());
+        this.product=product;
+        original=settings.sameProduct();
+        this.server=server;
         var cluster = server.cluster();
         if (settings.expectedVersion() != null && !settings.expectedVersion().equals(cluster.version()))
             throw OpenSearchHttp.failure("OPENSEARCH_VERSION_MISMATCH", false);
         indexes = new java.util.TreeMap<>();
         for (String name : settings.sourceTables().get(SCOPE)) indexes.put(name, indexId(name));
-        baseline = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), TYPE, clusterId,
+        baseline = new SourcePosition(ConnectorProtocol.SOURCE_POSITION.version(), product, clusterId,
                 Map.of("cluster", cluster.uuid(), "scope", Codec.sha256(Codec.encode(indexes))));
     }
 
@@ -38,6 +41,10 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
         String uuid = index.path("settings").path("index").path("uuid").asText();
         if (definition.size() != 1 || uuid.isEmpty() || !index.path("mappings").path("_source").path("enabled").asBoolean(true))
             throw OpenSearchHttp.failure("OPENSEARCH_SOURCE_CONCRETE_INDEX_REQUIRED", false);
+        if (!original) return uuid;
+        var shape=SearchDefinition.read(index);
+        var previous=definitions.putIfAbsent(name,shape);
+        if (previous!=null && !previous.equals(shape)) throw SearchDefinition.changed();
         return uuid;
     }
 
@@ -48,10 +55,11 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
             table.id = TableSchema.identity(clusterId, uuid, name);
             table.database = SCOPE;
             table.name = name;
-            table.sourceEngine = TYPE;
+            table.sourceEngine = product;
             table.columns.add(column("doc_id", TableSchema.Type.STRING));
             table.columns.add(column("document", TableSchema.Type.JSON));
             table.primaryKey.add("doc_id");
+            if (original) table.properties.put(SearchDefinition.KEY,Codec.encode(definitions.get(name)));
             table.validate();
             result.add(table);
         });
@@ -99,7 +107,9 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
                 int bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
                 if (bytes > MAX_DOCUMENT_BYTES) throw OpenSearchHttp.failure("OPENSEARCH_DOCUMENT_LIMIT", false);
                 if (chunkBytes + bytes > MAX_CHUNK_BYTES) break;
-                rows.add(List.of(Cell.value(id), Cell.value(body)));
+                String routing=hit.path("_routing").textValue();
+                if (routing==null) routing=hit.path("fields").path("_routing").path(0).textValue();
+                rows.add(List.of(Cell.value(original?SearchDefinition.key(definitions.get(index).routed(),id,routing):id), Cell.value(body)));
                 chunkBytes += bytes;
                 ++offset;
                 ++consumed;
@@ -139,7 +149,7 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
         }
     }
 
-    @Override public String type() { return TYPE; }
+    @Override public String type() { return product; }
     @Override public SourcePosition position() { return baseline; }
     @Override public boolean covers(SourcePosition captured, SourcePosition required) {
         return baseline.equals(captured) && baseline.equals(required);

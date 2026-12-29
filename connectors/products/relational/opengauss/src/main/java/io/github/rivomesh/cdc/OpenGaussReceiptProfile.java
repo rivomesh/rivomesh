@@ -9,7 +9,7 @@ import java.sql.Statement;
 import java.util.Set;
 
 /** Established openGauss receipts, also used when an old shared-family ID resolves to openGauss. */
-public final class OpenGaussReceiptProfile implements JdbcTargetProvider.LegacyReceiptProfile {
+public final class OpenGaussReceiptProfile implements JdbcTargetProvider.LegacyReceiptProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final JdbcReceiptLayout LAYOUT = new PgCatalogReceiptLayout(true, true);
 
     @Override public Set<String> products() { return Set.of("GAUSS", "OPENGAUSS"); }

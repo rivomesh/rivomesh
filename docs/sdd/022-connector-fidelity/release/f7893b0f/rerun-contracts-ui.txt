@@ -1,0 +1,27 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+bash tests/fidelity/release/contracts.sh target/fd13/candidate.jar && bash tests/fidelity/release/workspace.sh target/fd13/candidate.jar ui
+contracts exit=0
+PASS io.github.rivomesh.cdc.ReservedFidelityTest
+PASS io.github.rivomesh.platform.FidelityEvidenceTest
+PASS io.github.rivomesh.PipelineFidelityTest
+ui exit=0
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+ok 1 - handoff refreshes signed projection and evidence adoption as read-only masked status
+ok 2 - the wizard previews actual column mappings without creating a task
+ok 3 - configuration mapping previews the unsaved draft and drops responses after an edit
+ok 4 - mapping preview presents failed distributed GaussDB catalog reads without stale object evidence
+ok 5 - global YAML import uses placement and never submits a file after session replacement
+ok 6 - Ratis YAML placement sends a chosen owner and exposes the shared creation receipt
+ok 7 - tenant directory previews a pinned import before creation and refreshes authorization for archive and restore
+ok 8 - message source workspaces send a bounded cursor without SQL, group or subscription
+ok 9 - Redis CLI shortcuts use bounded scan pages and Pulsar accepts a known tenant after failed listing
+ok 10 - Redis stream publication previews the exact fields and requires confirmation before submit
+ok 11 - JetStream stream publication previews the exact fields and requires confirmation before submit
+ok 12 - Kafka stream publication previews the exact fields and requires confirmation before submit
+ok 13 - Pulsar stream publication previews the exact fields and requires confirmation before submit
+ok 14 - ELASTICSEARCH workspace loads indexes and browses through the scoped reader
+ok 15 - OPENSEARCH workspace loads indexes and browses through the scoped reader
+# tests 15
+# pass 15
+# fail 0

@@ -1,0 +1,41 @@
+{
+  "product": "APACHE_AGE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "13d723db340963041439afb86eab5523e80f2df713a36b05e38ddfa1d711e94b",
+  "version": "1.6.0",
+  "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "document_live.py",
+    "variant": [
+      "APACHE_AGE"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+    "version": "1.6.0",
+    "image": "sha256:eadb3df34d999111b266321c746cb51d6c43f4e2c53259ea77b7320c489f3a69",
+    "result": "PASS",
+    "assertions": [
+      "PASS APACHE_AGE snapshot readback",
+      "PASS APACHE_AGE online insert readback",
+      "PASS APACHE_AGE SIGKILL offline update and delete replay readback"
+    ],
+    "outputSha256": "cdcd75263da22ab68c1550d168a698838892f2e154c299ad3cffd3946fef3e52"
+  }
+}

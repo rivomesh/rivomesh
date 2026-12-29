@@ -9,7 +9,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
-public final class OracleVendorProfile implements JdbcVendorProfile {
+public final class OracleVendorProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     @Override public String product() { return "ORACLE"; }
     @Override public String driver() { return OracleConnection.DRIVER; }
     @Override public String endpointPrefix() { return "jdbc:oracle:thin:@"; }

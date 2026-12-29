@@ -1,0 +1,21 @@
+FD-12/SAP_HANA/TRANSACTIONAL_OUTBOX/SAP_HANA/TARGET_APPLY
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/vendor.py target/fd11/candidate.jar target/fd7/nine.jar SAP_HANA TRANSACTIONAL_OUTBOX
+INTEGER, SMALLDECIMAL, NVARCHAR, SECONDDATE；行接口与独立采集探针分开测试。
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+candidate only; no upgrade/rollback claim
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+fd_dest ID INTEGER 10,0
+fd_dest V NVARCHAR 8,0
+fd_dest DT TIMESTAMP 19,0
+fd_dest N DECIMAL 16,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+PASS SAP_HANA lossy update rejected and rolled back
+PASS SAP_HANA TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+PASS SAP_HANA TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+PASS SAP_HANA TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields

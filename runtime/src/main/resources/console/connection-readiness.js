@@ -31,6 +31,7 @@ for(const [alias,key] of Object.entries(profileMap('readinessRepairAliases'))){
 const readinessText=lang=>Object.assign({},...productProfiles.map(profile=>profile.readinessText?.[lang]));
 const zh={
  ...readinessText('zh'),
+ connectionCheckJdbcOutbox:'全量可直接读取。增量需选择一张有主键的表，并在同一业务事务中维护变更表。此处未检查变更表。',
  connectionCheckJdbcSnapshotOnly:'此源支持仅全量。创建同步任务时，将所有目标的同步模式设为「仅全量」，再选择并检查源表。',
  connectionCheckExpectedProduct:'配置的产品',
  connectionCheckSource:'检查源端条件',connectionCheckSink:'检查目标端条件',connectionCheckJournal:'检查日志库条件',
@@ -61,6 +62,7 @@ const zh={
 };
 const en={
  ...readinessText('en'),
+ connectionCheckJdbcOutbox:'For incremental sync, select one primary-key table and maintain an outbox in each business transaction. This check does not inspect the outbox.',
  connectionCheckJdbcSnapshotOnly:'Set every destination to Snapshot only, then select and check the source tables.',
  connectionCheckExpectedProduct:'Configured product',
  connectionCheckSource:'Check source readiness',connectionCheckSink:'Check destination readiness',connectionCheckJournal:'Check journal database readiness',
@@ -99,6 +101,7 @@ for(const [id,[fixZh,fixEn]] of Object.entries(fixes)){
 bridge.register(zh,en);
 const evidenceHints={
  ...profileMap('readinessHints'),
+ JDBC_TRANSACTIONAL_OUTBOX:'connectionCheckJdbcOutbox',
  JDBC_SOURCE_SNAPSHOT_ONLY:'connectionCheckJdbcSnapshotOnly',
  METADATA_ACCESS_DENIED:'connectionCheckNeedAccess',
  METADATA_DEADLINE_EXCEEDED:'connectionCheckNeedReachability',

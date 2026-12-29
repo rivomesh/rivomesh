@@ -23,6 +23,9 @@
   <script src="/connection-readiness.js" defer></script>
   <link rel="rivomesh-module" id="module-sql-editor" href="/sql-editor.js">
   <link rel="rivomesh-module" id="module-workspace-drafts" href="/workspace-drafts.js">
+  <link rel="rivomesh-module" id="module-workspace-document" href="/workspace-document.js">
+  <link rel="rivomesh-module" id="module-workspace-search" href="/workspace-search.js">
+  <link rel="rivomesh-module" id="module-workspace-key-value" href="/workspace-key-value.js">
   <link rel="rivomesh-module" id="module-workspace-json" href="/workspace-json.js">
   <link rel="rivomesh-module" id="module-sql-workspace" href="/sql-workspace.js">
   <script src="/connection-explorer.js" defer></script>
@@ -256,6 +259,7 @@
             <button id="sql-execute" class="primary" type="submit" data-sql-i18n="sqlRun"></button>
             <button id="sql-cancel" class="quiet" type="button" data-sql-i18n="sqlCancel" hidden></button>
             <button id="sql-execute-current" class="quiet" type="button" data-sql-i18n="sqlRunCurrent" hidden></button>
+            <button id="sql-estimate" class="quiet" type="button" data-sql-i18n="sqlEstimate" hidden></button>
             <button id="sql-format" class="quiet" type="button" data-sql-i18n="sqlFormat" hidden></button>
             <button id="sql-favorite" class="quiet" type="button" data-sql-i18n="sqlFavorite" hidden></button>
             <kbd>Ctrl / ⌘ + Enter</kbd><span id="sql-execution-mode" class="subtle"></span>
@@ -302,6 +306,8 @@
       <label><span data-i18n="adapterStatus"></span>
         <select id="adapter-status-filter" aria-controls="adapter-list">
           <option value="ALL" data-i18n="adapterAllStatuses"></option>
+          <option value="SIMULATED" data-i18n="SIMULATED"></option>
+          <option value="UNVERIFIED" data-i18n="UNVERIFIED"></option>
           <option value="AVAILABLE" data-i18n="AVAILABLE"></option>
           <option value="VERIFIED" data-i18n="VERIFIED"></option>
           <option value="PLANNED" data-i18n="adapterPlannedRole"></option>
@@ -908,6 +914,9 @@
 
 </div>
 <div id="broker-source-wizard-fields"></div>
+<div id="capture-route-row" class="hidden">
+<label><span id="capture-route-label"></span><select name="captureRouteId" aria-describedby="capture-route-hint"></select></label>
+<p class="subtle" id="capture-route-hint"></p></div>
 <p class="subtle" id="source-requirements" data-i18n="sourceRequirements"></p><p id="wizard-message-review" class="subtle" data-i18n="wizardMessageReview" hidden></p></section>
 <section class="form-step hidden" id="step-1"><input type="hidden" name="targetId" value="target-1"><div class="wizard-target-picker-grid"><label><span data-i18n="targetType"></span><select name="targetType" data-analytical-role="target"><option data-catalog-target-options></option><option data-default-jdbc-workspace></option><option data-historical-jdbc-target></option><option hidden disabled data-jdbc-v1-option="SINK"></option><option hidden disabled data-broker-options></option><option hidden disabled data-legacy-catalog-options></option></select></label><div class="hidden" id="wizard-target-connection"></div></div><p id="primary-target-change" class="subtle" role="status" hidden></p><label><span data-i18n="jdbcUrl"></span><input name="targetUrl" required></label><section class="wizard-target-mappings" aria-labelledby="primary-mappings-heading">
   <h3 id="primary-mappings-heading" data-i18n="targetMappingsHeading"></h3>

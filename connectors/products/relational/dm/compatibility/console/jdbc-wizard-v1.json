@@ -22,6 +22,7 @@
       "SINK": "DM8 / 达梦",
       "JOURNAL": "DM"
     },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
     "snapshotWizard": {
       "requirements": "dmSnapshotRequirements"
     },
@@ -55,7 +56,7 @@
         "DM_TARGET_LAYOUT_REVIEW_REQUIRED": "发现新版达梦回执或归属对象。保持任务停止，核对改名阶段后再恢复。",
         "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE": "无法读取达梦对象目录。检查数据库连接和账号的目录读取权限后重试。",
         "DM_TARGET_MIGRATION_ACTIVE": "达梦迁移正在维护。使用原计划完成切换并核对回执，再启动任务。",
-        "dmSnapshotRequirements": "使用达梦原生模式、UTF8 和原生 JDBC 连接，仅全量同步。",
+        "dmSnapshotRequirements": "使用达梦原生模式、UTF8 和原生 JDBC 连接。 增量需选择一个有主键的表，并在业务事务中维护变更表。未记录的写入不会同步。",
         "dmAcknowledgement": "我已了解：JSON保存为CLOB、超过38位小数保存为文本；接管前评估SQL类型语义",
         "dmHelp": "达梦首批使用原生兼容模式0、UTF8、大小写敏感和BLANK_PAD_MODE=1，并要求提交等待日志刷盘。JSON和超38位小数按计划保留文本，不静默舍入；不自动修改实例参数。",
         "DM_PRODUCT_REQUIRED": "目标必须为真实达梦数据库。",
@@ -67,7 +68,7 @@
         "DM_TEXT_CONVERSION_ACK_REQUIRED": "需要先确认JSON和超过38位小数的文本存储计划。",
         "DM_LOB_INDEX_REQUIRES_PLAN": "达梦大字段不能直接沿用此索引，需要单独的类型/索引转换方案。",
         "DM_SOURCE_CONFIGURATION_INVALID": "核对源端连接、数据库和集群标识。",
-        "DM_SOURCE_SNAPSHOT_ONLY": "请将所有目标的同步模式设为「仅全量」。",
+        "DM_SOURCE_SNAPSHOT_ONLY": "当前任务未启用变更表采集。请选择仅全量，或为单张主键表配置同事务变更表。",
         "DM_SOURCE_DATABASE_CHANGED": "源端连接实际访问的数据库与任务选择不一致。请核对连接地址和数据库。",
         "DM_SOURCE_IDENTITY_UNAVAILABLE": "请 DBA 核对源端账号读取实例身份目录的权限。",
         "DM_SOURCE_TABLE_SCOPE_UNAVAILABLE": "请核对所选 Schema、表名和源端账号的读取权限。",
@@ -89,7 +90,7 @@
         "DM_TARGET_LAYOUT_REVIEW_REQUIRED": "Renamed Dameng receipt or ownership objects are present. Keep the task stopped and verify the migration stage.",
         "DM_TARGET_LAYOUT_CATALOG_UNAVAILABLE": "The Dameng catalog could not be read. Check the connection and the account’s catalog privileges, then retry.",
         "DM_TARGET_MIGRATION_ACTIVE": "A Dameng migration is in progress. Resume it with the original plan and verify the receipt before starting the task.",
-        "dmSnapshotRequirements": "Use native DM mode, UTF8 and a native JDBC connection for full loads.",
+        "dmSnapshotRequirements": "Use native DM mode, UTF8 and a native JDBC connection for full loads. Incremental sync requires one primary-key table and a transactional outbox. Unlogged writes are not captured.",
         "dmAcknowledgement": "I understand: JSON uses CLOB and decimals wider than38digits use text; review SQL semantics before takeover",
         "dmHelp": "First DM profile: native mode0, UTF8, case-sensitive, BLANK_PAD_MODE=1 and commit WAIT for log flush. JSON/wide decimals retain planned text without silent rounding. Instance parameters are never changed automatically.",
         "DM_PRODUCT_REQUIRED": "Connect to a real DM database.",
@@ -101,7 +102,7 @@
         "DM_TEXT_CONVERSION_ACK_REQUIRED": "Acknowledge the JSON/wide-decimal text storage plan first.",
         "DM_LOB_INDEX_REQUIRES_PLAN": "This DM large-object index needs a separate type/index conversion plan.",
         "DM_SOURCE_CONFIGURATION_INVALID": "Check the source connection, database and cluster ID.",
-        "DM_SOURCE_SNAPSHOT_ONLY": "Set every destination to Snapshot only.",
+        "DM_SOURCE_SNAPSHOT_ONLY": "Change capture is inactive for this task. Use snapshot only or configure a transactional outbox for one primary-key table.",
         "DM_SOURCE_DATABASE_CHANGED": "The source endpoint opened a different database. Check the connection address and database selection.",
         "DM_SOURCE_IDENTITY_UNAVAILABLE": "Ask the DBA to verify that the source account can read the instance identity catalog.",
         "DM_SOURCE_TABLE_SCOPE_UNAVAILABLE": "Check the selected schemas, table names and the source account’s read privileges.",

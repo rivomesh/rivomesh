@@ -1,1 +1,2 @@
 io.github.rivomesh.cdc.OpenSearchSnapshotProvider
+io.github.rivomesh.cdc.ElasticsearchSnapshotProvider

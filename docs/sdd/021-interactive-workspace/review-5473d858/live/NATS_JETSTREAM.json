@@ -1,0 +1,40 @@
+{
+  "product": "NATS_JETSTREAM",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "2.11.8",
+  "topology": "single JetStream file store to PostgreSQL 17.12, worker takeover",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "nats-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single JetStream file store to PostgreSQL 17.12, worker takeover",
+    "version": "2.11.8",
+    "image": "sha256:f21abd46018664ec1d774ed0ccf028420f6687e33f812018fc3a910dc1ce6014",
+    "result": "PASS",
+    "assertions": [
+      "NATS_SOURCE_ROLE_PROBE_PICKER_AND_REFERENCE_EXPORT_OK",
+      "NATS_SOURCE_NATIVE_ACK_AFTER_JOURNAL_AND_REPLAY_OK",
+      "NATS_SOURCE_STREAM_CHANGED_REFUSED",
+      "NATS_SOURCE_LATEST_AND_RETENTION_BOUNDARY_OK",
+      "NATS_2_11_8_POSTGRESQL_17_12_WORKER_TAKEOVER_OK"
+    ],
+    "outputSha256": "1f152ebd41a1cf96b4067759d6e3b9e6bcc4321a57eb1b9fddf0e1dd74208efc"
+  }
+}

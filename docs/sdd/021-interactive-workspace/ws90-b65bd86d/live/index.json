@@ -1,0 +1,167 @@
+[
+  {
+    "product": "ACTIVEMQ_CLASSIC",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "5.19.12",
+    "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Classic",
+    "level": "LIVE",
+    "file": "ACTIVEMQ_CLASSIC_SINK.json",
+    "sha256": "41dcd87068f03a909a9963cad7762b15e3a7d5479e9a7726d7f911f720a2e98e"
+  },
+  {
+    "product": "ACTIVEMQ_ARTEMIS",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "2.57.0",
+    "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single Artemis",
+    "level": "LIVE",
+    "file": "ACTIVEMQ_ARTEMIS_SINK.json",
+    "sha256": "72485d78cb4d03413cc7c1726c1392dc30f661ceecf25d6f07db0afd6a4d2d36"
+  },
+  {
+    "product": "NATS_JETSTREAM",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "2.11.8",
+    "topology": "PostgreSQL 17.12 WAL to PostgreSQL and three JetStream replicas",
+    "level": "LIVE",
+    "file": "NATS_JETSTREAM_SINK.json",
+    "sha256": "677e407c2ad9b42de70c2a36ac42e8ac94cd2b6cd7282ea291be4507b82ed61a"
+  },
+  {
+    "product": "PULSAR",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "4.0.14",
+    "topology": "PostgreSQL 17.12 WAL to PostgreSQL and standalone Pulsar",
+    "level": "LIVE",
+    "file": "PULSAR_SINK.json",
+    "sha256": "4825f15ba9419ec662ab94d26ee4f75ade1ca213ec127cfd76b617a3f0ac77a0"
+  },
+  {
+    "product": "ROCKETMQ",
+    "role": "SINK",
+    "routeId": "STREAM_PUBLISH",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "5.5.0",
+    "topology": "PostgreSQL 17.12 WAL to PostgreSQL and single RocketMQ",
+    "level": "LIVE",
+    "file": "ROCKETMQ_SINK.json",
+    "sha256": "9284eba71937270e6a879c1f2fb5fb8664cd152b03850c0414c81d9c2341eaca"
+  },
+  {
+    "product": "MARIADB",
+    "role": "SOURCE",
+    "routeId": "TRANSACTION_LOG",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "11.4.13",
+    "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "MARIADB.json",
+    "sha256": "39ab9db3e51cc1caf03995f8b772b1a4b0dfafb3646095694f761109f9794d12"
+  },
+  {
+    "product": "DM",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "8.1.4.80",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "DM_OUTBOX.json",
+    "sha256": "c92920081e2101dc589b6f7bdc807cb1033d387f8f0e64e3bc5b631b0584798b"
+  },
+  {
+    "product": "MARIADB",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "11.4.13-MariaDB-ubu2404",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "MARIADB_OUTBOX.json",
+    "sha256": "242a04e1185cfb7889f1ceba217429146f4928a09bba1fa47d84f2ae8b4d3556"
+  },
+  {
+    "product": "MYSQL",
+    "role": "SOURCE",
+    "routeId": "TRANSACTION_LOG",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "8.4.13",
+    "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "MYSQL.json",
+    "sha256": "87d4d79fd7ecdaaba6459adf50222cc9d17c0507b830a787a4a433c29903646c"
+  },
+  {
+    "product": "OSCAR",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "\u795e\u901a\u6570\u636e\u5e93\u7ba1\u7406\u7cfb\u7edfV8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "OSCAR_OUTBOX.json",
+    "sha256": "afb048479dfbe9fd6b69c1c9612bcd7fb69b4e4a7d0b3cce5dd356fc1cb71e70"
+  },
+  {
+    "product": "PERCONA_SERVER",
+    "role": "SOURCE",
+    "routeId": "TRANSACTION_LOG",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "8.4.13-13",
+    "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "PERCONA_SERVER.json",
+    "sha256": "f2f26d07ccf5dd50de024435737756875c1c4b3d95cf94132bd8d52620eef12e"
+  },
+  {
+    "product": "TIDB",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "8.0.11-TiDB-v8.5.4",
+    "topology": "single table transactional outbox to PostgreSQL 17.12, persistent local journal",
+    "level": "LIVE",
+    "file": "TIDB_OUTBOX.json",
+    "sha256": "37e733b99ebcfdb743a3894648044f15a80ebcc493b90412e50ba9a1ce8783a2"
+  },
+  {
+    "product": "CLICKHOUSE",
+    "role": "SOURCE",
+    "routeId": "APPEND_FEED",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "25.3.14.14",
+    "topology": "single node two-part published feed to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "CLICKHOUSE.json",
+    "sha256": "37e2651e2b71ab645c84507658418d192473f60e3811d8825dbeedab28163fc6"
+  },
+  {
+    "product": "H2_DATABASE",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "2.2.224",
+    "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+    "level": "LIVE",
+    "file": "H2_DATABASE.json",
+    "sha256": "62e53178611dba962f55dce99863f2d5805adfd9491e2155f1bd10e23d82c4be"
+  },
+  {
+    "product": "POSTGRESQL",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+    "version": "17.12",
+    "topology": "single PostgreSQL from H2 TCP, persistent local journal",
+    "level": "LIVE",
+    "file": "POSTGRESQL_SINK.json",
+    "sha256": "2412e00b04d62e5d0a82bcfd9701f33c355c8983f00177a846bd5769e260f4f9"
+  }
+]

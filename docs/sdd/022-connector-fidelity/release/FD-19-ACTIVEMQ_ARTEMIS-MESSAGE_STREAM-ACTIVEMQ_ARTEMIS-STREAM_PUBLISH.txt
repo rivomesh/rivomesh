@@ -1,0 +1,12 @@
+2026-12-29  FD-19/ACTIVEMQ_ARTEMIS/MESSAGE_STREAM/ACTIVEMQ_ARTEMIS/STREAM_PUBLISH
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+baseline 2c8d55d251943163c05dc083343630fda87081cb9409cade6bcd459e95f02dbe
+FD_PREVIOUS_JAR=target/fd6/verified.jar bash tests/fidelity/broker/check.sh target/fd7/nine.jar ACTIVEMQ_ARTEMIS
+CORE binary message, properties, routing
+原件由旧版和候选版 Codec 交替编解码，回退后逐项相同，再投递并独立回读。
+[arty]
+COMPAT artemis:MULTICAST:ordersMULTICAST old -> candidate -> old
+COMPAT artemis:MULTICAST:ordersMULTICAST old -> candidate -> old
+COMPAT artemis:ANYCAST:ordersANYCAST old -> candidate -> old
+COMPAT artemis:ANYCAST:ordersANYCAST old -> candidate -> old
+PASS ACTIVEMQ_ARTEMIS CORE ANYCAST, MULTICAST, binary, expiry and rollback

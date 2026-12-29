@@ -1,0 +1,21 @@
+{
+  "product": "NATS_JETSTREAM",
+  "version": "nats:2.11.8-alpine@sha256:f21abd46018664ec1d774ed0ccf028420f6687e33f812018fc3a910dc1ce6014",
+  "artifact": "a0ea8821544b0f5bfdc7dc0e65d6a7c892e128831e66ebbb90c044d4d653a52a",
+  "topology": "isolated single node",
+  "reference": "NATS_JETSTREAM.json",
+  "fixture": "jetstream.py",
+  "sources_sha256": "851a67b04b52c20b9ddcb17587a91a7b0ebf40d3b13c9a97c2733b23f267a27e",
+  "log_sha256": "4280c190389656b75f8fa437539669eca0f3978dd771be91024d901ab30eb559",
+  "marker": "PASS JetStream approved and direct publication",
+  "assertions": [],
+  "actions": [
+    "query",
+    "metrics",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

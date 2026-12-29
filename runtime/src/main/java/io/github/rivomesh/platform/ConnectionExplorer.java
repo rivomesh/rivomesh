@@ -29,7 +29,6 @@ import io.github.rivomesh.cdc.TargetProduct;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLTimeoutException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -594,11 +593,7 @@ final class ConnectionExplorer implements AutoCloseable {
     private <T> T execute(ConnectionRegistry.Definition definition, Profile profile, Read<T> read) {
         return execute(() -> {
             try (var connection = connector.open(definition)) {
-                try {
-                    connection.setNetworkTimeout(Runnable::run, profile.networkTimeoutMillis(definition.product()));
-                } catch (SQLFeatureNotSupportedException unsupported) {
-                    // Per-statement and request deadlines also apply.
-                }
+                JdbcConnections.tryNetworkTimeout(connection, profile.networkTimeoutMillis(definition.product()));
                 Profile profileForNode = profile.verify(connection, definition.product());
                 String catalogReadOnly = profileForNode.multipleCatalogs()
                         ? JdbcConnectionReviews.find(definition.product()).catalogReadOnlyTransaction(connection, definition.product()) : null;

@@ -1,0 +1,18 @@
+{
+  "product": "HBASE",
+  "version": "harisekhon/hbase:2.1@sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node",
+  "reference": "HBASE.json",
+  "fixture": "hbase_workspace.py",
+  "sources_sha256": "3f44e020320899f318299dbc3b82fd790eaac9a7943996d42da264ba0e2eea9d",
+  "log_sha256": "055045458b10ec6aaccdbe1cfa8294680646057653571cdd14cc475d12445555",
+  "marker": "PASS HBase change feed insert/update/delete, restart, missing event refusal",
+  "assertions": [
+    "PASS HBASE /api/ templates, scoped reads and revocation",
+    "PASS HBASE /api/tenants/default/ templates, scoped reads and revocation"
+  ],
+  "actions": [
+    "query"
+  ]
+}

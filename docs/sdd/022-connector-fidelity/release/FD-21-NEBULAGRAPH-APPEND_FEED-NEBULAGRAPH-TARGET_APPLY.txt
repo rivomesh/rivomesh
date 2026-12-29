@@ -1,0 +1,8 @@
+2026-12-29  FD-21/NEBULAGRAPH/APPEND_FEED/NEBULAGRAPH/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/routes/nebula.sh target/fd7/nine.jar
+平行边、自环及依赖删除
+原生读回仅剩 a 及自环，拒绝悬空边与 Rank 冲突
+[nebula]
+PASS Nebula native self-loop, parallel edges, dependent deletion

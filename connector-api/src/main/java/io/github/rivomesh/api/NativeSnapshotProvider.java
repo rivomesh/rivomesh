@@ -13,7 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 /** Native snapshots with product-specific identities and a host-owned journal. */
-public interface NativeSnapshotProvider {
+public interface NativeSnapshotProvider extends CaptureProvider {
+    default boolean workspaceMetrics() { return false; }
     String KIND = "NATIVE_SNAPSHOT";
 
     enum Workspace { QUERY, SELECT, JDBC }
@@ -63,7 +64,11 @@ public interface NativeSnapshotProvider {
     }
 
     record SourceSettings(Login login, String clusterId, String expectedVersion, List<String> namespaces,
-                          Map<String, List<String>> sourceTables) {
+                          Map<String, List<String>> sourceTables, boolean sameProduct) {
+        public SourceSettings(Login login, String clusterId, String expectedVersion, List<String> namespaces,
+                              Map<String, List<String>> sourceTables) {
+            this(login, clusterId, expectedVersion, namespaces, sourceTables, false);
+        }
         public SourceSettings {
             namespaces = List.copyOf(namespaces);
             var selected = new LinkedHashMap<String, List<String>>();
@@ -73,7 +78,11 @@ public interface NativeSnapshotProvider {
     }
 
     record SinkSettings(Login login, String subscriptionId, String fingerprint, String metadataNamespace,
-                        Map<String, String> mappings, Map<String, String> options) {
+                        Map<String, String> mappings, Map<String, String> options, boolean incremental) {
+        public SinkSettings(Login login,String subscriptionId,String fingerprint,String metadataNamespace,
+                            Map<String,String> mappings,Map<String,String> options){
+            this(login,subscriptionId,fingerprint,metadataNamespace,mappings,options,false);
+        }
         public SinkSettings {
             mappings = Map.copyOf(mappings);
             options = Map.copyOf(options);
@@ -102,6 +111,15 @@ public interface NativeSnapshotProvider {
     /** Whether the saved connection can browse columns for a selected table. */
     default boolean catalogColumns() { return false; }
 
+    /** Optional ordered change feed, independent of the snapshot-only endpoint. */
+    default String sinkChangeProtocol(){return null;}
+    default String changeProtocol() { return null; }
+    default void validateChanges(SourceSettings settings) {
+        throw new IllegalArgumentException("NATIVE_SOURCE_CHANGES_UNSUPPORTED");
+    }
+    default SourceAdapter openChanges(SourceSettings settings) throws Exception {
+        throw new UnsupportedOperationException("NATIVE_SOURCE_CHANGES_UNSUPPORTED");
+    }
     default String sourceAdmissionError() { return null; }
 
     default CatalogEvidence catalogEvidence(ConnectorCapability.Role role) { return null; }
@@ -149,6 +167,10 @@ public interface NativeSnapshotProvider {
 
     /** Driver used for the saved JDBC workspace, if this provider exposes one. */
     default String jdbcWorkspaceDriver() { return null; }
+
+    default JdbcWorkspaceProvider.EditorDialect workspaceEditorDialect() { return null; }
+
+    default JdbcWorkspaceProvider.CompletionProfile workspaceCompletionProfile() { return null; }
 
     /** Prepare the native extension on the host's already vetted workspace session. */
     default String prepareJdbc(Connection db) throws SQLException {

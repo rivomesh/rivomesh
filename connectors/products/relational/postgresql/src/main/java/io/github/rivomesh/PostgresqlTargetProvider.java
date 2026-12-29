@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.JdbcTargetProvider;
+import io.github.rivomesh.api.ReplicationProfile;
 import io.github.rivomesh.api.JdbcTableCatalog;
 import io.github.rivomesh.cdc.TableSchema;
 
@@ -13,7 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-public final class PostgresqlTargetProvider implements JdbcTargetProvider {
+public final class PostgresqlTargetProvider implements JdbcTargetProvider, ReplicationProfile.RowChangeTarget {
 
     @Override public int spiVersion() { return io.github.rivomesh.api.ConnectorProtocol.SPI.version(); }
 

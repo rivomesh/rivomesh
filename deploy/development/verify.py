@@ -112,12 +112,36 @@ def tenant_checkpoint_reader(origin, path_prefix, platform_token):
             bindings[row['id']] = value or {}
         return rows
 
-    return read_tasks, bindings.__getitem__
+    return read_tasks, bindings.__getitem__, lambda: fetch('/api/tenants/default/capabilities')
+
+
+def verify_matrix(matrix, capabilities, artifact):
+    if matrix['artifactSha256'] != artifact:
+        raise RuntimeError('Unexpected qualification artifact')
+    expected = {}
+    for row in matrix['routes']:
+        key = (row['product'], row['role'], row['routeId'])
+        expected[key] = sorted((artifact, s['version'], s['topology'], s['sha256'],
+                                'PARTIALLY_VERIFIED' if s['missing'] else 'VERIFIED')
+                               for s in row['scopes'])
+    actual = {}
+    for row in capabilities:
+        if row['role'] not in ('SOURCE', 'SINK'):
+            continue
+        for route, info in row['replicationReview']['routes'].items():
+            key = (row['id'], row['role'], route)
+            if key in actual:
+                raise RuntimeError('Duplicate deployed capability route')
+            actual[key] = sorted((s['artifactSha256'], s['version'], s['topology'], s['reportSha256'], s['status'])
+                                 for s in info['buildScopes'])
+    if not expected or len(expected) != len(matrix['routes']) or expected != actual:
+        raise RuntimeError('Deployed capability evidence differs from the qualification matrix')
+    return sum(bool(scopes) and all(s[-1] == 'VERIFIED' for s in scopes) for scopes in actual.values())
 
 
 def verify(capture=None, baseline=None, expected_artifact=None, strict_checkpoints=False, *,
            origin='http://127.0.0.1:8080', container='rivomesh-dev-rivomesh-1',
-           token_file=None, output=None):
+           token_file=None, output=None, expected_matrix=None):
     root = Path(__file__).resolve().parents[2]
     token_file = token_file or root / 'deploy/development/.env'
     token = dict(line.split('=', 1) for line in token_file.read_text().splitlines()
@@ -185,8 +209,8 @@ def verify(capture=None, baseline=None, expected_artifact=None, strict_checkpoin
                 raise RuntimeError('Platform session unexpectedly accessed ' + path)
         checks = ['platform directory', 'global business routes forbidden']
         details = {'platformOnly': True}
-        if capture is not None or baseline is not None:
-            read_tasks, bindings = tenant_checkpoint_reader(origin, path_prefix, token)
+        if capture is not None or baseline is not None or expected_matrix is not None:
+            read_tasks, bindings, tenant_capabilities = tenant_checkpoint_reader(origin, path_prefix, token)
             strict_checkpoints = True
             checks.append('default tenant checkpoints')
             details['checkpointTenant'] = 'default'
@@ -234,6 +258,10 @@ def verify(capture=None, baseline=None, expected_artifact=None, strict_checkpoin
                                   text=True).split()[0]
     if expected_artifact is not None and jar != expected_artifact:
         raise RuntimeError('Running development JAR does not match the refresh candidate')
+    if expected_matrix is not None:
+        rows = tenant_capabilities() if session.get('platformOnly') else capabilities
+        details['verifiedRoutes'] = verify_matrix(json.loads(expected_matrix.read_text()), rows, jar)
+        checks.append('deployed qualification scopes')
     result = {'image': image, 'artifactSha256': jar, 'origin': origin,
               'checks': ['readiness', 'console', 'login', 'session refresh', *checks], **details}
     if baseline is not None:
@@ -272,10 +300,11 @@ if __name__ == '__main__':
     operation.add_argument('--capture-checkpoints', type=Path)
     operation.add_argument('--compare-checkpoints', type=Path)
     parser.add_argument('--expected-artifact', help='SHA-256 of the packaged JAR used for refresh')
+    parser.add_argument('--expected-matrix', type=Path)
     parser.add_argument('--strict-checkpoints', action='store_true',
                         help='Reject changed revisions, desired states and connection bindings during comparison')
     arguments = parser.parse_args()
     if arguments.strict_checkpoints and arguments.compare_checkpoints is None:
         parser.error('--strict-checkpoints requires --compare-checkpoints')
     verify(arguments.capture_checkpoints, arguments.compare_checkpoints, arguments.expected_artifact,
-           arguments.strict_checkpoints)
+           arguments.strict_checkpoints, expected_matrix=arguments.expected_matrix)

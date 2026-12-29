@@ -36,6 +36,47 @@ public final class MysqlSourceProvider implements DatabaseSourceProvider.LegacyF
     @Override public CompatibleSnapshot compatibleSnapshot(String product) {
         if (!MysqlWireProfiles.legacy(product) && !MysqlVariantProfile.known(product)) return null;
         return new CompatibleSnapshot() {
+            @Override public String captureLabel() {
+                if (product.equals("TIDB")) return "TICDC_OR_OUTBOX";
+                if (product.equals("OCEANBASE")) return "OBCDC_OR_OUTBOX";
+                return product.equals("MARIADB") ? "BINLOG_OR_OUTBOX" : changeProtocol();
+            }
+            @Override public String changeProtocol() {
+                return Set.of("MARIADB","TIDB","OCEANBASE").contains(product) ? "TRANSACTIONAL_OUTBOX_V1" : null;
+            }
+            @Override public java.util.Map<String,Factory> captureFactories() {
+                if (changeProtocol()==null) return java.util.Map.of();
+                Factory outbox = c -> changes(c.settings(),c.journalNamespace(),c.maxRows(),"TRANSACTIONAL_OUTBOX");
+                if (product.equals("TIDB")) return java.util.Map.of("TRANSACTIONAL_OUTBOX",outbox,
+                        "TICDC_OPEN_V1", c -> new TiCdcSource((MysqlCatalogSnapshot)open(c.settings(),c.journalNamespace()),c));
+                if (!product.equals("MARIADB")) {
+                    var routes = new java.util.HashMap<>(MysqlWireProfiles.require(product).nativeCaptureFactories());
+                    if (routes.put("TRANSACTIONAL_OUTBOX", outbox) != null) throw new IllegalStateException("DUPLICATE_CAPTURE_ROUTE");
+                    return java.util.Map.copyOf(routes);
+                }
+                return java.util.Map.of("TRANSACTIONAL_OUTBOX",outbox,"TRANSACTION_LOG",
+                        c -> changes(c.settings(),c.journalNamespace(),c.maxRows(),"TRANSACTION_LOG"));
+            }
+            @Override public SourceAdapter openChanges(SourceSettings settings,String namespace,int maxRows) throws Exception {
+                return changes(settings,namespace,maxRows,null);
+            }
+            private SourceAdapter changes(SourceSettings settings,String namespace,int maxRows,String route) throws Exception {
+                if (changeProtocol()==null) throw new IllegalArgumentException("CATALOG_SOURCE_SNAPSHOT_ONLY");
+                var catalog=(MysqlCatalogSnapshot)open(settings,namespace);
+                if(product.equals("MARIADB") && !"TRANSACTIONAL_OUTBOX".equals(route)){
+                    try {
+                        var nativeLog=MariaRowLog.openConfigured(catalog,settings,maxRows);
+                        if(nativeLog!=null)return nativeLog;
+                        if(route!=null)throw new IllegalStateException("CAPTURE_ROUTE_UNAVAILABLE");
+                    } catch(Exception failure) {
+                        try { catalog.close(); } catch(Exception close) { failure.addSuppressed(close); }
+                        throw failure;
+                    }
+                }
+                return new JdbcOutboxSource(catalog,settings.clusterId(),maxRows,catalog::begin,
+                        (db,t)->catalog.describe(db,t.database,t.name),MysqlTableRows::quote,
+                        MysqlTableRows::readColumns,MysqlTableRows::jdbc,true);
+            }
             @Override public void requireInstalled() {
                 if (MysqlWireProfiles.legacy(product)) MysqlWireProfiles.require(product);
             }

@@ -31,15 +31,14 @@ final class NativeSnapshotsTest {
         }
     }
 
-    @Test void sourceOnlyLegacyProductsKeepTheirIdentityWithoutInventingASink() {
-        var sourceOnly = NativeSnapshots.legacyProducts().stream().map(NativeSnapshotV1::product)
-                .filter(NativeSnapshotV1.Product::sourceOnly).toList();
-        assertFalse(sourceOnly.isEmpty());
-        for (var legacy : sourceOnly) {
-            var provider = NativeSnapshots.find(legacy.product());
-            if (provider != null) assertFalse(provider.supportsSink());
-            assertNotNull(NativeSnapshots.peerProduct(legacy.product(), Role.SOURCE));
-            assertNull(NativeSnapshots.peerProduct(legacy.product(), Role.SINK));
+    @Test void legacySinkAdmissionMatchesCatalogInEitherAssembly() {
+        assertFalse(NativeSnapshots.legacyProducts().isEmpty());
+        for (String product : NativeSnapshots.legacyProducts()) {
+            var legacy = NativeSnapshotV1.product(product);
+            var provider = NativeSnapshots.find(product);
+            if (provider != null) assertEquals(!legacy.sourceOnly(), provider.supportsSink(), product);
+            assertNotNull(NativeSnapshots.peerProduct(product, Role.SOURCE), product);
+            assertEquals(!legacy.sourceOnly(), NativeSnapshots.peerProduct(product, Role.SINK) != null, product);
         }
     }
 

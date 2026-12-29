@@ -116,10 +116,12 @@ TongTech offers installation downloads through its support center. Standalone AD
 
 ## Graph, search, and vector storage
 
+NebulaGraph 3.8 offers experimental space browsing, vertex and edge snapshots, published changes and target vertex projections. The target does not reconstruct graph topology.
+
 This section tracks source and destination candidates. Qualification starts with native client and data model coverage, then adds recovery cases before publishing a supported profile.
 
 | Category | Candidates | Qualification |
 |---|---|---|
-| Graph databases | Neo4j, NebulaGraph, Apache HugeGraph | Check graph snapshots or exports, vertex and edge identity, label and property mapping, constraints and replay order. Qualify incremental capture separately for each engine. |
+| Graph databases | Neo4j, Apache HugeGraph | Check graph snapshots or exports, vertex and edge identity, label and property mapping, constraints and replay order. Qualify incremental capture separately for each engine. |
 | Search and indexing | Apache Solr, Meilisearch, Typesense, Vespa | Check consistent export, unique document identity, index mappings, per-item results and visibility after bulk upserts or deletes. |
 | Vector and AI storage | Milvus, Weaviate, Pinecone, Chroma, LanceDB | Check namespaces, tenants or collections, vector dimensions and metrics, scalar metadata, stable IDs and retries. Preserve existing embeddings during transfer. Check completion and query visibility for writes. |

@@ -1,0 +1,23 @@
+{
+  "product": "GBASE_8S",
+  "version": "rivomesh-fixtures/gbase8s:e5faf7135@sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb driver=jdbc-3.6.3.32.jar@sha256:d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "GBASE_8S.json",
+  "fixture": "connection-catalog-gbase-native.py",
+  "sources_sha256": "5b61849caf0bbcffc34fb99eaab021b91da5a6560d8b0709eb101984fd2009fb",
+  "log_sha256": "2f6b7fe21d72ae26b7996eef757158c953a4a3fda3ce2aa211627bd43eca11ee",
+  "marker": "PASS GBASE_8S separate reviewer and initiator execution",
+  "assertions": [
+    "PASS GBASE_8S native bounded query, lineage, CRUD, stale batch and revocation rollback",
+    "PASS restricted member query, DML rejection and ungranted native endpoint"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

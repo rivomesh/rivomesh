@@ -6,11 +6,15 @@ public class SearchBrowseProbe {
     public static void main(String[] args) throws Exception {
         var provider = new OpenSearchSnapshotProvider();
         var login = new Login(args[0],"fixture_reader",System.getenv("RM_SEARCH_PASSWORD"),null);
-        if(provider.workspaceExamples().size()!=4)throw new AssertionError("editor templates");
+        var templates = new HashSet<String>();
         for(var example:provider.workspaceExamples()){
             var request=Codec.JSON.readTree(example.query().replace("example","fixture"));
+            String operation = request.required("operation").asText();
+            templates.add(request.has("term") ? operation + ".term" : operation);
             if(request.has("index")) provider.query(login,request,10);
         }
+        if (!templates.containsAll(Set.of("indices","health","stats","resolve","document","mapping","search","search.term")))
+            throw new AssertionError("editor templates " + templates);
         var input = Codec.JSON.createObjectNode().put("operation","mapping").put("index","fixture");
         if(provider.query(login,input,20).rows().stream().noneMatch(r->r.get(0).equals("label") && r.get(1).equals("keyword")))
             throw new AssertionError("mapping");

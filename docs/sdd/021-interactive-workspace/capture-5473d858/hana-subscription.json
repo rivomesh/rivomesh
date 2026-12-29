@@ -1,0 +1,22 @@
+{
+  "image": "sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5",
+  "adapter": "hanaodbc",
+  "steps": {
+    "setup": {
+      "sqlCode": "1033"
+    },
+    "subscription": {
+      "version": "2.00.089.06.1792503220",
+      "virtualRead": "PASS",
+      "registration": "PASS",
+      "dpserver": "0",
+      "sqlCode": "129"
+    }
+  },
+  "afterServiceRegistration": {
+    "dpserverPort": 39043,
+    "state": "CREATED",
+    "queueError": "SAP DBTech JDBC: [256]: sql processing error: QUEUE: RM_SUB: Error occurred in start subscription call to adapter hanaodbc for remote subscription RM_SUB[id = 157312] in remote source RM_HANA[id = 157071]. Error: exception 151077: CDC open session failed: RS[RM_HANA]: No agent or agent group specified for remote source 157071.",
+    "delivery": "NOT_VERIFIED"
+  }
+}

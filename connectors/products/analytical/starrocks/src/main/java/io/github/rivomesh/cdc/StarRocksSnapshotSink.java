@@ -29,7 +29,7 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     private Connection connection;
     private String origin;
 
-    private record TableBinding(String data, String definition) {}
+    private record TableBinding(String data, String definition, TableSchema schema) {}
 
     public StarRocksSnapshotSink(NativeSnapshotProvider.SinkSettings target, PublicationStore store,
                                  Predicate<SQLException> retryPolicy) throws Exception {
@@ -110,7 +110,7 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
 
     @Override public Checkpoint activate(long epoch) throws Exception {
         Checkpoint checkpoint = store.activate(epoch);
-        if (checkpoint.sequence != 0) throw new IllegalStateException("STARROCKS_SNAPSHOT_ONLY");
+        if (!target.incremental() && checkpoint.sequence != 0) throw new IllegalStateException("STARROCKS_SNAPSHOT_ONLY");
         return checkpoint;
     }
 
@@ -153,7 +153,7 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
         String definition = physicalIdentity(namespace, physical, dataComment) + ":" + Codec.sha256(viewDefinition(namespace, name));
         if (!definition.equals(receipt(key))) throw new IllegalStateException("STARROCKS_TARGET_OBJECT_CHANGED");
         store.schemaPrepared(epoch, schema);
-        bindings.put(schema.id, new TableBinding(data, definition));
+        bindings.put(schema.id, new TableBinding(data, definition, Codec.decode(Codec.encode(schema),TableSchema.class)));
     }
 
     private void prepareRoot(long epoch, boolean recorded) throws Exception {
@@ -357,7 +357,9 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
             throw new IllegalStateException("STARROCKS_SNAPSHOT_MANIFEST_MISMATCH");
         String seal = key("seal", table.id, snapshot.snapshotId);
         String manifest = Codec.sha256(Codec.encode(List.of(snapshot.rows, snapshot.nextPart, prepared(table).definition())));
-        if (!Long.toString(snapshot.rows).equals(scalar("SELECT count(*) FROM " + prepared(table).data() + " WHERE _rm_seal=?", seal)))
+        // A sealed baseline can have fewer or more rows after a keyed change.
+        if ((!target.incremental() || !"COMPLETE".equals(cp.state))
+                && !Long.toString(snapshot.rows).equals(scalar("SELECT count(*) FROM " + prepared(table).data() + " WHERE _rm_seal=?", seal)))
             throw new IllegalStateException("STARROCKS_SNAPSHOT_ROW_COUNT_MISMATCH");
         if ("COMPLETE".equals(cp.state)) {
             if (!manifest.equals(receipt(seal))) throw new IllegalStateException("STARROCKS_SEAL_MISSING");
@@ -432,8 +434,107 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
         return new SyncFailure(code, "STARROCKS_SQL", retryable, "STARROCKS_SQL", failure, null, 0, null);
     }
 
-    @Override public void apply(long epoch, long sequence, SourceTransaction transaction) {
-        throw new UnsupportedOperationException("STARROCKS_SNAPSHOT_ONLY");
+    // Keep the existing physical row and seal so snapshot and append receipts remain stable.
+    private void replace(long epoch,long sequence,Change change,String digest)throws Exception {
+        var binding=bindings.get(change.tableId);
+        if(binding==null || binding.schema().version!=change.schemaVersion || binding.schema().primaryKey.isEmpty())
+            throw new IllegalArgumentException("STARROCKS_PREPARED_KEY_REQUIRED");
+        var table=binding.schema();
+        boolean remove=change.operation==Change.Operation.DELETE;
+        if(change.before.size()!=table.columns.size() || !remove && change.after.size()!=table.columns.size())
+            throw new IllegalArgumentException("STARROCKS_ROW_WIDTH_INVALID");
+        var keys=new ArrayList<Object>();
+        for(var column:table.primaryKey){
+            int index=table.column(column);
+            var cell=change.before.get(index);
+            if(cell.value==null || !remove && !cell.equals(change.after.get(index)))
+                throw new IllegalArgumentException("STARROCKS_STABLE_KEY_REQUIRED");
+            keys.add(value(table.columns.get(index),cell));
+        }
+        String predicate=table.primaryKey.stream().map(k->q(k)+"=?").collect(Collectors.joining(" AND "));
+        String data=binding.data();
+        String id=scalar("SELECT _rm_id FROM "+data+" WHERE "+predicate,keys.toArray());
+        String intent=key("intent",sequence);
+        String prior=receipt(intent);
+        if(prior!=null && !prior.equals(digest))throw new IllegalStateException("STARROCKS_RECEIPT_CHANGED");
+        if(id==null){
+            if(remove && prior!=null)return;
+            throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");
+        }
+        String read="SELECT _rm_hash FROM "+data+" WHERE _rm_id=?";
+        String observed=scalar(read,id);
+        String before=Codec.sha256(Codec.encode(change.before));
+        String after=remove?null:Codec.sha256(Codec.encode(change.after));
+        if(!remove && prior!=null && after.equals(observed))return;
+        if(!before.equals(observed))throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");
+        var parameters=new ArrayList<Object>();
+        String statement="DELETE FROM "+data;
+        if(!remove){
+            var assignments=new ArrayList<String>();
+            assignments.add("_rm_hash=?");
+            parameters.add(after);
+            for(int i=0;i<table.columns.size();i++){
+                var column=table.columns.get(i);
+                if(table.primaryKey.contains(column.name))continue;
+                assignments.add(q(column.name)+"=?");
+                parameters.add(value(column,change.after.get(i)));
+            }
+            statement="UPDATE "+data+" SET "+String.join(",",assignments);
+        }
+        confirm(intent,digest);
+        store.check(epoch);
+        parameters.add(id);
+        parameters.add(before);
+        update(statement+" WHERE _rm_id=? AND _rm_hash=?",parameters.toArray());
+        if(!Objects.equals(after,scalar(read,id)))throw visibilityPending();
+    }
+
+    @Override public void apply(long epoch,long sequence,SourceTransaction tx)throws Exception {
+        if(!target.incremental())throw new UnsupportedOperationException("STARROCKS_SNAPSHOT_ONLY");
+        store.check(epoch);
+        tx.validate();
+        if(tx.kind!=SourceTransaction.Kind.DATA && tx.kind!=SourceTransaction.Kind.BARRIER)
+            throw new IllegalArgumentException("STARROCKS_SINGLE_TABLE_INSERT_REQUIRED");
+        var checkpoint=store.checkpoint();
+        if(sequence==checkpoint.sequence){
+            checkpoint.requireTransaction(sequence,tx);
+            return;
+        }
+        if(sequence!=checkpoint.sequence+1)throw new IllegalStateException("STARROCKS_SEQUENCE_GAP");
+        var hash=Codec.sha256(Codec.encode(tx));
+        if(tx.changes.size()==1){
+            var change=tx.changes.getFirst();
+            if(change.operation==Change.Operation.UPDATE||change.operation==Change.Operation.DELETE){
+                replace(epoch,sequence,change,hash);
+                store.check(epoch);
+                store.committed(epoch,sequence,tx.id,hash);
+                return;
+            }
+        }
+        var part=new Journal.SnapshotPart();
+        part.rows=new ArrayList<>();
+        TableSchema table=null;
+        for(var change:tx.changes){
+            if(change.operation==Change.Operation.BARRIER)continue;
+            var binding=bindings.get(change.tableId);
+            if(change.operation!=Change.Operation.INSERT||binding==null||change.before!=null
+                    ||change.schemaVersion!=binding.schema().version||table!=null&&!table.id.equals(change.tableId))
+                throw new IllegalArgumentException("STARROCKS_SINGLE_TABLE_INSERT_REQUIRED");
+            table=binding.schema();
+            part.rows.add(change.after);
+        }
+        if(table!=null){
+            // Bind the sequence to one immutable transaction before staging. Rows stay invisible until sealed.
+            String batch=key("append",sequence);
+            confirm(key("intent",sequence),hash);
+            String seal=key("seal",table.id,batch);
+            writePart(epoch,table,batch,part);
+            store.check(epoch);
+            String count=scalar("SELECT count(*) FROM "+prepared(table).data()+" WHERE _rm_seal=?",seal);
+            if(!Integer.toString(part.rows.size()).equals(count))throw visibilityPending();
+            confirm(seal,hash);
+        }
+        store.committed(epoch,sequence,tx.id,hash);
     }
 
     @Override public Map<String, Object> diagnostics() throws Exception {

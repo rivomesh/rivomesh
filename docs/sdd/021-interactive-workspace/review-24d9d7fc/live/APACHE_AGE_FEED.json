@@ -1,0 +1,45 @@
+{
+  "product": "APACHE_AGE",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "24d9d7fc6a34b37debb4384e02584fae4d74625525387f6cfba6ff46f0252830",
+  "version": "1.6.0",
+  "topology": "single published batch feed to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "published_live.py",
+    "variant": [
+      "APACHE_AGE"
+    ],
+    "task": "WS-85",
+    "scope": "single published batch feed to PostgreSQL 17.12",
+    "image": "sha256:eadb3df34d999111b266321c746cb51d6c43f4e2c53259ea77b7320c489f3a69",
+    "version": "1.6.0",
+    "result": "PASS",
+    "assertions": [
+      "PASS APACHE_AGE feed snapshot and insert",
+      "PASS APACHE_AGE feed offline update and delete replay",
+      "PASS APACHE_AGE feed changed epoch refused",
+      "PASS APACHE_AGE feed missing batch refused"
+    ],
+    "outputSha256": "8d2360da9811b7796ef5c53f813519447f6b1eb20e4b65a262fc21244c53c41a"
+  }
+}

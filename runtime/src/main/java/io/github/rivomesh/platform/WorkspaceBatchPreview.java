@@ -46,7 +46,7 @@ final class WorkspaceBatchPreview {
                 if (!index.isInt() || index.intValue()<0 || index.intValue()>=origin.columns().size()
                         || !used.add(index.intValue()) || !value.isNull() && !value.isTextual()) throw invalid();
                 var column = origin.columns().get(index.intValue());
-                if (!column.writable() && !(insert && column.key())) throw invalid();
+                if (!column.writable() && !(insert && (column.key() || column.insertOnly()))) throw invalid();
                 after.add(new Value(index.intValue(),value.textValue()));
             }
             String identity = (insert ? after : before).stream().filter(v->v.ordinal()==key)

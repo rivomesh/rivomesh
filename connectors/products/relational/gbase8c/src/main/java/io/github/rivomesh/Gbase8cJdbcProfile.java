@@ -7,7 +7,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
 
-public final class Gbase8cJdbcProfile implements JdbcVendorProfile {
+public final class Gbase8cJdbcProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     private static final PgTarget TARGET = new PgTarget(new PgCatalogReceiptLayout(true, false),
             "c.relkind='r' AND c.relpersistence='p' AND c.parttype='n' AND COALESCE('orientation=row'=ANY(c.reloptions),false)", """
                 CASE WHEN COALESCE('enable_rowsecurity=true'=ANY(c.reloptions),false) THEN 'ROW_SECURITY_ENABLED'

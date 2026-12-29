@@ -503,6 +503,14 @@ final class NodeDirectory implements AutoCloseable {
         return new TaskService.ConsoleTask(failed,Arrays.asList(id,row.state,task.revision,task.desired,task.workerState));
     }
 
+    WorkspaceScalarChanges scalarChanges(String node,ConnectionRegistry registry) {
+        // Constructed before start() initializes ownerQueries. Scalar plans use the control store directly.
+        if (workspaceWriteRoutes == null || !routeWorkspaceWrites()) return null;
+        var cipher=new ControlCipher(config.cluster.ratis.commandKey,config.cluster.id,"workspace-mutations");
+        var claims=new WorkspaceClaimStore.Replicated(((RatisNodeDirectory)store).controlStore(),cipher);
+        return new WorkspaceScalarChanges(claims,new ReplicatedWorkspacePreviews(claims,this::requireRatisIdentity),node,tasks,registry);
+    }
+
     RatisInbox inbox(ConnectionRegistry connections) {
         if (!workspaceWriteRouting()) return null;
         var cipher = new ControlCipher(config.cluster.ratis.commandKey, config.cluster.id, "inbox");

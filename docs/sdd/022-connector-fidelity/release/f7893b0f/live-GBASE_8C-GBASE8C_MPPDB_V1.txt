@@ -1,0 +1,22 @@
+2026-12-29 FD-10/GBASE_8C/GBASE8C_MPPDB_V1/GBASE_8C/TARGET_APPLY
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+python3 tests/fidelity/release/vendor.py target/fd13/candidate.jar target/fd11/candidate.jar GBASE_8C GBASE8C_MPPDB_V1 && python3 tests/fixtures/workspace/vendor_logical.py gbase8c --pipeline target/fd13/candidate.jar --same-product target/fd11/candidate.jar
+int4, varchar(8), bytea；JDBC 行接口，非原生日志采集。另用独立库验证 Worker。
+sha256:923ea25e602e6b2ab70fdf73db812f143a6f1d5e8642d56c95fe577183c8c42c
+fd_origin id int4 10,0
+fd_origin v varchar 8,0
+fd_origin b bytea 2147483647,0
+fd_dest id int4 10,0
+fd_dest v varchar 8,0
+fd_dest b bytea 2147483647,0
+PASS GBASE8C_MPPDB_V1 missing and mismatched decoder image refused
+PASS GBASE_8C GBASE8C_MPPDB_V1 init native JDBC equality 6 fields
+PASS GBASE_8C GBASE8C_MPPDB_V1 update native JDBC equality 6 fields
+PASS GBASE_8C GBASE8C_MPPDB_V1 delete native JDBC equality 3 fields
+PASS GBASE_8C GBASE8C_MPPDB_V1 verify native JDBC equality 3 fields
+PASS gbase8c mppdb_decoding full before images, rollback, offline replay, delete and acknowledgement
+CUT journal exit 81 snapshot 43a93149-7fe0-49fd-b679-64456aa4f7ba rows 1
+CUT commit exit 82 snapshot 43a93149-7fe0-49fd-b679-64456aa4f7ba rows 1
+PASS GBASE8C_MPPDB_V1 1:first,2:next receipt 1
+PASS GBASE8C_MPPDB_V1 1:changed receipt 3
+PASS GBASE8C_MPPDB_V1 1:again receipt 4

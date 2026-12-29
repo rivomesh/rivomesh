@@ -542,7 +542,8 @@ public final class JdbcSink implements SinkAdapter {
             createMetadata(c);
             c.setAutoCommit(false);
             try{sql(c,"INSERT INTO "+metadata("job")+" (pipeline_id,subscription_id,fingerprint,generation,epoch,stream_seq) VALUES (?,?,?,?,0,0)",settings.pipelineId,settings.id,settings.fingerprint,settings.generation);c.commit();}
-            catch(SQLException e){c.rollback();if(!"23505".equals(e.getSQLState())&&!JdbcTargets.legacyDuplicateKey(e)&&!(sqlTarget!=null&&sqlTarget.duplicateKey(e)))throw e;}
+            catch(SQLException e){c.rollback();if(!"23505".equals(e.getSQLState())&&!JdbcTargets.legacyDuplicateKey(e)&&!(sqlTarget!=null&&sqlTarget.duplicateKey(e))
+                    && !(dialect != null && dialect.possibleReceiptConflict(e)))throw e;}
             locked(c,null);c.rollback();
         }
     }
@@ -2213,7 +2214,9 @@ public final class JdbcSink implements SinkAdapter {
         }
     }
     @Override public synchronized void apply(long epoch,long sequence,SourceTransaction tx)throws Exception{
-        tx.validate();if(!settings.generation.equals(tx.streamGeneration))throw new IllegalStateException("STREAM_GENERATION_MISMATCH");String hash=Codec.sha256(Codec.encode(tx));
+        tx.validate();
+        RowDelivery.validate(tx, supportsNativeMaintenance());
+        if(!settings.generation.equals(tx.streamGeneration))throw new IllegalStateException("STREAM_GENERATION_MISMATCH");String hash=Codec.sha256(Codec.encode(tx));
         try(Connection c=connect()){
             inTransaction(c,()->{
                 Checkpoint cp=locked(c,epoch);

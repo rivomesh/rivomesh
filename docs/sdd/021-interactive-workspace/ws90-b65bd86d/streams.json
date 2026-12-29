@@ -1,0 +1,104 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "b65bd86d0e2b06ff0e69e40e8d77b638790f2bbe9b6d882b3e8b54bf6f6ca675",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "classic-target"
+      ],
+      "task": "WS-90",
+      "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single Classic",
+      "version": "5.19.12",
+      "image": "sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+      "result": "PASS",
+      "assertions": [
+        "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PASS ActiveMQ Classic retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+        "PASS ActiveMQ Classic preserves the original LSN and groups all three changes of the two-schema commit",
+        "PASS Offline WAL resumes from the original slot with unchanged ActiveMQ Classic positions and snapshot identifiers",
+        "PASS PostgreSQL progresses while ActiveMQ Classic is offline and ActiveMQ Classic resumes from its retained broker log"
+      ],
+      "outputSha256": "741e82ef7cc08eb4df131829c7fbda668051f2faf47556809921e3c531558ab5"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "artemis-target"
+      ],
+      "task": "WS-90",
+      "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single Artemis",
+      "version": "2.57.0",
+      "image": "sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+      "result": "PASS",
+      "assertions": [
+        "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PASS Artemis retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+        "PASS Artemis preserves the original LSN and groups all three changes of the two-schema commit",
+        "PASS Offline WAL resumes from the original slot with unchanged Artemis positions and snapshot identifiers",
+        "PASS PostgreSQL progresses while Artemis is offline and Artemis resumes from its retained broker log"
+      ],
+      "outputSha256": "a40b76aac002c1f35717dcd1b7ef6167e60c31f92deabefebff240000214c751"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "jetstream-target"
+      ],
+      "task": "WS-90",
+      "scope": "PostgreSQL 17.12 WAL to PostgreSQL and three JetStream replicas",
+      "version": "2.11.8",
+      "image": "sha256:f21abd46018664ec1d774ed0ccf028420f6687e33f812018fc3a910dc1ce6014",
+      "result": "PASS",
+      "assertions": [
+        "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PASS JetStream retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+        "PASS JetStream preserves the original LSN and groups all three changes of the two-schema commit",
+        "PASS Offline WAL resumes from the original slot with unchanged JetStream positions and snapshot identifiers",
+        "PASS JetStream elects a new leader after SIGKILL and preserves earlier PostgreSQL events",
+        "PASS PostgreSQL progresses while JetStream is offline and JetStream resumes from its retained broker log",
+        "PASS JetStream preserves the original cut across deletion of a confirmed message and Worker restart while SQL advances"
+      ],
+      "outputSha256": "109e8751e7209b7e5caa929526599fc0a0a16e22ecb442f01d6ebab0ae3d5284"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "pulsar-target"
+      ],
+      "task": "WS-90",
+      "scope": "PostgreSQL 17.12 WAL to PostgreSQL and standalone Pulsar",
+      "version": "4.0.14",
+      "image": "sha256:eefc3bbe50639ee3feea05f49700dcccf4de6d3bdfe05acdade091e388de047b",
+      "result": "PASS",
+      "assertions": [
+        "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PASS Pulsar retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+        "PASS Pulsar preserves the original LSN and groups all three changes of the two-schema commit",
+        "PASS Offline WAL resumes from the original slot with unchanged Pulsar positions and snapshot identifiers",
+        "PASS PostgreSQL progresses while Pulsar is offline and Pulsar resumes from its retained broker log"
+      ],
+      "outputSha256": "12ba3d10e35d0b93093c7b2457aca9b7a59012e9f2343cfa697946e4ef288abd"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "rocketmq-target"
+      ],
+      "task": "WS-90",
+      "scope": "PostgreSQL 17.12 WAL to PostgreSQL and single RocketMQ",
+      "version": "5.5.0",
+      "image": "sha256:5d03a8947780befd063f0ff37776f82e9f75fc8c8f2b1382f6afac4eb8fab761",
+      "result": "PASS",
+      "assertions": [
+        "PASS PostgreSQL 17 consistent snapshot maps two schemas, JSONB, numeric, bytea and keyless duplicates",
+        "PASS RocketMQ retains PostgreSQL schema, exact values and distinct identities for equal snapshot rows",
+        "PASS RocketMQ preserves the original LSN and groups all three changes of the two-schema commit",
+        "PASS Offline WAL resumes from the original slot with unchanged RocketMQ positions and snapshot identifiers",
+        "PASS PostgreSQL progresses while RocketMQ is offline and RocketMQ resumes from its retained broker log"
+      ],
+      "outputSha256": "138e356d49b15b22644e5f4491c28a00180f7a242740abb7e06c558d869bb1b9"
+    }
+  ]
+}

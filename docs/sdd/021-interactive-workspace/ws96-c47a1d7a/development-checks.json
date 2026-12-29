@@ -1,0 +1,32 @@
+{
+  "analytical": {
+    "script": "tests/fixtures/workspace/analytical_compat.py",
+    "scriptSha256": "f5b1ee7eadd2ea080db9cdebaac9f84f5fca68dbc96f6a49469d0f125dda8de8",
+    "assertions": [
+      "PASS CLOUDBERRY simulation bounded query, lineage, CRUD, stale batch and revocation rollback",
+      "PASS DORIS simulated shard recovery, target rollback, replay and source replacement",
+      "PASS DORIS endpoint and simulated shared read/append contract",
+      "PASS STARROCKS simulated shard recovery, target rollback, replay and source replacement",
+      "PASS STARROCKS endpoint and simulated shared read/append contract",
+      "PASS GBASE_8A simulated shard recovery, target rollback, replay and source replacement",
+      "PASS GBASE_8A endpoint and simulated shared read/append contract",
+      "PASS HIVE simulated shard recovery, target rollback, replay and source replacement",
+      "PASS HIVE endpoint and simulated shared read/append contract",
+      "PASS CLICKHOUSE simulated shard recovery, target rollback, replay and source replacement",
+      "PASS CLICKHOUSE endpoint and simulated shared read/append contract",
+      "PASS StarRocks simulated sealed inserts, keyed update/delete, replay, gap and lost ack"
+    ],
+    "level": "SIMULATED",
+    "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4"
+  },
+  "oscar": {
+    "script": "tests/fixtures/workspace/oscar_matrix.py",
+    "scriptSha256": "e3708141352f49d5477fa1abe5e4a33fa8c693fa28f8572d81dd03ba358a90cc",
+    "assertions": [
+      "PASS Oscar ordinary committed insert update delete did not auto-register SYS_CDC",
+      "PASS Oscar CDC catalog, no subscription assumed"
+    ],
+    "level": "CATALOG_PROBE",
+    "image": "sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220"
+  }
+}

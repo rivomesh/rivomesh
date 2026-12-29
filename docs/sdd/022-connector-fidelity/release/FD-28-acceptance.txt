@@ -1,0 +1,15 @@
+2026-12-29  FD-28/acceptance
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/release/contracts.sh target/fd7/nine.jar && bash tests/fidelity/release/workspace.sh target/fd7/nine.jar ui
+双语预览、多目标映射、旧配置、执行引用
+候选包计划断言、UI 和浏览器预览通过
+[contracts]
+PASS io.github.rivomesh.PipelineFidelityTest
+[ws-ui]
+# pass 15
+# fail 0
+[ws-fidelity]
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+[catalog]
+PASS packaged app.js and bilingual evidence rendering

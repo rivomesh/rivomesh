@@ -1,0 +1,46 @@
+{
+  "product": "GBASE_8A",
+  "role": "SOURCE",
+  "routeId": "APPEND_FEED",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "9.5.3.28.12509af275af",
+  "topology": "GBase 8a FREE single vc1, PostgreSQL 17.12 peer, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "gbase8a_live.py",
+    "task": "WS-90",
+    "variant": [
+      "SOURCE"
+    ],
+    "scope": "GBase 8a FREE single vc1, PostgreSQL 17.12 peer, persistent local journal",
+    "image": "sha256:95e99b877bbb03581d5347b28c32fc1efd675714a354a0e42005866557194b71",
+    "version": "9.5.3.28.12509af275af",
+    "driverSha256": "ac3d899f717c9fc6ae53277dd1d619884d619358ddfa9026db5add80e1d62ba8",
+    "assertions": [
+      "snapshot pass",
+      "offline replay pass",
+      "epoch pass",
+      "gap pass"
+    ],
+    "result": "PASS",
+    "outputSha256": "829458c7546fe51544f74367f8bb8c34c97c8ea3fccfcfa3875269e029c86e63"
+  }
+}

@@ -1,0 +1,53 @@
+[
+  {
+    "path": "FD-06/GAUSSDB/POSTGRESQL",
+    "check": "positive",
+    "result": "PASS",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "live": true,
+    "topology": "local disposable single-instance endpoints",
+    "driver": "Gauss JDBC + pgJDBC",
+    "version": "507.0.T1 PG → PostgreSQL 17.12",
+    "input": "numeric(20,6), nvarchar2(8), clob, bytea, text[], jsonb, timestamptz",
+    "command": "python3 tests/fidelity/release/gauss_cross.py target/fd13/candidate.jar",
+    "expected": "原生样本、更新、删除及空值一致",
+    "actual": "LOSSLESS 行映射、插入与重复回放、置 NULL、更新为负数及删除通过。",
+    "report": "FD-06-GAUSSDB-POSTGRESQL.txt",
+    "sha256": "e8ff8acc8c0d336c05d8ee9c09ff5b394f60d70be6ae3eeb32d183a32fe2625d"
+  },
+  {
+    "path": "FD-06/GAUSSDB/POSTGRESQL",
+    "check": "negative",
+    "result": "PASS",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "live": true,
+    "topology": "local disposable single-instance endpoints",
+    "driver": "Gauss JDBC + pgJDBC",
+    "version": "507.0.T1 PG → PostgreSQL 17.12",
+    "input": "numeric(20,6), nvarchar2(8), clob, bytea, text[], jsonb, timestamptz",
+    "command": "python3 tests/fidelity/release/gauss_cross.py target/fd13/candidate.jar",
+    "expected": "禁止有损或错误元数据",
+    "actual": "严格模式、伪造驱动类型、收窄和可空性变化均拒绝。",
+    "report": "FD-06-GAUSSDB-POSTGRESQL.txt",
+    "sha256": "e8ff8acc8c0d336c05d8ee9c09ff5b394f60d70be6ae3eeb32d183a32fe2625d"
+  },
+  {
+    "path": "FD-06/GAUSSDB/POSTGRESQL",
+    "check": "readback",
+    "result": "PASS",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "live": true,
+    "topology": "local disposable single-instance endpoints",
+    "driver": "Gauss JDBC + pgJDBC",
+    "version": "507.0.T1 PG → PostgreSQL 17.12",
+    "input": "numeric(20,6), nvarchar2(8), clob, bytea, text[], jsonb, timestamptz",
+    "command": "python3 tests/fidelity/release/gauss_cross.py target/fd13/candidate.jar",
+    "expected": "独立 SQL 回读与源样本一致",
+    "actual": "独立 SELECT 核对负小数、NULL、70000 字符、ff00、数组及 JSON 字段。",
+    "report": "FD-06-GAUSSDB-POSTGRESQL.txt",
+    "sha256": "e8ff8acc8c0d336c05d8ee9c09ff5b394f60d70be6ae3eeb32d183a32fe2625d"
+  }
+]

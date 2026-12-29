@@ -1,0 +1,27 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+python3 tests/fidelity/release/ocean.py target/fd13/candidate.jar target/fd11/candidate.jar target/connector-followup/obcdc.rpm target/connector-followup/ob-sdk && FD_OB_TYPED=1 python3 tests/fidelity/release/ocean.py target/fd13/candidate.jar target/fd11/candidate.jar target/connector-followup/obcdc.rpm target/fd10/ob-sdk
+ocean exit=0
+PASS OceanBase incomplete UPDATE before image rejected
+PASS OceanBase capture SCN snapshot, partial commit, restart and prefix rejection
+PASS OceanBase commit SCN before and after images
+PASS OceanBase follow live update and delete after overlap
+PASS OceanBase SDK tenant and row replay
+CUT journal exit 81 snapshot 54c742c0-fcb8-4f92-a4b2-a7b40f78c962 rows 2
+CUT commit exit 82 snapshot 54c742c0-fcb8-4f92-a4b2-a7b40f78c962 rows 2
+PASS independent readback 1:first,15:second
+PASS stable generation and receipt 0
+PASS independent readback 1:changed,5:end
+PASS stable generation and receipt 2
+PASS independent readback 1:changed
+PASS stable generation and receipt 4
+typed exit=0
+PASS OceanBase SDK typed five commits
+CUT journal exit 81 snapshot c4f0756f-c9ad-49a8-9baa-3dbd2d4ab551 rows 2
+CUT commit exit 82 snapshot c4f0756f-c9ad-49a8-9baa-3dbd2d4ab551 rows 2
+PASS independent readback 1::9999999999.99,15:NULL:NULL
+PASS stable generation and receipt 0
+PASS independent readback 1:NULL:-0.01,5:E4B8ADE69687:1.20
+PASS stable generation and receipt 2
+PASS independent readback 1:NULL:-0.01
+PASS stable generation and receipt 4

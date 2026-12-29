@@ -44,7 +44,8 @@
         "permission_OCEANBASE_TARGET_LAYOUT_RECEIPT_LOST": "已有目标的回执不完整。请核对原管理库。",
         "OCEANBASE_TARGET_LAYOUT_REBUILD_REQUIRED": "此管理库保留旧任务回执。为新任务选择独立且干净的管理库和业务目标。",
         "OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED": "Oracle 源需要能区分大小写和尾部空格的 utf8mb4_0900_bin。请核对 OceanBase 版本和租户。",
-        "oceanBaseHelp": "OceanBase 首批支持 MySQL 兼容的业务租户，请使用 用户名@租户名。启动会核验产品、租户及强一致读取；自动创建映射数据库，不创建租户。业务 UNIQUE/GSI 可按策略转为普通索引，接管前需重建约束。Oracle 兼容模式尚未支持。"
+        "oceanBaseHelp": "OceanBase 首批支持 MySQL 兼容的业务租户，请使用 用户名@租户名。启动会核验产品、租户及强一致读取；自动创建映射数据库，不创建租户。业务 UNIQUE/GSI 可按策略转为普通索引，接管前需重建约束。Oracle 兼容模式尚未支持。",
+        "oceanbaseOutboxRequirements": "全量读取业务表。增量请选择单库单表，需在业务事务中维护 rm_cdc_head 和 rm_cdc_表名，无法自动捕获未记录的写入。"
       },
       "en": {
         "connectionOceanBaseAddress": "Enter the JDBC address of an OceanBase MySQL-mode user tenant. Use user@tenant in the username field.",
@@ -64,7 +65,8 @@
         "permission_OCEANBASE_TARGET_LAYOUT_RECEIPT_LOST": "Existing destination receipts are incomplete. Verify the original management database.",
         "OCEANBASE_TARGET_LAYOUT_REBUILD_REQUIRED": "This management database holds legacy receipts. Give a new task separate clean management and business destinations.",
         "OCEANBASE_ORACLE_BINARY_COLLATION_REQUIRED": "Oracle sources require utf8mb4_0900_bin with distinct case and trailing spaces. Check the OceanBase version and tenant.",
-        "oceanBaseHelp": "The first OceanBase profile requires a MySQL-mode user tenant; use user@tenant. Startup verifies the vendor, tenant and strong reads. Mapped databases are created, tenants are not. Business UNIQUE/GSI can become ordinary indexes under the selected policy; restore constraints before takeover. Oracle mode is pending."
+        "oceanBaseHelp": "The first OceanBase profile requires a MySQL-mode user tenant; use user@tenant. Startup verifies the vendor, tenant and strong reads. Mapped databases are created, tenants are not. Business UNIQUE/GSI can become ordinary indexes under the selected policy; restore constraints before takeover. Oracle mode is pending.",
+        "oceanbaseOutboxRequirements": "Full loads read the business table. Incremental tasks require one table and transactional writes to rm_cdc_head and rm_cdc_<table>. Unlogged writes cannot be captured."
       }
     },
     "brandName": "OceanBase",
@@ -81,6 +83,8 @@
         "此项由任务实际打开日志时验证。",
         "The pipeline verifies this when opening its journal."
       ]
-    }
+    },
+    "changeProtocol": "TRANSACTIONAL_OUTBOX_V1",
+    "changeRequirements": "oceanbaseOutboxRequirements"
   }
 }

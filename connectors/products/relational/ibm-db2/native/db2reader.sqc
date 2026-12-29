@@ -1,0 +1,28 @@
+/* Local LUW SDK reader. A trusted launcher pins the database alias, table and log incarnation.
+ * No credentials, SQL or executable paths come from a task. */
+#define DB2_FIXTURE_IMAGES
+#include "db2_records.h"
+EXEC SQL INCLUDE SQLCA;
+EXEC SQL BEGIN DECLARE SECTION;
+static char dbalias[9], owner[129], relation[129], server[129];
+static int space_id, object_id;
+EXEC SQL END DECLARE SECTION;
+static void ok(void) { if(sqlca.sqlcode!=0) exit(10); }
+#include "db2_page.h"
+int main(int argc,char **argv) {
+    if(argc!=6 || strlen(argv[1])>8 || strlen(argv[2])>128 || strlen(argv[3])>128) return 1;
+    strcpy(dbalias,argv[1]);
+    strcpy(owner,argv[2]);
+    strcpy(relation,argv[3]);
+    EXEC SQL CONNECT TO :dbalias;
+    ok();
+    EXEC SQL SELECT CURRENT SERVER, TBSPACEID, TABLEID INTO :server, :space_id, :object_id
+        FROM SYSCAT.TABLES WHERE TABSCHEMA=:owner AND TABNAME=:relation
+        AND TYPE='T' AND DATACAPTURE='Y';
+    ok();
+    server[strcspn(server," ")]=0;
+    int result=read_page(argv[5],argv[4]);
+    EXEC SQL CONNECT RESET;
+    ok();
+    return result;
+}

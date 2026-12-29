@@ -90,6 +90,15 @@ final class GaussDbCnDecoding {
         private final boolean noFrames;
         enum ReplayFailure { SLOT_BUSY, REOPEN, READ, TIMEOUT, FRAME, MISMATCH }
         private ReplayFailure replayFailure;
+        private String replayFrame;
+        private long expectedCsn, observedCsn;
+
+        BoundaryFailure mismatch(String frame, long expected, long observed) {
+            replayFrame = frame;
+            expectedCsn = expected;
+            observedCsn = observed;
+            return failedReplay(ReplayFailure.MISMATCH);
+        }
 
         BoundaryFailure failedReplay(ReplayFailure reason) {
             replayFailure = reason;
@@ -138,6 +147,11 @@ final class GaussDbCnDecoding {
             if (replayFailure == null) return fields;
             var evidence = new java.util.HashMap<>(fields);
             evidence.put("replayFailure",replayFailure.name());
+            if (replayFailure == ReplayFailure.MISMATCH && replayFrame != null) {
+                evidence.put("replayFrame",replayFrame);
+                evidence.put("expectedCsn",Long.toUnsignedString(expectedCsn));
+                evidence.put("observedCsn",Long.toUnsignedString(observedCsn));
+            }
             return java.util.Map.copyOf(evidence);
         }
         @Override public String failureCode() { return getMessage(); }

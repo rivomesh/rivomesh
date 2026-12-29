@@ -6,6 +6,7 @@
   </parent>
   <artifactId>rivomesh-opengauss-connector</artifactId>
   <dependencies>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-native-rows</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-pgjdbc-client</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-gauss-catalog</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-gaussdb-driver</artifactId><version>${project.version}</version></dependency>

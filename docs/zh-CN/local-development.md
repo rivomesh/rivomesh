@@ -10,6 +10,10 @@
 
 已用 JDK 21 打包时，使用 `deploy/development/refresh.sh --artifact` 直接部署该制品。
 
+要在连接器能力页显示当前构建的实测结果，运行 `RIVOMESH_DEV_MATRIX=/path/to/matrix.json deploy/development/refresh.sh --artifact /path/to/rivomesh.jar`。使用本机通过 `tests/recovery/release.py` 生成的可信矩阵。脚本在构建前核对制品摘要，并将矩阵摘要固定在开发镜像中。下次刷新未设置该变量时不会加载报告。通过的结果仅覆盖对应路径、版本及拓扑。
+
+加载报告时，刷新脚本会逐项核对能力接口返回的制品、版本、拓扑、报告摘要和状态。若与验收矩阵不符，会尝试恢复上一镜像。验收通过的路径数记录在 `target/rivomesh-dev/smoke.json` 的 `verifiedRoutes` 字段。
+
 刷新前会记录已有任务的目标回执。刷新后核对同一修订的回执可读且没有回退，并检查原先正常运行的任务恢复运行。任一检查失败会恢复上一镜像。
 
 单节点开发环境可以在 `deploy/development/platform.yml` 的 `sessions` 中填写 `publicOrigin: http://rivomesh.test:8080` 和 `secureCookie: false`，也可以在「系统设置 → 节点运行」发布相同设置。开发域名应在本机解析到回环地址，Compose 保持只向回环地址发布端口。重启后用该域名打开控制台，并在身份源登记 `http://rivomesh.test:8080/auth/oidc/callback`。

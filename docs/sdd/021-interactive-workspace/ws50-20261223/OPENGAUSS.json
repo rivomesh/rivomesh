@@ -1,0 +1,23 @@
+{
+  "product": "OPENGAUSS",
+  "version": "opengauss/opengauss-server:latest@sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "isolated single node",
+  "reference": "OPENGAUSS.json",
+  "fixture": "pg_grid_matrix.py",
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "154951b9dd541ec81221ae8c30eb8c33d45c83f1bf327607db74869121af00bf",
+  "marker": "PASS OPENGAUSS approval readback and mixed transaction rollback",
+  "assertions": [
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

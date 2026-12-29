@@ -13,7 +13,9 @@ public final class QdrantHttp {
     public static final int MAX_DIMENSIONS = 4096;
     private final ConnectorHttp http;
 
-    public record Collection(int size, String identity, String owner) {}
+    public record Collection(int size, String identity, String owner, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String layout) {
+        QdrantLayout shape() throws Exception { return layout==null?new QdrantLayout(size,List.of(),List.of()):Codec.JSON.readValue(layout,QdrantLayout.class); }
+    }
 
     public QdrantHttp(String endpoint, String credential) {
         http = new ConnectorHttp(address(endpoint), "api-key", credential == null || credential.isBlank() ? null : credential, "QDRANT");
@@ -59,15 +61,12 @@ public final class QdrantHttp {
         }
         var config = result.path("result").path("config");
         var params = config.path("params");
-        var vectors = params.path("vectors");
         var metadata = config.path("metadata");
-        int size = vectors.path("size").asInt();
-        if (!"Dot".equals(vectors.path("distance").asText()) || size < 1 || size > MAX_DIMENSIONS
-                || !Set.of("", "float32").contains(vectors.path("datatype").asText())
-                || params.path("sparse_vectors").size() != 0)
-            throw failure("QDRANT_DENSE_DOT_COLLECTION_REQUIRED", false);
-        return new Collection(size, metadata.path("rivomesh_identity").asText(null),
-                metadata.path("rivomesh_owner").asText(null));
+        QdrantLayout layout;
+        try { layout = QdrantLayout.parse(params); }
+        catch (IllegalArgumentException ex) { throw failure("QDRANT_DENSE_DOT_COLLECTION_REQUIRED", false); }
+        return new Collection(layout.size(), metadata.path("rivomesh_identity").asText(null),
+                metadata.path("rivomesh_owner").asText(null),layout.dense().isEmpty()?null:Codec.encode(layout));
     }
 
     public JsonNode json(String method, String path, Object body) throws Exception {

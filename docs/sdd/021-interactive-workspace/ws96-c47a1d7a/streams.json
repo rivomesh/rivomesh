@@ -1,0 +1,101 @@
+{
+  "formatVersion": 3,
+  "releaseQualified": false,
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "cases": [
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "opengauss-source"
+      ],
+      "task": "WS-90",
+      "scope": "single primary logical slot to PostgreSQL 17.12",
+      "version": "7.0.0-RC3",
+      "image": "sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566",
+      "result": "PASS",
+      "assertions": [
+        "PASS openGauss exported snapshots preserve precision, nulls and identical keyless rows",
+        "PASS openGauss committed insert and rollback exclusion",
+        "PASS original source storage and Worker restart retain the replication position and existing snapshots",
+        "PASS openGauss foreign task binding rejected and unchanged receipt",
+        "PASS a missing slot stops capture without creating a replacement or advancing the target"
+      ],
+      "outputSha256": "a9245054a99c666803955ec960df777f5740181779756e293b3c24ac5cbae2d4"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "classic-ingress"
+      ],
+      "task": "WS-90",
+      "scope": "single durable OpenWire queue to PostgreSQL 17.12",
+      "version": "5.19.12",
+      "image": "sha256:9d9a051d038b730f33a2b48b91a5804ce02e31b7e6c1e4e159e9ff1f639a71aa",
+      "result": "PASS",
+      "assertions": [
+        "PASS Saved source and sink roles probe and bind by revision and export only references",
+        "PASS Persistent OpenWire bytes arrive at PostgreSQL and original durable queue acknowledges the message",
+        "PASS Classic acknowledges after the local journal persists even while PostgreSQL is offline",
+        "PASS Original broker and controller restart replay the journal and queue without duplicate rows",
+        "PASS Replacing the durable queue with the same name refuses the old journal and preserves delivered rows"
+      ],
+      "outputSha256": "5c81c888841099bcd2e1f08dab46ddfc9f77a020712c3b84b7d82c3a6fa8f8c9"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "artemis-ingress"
+      ],
+      "task": "WS-90",
+      "scope": "single durable CORE queue to PostgreSQL 17.12",
+      "version": "2.57.0",
+      "image": "sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+      "result": "PASS",
+      "assertions": [
+        "PASS Saved source and sink roles probe and bind by revision and export only references",
+        "PASS Persistent CORE bytes arrive at PostgreSQL and original durable queue acknowledges the message",
+        "PASS Artemis acknowledges after the local journal persists even while PostgreSQL is offline",
+        "PASS Original broker and controller restart replay the journal and queue without duplicate rows",
+        "PASS Replacing the durable queue with the same name refuses the old journal and preserves delivered rows"
+      ],
+      "outputSha256": "d27eb8a85c565f786b063b7d1a3d45b46e54eed36ea31062fd8febde8e9451e4"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "emqx-source"
+      ],
+      "task": "WS-90",
+      "scope": "single MQTT 5 persistent session to PostgreSQL 17.12",
+      "version": "5.8.8",
+      "image": "sha256:b90540a58419b92ee7c980c2d0b9df220021752ab7a9ad49d8067084170664ff",
+      "result": "PASS",
+      "assertions": [
+        "EMQX_SOURCE_SAVED_CONNECTION_AND_AUTH_OK",
+        "EMQX_SOURCE_PUBACK_AFTER_JOURNAL_WITH_TARGET_OFFLINE_OK",
+        "EMQX_SOURCE_ORIGINAL_STORE_RESTART_AND_STABLE_ID_DEDUP_OK",
+        "EMQX_SOURCE_LIVE_BROKER_OUTAGE_AUTOMATIC_RESUME_OK",
+        "EMQX_SOURCE_LOST_SESSION_AND_CONTENT_CONFLICT_PRESERVE_POSITION_OK"
+      ],
+      "outputSha256": "75a38f47c19de263e5c73a169596bb852c652852fed1b1d0fd933832cbe897fe"
+    },
+    {
+      "script": "stream_live.py",
+      "variant": [
+        "emqx-target"
+      ],
+      "task": "WS-90",
+      "scope": "MySQL 8.4 to single MQTT 5 broker with PUBACK",
+      "version": "5.8.8",
+      "image": "sha256:b90540a58419b92ee7c980c2d0b9df220021752ab7a9ad49d8067084170664ff",
+      "result": "PASS",
+      "assertions": [
+        "EMQX_SAVED_CONNECTION_AND_AUTHENTICATION_OK",
+        "EMQX_WITHOUT_SUBSCRIBERS_PRESERVES_JOURNAL_OK",
+        "EMQX_LIVE_TRANSACTION_AND_ACK_OK",
+        "EMQX_MYSQL_CDC_PUBACK_AND_JOURNAL_RESTART_REPLAY_OK"
+      ],
+      "outputSha256": "9865862ae9246288838ee4eb026f1dbb6aa9201f965cf40333b55f2592cfccd6"
+    }
+  ]
+}

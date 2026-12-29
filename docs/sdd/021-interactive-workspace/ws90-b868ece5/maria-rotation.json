@@ -1,0 +1,26 @@
+{
+  "formatVersion": 3,
+  "artifactSha256": "b868ece518c6655971a9b7b67d77efc8098a91f08135c594a574c35bf7d3374e",
+  "releaseQualified": false,
+  "cases": [
+    {
+      "task": "WS-90",
+      "script": "binlog_live.py",
+      "scope": "ROW FULL to PostgreSQL 17.12",
+      "variant": [
+        "MARIADB"
+      ],
+      "version": "11.4.13",
+      "result": "PASS",
+      "assertions": [
+        "PASS MARIADB snapshot insert rollback readback",
+        "PASS MARIADB offline transaction replay update delete restart",
+        "PASS MARIADB identity rejected",
+        "PASS MariaDB checkpoint and row events across rotation",
+        "PASS MARIADB purged log rejected"
+      ],
+      "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+      "outputSha256": "a2bbef539f294dc1d0a0499a21c82bcfb2455a3296a94acbe63d884ea2a8c1a0"
+    }
+  ]
+}

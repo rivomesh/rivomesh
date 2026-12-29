@@ -30,6 +30,12 @@ final class MysqlTableRows {
                 String type=rs.getString(2);table.properties.put("mysql.type."+col.name,type);
                 switch(type){
                     case "tinyint":case "smallint":case "mediumint":case "int":case "bigint":case "year":col.type=col.sourceType.toLowerCase(Locale.ROOT).contains("unsigned")?TableSchema.Type.UINT64:TableSchema.Type.INT64;break;
+                    case "bit":
+                        if(!col.sourceType.matches("bit\\(([1-9]|[1-5][0-9]|6[0-3])\\)"))throw new IllegalArgumentException("MYSQL_BIT_WIDTH");
+                        col.type=TableSchema.Type.INT64;break;
+                    case "enum":case "set":
+                        MysqlColumn.labels(col.sourceType,type);
+                        MysqlColumn.charset(col.charset);col.type=TableSchema.Type.STRING;break;
                     case "decimal":col.type=TableSchema.Type.DECIMAL;break;
                     case "float":col.type=TableSchema.Type.FLOAT32;break;case "double":col.type=TableSchema.Type.FLOAT64;break;
                     case "char":case "varchar":case "tinytext":case "text":case "mediumtext":case "longtext":col.type=TableSchema.Type.STRING;MysqlColumn.charset(col.charset);break;

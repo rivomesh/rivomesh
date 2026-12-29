@@ -72,7 +72,12 @@ public final class VendorKafkaAcceptance {
                 Arrays.stream(required("RIVOMESH_KAFKA_BOOTSTRAP").split(",", -1)).map(String::trim).toList()));
         settings.put("securityProtocol", System.getenv().getOrDefault("RIVOMESH_KAFKA_SECURITY_PROTOCOL", "SASL_SSL"));
         settings.put("saslMechanism", System.getenv().getOrDefault("RIVOMESH_KAFKA_SASL_MECHANISM", "PLAIN"));
-        settings.put("tlsTrustCertsFilePath", System.getenv("RIVOMESH_KAFKA_CA_PEM"));
+        var pem = System.getenv("RIVOMESH_KAFKA_CA_PEM");
+        if (pem != null && !pem.isBlank()) {
+            var reference = "rivomesh://files/11111111-1111-4111-8111-111111111111@1";
+            io.github.rivomesh.api.BrokerCa.install(java.util.Map.of(reference, pem));
+            settings.put("tlsTrustCertsFilePath", reference);
+        }
         source.legacySourceOption("kafka", settings);
         KafkaCdcSource.validateConnection(KafkaSourceProvider.profile(BrokerMessageBindings.savedSourceSettings("KAFKA", source)));
         return source;

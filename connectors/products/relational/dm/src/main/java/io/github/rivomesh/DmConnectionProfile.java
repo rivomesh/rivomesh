@@ -9,7 +9,7 @@ import java.sql.*;
 import java.util.*;
 
 /** Native DM instance and durable session profile. */
-public final class DmConnectionProfile implements JdbcVendorProfile {
+public final class DmConnectionProfile implements JdbcVendorProfile, io.github.rivomesh.api.ReplicationProfile.RowChangeTarget {
     @Override public JdbcReceiptMigration receiptMigration() { return DmReceiptMigration.INSTANCE; }
 
     @Override public JdbcSqlTarget sqlTarget() { return DmTargetDialect.INSTANCE; }

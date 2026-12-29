@@ -265,7 +265,9 @@ public final class MessageSink implements SinkAdapter {
         return table.id+":"+Codec.sha256(JdbcNormalization.canonical(keys,values));
     }
     @Override public synchronized void apply(long epoch,long sequence,SourceTransaction tx)throws Exception{
-        tx.validate();if(!generation.equals(tx.streamGeneration))throw new IllegalStateException("STREAM_GENERATION_MISMATCH");String hash=Codec.sha256(Codec.encode(tx));Checkpoint cp=store.checkpoint();
+        tx.validate();
+        if (consistency == Consistency.VERSIONED_MATERIALIZATION) RowDelivery.validate(tx, false);
+        if(!generation.equals(tx.streamGeneration))throw new IllegalStateException("STREAM_GENERATION_MISMATCH");String hash=Codec.sha256(Codec.encode(tx));Checkpoint cp=store.checkpoint();
         if(cp.sequence==sequence&&tx.id.equals(cp.transactionId)&&hash.equals(cp.transactionHash)){
             if(cp.skipOperation!=null)throw new IllegalStateException("SINK_TRANSACTION_WAS_SKIPPED");
             store.check(epoch);return;

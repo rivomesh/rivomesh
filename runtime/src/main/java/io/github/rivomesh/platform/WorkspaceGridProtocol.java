@@ -51,7 +51,11 @@ final class WorkspaceGridProtocol {
         return switch (request.kind()) {
             case GRID_BIND -> {
                 var rows = Model.JSON.convertValue(body,Rows.class);
-                yield snapshots.issue(scope,rows.origin(),rows.originals());
+                var ticket = snapshots.issue(scope,rows.origin(),rows.originals());
+                if (rows.origin().identity()==null) yield ticket;
+                var hints = writes.gridRouteHints(scope,actor);
+                guard.check();
+                yield new WorkspaceResultReferences.Ticket(ticket.result(),ticket.rows(),ticket.expiresAt(),hints);
             }
             case GRID_PREVIEW -> {
                 var draft = snapshots.preview(scope,planner,body);

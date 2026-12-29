@@ -3,14 +3,14 @@
     {
       "role": "SOURCE",
       "status": "AVAILABLE",
-      "note": "Db2 LUW 11.5.9.0. Repeatable-read snapshot to an independent Db2 database, external journal and restart verified. Snapshot only.",
-      "noteZh": "Db2 LUW 11.5.9.0 已验证可重复读快照写入另一 Db2 库、外部日志和重启恢复。源端仅支持全量。"
+      "note": "Db2 LUW 11.5.9.0. Tested single-table snapshot and incremental handoff via transactional outbox to PostgreSQL. Explicit DB2_READ_LOG_V1 supports incremental only. Tested with a local SDK launcher and Redis Streams. Requires a quiescent start, DATA CAPTURE CHANGES and one primary-key table with fixed non-null integers. Partial rollback is unsupported.",
+      "noteZh": "Db2 LUW 11.5.9.0 已实测单表全量及同事务变更表增量衔接至 PostgreSQL。显式 DB2_READ_LOG_V1 仅支持增量，已实测本机 SDK 读取器写入 Redis Streams。需静默起步、启用 DATA CAPTURE CHANGES，限单张主键表及非空定长整数列，不支持部分回滚。"
     },
     {
       "role": "SINK",
       "status": "AVAILABLE",
-      "note": "Db2 LUW MySQL snapshot, CDC insert, update and delete, and Worker restart against the original Db2 journal verified.",
-      "noteZh": "已实测 MySQL 全量、增量插入更新删除，以及 Worker 使用原 Db2 日志重启续传。"
+      "note": "Db2 LUW 11.5.9.0. Tested MySQL 8.4.13 snapshot and CDC inserts, updates and deletes with LOCAL journal restart, replay, rollback and target readback.",
+      "noteZh": "Db2 LUW 11.5.9.0 已实测 MySQL 8.4.13 全量及增量插入、更新、删除，覆盖本地日志重启续传、重放、回滚及目标回读。"
     }
   ]
 }

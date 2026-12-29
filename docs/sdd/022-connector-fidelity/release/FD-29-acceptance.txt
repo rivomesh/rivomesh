@@ -1,0 +1,10 @@
+2026-12-29  FD-29/acceptance
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/release/contracts.sh target/fd7/nine.jar && node tests/replication-console.cjs
+版本、制品和拓扑不符，新增类型，中英文目录
+原有类型保留，未证明类型未升级，目录断言通过
+[contracts]
+PASS io.github.rivomesh.platform.FidelityEvidenceTest
+[catalog]
+PASS packaged app.js and bilingual evidence rendering

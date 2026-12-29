@@ -1,0 +1,6 @@
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+OB_TEMP_STORE=1 python3 tests/fidelity/sql/variants.py target/fd13/candidate.jar target/fd16/variants2 TIDB
+varTIDB exit=0
+PASS TIDB outbox snapshot and full U/D/I replay
+PASS TIDB create, reuse, null, rollback, replay, narrowing

@@ -1,0 +1,18 @@
+{
+  "product": "SAP_HANA",
+  "version": "H2 2.2.224",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "H2 compatibility simulation",
+  "reference": "SAP_HANA-simulation.json",
+  "actions": [
+    "query",
+    "direct",
+    "readback"
+  ],
+  "fixture": "relational_compat.py",
+  "assertions": [
+    "PASS SAP_HANA simulation bounded query, lineage, CRUD, stale batch and revocation rollback"
+  ],
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "54e9ca9d6c8619c7c07a9932cd6f6822f20ccf606e1de69668774ecf850f1f7d"
+}

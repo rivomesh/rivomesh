@@ -6,8 +6,14 @@ import io.github.rivomesh.SyncFailure;
 import java.util.List;
 import java.util.Map;
 
-public final class RabbitQueueSourceProvider implements MessageSourceProvider {
+public final class RabbitQueueSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
     @Override public String product() { return "RABBITMQ_QUEUE"; }
+
+    @Override public Page explore(Settings settings, Request request) throws Exception {
+        var saved = profile(settings.login(), settings.sourceId(), settings.options());
+        RabbitMqQueueCdcSource.validateConnection(saved);
+        return RabbitQueueDirectory.read(saved, request);
+    }
 
     @Override public void validateLogin(Login login) {
         RabbitMqQueueCdcSource.validateConnection(profile(login, "connection-probe", Map.of()));

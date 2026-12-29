@@ -1,0 +1,19 @@
+{
+  "product": "IBM_DB2",
+  "image": "icr.io/db2_community/db2:11.5.9.0",
+  "id": "sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e",
+  "architecture": "aarch64",
+  "network": "none",
+  "sdkLayout": "PASS",
+  "sdkSyntheticReplay": "PASS",
+  "instanceCreation": "PASS",
+  "managerStart": "FAILED",
+  "sqlcode": "SQL1042C",
+  "attempts": 3,
+  "reason": "DB2_SYSTEM_CONTROLLER_EXITED",
+  "ipcTimeouts": 3,
+  "retry": "INSTANCE_MEMORY 262144, DIAGLEVEL 4, DB2COMM unset",
+  "liveLogRead": "NOT_RUN",
+  "archiveReplay": "NOT_RUN",
+  "releaseQualified": false
+}

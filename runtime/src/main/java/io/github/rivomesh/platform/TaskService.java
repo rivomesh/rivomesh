@@ -1484,11 +1484,16 @@ public final class TaskService implements AutoCloseable {
     }
 
     String restrictedQueryHistoryScope(AccessControl.Principal actor, ConnectionQueryProfiles.View profile,
-                                       ConnectionQueryProfiles.ReaderAccess reader) {
-        String scope = AuditStore.hash(Codec.encode(List.of("restricted-query-history-v1",
-                queryReaderKey(actor), profile.connectionId(), profile.connectionRevision(), profile.profileRevision())));
-        return reader == null || reader.tenantAccess() == null ? scope
-                : AuditStore.hash(Codec.encode(List.of("tenant-query-history-v1",reader.tenantAccess().tenant(),scope)));
+                                       ConnectionQueryProfiles.ReaderAccess reader, String database) {
+        var tenant = reader == null || reader.tenantAccess() == null ? null : reader.tenantAccess().tenant();
+        // Legacy tenant routes supply the platform principal and a membership-checked reader.
+        if (reader != null && !actor.id.equals(reader.actor())
+                || actor.tenantScope != null && !actor.tenantScope.tenant().equals(tenant))
+            throw new SecurityException("FORBIDDEN");
+        // v1 combined several databases. Do not fall back to an ambiguous history bucket.
+        return AuditStore.hash(Codec.encode(Arrays.asList("restricted-query-history-v2", tenant,
+                queryReaderKey(actor), profile.connectionId(), profile.connectionRevision(),
+                profile.profileRevision(), database)));
     }
 
     List<AuditStore.WorkspaceEntry> workspaceHistory(String scope) throws AuditStore.Unavailable {
@@ -1681,6 +1686,7 @@ public final class TaskService implements AutoCloseable {
         if (!requiresTenant(actor) || sharedAccess != null) throw new SecurityException("FORBIDDEN");
         var access = tenantResourceConnections(actor,login,tenant,revision);
         flushAudit();
+
         return connections.updateTenant(access,id,input,guardManagedAccess(actor));
     }
 
@@ -1828,7 +1834,8 @@ public final class TaskService implements AutoCloseable {
         return connectionAccess(state,actor,member,new TenantOwnership(state.tenantOwners));
     }
 
-    private static TenantDirectory.ConnectionAccess connectionAccess(AccountDirectory.State state,AccessControl.Principal actor,
+
+    static TenantDirectory.ConnectionAccess connectionAccess(AccountDirectory.State state,AccessControl.Principal actor,
             TenantDirectory.Membership member,TenantOwnership owners) {
         return new TenantDirectory.ConnectionAccess(member.id(),owners,
                 queryReaderKey(state,actor.id),state.formatVersion == AccountDirectory.TENANT_FORMAT ? member.grants() : actor.grants,
@@ -2166,22 +2173,10 @@ public final class TaskService implements AutoCloseable {
             id = input.path("config").path("pipelineId").asText();
             signature = Codec.sha256("TENANT_CREATE\n"+session.tenant()+"\n"+input);
         } else {
-            if (!(input instanceof com.fasterxml.jackson.databind.node.ObjectNode object))
-                throw new IllegalArgumentException("DELEGATED_TASK_REQUEST_INVALID");
-            var primary = object.deepCopy();
-            var additional = DelegatedTaskCreation.additionalTargets(primary.remove("additionalTargets"));
-            var draft = DelegatedTaskCreation.read(primary);
-            var refs = new ArrayList<>(List.of(draft.source(),draft.target()));
-            additional.forEach(destination -> refs.add(destination.target()));
-            for (var ref : refs) {
-                if (!access.owns(ref.id()) || !access.canBind(connections.jdbcBinding(ref.id(),ref.revision())))
-                    throw new SecurityException("FORBIDDEN");
-            }
-            yaml = draft.materialize(connections,AccountGrants.ResourceScope.selected(
-                    refs.stream().map(DelegatedTaskCreation.Reference::id).toList()),additional);
-            id = draft.id();
-            String suffix = additional.isEmpty() ? "" : "\n"+Model.JSON.writeValueAsString(additional);
-            signature = Codec.sha256(session.tenant()+"\n"+delegatedTaskSignature(draft)+suffix);
+            var delegated = delegatedImport(input,session.tenant(),access,connections);
+            yaml = delegated.yaml();
+            id = delegated.id();
+            signature = delegated.signature();
         }
         if (!preview) {
             requestId(request);
@@ -2198,6 +2193,28 @@ public final class TaskService implements AutoCloseable {
                 task -> nodes.admitTenantTask(task,actor,connections),queryReaderKey(state,actor.id),null);
         else createReserved(yaml,request,signature,actor,null,queryReaderKey(state,actor.id),session.tenant());
         return Map.of("taskId",id,"desired","STOPPED");
+    }
+
+    private record ImportDraft(String id, String yaml, String signature) {}
+
+    private static ImportDraft delegatedImport(JsonNode input, String tenant, TenantDirectory.ConnectionAccess access,
+                                               ConnectionRegistry connections) throws Exception {
+        if (!(input instanceof com.fasterxml.jackson.databind.node.ObjectNode object))
+            throw new IllegalArgumentException("DELEGATED_TASK_REQUEST_INVALID");
+        var primary = object.deepCopy();
+        var additional = DelegatedTaskCreation.additionalTargets(primary.remove("additionalTargets"));
+        var draft = DelegatedTaskCreation.read(primary);
+        var refs = new ArrayList<>(List.of(draft.source(),draft.target()));
+        additional.forEach(destination -> refs.add(destination.target()));
+        for (var ref : refs) {
+            if (!access.owns(ref.id()) || !access.canBind(connections.jdbcBinding(ref.id(),ref.revision())))
+                throw new SecurityException("FORBIDDEN");
+        }
+        String yaml = draft.materialize(connections,AccountGrants.ResourceScope.selected(
+                refs.stream().map(DelegatedTaskCreation.Reference::id).toList()),additional);
+        String suffix = additional.isEmpty() ? "" : "\n"+Model.JSON.writeValueAsString(additional);
+        String signature = Codec.sha256(tenant+"\n"+delegatedTaskSignature(draft)+suffix);
+        return new ImportDraft(draft.id(),yaml,signature);
     }
 
     private static String wizardYaml(JsonNode input,TenantDirectory.ConnectionAccess access,
@@ -2219,7 +2236,9 @@ public final class TaskService implements AutoCloseable {
                 if (id == null) {
                     var access = tenantResourceConnections(actor,session.login(),session.tenant(),session.revision());
                     if (!canImportTask(actor,access.permissions())) throw new SecurityException("FORBIDDEN");
-                    draft = parseTask(wizardYaml(input,access,connections));
+                    if (!access.administrator()) throw new SecurityException("FORBIDDEN");
+                    draft = parseTask(input.has("config") ? wizardYaml(input,access,connections)
+                            : delegatedImport(input,session.tenant(),access,connections).yaml());
                 } else {
                     requireTenantTaskAdmin(actor,session,id,connections);
                     var revision = input.path("expectedRevision").textValue();
@@ -3262,6 +3281,17 @@ public final class TaskService implements AutoCloseable {
     boolean failureReviewEnabled(){return config.cluster==null||!config.cluster.sharedTasks||config.cluster.recoveryReview;}
     String nodeRole(){return config.cluster==null?"CONTROLLER_WORKER":config.cluster.roleName();}
     boolean nodeAllowed(AccessControl.Principal actor){return actor==null||actor.node(nodeId());}
+    synchronized AccessControl.Principal restoreWorkspaceParticipant(String id,String revision,
+            TenantDirectory.SessionScope scope) {
+        var state=accounts();
+        var user=state.users.get(id);
+        if (user==null || !user.enabled || user.deleted || !Objects.equals(state.revision,revision))
+            throw new SecurityException("FORBIDDEN");
+        var principal=AccountDirectory.principal(state,user);
+        if (scope!=null) principal=tenantActor(state,principal,scope.tenant(),scope.login());
+        return workspaceActor(principal,scope);
+    }
+
     synchronized AccessControl.Principal currentPrincipal(AccessControl.Principal supplied){
         if(supplied==null||supplied.authorizationRevision==null)throw new SecurityException("FORBIDDEN");
         AccountDirectory.State state=accounts();AccountDirectory.current(state,supplied);AccountDirectory.User user=state.users.get(supplied.id);

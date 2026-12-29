@@ -1,0 +1,22 @@
+FD_PREVIOUS_JAR=target/fd11/candidate.jar bash tests/fidelity/analytics/check.sh target/fd13/candidate.jar DORIS
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+DORIS doris-4.1.6-rc02-816200977 {'fe': 'sha256:72cc8d6e410432028799a2ef802a1611d554fad4905382829e371834758d4b25', 'be': 'sha256:9bd34949d052c96792da27974415160b6134a6dc39dd9b4bf4e52e5e6c8873e0'}
+id	largeint	No	true	NULL	
+v1	decimal(12,2)	Yes	false	NULL	NONE
+v2	array<int>	Yes	false	NULL	NONE
+v3	map<text,int>	Yes	false	NULL	NONE
+v4	struct<n:int,s:text>	Yes	false	NULL	NONE
+origin 2	NULL	NULL	NULL	NULL
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+COMPAT DORIS native rows old -> candidate -> old -> candidate
+dest 2	NULL	NULL	NULL	NULL
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+PASS DORIS old reader independently verified candidate output
+dest 2	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+170141183460469231731687303715884105727	9999999999.99	[1, null]	{"k":4}	{"n":3, "s":"文"}
+PASS DORIS native duplicate rows, nulls, nested values and extra row rejected

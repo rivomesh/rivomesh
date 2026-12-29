@@ -1,0 +1,2665 @@
+{
+  "artifactSha256": "ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+  "missing": 87,
+  "routes": [
+    {
+      "product": "ACTIVEMQ_ARTEMIS",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ACTIVEMQ_ARTEMIS",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ACTIVEMQ_CLASSIC",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ACTIVEMQ_CLASSIC",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SOURCE",
+      "routeId": "AGE_PGOUTPUT_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "APACHE_AGE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CLICKHOUSE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CLICKHOUSE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CLOUDBERRY",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CLOUDBERRY",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "CSV",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "provider 9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "CSV_SINK.json",
+          "sha256": "46fd02cd79eaba3110027de732579a988e691c8d3e02c07ccd0e8010808a1273"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "CSV",
+      "role": "SOURCE",
+      "routeId": "SNAPSHOT",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "provider 9fa459dfc43b3e753664f2f77645716b47c2e7795c6ca00b0d3a65c63f4c688f",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "CSV.json",
+          "sha256": "d0b3c7d913b82e7cc10b0bd5ef6c907ff69b3e26b971860f03b750f27d677eb7"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "DM",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "DM",
+      "role": "SOURCE",
+      "routeId": "DM_LOGMNR_V1",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "DM",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "DORIS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "DORIS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "EMQX",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "EMQX",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GAUSSDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release",
+          "topology": "MySQL 8.4.13 to single Huawei GaussDB Developer standalone (B compatibility), persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "GAUSSDB_SINK.json",
+          "sha256": "765ef0eefb6e2ccb41eec9bdc0e874937c0cced768306e9391415b7de49e74e9"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "GAUSSDB",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8A",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8A",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SOURCE",
+      "routeId": "GBASE8C_MPPDB_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8C",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SOURCE",
+      "routeId": "GBASE8S_CDC_V66",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GBASE_8S",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GREENPLUM",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "GREENPLUM",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "H2_DATABASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.224 (2023-09-17)",
+          "topology": "H2 TCP to single H2_DATABASE, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "H2_DATABASE_SINK.json",
+          "sha256": "ffc0a2cf6f9a501c0f6a618057c2d1e80afc700b9129221e229a38395c71da8e"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "H2_DATABASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "2.2.224",
+          "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "H2_DATABASE.json",
+          "sha256": "1216ef568c29f92e82638c2a6d44aaaaffc4f272a9860c4dfb421c1b64043609"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "HBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "HBASE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "HBASE",
+      "role": "SOURCE",
+      "routeId": "WAL_REPLICATION",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "HIVE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "HIVE",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SOURCE",
+      "routeId": "DB2_READ_LOG_V1",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_DB2",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_MQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "IBM_MQ",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KAFKA",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KAFKA",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SOURCE",
+      "routeId": "KINGBASE_DECODERBUFS_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "KINGBASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "MARIADB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "11.4.13-MariaDB-ubu2404",
+          "topology": "H2 TCP to single MARIADB, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MARIADB_SINK.json",
+          "sha256": "653e0e4072e5ff74788e20fdc1cd747f193cf5b64a2ff3ed63bd5cfeef4c108d"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MARIADB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "MARIADB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "11.4.13",
+          "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MARIADB.json",
+          "sha256": "b9accce9da9da772ca95c788caa13e29d77237e9ac36f9de583b2f306c9d4be3"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MONGODB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "MONGODB",
+      "role": "SOURCE",
+      "routeId": "CHANGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "MYSQL",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13",
+          "topology": "H2 TCP to single MYSQL, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MYSQL_SINK.json",
+          "sha256": "393af1a43a654392c6b4dd68a2c86b4ddc85cc17b80cfb3bf23edc1e40929ea9"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "MYSQL",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13",
+          "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "MYSQL.json",
+          "sha256": "a8f7ed1bd51bf1946fcb4085aaf47147fdfd09b099cb749a5063b41f67291d09"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "NATS_JETSTREAM",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "NATS_JETSTREAM",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "NEBULAGRAPH",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "3.8.0",
+          "topology": "PostgreSQL 17.12 to single partition rm_row projection",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "NEBULAGRAPH_SINK.json",
+          "sha256": "dba2a17edcb10efec55af81e49c5c098de0b211c95c741b8a3811cb6a6eaf0e4"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "NEBULAGRAPH",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "3.8.0",
+          "topology": "single partition tag, published feed to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "NEBULAGRAPH.json",
+          "sha256": "e50cfdb91a0cc4868994fbd5821eaac3a266128253ab6663bc8dd36215e2faf7"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SOURCE",
+      "routeId": "OBCDC_V1",
+      "declared": "EXPERIMENTAL",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OCEANBASE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OPENGAUSS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OPENGAUSS",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OPENSEARCH",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OPENSEARCH",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ORACLE",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ORACLE",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OSCAR",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "OSCAR",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "PARQUET",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "bundled ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PARQUET_SINK.json",
+          "sha256": "c7dbb2def572fb08d947298a1131805d5833458647f229f5d5889671fb5805d2"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PARQUET",
+      "role": "SOURCE",
+      "routeId": "SNAPSHOT",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "RESTART",
+        "SNAPSHOT",
+        "TASK"
+      ],
+      "scopes": [
+        {
+          "version": "bundled ef68f72495a7d737b058b75d075283a604629ac9d5742de7880047e88a65057e",
+          "topology": "local mount with PostgreSQL 17.12, local and external journals",
+          "missing": [],
+          "passed": [
+            "READBACK",
+            "REAL_INSTANCE",
+            "RESTART",
+            "SNAPSHOT",
+            "TASK"
+          ],
+          "failoverSupported": false,
+          "report": "PARQUET.json",
+          "sha256": "12442e21da4c02edab14b736da6ecc8f1e2508ccf9c6d7dbffe10b9c5b71426f"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13-13",
+          "topology": "H2 TCP to single PERCONA_SERVER, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "PERCONA_SERVER_SINK.json",
+          "sha256": "84f55cd448e214d06ffbb3f2127a019be93db1d878ba1ed5b721c7444b408408"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "8.4.13-13",
+          "topology": "single primary GTID ROW FULL to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "PERCONA_SERVER.json",
+          "sha256": "ca82a4ad00b7093f87e1878636645bd0a75efbff83f807a1a356a66427f8a35e"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "POLARDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "POLARDB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTION_LOG",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "POSTGRESQL",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "17.12",
+          "topology": "single PostgreSQL from H2 TCP, persistent local journal",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "INCREMENTAL_APPLY",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT_APPLY",
+            "TARGET_APPLY",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "POSTGRESQL_SINK.json",
+          "sha256": "d66bcd1bae551b33c9dec2eea8bfddcd137bd164bed1b2c799af11fad9fe859c"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "POSTGRESQL",
+      "role": "SOURCE",
+      "routeId": "LOGICAL_REPLICATION",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "17.12",
+          "topology": "PostgreSQL 17.12 pgoutput single primary, local journal, PostgreSQL readback and MySQL TRUNCATE review",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "ROLLBACK",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "TRUNCATE",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "POSTGRESQL.json",
+          "sha256": "710c08ae09922fc6f36bddb54f3f585ece63088d99e9aa2d85844936cacb4bd1"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "PULSAR",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "PULSAR",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "QDRANT",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "QDRANT",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "RABBITMQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "RABBITMQ_QUEUE",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "RABBITMQ_STREAM",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "RABBITMQ_STREAM",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "REDIS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "REDIS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [
+        {
+          "version": "7.4.2",
+          "topology": "single published batch feed to PostgreSQL 17.12",
+          "missing": [],
+          "passed": [
+            "DELETE",
+            "GAP_REJECTED",
+            "HANDOFF",
+            "IDENTITY_CHANGED",
+            "INCREMENTAL",
+            "INSERT",
+            "READBACK",
+            "REAL_INSTANCE",
+            "REPLAY",
+            "RESTART",
+            "SNAPSHOT",
+            "SNAPSHOT_AND_INCREMENTAL",
+            "TASK",
+            "UPDATE"
+          ],
+          "failoverSupported": false,
+          "report": "REDIS_FEED.json",
+          "sha256": "f9386ecefcdb168eeb095c939746975bc28168e211f83cd572682f40f43cceba"
+        }
+      ],
+      "liveComplete": true
+    },
+    {
+      "product": "REDIS",
+      "role": "SOURCE",
+      "routeId": "REDIS_PSYNC_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "REDIS_STREAMS",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "REDIS_STREAMS",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ROCKETMQ",
+      "role": "SINK",
+      "routeId": "STREAM_PUBLISH",
+      "declared": "VERIFIED",
+      "required": [
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_PUBLISH",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "ROCKETMQ",
+      "role": "SOURCE",
+      "routeId": "MESSAGE_STREAM",
+      "declared": "VERIFIED",
+      "required": [
+        "GAP_REJECTED",
+        "IDENTITY_CHANGED",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "STREAM_CONSUME",
+        "TASK"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SAP_HANA",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SAP_HANA",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SQLSERVER",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "SQLSERVER",
+      "role": "SOURCE",
+      "routeId": "DATABASE_CDC",
+      "declared": "VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "STARROCKS",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "STARROCKS",
+      "role": "SOURCE",
+      "routeId": "APPEND_FEED",
+      "declared": "SIMULATED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "TIDB",
+      "role": "SINK",
+      "routeId": "TARGET_APPLY",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "INCREMENTAL_APPLY",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "SNAPSHOT_APPLY",
+        "TARGET_APPLY",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "TIDB",
+      "role": "SOURCE",
+      "routeId": "TICDC_OPEN_V1",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    },
+    {
+      "product": "TIDB",
+      "role": "SOURCE",
+      "routeId": "TRANSACTIONAL_OUTBOX",
+      "declared": "PARTIALLY_VERIFIED",
+      "required": [
+        "DELETE",
+        "GAP_REJECTED",
+        "HANDOFF",
+        "IDENTITY_CHANGED",
+        "INCREMENTAL",
+        "INSERT",
+        "READBACK",
+        "REAL_INSTANCE",
+        "REPLAY",
+        "RESTART",
+        "ROLLBACK",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL",
+        "TASK",
+        "UPDATE"
+      ],
+      "scopes": [],
+      "liveComplete": false
+    }
+  ]
+}

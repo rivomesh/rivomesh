@@ -23,6 +23,7 @@ public final class GaussCaptureRecovery implements Provider {
                     "GAUSSDB_CDC_CN_DN_RISK_CONFIRMATION_REQUIRED", "GAUSSDB_CDC_CN_DN_RISK_SCOPE_CHANGED",
                     "GAUSSDB_CDC_CN_DN_RISK_ACCEPTED", "gaussDnRiskScope", "gaussDnRiskAcceptedAt");
 
+    @Override public String primaryRouteEnvironment() { return GaussPrimaryRoute.ENV; }
     @Override public String decoderCountEnvironment() { return GaussDbCnSlots.DECODERS; }
 
     @Override public TopologyAction topologyAction() { return TOPOLOGY_APPROVAL; }

@@ -1,0 +1,115 @@
+{
+  "image": "sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+  "version": "PostgreSQL 14.10 (Apache Cloudberry 2.2.0-incubating build 13d3c58eaa0) on aarch64-unknown-linux-gnu, compiled by gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0, 64-bit compiled on Nov  3 2026 15:28:25",
+  "topology": "two primaries, two overlapping writers, no mirrors",
+  "transactions": {
+    "6": [
+      [
+        "INSERT",
+        2,
+        2
+      ],
+      [
+        "INSERT",
+        3,
+        3
+      ],
+      [
+        "INSERT",
+        4,
+        4
+      ],
+      [
+        "INSERT",
+        6,
+        6
+      ],
+      [
+        "INSERT",
+        1,
+        1
+      ],
+      [
+        "INSERT",
+        5,
+        5
+      ]
+    ],
+    "8": [
+      [
+        "UPDATE",
+        2,
+        10
+      ],
+      [
+        "UPDATE",
+        3,
+        10
+      ],
+      [
+        "UPDATE",
+        4,
+        10
+      ],
+      [
+        "UPDATE",
+        6,
+        10
+      ],
+      [
+        "DELETE",
+        2,
+        10
+      ],
+      [
+        "DELETE",
+        3,
+        10
+      ],
+      [
+        "UPDATE",
+        1,
+        10
+      ],
+      [
+        "UPDATE",
+        5,
+        10
+      ],
+      [
+        "DELETE",
+        1,
+        10
+      ]
+    ]
+  },
+  "segmentLocalToDistributed": [
+    {
+      "871": "8",
+      "869": "6"
+    },
+    {
+      "868": "8",
+      "866": "6"
+    }
+  ],
+  "replayAfterRestart": true,
+  "mappingRetained": true,
+  "emptyAfterConsumption": true,
+  "observedCommitOrder": [
+    [
+      "10",
+      "9"
+    ],
+    [
+      "10",
+      "9"
+    ]
+  ],
+  "splitAcknowledgementAfterRestart": true,
+  "exclusions": [
+    "global ordering guarantee",
+    "failover",
+    "atomic distributed checkpoint"
+  ]
+}

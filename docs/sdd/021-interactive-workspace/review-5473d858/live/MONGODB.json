@@ -1,0 +1,47 @@
+{
+  "product": "MONGODB",
+  "role": "SOURCE",
+  "routeId": "CHANGE_STREAM",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "8.0.38",
+  "topology": "three voters to PostgreSQL 17.12, local and PostgreSQL journals",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "GAP_REJECTED": "PASS",
+    "HANDOFF": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "INCREMENTAL": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT": "PASS",
+    "SNAPSHOT_AND_INCREMENTAL": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "mongodb-target-provider.py",
+    "variant": [
+      "three-voters"
+    ],
+    "scope": "MongoDB with PostgreSQL 17.12",
+    "version": "8.0.38",
+    "image": "mongo@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01",
+    "result": "PASS",
+    "assertions": [
+      "MONGODB_TARGET_FULL_CDC_RESTART_AND_COMMIT_RECOVERY_VERIFIED",
+      "target primary changed",
+      "local MONGODB_SOURCE_SNAPSHOT_CDC_COMMIT_AND_RESUME_VERIFIED",
+      "postgresql MONGODB_SOURCE_SNAPSHOT_CDC_COMMIT_AND_RESUME_VERIFIED",
+      "PASS MongoDB expired oplog rejected",
+      "PASS MongoDB recreated collection rejected"
+    ],
+    "sourceBoundaries": true,
+    "outputSha256": "122366c62959d7a05e05c0aa95dc0340874be8c0b6d6522e60da8149726a08f1"
+  }
+}

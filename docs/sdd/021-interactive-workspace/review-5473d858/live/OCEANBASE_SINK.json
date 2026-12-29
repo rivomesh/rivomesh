@@ -1,0 +1,41 @@
+{
+  "product": "OCEANBASE",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "5.7.25-OceanBase_CE-v4.4.2.1",
+  "topology": "H2 TCP to single OCEANBASE, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "OCEANBASE"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS OCEANBASE packaged snapshot insert crash offline update delete readback",
+      "PASS OCEANBASE target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "5.7.25-OceanBase_CE-v4.4.2.1",
+    "image": "sha256:8e9c9b91bff288ca574ed414c047356744a645c0a2f149c711c18faebf5ef4ae",
+    "driverSha256": "bundled",
+    "outputSha256": "93142f429cbf258c51a412ad47937ce851c24b01e7bf16c08b6ec72f6a1b6b12"
+  }
+}

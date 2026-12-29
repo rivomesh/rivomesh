@@ -1,0 +1,18 @@
+{
+  "product": "PARQUET",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated local mount",
+  "version": "rivomesh-parquet-file-provider-0.1.0-SNAPSHOT.jar@0094e9093c0b06eed197b2056d4d32d227d22ee5c7461f65b4feee1ee9535889 duckdb_jdbc-1.5.6.0.jar",
+  "reference": "PARQUET.json",
+  "fixture": "MountedFileProbe.java",
+  "hashes": {
+    "app": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+    "csv": "f4cb96cc4c76da601bf2afac3d361cdd2e35088a2c58a98a151f3ecac43f2aee",
+    "parquet": "0094e9093c0b06eed197b2056d4d32d227d22ee5c7461f65b4feee1ee9535889",
+    "duckdb": "04ae3375d7c40dc88dc9bf0014b82ba5e66715564584af4e3abea39c7ba144d3",
+    "probe": "9fe79c9c9d9d0f8e4f30340ae959df179788b017d3884d05223fc8561c82d9c5"
+  },
+  "actions": [
+    "query"
+  ]
+}

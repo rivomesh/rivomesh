@@ -34,22 +34,30 @@ class RabbitStreamFixture {
                 System.out.println("FIXTURE_READY");
                 return;
             }
-            long completed;
+            long limit;
             try {
-                completed = environment.queryStreamStats(stream).committedOffset();
+                limit = environment.queryStreamStats(stream).committedOffset();
             } catch (io.github.rivomesh.rabbitstream.internal.client.NoOffsetException empty) {
-                return;
+                // Older brokers report chunk IDs only. Read until idle and let the
+                // caller require the expected row IDs and transaction receipts.
+                try { environment.queryStreamStats(stream).firstOffset(); }
+                catch (io.github.rivomesh.rabbitstream.internal.client.NoOffsetException absent) { return; }
+                limit = -1;
             }
+            long completed = limit;
             var records = new LinkedBlockingQueue<String>();
             try (var consumer = environment.consumerBuilder().stream(stream).offset(OffsetSpecification.first())
                     .messageHandler((context, message) -> {
                         records.add("FIXTURE_EVENT " + new String(message.getBodyAsBinary(), StandardCharsets.UTF_8));
-                        if (context.offset() >= completed) records.add("FIXTURE_END");
+                        if (completed >= 0 && context.offset() >= completed) records.add("FIXTURE_END");
                     }).build()) {
+                boolean received = false;
                 for (;;) {
-                    var record = records.poll(8, TimeUnit.SECONDS);
+                    var record = records.poll(received && completed < 0 ? 1 : 8, TimeUnit.SECONDS);
+                    if (record == null && received && completed < 0) return;
                     if (record == null) throw new IllegalStateException("STREAM_READ_TIMEOUT");
                     if ("FIXTURE_END".equals(record)) return;
+                    received = true;
                     System.out.println(record);
                 }
             }

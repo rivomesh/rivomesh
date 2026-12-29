@@ -27,6 +27,27 @@ class RatisControlStoreTest {
     @TempDir Path directory;
 
     @Test
+    void legacyConnectionNeedsNoSeparateWorkspaceGrant() throws Exception {
+        var peer = peers(1).getFirst();
+        var group = RaftGroup.valueOf(RaftGroupId.randomId(), peer);
+        var cipher = new ControlCipher(java.util.Base64.getEncoder().encodeToString(new byte[32]),"test","registry");
+        var row = new ConnectionRegistry.Definition("events","rev","events","KAFKA","local","","","t","t",null,
+                Map.of(ConnectionRegistry.Role.SOURCE,new ConnectionRegistry.RoleSettings(null,null,null,null,null,Map.of())));
+        String key = "connections/events";
+        String original = SavedConnectionV1.encode(row);
+        try (var store = new RatisControlStore(directory.resolve("access"),group,peer,20);
+             var registry = new ConnectionRegistry(directory,store,cipher,()->{})) {
+            await(store::leader);
+            assertEquals(Status.APPLIED,store.mutate(new Mutation(UUID.randomUUID(),
+                    List.of(new Change(key,0,cipher.seal(key,original))))).status());
+            var saved=registry.jdbcBinding("events","rev");
+            assertNull(saved.workspaceAccess());
+            assertTrue(WorkspaceReadAccess.operations(saved).contains(WorkspaceReadAccess.DIRECTORY));
+            assertFalse(registry.page("",1).connections().getFirst().containsKey("workspaceRead"));
+        }
+    }
+
+    @Test
     void executionPolicySurvivesExactlyTheRaftMajorityForOneThroughFiveVoters() throws Exception {
         var administrator = new AccessControl.Principal("admin", PlatformConfig.Role.ADMIN, null);
         for (int voters = 1; voters <= 5; voters++) {

@@ -1,0 +1,24 @@
+{
+  "product": "TIDB",
+  "version": "pingcap/tidb:v8.5.4@sha256:26bfc5baef1bf32a0bf42660a85af3cba8be2545163ac63a19a96e9eae3ffa62",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated UniStore, no TiKV, Chrome",
+  "reference": "TIDB-browser.json",
+  "actions": [
+    "export",
+    "metrics"
+  ],
+  "fixture": "tidb.py",
+  "assertions": [
+    "PASS downloaded CSV and single-row statistics SELECT",
+    "PASS tenant completion, insertion and live result SELECT"
+  ],
+  "hashes": {
+    "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+    "sources": "4de53556c9c842e13f5712779f77cdd4296dfd446c8b273247bbd4fe7a3629d8",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "ae51c8e5be67079ed25c03fc17014616442a204ec77c707f325169057f09af41"
+}

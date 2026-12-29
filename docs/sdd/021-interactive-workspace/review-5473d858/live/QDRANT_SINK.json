@@ -1,0 +1,41 @@
+{
+  "product": "QDRANT",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "1.16.3",
+  "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "document_live.py",
+    "variant": [
+      "QDRANT"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+    "version": "1.16.3",
+    "image": "sha256:101089fe006f92b65a071cbc78e1226fbbb8159ba568caea5a357e2dc46e9ddc",
+    "result": "PASS",
+    "assertions": [
+      "PASS QDRANT snapshot readback",
+      "PASS QDRANT online insert readback",
+      "PASS QDRANT SIGKILL offline update and delete replay readback"
+    ],
+    "outputSha256": "46d3044a49e3a48dbfee1f650df92b59b240e7e7ce98832a72f0e41d3ff42e68"
+  }
+}

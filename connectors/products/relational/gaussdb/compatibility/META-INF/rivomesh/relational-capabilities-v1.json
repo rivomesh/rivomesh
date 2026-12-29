@@ -3,8 +3,8 @@
     {
       "role": "SOURCE",
       "status": "AVAILABLE",
-      "note": "Read-only snapshots on standalone B (507.0.T1), centralized B/UTF8 primaries (505.2.1.SPC0800) and fixed distributed coordinators (505.2.1.SPC0800).",
-      "noteZh": "支持 B 兼容单机（507.0.T1）、B/UTF8 集中式主库（505.2.1.SPC0800）及分布式固定协调节点（505.2.1.SPC0800）的只读全量。",
+      "note": "Snapshots support standalone B (507.0.T1), centralized B/UTF8 primaries and fixed distributed coordinators (505.2.1.SPC0800). Experimental CDC supports centralized logical slots, distributed CN CSNs and direct DN capture. Centralized B and CN support snapshot followed by changes with compatible targets and slots. Verify each commercial topology separately.",
+      "noteZh": "全量支持 B 兼容单机（507.0.T1）、B/UTF8 集中式主库及分布式固定协调节点（505.2.1.SPC0800）。实验性增量支持集中式逻辑复制槽、分布式 CN 的 CSN 和直连 DN。集中式 B 和 CN 支持全量接增量，需匹配目标和槽配置。商用环境按拓扑验收。",
       "profiles": [
         {
           "version": "507.0.T1",
@@ -27,7 +27,8 @@
             "SNAPSHOT"
           ]
         }
-      ]
+      ],
+      "experimentalCapture": true
     },
     {
       "role": "SINK",

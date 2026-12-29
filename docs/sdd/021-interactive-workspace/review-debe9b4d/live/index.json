@@ -1,0 +1,145 @@
+[
+  {
+    "product": "REDIS",
+    "role": "SOURCE",
+    "routeId": "REDIS_PSYNC_V1",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "7.4.2",
+    "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+    "level": "LIVE",
+    "file": "REDIS_HASH.json",
+    "sha256": "1e4e3f36b2649980cf921dd6de44a769a5789d96cba5c881a86c8b000b0cb369"
+  },
+  {
+    "product": "H2_DATABASE",
+    "role": "SOURCE",
+    "routeId": "TRANSACTIONAL_OUTBOX",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "2.2.224",
+    "topology": "single H2 TCP to PostgreSQL 17.12 with persistent local journal",
+    "level": "LIVE",
+    "file": "H2_DATABASE.json",
+    "sha256": "2c649668179678fba2a1caa676eb8e1d919aa0d6f869a2e3da8df6703aad068d"
+  },
+  {
+    "product": "POSTGRESQL",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "17.12",
+    "topology": "single PostgreSQL from H2 TCP, persistent local journal",
+    "level": "LIVE",
+    "file": "POSTGRESQL_SINK.json",
+    "sha256": "58e75c33dee98303b97b180514fd6a53ae887f3a41a188d9b6d852e8f23e6c70"
+  },
+  {
+    "product": "MARIADB",
+    "role": "SOURCE",
+    "routeId": "TRANSACTION_LOG",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "11.4.13",
+    "topology": "single primary file offset, single table ROW FULL to PostgreSQL 17.12",
+    "level": "LIVE",
+    "file": "MARIADB.json",
+    "sha256": "bba30f3ab60f1ac96ea6441296bda002b5c86691739e5c49d5ba3f3d5930ea93"
+  },
+  {
+    "product": "H2_DATABASE",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "2.2.224 (2023-09-17)",
+    "topology": "H2 TCP to single H2_DATABASE, persistent local journal",
+    "level": "LIVE",
+    "file": "H2_DATABASE_SINK.json",
+    "sha256": "efffdce5a4ef0ba6132a45efa632b053083cfa27a284bbcf038129b9595ce9e9"
+  },
+  {
+    "product": "MARIADB",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "11.4.13-MariaDB-ubu2404",
+    "topology": "H2 TCP to single MARIADB, persistent local journal",
+    "level": "LIVE",
+    "file": "MARIADB_SINK.json",
+    "sha256": "90ef7cd149f6ea56f1281a697048274865677c76e198ebace437cbf1992af855"
+  },
+  {
+    "product": "MYSQL",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "8.4.13",
+    "topology": "H2 TCP to single MYSQL, persistent local journal",
+    "level": "LIVE",
+    "file": "MYSQL_SINK.json",
+    "sha256": "1a9653dd10543a60499110da17fe349b44f173443a6bd850ff8f9a06d457c5af"
+  },
+  {
+    "product": "PERCONA_SERVER",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "8.4.13-13",
+    "topology": "H2 TCP to single PERCONA_SERVER, persistent local journal",
+    "level": "LIVE",
+    "file": "PERCONA_SERVER_SINK.json",
+    "sha256": "611bf02e9d55fc50276905e7ddc9e5c52a39977b4998930899847aaa6f60d56d"
+  },
+  {
+    "product": "KAFKA",
+    "role": "SOURCE",
+    "routeId": "MESSAGE_STREAM",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "3.9.2",
+    "topology": "two partitions on single Kafka broker to PostgreSQL 17.12, worker takeover",
+    "level": "LIVE",
+    "file": "KAFKA.json",
+    "sha256": "44e4bf40f9738ecde117501f1f4ab9e54a29e9a4721479d1f301348bd6563649"
+  },
+  {
+    "product": "NATS_JETSTREAM",
+    "role": "SOURCE",
+    "routeId": "MESSAGE_STREAM",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "2.11.8",
+    "topology": "single JetStream file store to PostgreSQL 17.12, worker takeover",
+    "level": "LIVE",
+    "file": "NATS_JETSTREAM.json",
+    "sha256": "7256ebdf5a4c680d91e3dda190347c960ec27b5ad0d6b5be623807519bd5ea45"
+  },
+  {
+    "product": "REDIS_STREAMS",
+    "role": "SOURCE",
+    "routeId": "MESSAGE_STREAM",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "7.4.2",
+    "topology": "single Redis Streams AOF to PostgreSQL 17.12, worker takeover",
+    "level": "LIVE",
+    "file": "REDIS_STREAMS.json",
+    "sha256": "4195dcf86a23114e79f2620f7e6dfdbf0519187a90bc5074b33bc06f612544e9"
+  },
+  {
+    "product": "MONGODB",
+    "role": "SOURCE",
+    "routeId": "CHANGE_STREAM",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "8.0.38",
+    "topology": "three voters to PostgreSQL 17.12, local and PostgreSQL journals",
+    "level": "LIVE",
+    "file": "MONGODB.json",
+    "sha256": "176fd6058a67443dc28e55b7ac71469f805713ac3be10e9c8ff464d54ba62aa9"
+  },
+  {
+    "product": "MONGODB",
+    "role": "SINK",
+    "routeId": "TARGET_APPLY",
+    "artifactSha256": "debe9b4d74da9cfaaaf6db5ed9a3d5afd70e5abf5cccc294dd4e6a4741d8da03",
+    "version": "8.0.38",
+    "topology": "PostgreSQL 17.12 to three voters with primary change",
+    "level": "LIVE",
+    "file": "MONGODB_SINK.json",
+    "sha256": "516481d938ac0e37164dfef0d3b96226dcd195c2f3056adf17dc539c36f9da6f"
+  }
+]

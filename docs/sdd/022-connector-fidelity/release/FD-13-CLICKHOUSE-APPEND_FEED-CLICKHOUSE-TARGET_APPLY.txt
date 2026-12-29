@@ -1,0 +1,9 @@
+2026-12-29  FD-13/CLICKHOUSE/APPEND_FEED/CLICKHOUSE/TARGET_APPLY
+70888a4104a2c4f28923571e81a1afe9295981830e9f34c8aa24658774d8c6d8
+
+bash tests/fidelity/analytics/check.sh target/fd7/nine.jar CLICKHOUSE CLOUDBERRY
+原生表形状和快照回读
+MergeTree 合并后 3 行，ReplacingMergeTree 2 行被拒绝
+[analytical]
+PASS ClickHouse MergeTree 3/3 and ReplacingMergeTree 2/3 rejected
+PASS CLOUDBERRY 2.2.0-incubating distributed snapshot and independent readback

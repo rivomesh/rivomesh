@@ -22,7 +22,9 @@ from broker_source_fixture import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", type=Path, required=True)
-    parser.add_argument("--pg-bin", type=Path, required=True)
+    postgres = parser.add_mutually_exclusive_group(required=True)
+    postgres.add_argument("--pg-bin", type=Path)
+    postgres.add_argument("--postgres-image", help="Use an isolated local PostgreSQL container")
     parser.add_argument("--psql", type=Path)
     parser.add_argument("--java", default="java")
     parser.add_argument("--image", default="rabbitmq:4.3.8-alpine")
@@ -56,6 +58,7 @@ def main():
         report["checks"].append(label)
 
     cluster = {}
+    pg_container = None
     try:
         with tempfile.TemporaryDirectory(prefix="rm-rabbit-", dir="/tmp") as directory:
             home = Path(directory)
@@ -69,21 +72,33 @@ def main():
             database_password.chmod(0o600)
 
             def pg(executable, *command, sql=None):
+                if pg_container:
+                    return subprocess.run(["docker", "exec", "-i", pg_container, executable, *command],
+                                          input=sql, check=True, capture_output=True, text=True, timeout=40).stdout.strip()
                 binary = args.psql if executable == "psql" and args.psql else args.pg_bin / executable
                 return subprocess.run([binary, *command], input=sql, check=True, capture_output=True, text=True, timeout=40).stdout.strip()
 
             def rows():
                 prefix = "stream_name," if args.super_stream else ""
                 order = "stream_name," if args.super_stream else ""
-                return pg("psql", "-AtX", "-v", "ON_ERROR_STOP=1", "-h", str(sockets), "-p", str(pg_port),
+                address = [] if pg_container else ["-h", str(sockets), "-p", str(pg_port)]
+                return pg("psql", "-AtX", "-v", "ON_ERROR_STOP=1", *address,
                           "-U", "admin", "-d", "postgres", sql=f"SELECT {prefix}native_offset, convert_from(message_value,'UTF8') "
                           f"FROM inbox.messages ORDER BY {order}native_offset;")
 
             listener, mounts, env = rabbit_stream_listener(home, broker_port, args.tls, env)
-            pg("initdb", "-D", str(database), "--username=admin", "--pwfile", str(database_password),
-               "--auth-local=trust", "--auth-host=scram-sha-256", "--encoding=UTF8", "--no-locale")
-            pg("pg_ctl", "start", "-D", str(database), "-w", "-l", str(home / "postgres.log"),
-               "-o", f"-p {pg_port} -h 127.0.0.1 -c unix_socket_directories={sockets}")
+            if args.postgres_image:
+                env["POSTGRES_PASSWORD"] = pg_secret
+                pg_container = docker("run", "-d", "--pull", "never", "-e", "POSTGRES_USER=admin",
+                                      "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=postgres",
+                                      "-p", f"127.0.0.1:{pg_port}:5432", args.postgres_image).strip()
+                await_value(lambda: docker("exec",pg_container,"pg_isready","-h","127.0.0.1","-U","admin","-d","postgres"),
+                            lambda result: "accepting connections" in result, "PostgreSQL TCP startup", 70)
+            else:
+                pg("initdb", "-D", str(database), "--username=admin", "--pwfile", str(database_password),
+                   "--auth-local=trust", "--auth-host=scram-sha-256", "--encoding=UTF8", "--no-locale")
+                pg("pg_ctl", "start", "-D", str(database), "-w", "-l", str(home / "postgres.log"),
+                   "-o", f"-p {pg_port} -h 127.0.0.1 -c unix_socket_directories={sockets}")
             process = None
             try:
                 report["postgresVersion"] = pg("postgres", "--version")
@@ -399,8 +414,11 @@ class RabbitStreamFixture {
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=5)
-                pg("pg_ctl", "stop", "-D", str(database), "-w", "-m", "fast")
+                if not pg_container:
+                    pg("pg_ctl", "stop", "-D", str(database), "-w", "-m", "fast")
     finally:
+        if pg_container:
+            subprocess.run(["docker","rm","-f","-v",pg_container],check=True,stdout=subprocess.DEVNULL)
         if cluster:
             remove_rabbit_stream_cluster(cluster, node + "-net", separate_volumes=args.simulate_hosts)
         subprocess.run(["docker", "rm", "-f", "-v", node], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)

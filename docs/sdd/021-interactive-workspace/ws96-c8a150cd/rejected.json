@@ -1,0 +1,11 @@
+{
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "rejected": [
+    "pin",
+    "artifact",
+    "missing-route",
+    "duplicate-scope",
+    "failed-check",
+    "level"
+  ]
+}

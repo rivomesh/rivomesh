@@ -1,0 +1,15 @@
+{
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "2.2.0-incubating sha256:d178ffa2d96fedefdc82877f306f7fda7bfa501ce164fada1d8618c11e8e5605",
+  "sources_sha256": "2bff851fc34ba4569f2fa89f51996060ed539211147ea400810fe2975a0094c4",
+  "product": "CLOUDBERRY",
+  "topology": "single host, 2 segments",
+  "reference": "CLOUDBERRY-cancel.json",
+  "assertions": [
+    "PASS active HTTP SQL cancellation and subsequent read CLOUDBERRY"
+  ],
+  "actions": [
+    "cancel"
+  ],
+  "fixture": "connection-workspace-greenplum-native.py"
+}

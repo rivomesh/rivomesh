@@ -124,6 +124,13 @@ public final class PipelineSources {
     }
 
     public static SourceAdapter open(PipelineConfig config,String generation)throws Exception {
+        var source = openAdapter(config,generation);
+        if (generation != null && source instanceof io.github.rivomesh.cdc.JournalBoundSource bound)
+            bound.bindGeneration(generation);
+        return source;
+    }
+
+    private static SourceAdapter openAdapter(PipelineConfig config,String generation)throws Exception {
         String type = config.effectiveSourceType();
         if (DatabaseSourceProvider.KIND.equals(config.source.connectorKind)) {
             DatabaseSources.requireExternalSource(type);
@@ -196,7 +203,7 @@ public final class PipelineSources {
     }
 
     private static SourceAdapter openDatabaseSource(PipelineConfig config, String generation, Object settings) throws Exception {
-        var source = DatabaseSources.open(config.effectiveSourceType(), settings, context(config, generation));
+        var source = DatabaseSources.open(config.effectiveSourceType(), settings, context(config, generation),config.source.captureRouteId);
         if (PipelineFileSnapshots.requiresRelationalSource(config) && !source.hasRelationalSnapshot()) {
             try (source) { throw new IllegalStateException("SNAPSHOT_FILE_SOURCE_ADAPTER_INVALID"); }
         }
@@ -205,7 +212,8 @@ public final class PipelineSources {
 
     static DatabaseSourceProvider.Context context(PipelineConfig config, String generation) {
         return new DatabaseSourceProvider.Context(config.pipelineId, generation, config.maxTransactionRows,
-                config.databases, config.sourceTables, JdbcConnections.sourceAccess(), config.source::resolveVariables);
+                config.databases, config.sourceTables, JdbcConnections.sourceAccess(), config.source::resolveVariables,
+                !config.targets.isEmpty() && config.targets.stream().allMatch(t -> t!=null && config.effectiveSourceType().equals(t.productId())));
     }
 
     static Object configuredSettings(PipelineConfig config, DatabaseSourceV1.Profile profile) {

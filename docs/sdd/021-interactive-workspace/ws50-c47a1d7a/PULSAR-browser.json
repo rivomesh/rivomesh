@@ -1,0 +1,22 @@
+{
+  "product": "PULSAR",
+  "version": "apachepulsar/pulsar:4.0.14@sha256:eefc3bbe50639ee3feea05f49700dcccf4de6d3bdfe05acdade091e388de047b",
+  "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "topology": "isolated single node, Chrome",
+  "reference": "PULSAR-browser.json",
+  "actions": [
+    "export"
+  ],
+  "fixture": "pulsar.py",
+  "assertions": [
+    "PASS exact native CSV download PULSAR"
+  ],
+  "hashes": {
+    "artifact": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+    "sources": "b7550d7c0eb747a5e93fc1aa3396ab87e9b5965565a4a40411ffa5eb4d1e49a9",
+    "browser": "288673f4c1884b963498ffd7f32a285aec18a730181b66f8d7b8c95edb0ace8a",
+    "chromium": "128b44f03aff2e9d24715b6ada39922113652042af589bad2d721a6051654d71",
+    "executable": "e0c92936cb30387f11e6e008f8b488c32fdc806ca8b322ad3860b0c6eec2c468"
+  },
+  "log_sha256": "898a2a42a31bbaa0d6f211667b69170087f6e3fc2680ab998f35ce8522f9a25b"
+}

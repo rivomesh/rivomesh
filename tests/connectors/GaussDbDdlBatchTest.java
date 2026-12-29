@@ -19,6 +19,57 @@ final class GaussDbDdlBatchTest {
             "ALTER TABLE  demo_gateway.demo_provider DROP CONSTRAINT  uk_provider_code ",
             "COMMENT ON COLUMN demo_gateway.demo_provider.provider_code_lower IS 'comment with ''quoted'' text'");
 
+    @Test void replaysMultipleColumnNotesOncePerRelation() throws Exception {
+        var orders=schema("orders");
+        var details=schema("details");
+        addVarchar(orders,"code",64);
+        addVarchar(orders,"kind",64);
+        addVarchar(details,"code",64);
+        var statements=List.of("COMMENT ON COLUMN app.orders.code IS 'code'",
+                "COMMENT ON COLUMN app.orders.kind IS 'it''s a type'",
+                "COMMENT ON COLUMN app.orders.id IS NULL",
+                "COMMENT ON COLUMN app.details.code IS 'detail'",
+                "COMMENT ON COLUMN app.details.id IS 'id'");
+        var commit=GaussDbDdlBatch.firstDdl(frames(statements),0x10,20);
+        var changes=GaussDbDdlBatch.historicalChanges(commit,Map.of());
+        assertEquals(2,changes.size());
+        var last=changes.getLast();
+        assertEquals(last,Codec.decode(Codec.encode(last),GaussDbDdlBatch.Change.class));
+        assertEquals(List.of(new GaussDbDdlBatch.ColumnNote("kind","it's a type"),
+                new GaussDbDdlBatch.ColumnNote("id",null)),last.action().additionalNotes());
+        var batch=GaussDbDdlBatch.historicalTransitions(changes,List.of(orders,details));
+        for (var member:batch) assertEquals(member.before().version+1,member.after().version);
+        for (String duplicate:statements) {
+            var invalid=new ArrayList<>(statements);
+            invalid.add(duplicate);
+            assertTrue(GaussDbDdlBatch.historicalChanges(GaussDbDdlBatch.firstDdl(frames(invalid),0x10,20),Map.of()).isEmpty());
+        }
+    }
+
+    @Test void preservesIntegerWidthDefaultAndCommentAtHistoricalBoundary() throws Exception {
+        var scope=Map.of("app",List.of("orders"));
+        var tables=List.of(schema("orders"));
+        var prefix="ALTER TABLE  app.orders ADD COLUMN provider_scope pg_catalog.";
+        var comment="COMMENT ON COLUMN app.orders.provider_scope IS 'scope'";
+        for (var entry:Map.of("int4","23","int2","21","int8","20").entrySet()) {
+            var commit=GaussDbDdlBatch.firstDdl(frames(List.of(prefix+entry.getKey()+" NOT NULL DEFAULT 0",comment)),0x10,20);
+            var changes=GaussDbDdlBatch.historicalChanges(commit,scope,tables);
+            assertEquals(1,changes.size());
+            var change=Codec.decode(Codec.encode(changes.getFirst()),GaussDbDdlBatch.Change.class);
+            assertEquals("scope",change.comment());
+            assertEquals(0L,change.defaultInteger());
+            assertFalse(change.nullableAddition());
+            var after=GaussDbDdlBatch.historicalTransitions(List.of(change),tables).getFirst().after();
+            assertEquals(entry.getValue(),after.properties.get("pg.oid.provider_scope"));
+            assertFalse(after.columns.getLast().nullable);
+        }
+        for (var invalid:List.of("int2 DEFAULT -32769 NOT NULL","int4 NOT NULL DEFAULT 2147483648",
+                "int4 NOT NULL DEFAULT -2147483649","int4 NOT NULL DEFAULT random()","int4 NOT NULL DEFAULT 0, DROP COLUMN id")) {
+            var commit=GaussDbDdlBatch.firstDdl(frames(List.of(prefix+invalid,comment)),0x10,20);
+            assertTrue(GaussDbDdlBatch.historicalChanges(commit,scope,tables).isEmpty(),invalid);
+        }
+    }
+
     @Test void requiresBothCheckedTablesAndCommentsAtOneBoundary() throws Exception {
         var sql=List.of("ALTER TABLE app.orders ADD COLUMN state pg_catalog.int2 NOT NULL DEFAULT 0",
                 "COMMENT ON COLUMN app.orders.state IS 'status'",
@@ -194,7 +245,7 @@ final class GaussDbDdlBatchTest {
         }
     }
 
-    @Test void reviewsReproducedMultiTableAddsWithoutAutoApprovingXidMismatch() throws Exception {
+    @Test void admitsFullyCommentedMultiTableAddsAfterIntervalProof() throws Exception {
         var scope = Map.of("app", List.of("orders","items"));
         String alter = "ALTER TABLE  app.orders ADD COLUMN a pg_catalog.\"varchar\"(255), ADD COLUMN b pg_catalog.int4, "
                 + "ADD COLUMN c varchar(128), ADD COLUMN d varchar(16)";
@@ -205,7 +256,7 @@ final class GaussDbDdlBatchTest {
         var commit = GaussDbDdlBatch.firstDdl(frames(statements),0x10,20);
         var changes = GaussDbDdlBatch.historicalChanges(commit,scope);
         assertTrue(GaussDbDdlBatch.allowedInterval(true,false,changes));
-        assertFalse(GaussDbDdlBatch.allowedInterval(false,false,changes));
+        assertTrue(GaussDbDdlBatch.allowedInterval(false,false,changes));
         assertFalse(GaussDbDdlBatch.outsideCaptureScope(commit,scope));
         assertEquals(2,GaussDbDdlBatch.historicalTransitions(changes,List.of(schema("orders"),schema("items"))).size());
         var orders = changes.stream().filter(c -> c.table().equals("orders")).findFirst().orElseThrow();
@@ -231,6 +282,20 @@ final class GaussDbDdlBatchTest {
         try (var db=java.sql.DriverManager.getConnection(url,"writer",System.getenv("RIVOMESH_MT27_TEST_PASSWORD"));
              var sql=db.createStatement()) {
             db.setAutoCommit(false);
+            var commit=GaussDbDdlBatch.firstDdl(frames(List.of(
+                    "ALTER TABLE app.orders ADD COLUMN provider_scope pg_catalog.int4 NOT NULL DEFAULT 0",
+                    "COMMENT ON COLUMN app.orders.provider_scope IS 'scope'")),0x10,20);
+            var addition=GaussDbDdlBatch.historicalChanges(commit,Map.of("app",List.of("orders"))).getFirst();
+            sql.execute("CREATE TABLE public.filtered_orders(id bigint primary key)");
+            sql.execute("INSERT INTO public.filtered_orders VALUES (1),(2)");
+            var keys=GaussDbDdlBatch.rows(db,"public.filtered_orders","id",addition,false);
+            ddl.addColumn(db,table,new io.github.rivomesh.api.JdbcTargetSchemaChanges.AddedColumn(
+                    addition.column(),"integer",addition.defaultInteger(),null,addition.comment(),true));
+            ddl.verifyColumnAddition(db,table,addition.column(),false,"scope",0L,"changed");
+            assertEquals(keys,GaussDbDdlBatch.rows(db,"public.filtered_orders","id",addition,true));
+            sql.execute("UPDATE public.filtered_orders SET provider_scope=1 WHERE id=1");
+            assertThrows(IllegalStateException.class,()->GaussDbDdlBatch.rows(db,"public.filtered_orders","id",addition,true));
+            db.rollback();
             var checked=new GaussDbDdlBatch.Change("app","orders",null,"state",0,null,null,"state",null,
                     0L,null,null,null,null,null,null,null,"ck_state");
             sql.execute("CREATE TEMP TABLE batch_orders(id bigint primary key)");
@@ -277,7 +342,7 @@ final class GaussDbDdlBatchTest {
         var changes = GaussDbDdlBatch.historicalChanges(commit,scope);
         assertFalse(GaussDbDdlBatch.outsideCaptureScope(commit,scope));
         assertTrue(GaussDbDdlBatch.allowedInterval(true,false,changes));
-        assertFalse(GaussDbDdlBatch.allowedInterval(false,false,changes));
+        assertTrue(GaussDbDdlBatch.allowedInterval(false,false,changes));
         var before = schema("orders");
         var after = GaussDbDdlBatch.historicalTransitions(changes,List.of(before)).getFirst().after();
         assertEquals("3802",after.properties.get("pg.oid.doc"));

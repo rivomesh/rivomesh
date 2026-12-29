@@ -59,6 +59,11 @@ final class WorkspaceWriter {
 
     JdbcWorkspaceWriteProvider.Outcome execute(ConnectionQueryProfiles.Address address, WorkspaceWrites.Profile profile,
                                                java.util.List<WorkspaceWrites.Change> changes, JdbcWorkspaceWriteProvider.BeforeCommit beforeCommit) {
+        return execute(address, profile, changes, beforeCommit, false);
+    }
+
+    JdbcWorkspaceWriteProvider.Outcome execute(ConnectionQueryProfiles.Address address, WorkspaceWrites.Profile profile,
+            java.util.List<WorkspaceWrites.Change> changes, JdbcWorkspaceWriteProvider.BeforeCommit beforeCommit, boolean grid) {
         var column = profile.ddlColumn();
         var ddl = column == null ? null : new JdbcWorkspaceWriteProvider.Column(column.name(), type(column.type()));
         var approved = changes.stream().map(change -> new JdbcWorkspaceWriteProvider.Change(
@@ -74,7 +79,10 @@ final class WorkspaceWriter {
             }
         };
         return executeWithEndpoint(address, profile.login(), profile.credential(), approvedTransport(profile),
-                endpoint -> approved.size() == 1
+                endpoint -> grid ? provider.executeGrid(endpoint, table, profile.identity(), approved, guard,
+                        new io.github.rivomesh.api.RestrictedJdbcQueryProvider.Transport(null,null,
+                                address.trustServerCertificate(),io.github.rivomesh.JdbcConnections::open,address.allowPublicKeyRetrieval()))
+                        : approved.size() == 1
                         ? provider.execute(endpoint, table, profile.identity(), ddl, approved.getFirst(), guard)
                         : provider.executeBatch(endpoint, table, profile.identity(), approved, guard));
     }

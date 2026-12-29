@@ -179,6 +179,25 @@ public final class RabbitStreamIngress implements AutoCloseable {
         throw failure("CONNECTION_FAILED", true);
     }
 
+    public record Statistics(long first, long committed, long committedChunk) {}
+
+    // Some brokers report a committed chunk without a committed record offset.
+    public Statistics statistics() throws Failure {
+        try {
+            if (!environment.streamExists(settings.stream())) throw failure("STREAM_NOT_FOUND", false);
+            var stats = environment.queryStreamStats(settings.stream());
+            return new Statistics(optionalOffset(stats::firstOffset), optionalOffset(stats::committedOffset),
+                    optionalOffset(stats::committedChunkId));
+        } catch (RuntimeException failure) {
+            throw translate(failure);
+        }
+    }
+
+    private static long optionalOffset(java.util.function.LongSupplier offset) {
+        try { return offset.getAsLong(); }
+        catch (NoOffsetException missing) { return -1; }
+    }
+
     public Extent extent() throws Failure {
         try {
             if (!environment.streamExists(settings.stream())) throw failure("STREAM_NOT_FOUND", false);

@@ -1,0 +1,20 @@
+python3 tests/fidelity/routes/cells.py target/fd13/candidate.jar --readback
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+candidate.jar f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+wal.jar 6d2e7d6e83a45415d3e7cba26609553f8c09d70c5d6a2279abc5843d9e44b1c9
+sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03
+CHECK snapshot 102
+PASS packaged Stargate snapshot latest=102
+PASS HBase snapshot/append exact delete
+CHECK append 102
+PASS packaged Stargate append latest=102
+CHECK wal-put 103
+PASS packaged Stargate wal-put latest=103
+PASS WAL Region drift rejected, versions 103 and 102 intact
+CHECK wal-drift 103
+PASS packaged Stargate wal-drift latest=103
+CHECK wal-range 103
+PASS packaged Stargate wal-range latest=103
+CHECK wal-family 0
+PASS packaged Stargate wal-family latest=0
+PASS HBase WAL version/range/family

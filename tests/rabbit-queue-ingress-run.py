@@ -35,7 +35,7 @@ def fixture(home, artifact, overlay):
     java = ["java", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-cp", classpath]
     app = {"image": "eclipse-temurin:21-jre-jammy", "volumes": mounts, "user": f"{os.getuid()}:{os.getgid()}"}
     return {"services": {
-        "rabbit": {"image": "rabbitmq:4.1.4-alpine", "hostname": "rabbit",
+        "rabbit": {"image": "rabbitmq:4.3.8-alpine", "hostname": "rabbit",
                    "environment": {"RABBITMQ_DEFAULT_USER": "ingress", "RABBITMQ_DEFAULT_PASS": "rabbit-fixture",
                                    "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS": "+S 2:2 +A 2", "RABBITMQ_NODENAME": "rabbit@rabbit"},
                    "volumes": ["rabbit:/var/lib/rabbitmq", f"{home}/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro"]},
@@ -111,7 +111,7 @@ def main():
             expect_captured("successor", "/fixture/successor.yml", 2)
             probe("verify", "2")
             probe("identity")
-            print("RABBITMQ_4_1_4_QUEUE_POSTGRESQL_17_12_DEDUP_AND_TAKEOVER_OK")
+            print("RABBITMQ_4_3_8_QUEUE_POSTGRESQL_17_12_DEDUP_AND_TAKEOVER_OK")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, AssertionError):
             subprocess.run([*compose, "logs", "--no-color", "--tail", "80", "rabbit", "worker", "successor"], timeout=25)
             raise

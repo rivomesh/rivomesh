@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.*;
 import io.github.rivomesh.transport.classic.ClassicTransport;
 import java.io.*;
+import io.github.rivomesh.api.MessageDirectory.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -44,6 +45,29 @@ public final class ClassicAdminClient implements ClassicTransport.Management {
         ClassicTransport.Broker result=new ClassicTransport.Broker();result.id=value.path("BrokerId").asText();result.name=value.path("BrokerName").asText();result.version=value.path("BrokerVersion").asText();result.persistent=value.path("Persistent").asBoolean();result.slave=value.path("Slave").asBoolean();
         Map<String,Object> query=new LinkedHashMap<>();query.put("type","search");query.put("mbean",broker+",service=PersistenceAdapter,*");JsonNode persistence=call(query,false);if(persistence==null||!persistence.isArray()||persistence.size()!=1||!bean(persistence.get(0)).contains("KahaDBPersistenceAdapter"))throw reject("CLASSIC_KAHADB_PROFILE_REQUIRED");return result;
     }
+    Page directory(Request request) throws Exception {
+        if (request.kind() == Kind.ROOT) {
+            var result = read(broker,false,"Queues","BrokerName");
+            var names = new TreeSet<String>();
+            if (!result.path("Queues").isArray()) throw new Failure(Problem.UNAVAILABLE);
+            for (var entry : result.get("Queues")) {
+                var object = new ObjectName(bean(entry));
+                var name = object.getKeyProperty("destinationName");
+                if (name != null && name.matches("[A-Za-z][A-Za-z0-9_.-]{0,255}")
+                        && object.equals(new ObjectName(queueBean(name)))) names.add(name);
+            }
+            return Page.of(request,names.stream().map(n->new Item(Kind.QUEUE,n,true,Map.of())).toList());
+        }
+        if (request.kind()!=Kind.QUEUE || request.offset()!=0 || !request.name().matches("[A-Za-z][A-Za-z0-9_.-]{0,255}"))
+            throw new IllegalArgumentException("MESSAGE_CURSOR_INVALID");
+        var attrs = Map.of("QueueSize","messages","ConsumerCount","consumers","InFlightCount","messages_unacknowledged",
+                "EnqueueCount","enqueued","DequeueCount","dequeued","ExpiredCount","expired");
+        var row = read(queueBean(request.name()),false,attrs.keySet().toArray(String[]::new));
+        var fields = new LinkedHashMap<String,String>();
+        attrs.forEach((key,label)->fields.put(label,row.path(key).isIntegralNumber()?row.get(key).asText():"MISSING"));
+        return Page.of(request,List.of(new Item(Kind.QUEUE,request.name(),false,fields)));
+    }
+
     @Override public boolean exists(String queue)throws Exception{String expected=queueBean(queue);Map<String,Object> request=new LinkedHashMap<>();request.put("type","search");request.put("mbean",expected);JsonNode result=call(request,false);if(result==null||!result.isArray()||result.size()>1)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");if(result.size()==0)return false;if(!new ObjectName(expected).equals(new ObjectName(bean(result.get(0)))))throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");return true;}
     @Override public void create(String queue)throws Exception{exec(broker,"addQueue(java.lang.String)",queue);if(!exists(queue))throw reject("CLASSIC_QUEUE_CREATE_NOT_OBSERVED");}
     @Override public long count(String queue)throws Exception{JsonNode value=read(queueBean(queue),false,"QueueSize");if(value==null||!value.path("QueueSize").isIntegralNumber()||value.path("QueueSize").asLong()<0)throw reject("CLASSIC_ADMIN_RESPONSE_INVALID");return value.path("QueueSize").asLong();}

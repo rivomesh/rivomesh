@@ -11,7 +11,17 @@ import java.util.Map;
 
 import static java.util.Map.entry;
 
-public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider {
+public class OpenSearchSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
+    @Override public java.util.Optional<Description> describe(Scope scope) {
+        var profile=profile();
+        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
+                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
+                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
+        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
+                profile.id(),"index",Map.of("peer",profile.product()),List.of(),"JSON")));
+    }
+
+    @Override public boolean workspaceMetrics() { return true; }
     private static final Profile PROFILE = new Profile("OPENSEARCH", "opensearch-snapshot", "OPENSEARCH",
             "OPENSEARCH INDEX", Workspace.SELECT);
     private static final int CELL_LIMIT = 8_192;
@@ -27,6 +37,10 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
     @Override public List<WorkspaceExample> workspaceExamples() {
         return List.of(
                 new WorkspaceExample(new LocalizedText("索引列表","List indexes"), "{\"operation\":\"indices\"}"),
+                new WorkspaceExample(new LocalizedText("集群健康","Cluster health"), "{\"operation\":\"health\"}"),
+                new WorkspaceExample(new LocalizedText("索引统计","Index stats"), "{\"operation\":\"stats\",\"index\":\"example\"}"),
+                new WorkspaceExample(new LocalizedText("解析索引与别名","Resolve index or alias"), "{\"operation\":\"resolve\",\"index\":\"example\"}"),
+                new WorkspaceExample(new LocalizedText("文档版本","Document revision"), "{\"operation\":\"document\",\"index\":\"example\",\"id\":\"0\"}"),
                 new WorkspaceExample(new LocalizedText("字段映射","Mapping"), "{\"operation\":\"mapping\",\"index\":\"example\"}"),
                 new WorkspaceExample(new LocalizedText("文档分页","Document page"), "{\"operation\":\"search\",\"index\":\"example\",\"from\":0}"),
                 new WorkspaceExample(new LocalizedText("精确匹配","Exact match"),
@@ -53,9 +67,10 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
                                 "OpenSearch REST 地址",
                                 "OpenSearch REST endpoint")),
                         entry("workspaceHelp", new LocalizedText(
-                                "OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {\"operation\":\"search\",\"index\":\"索引名\"} 预览文档。mapping 查看字段，search 支持单字段 term 和从 0 开始的 from 偏移。",
-                                "OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {\"operation\":\"search\",\"index\":\"name\"} to preview documents. Use mapping for fields or search with a single-field term and zero-based from offset."))),
+                                "OpenSearch 支持单个索引的只读 SELECT。也可用 indices 列出索引和别名，或提交 {\"operation\":\"search\",\"index\":\"索引名\"} 预览文档。mapping 查看字段，search 支持单字段 term 和从 0 开始的 from 偏移。使用 document 时可传入 resolve 返回的 uuid 核对索引。",
+                                "OpenSearch supports read-only SELECT against one index. Use indices to list indexes and aliases, or submit {\"operation\":\"search\",\"index\":\"name\"} to preview documents. Pass the uuid from resolve to document to detect index changes. Use mapping for fields or search with a single-field term and zero-based from offset."))),
                 Map.ofEntries(
+                        entry("OPENSEARCH_BINDING_CHANGED", new LocalizedText("索引或别名指向已变化，请重新解析索引。","Index binding changed. Resolve it again.")),
                         entry("OPENSEARCH_TARGET_DOCUMENT_TABLE_REQUIRED", new LocalizedText(
                                 "目标需要两个字段，doc_id（文本主键）和 document（非空 JSONB 对象）。",
                                 "Choose tables with a doc_id text primary key and a non-null document JSONB object.")),
@@ -91,10 +106,10 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
     @Override public CatalogEvidence catalogEvidence(ConnectorCapability.Role role) {
         return switch (role) {
             case SOURCE -> new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
-                    "OpenSearch 2.19.3 to PostgreSQL 17.12: consistent document-index snapshots and restart after capture from both local and PostgreSQL journals.",
-                    "OpenSearch 2.19.3 到 PostgreSQL 17.12 已验证实体索引的一致性全量，保留原文档 ID 和 JSON，支持从本地或 PostgreSQL 日志重启恢复。",
+                    "OpenSearch 2.19.3 to PostgreSQL 17.12: consistent document-index snapshots and restart after capture from both local and PostgreSQL journals. Published I/U/D requires a frozen baseline and rm_feed_<index>.",
+                    "OpenSearch 2.19.3 到 PostgreSQL 17.12 已验证实体索引的一致性全量，保留原文档 ID 和 JSON，支持从本地或 PostgreSQL 日志重启恢复。 增删改需冻结基线并由上游发布到 rm_feed_<index>。",
                     List.of(new ConnectorCapability.Profile("2.19.3", "REST_INDEX_TO_POSTGRESQL",
-                            List.of(ConnectorCapability.Mode.SNAPSHOT))));
+                            List.of(ConnectorCapability.Mode.SNAPSHOT,ConnectorCapability.Mode.INCREMENTAL))));
             case SINK -> new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
                     "PostgreSQL 17.12 document tables to OpenSearch 2.19.3. Verified bulk writes, sealing before alias publication and recovery after interrupted journal acknowledgments.",
                     "PostgreSQL 17.12 文档表到 OpenSearch 2.19.3 已验证批量写入、索引封存后发布别名，以及日志确认中断后恢复。",
@@ -116,6 +131,8 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
             throw new IllegalArgumentException("OPENSEARCH_SOURCE_SELECT_INDEX");
     }
 
+    @Override public String sinkChangeProtocol() { return "KEYED_PUBLICATION_V1"; }
+
     @Override public void validateSink(SinkSettings settings) {
         validateEndpoint(settings.login().endpoint());
         if (settings.mappings().size() != 1 || !"sync_meta".equals(settings.metadataNamespace())
@@ -125,12 +142,26 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
 
     @Override public SourceAdapter openSource(SourceSettings settings) throws Exception {
         validateSource(settings);
-        return new OpenSearchSnapshotSource(settings);
+        return new OpenSearchSnapshotSource(settings,profile().product(),server(settings.login()));
+    }
+
+    @Override public String changeProtocol() { return SearchChangeFeed.PROTOCOL; }
+
+    @Override public void validateChanges(SourceSettings settings) {
+        validateSource(settings);
+        if (settings.sourceTables().size()!=1 || settings.sourceTables().get("indices").size()!=1)
+            throw new IllegalArgumentException("CATALOG_CHANGE_TABLE_REQUIRED");
+    }
+
+    @Override public SourceAdapter openChanges(SourceSettings settings) throws Exception {
+        validateChanges(settings);
+        return new PublishedAppendSource(openSource(settings),settings.clusterId(),1000,
+                new SearchChangeFeed(server(settings.login())));
     }
 
     @Override public SinkAdapter openSink(SinkSettings settings, PublicationStore store) throws Exception {
         validateSink(settings);
-        return new OpenSearchSnapshotSink(settings, store);
+        return new OpenSearchSnapshotSink(settings, store,server(settings.login()));
     }
 
     @Override public void validateTable(SinkSettings settings, TableSchema table) {
@@ -140,7 +171,7 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
     @Override public String checkTarget(SinkSettings settings, List<TableSchema> tables) throws Exception {
         validateSink(settings);
         for (var table : tables) if (settings.mappings().containsKey(table.database)) validateTable(settings, table);
-        return "OpenSearch " + server(settings.login()).cluster().version();
+        return consoleBrand().name()+" " + server(settings.login()).cluster().version();
     }
 
     @Override public String outputName(SinkSettings settings, TableSchema table) {
@@ -167,18 +198,85 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
                         selection.catalog() == null ? null : "TABLE", null)).toList();
     }
 
+    private record Target(String name,String uuid) {}
+
+    private static Target resolve(OpenSearchHttp server,String index) throws Exception {
+        var result = server.json("GET","/"+index,null);
+        if (!result.isObject() || result.size()!=1) throw invalid();
+        String name=result.fieldNames().next();
+        var metadata=result.get(name);
+        String uuid=metadata.at("/settings/index/uuid").textValue();
+        if (!OpenSearchHttp.index(name) || uuid==null || uuid.isBlank()
+                || !index.equals(name) && !metadata.path("aliases").has(index)) throw invalid();
+        return new Target(name,uuid);
+    }
+
     @Override public Preview query(Login login, JsonNode request, int limit) throws Exception {
         if (!request.isObject() || limit < 1 || limit > 200) throw invalid();
         String operation = argument(request, "operation");
         var server = server(login);
-        if ("indices".equals(operation) && request.size() == 1) {
-            server.cluster();
-            return preview(List.of("index"), server.indices(true).stream().limit(limit + 1L).map(List::of).toList(), limit);
+        if ("health".equals(operation) && request.size()==1) {
+            server.checkWorkspace();
+            return metrics(limit,server.json("GET","/_cluster/health",null),
+                    "status","number_of_nodes","number_of_data_nodes","active_primary_shards","active_shards",
+                    "relocating_shards","initializing_shards","unassigned_shards","number_of_pending_tasks","active_shards_percent_as_number");
+        }
+        if ("nodes".equals(operation) && request.size()==1) {
+            return statusRows(server,"/_cat/nodes",List.of("name","cpu","heap.percent","ram.percent","disk.avail","load_1m","node.role","master"),limit);
+        }
+        if ("indices".equals(operation)) {
+            io.github.rivomesh.api.DataWorkspaceProvider.allowFields(request,"operation","after");
+            String after=request.has("after")?argument(request,"after"):"";
+            if(!after.isEmpty() && !OpenSearchHttp.index(after)) throw invalid();
+            server.checkWorkspace();
+            return preview(List.of("index"), server.indices(true).stream().filter(name->name.compareTo(after)>0).limit(limit + 1L).map(List::of).toList(), limit);
         }
         String index = argument(request, "index");
         if (!OpenSearchHttp.index(index)) throw invalid();
+        if ("aggregate".equals(operation)) return SearchWorkspaceAggregation.run(server,index,request,limit);
+        if ("resolve".equals(operation) || "document".equals(operation)) {
+            boolean document = "document".equals(operation);
+            if (document) io.github.rivomesh.api.DataWorkspaceProvider.allowFields(request,"operation","index","id","uuid");
+            else if (request.size()!=2) throw invalid();
+            server.checkWorkspace();
+            var target = resolve(server,index);
+            if (!document)
+                return new Preview(List.of("requested","index","uuid","alias"),List.of(List.of(
+                        index,target.name(),target.uuid(),Boolean.toString(!index.equals(target.name())))),false);
+            if (request.has("uuid") && !target.uuid().equals(argument(request,"uuid"))) throw new IllegalArgumentException("OPENSEARCH_BINDING_CHANGED");
+            String id = argument(request,"id");
+            // Keep the original alias and its filter. A direct document GET would discard the filter.
+            var response = server.json("POST","/"+index+"/_search",Map.of("size",1,"seq_no_primary_term",true,
+                    "query",Map.of("ids",Map.of("values",List.of(id)))));
+            OpenSearchHttp.completeSearch(response);
+            if (!target.equals(resolve(server,index))) throw new IllegalArgumentException("OPENSEARCH_BINDING_CHANGED");
+            var rows = new ArrayList<List<String>>();
+            boolean clipped = false;
+            for (var hit:response.path("hits").path("hits")) {
+                if (!rows.isEmpty() || !target.name().equals(hit.path("_index").textValue())
+                        || !id.equals(hit.path("_id").textValue()) || !hit.path("_seq_no").isIntegralNumber()
+                        || !hit.path("_primary_term").isIntegralNumber()) throw invalid();
+                String source = hit.path("_source").toString();
+                clipped = source.length()>Preview.CELL_LIMIT;
+                rows.add(List.of(target.name(),target.uuid(),id,hit.get("_seq_no").asText(),
+                        hit.get("_primary_term").asText(),Preview.clipCell(source)));
+            }
+            return new Preview(List.of("_index","uuid","_id","_seq_no","_primary_term","_source"),List.copyOf(rows),clipped);
+        }
+        if ("shards".equals(operation) && request.size()==2) {
+            return statusRows(server,"/_cat/shards/"+index,List.of("index","shard","prirep","state","docs","store","node"),limit);
+        }
+        if ("stats".equals(operation) && request.size()==2) {
+            server.checkWorkspace();
+            if(!resolve(server,index).name().equals(index)) throw invalid();
+            var stats=server.json("GET","/"+index+"/_stats/docs,store,indexing,search?level=cluster",null);
+            if(stats.path("_shards").path("failed").asInt(-1)!=0) throw invalid();
+            return metrics(limit,stats.path("_all"),"primaries/docs/count","primaries/docs/deleted","primaries/store/size_in_bytes",
+                    "total/store/size_in_bytes","total/indexing/index_total","total/indexing/index_time_in_millis",
+                    "total/search/query_total","total/search/query_time_in_millis","total/search/query_current");
+        }
         if ("mapping".equals(operation) && request.size()==2) {
-            server.cluster();
+            server.checkWorkspace();
             var mapping = server.json("GET", "/" + index + "/_mapping", null);
             if (!mapping.isObject() || mapping.size()!=1)
                 throw OpenSearchHttp.failure("OPENSEARCH_RESPONSE_INVALID",false);
@@ -191,24 +289,10 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
             return preview(List.of("field","type"),rows,limit);
         }
         if (!"search".equals(operation)) throw invalid();
-        io.github.rivomesh.api.DataWorkspaceProvider.allowFields(request,"operation","index","term","from");
-        int page = Math.min(20,limit);
-        int from = request.path("from").asInt(0);
-        if (request.has("from") && (!request.get("from").isIntegralNumber() || !request.get("from").canConvertToInt()
-                || from < 0 || from > 1000)) throw invalid();
-        Map<String,?> query = Map.of("match_all",Map.of());
-        if (request.has("term")) {
-            var term = request.get("term");
-            if (!term.isObject() || term.size()!=1) throw invalid();
-            var entry = term.fields().next();
-            var value = entry.getValue();
-            if (!entry.getKey().matches("[A-Za-z][A-Za-z0-9_.]{0,127}") || !(value.isBoolean()
-                    || value.isIntegralNumber() && value.canConvertToLong()
-                    || value.isTextual() && value.textValue().length()<=512)) throw invalid();
-            query = Map.of("term",Map.of(entry.getKey(),value));
-        }
-        server.cluster();
-        var hits = server.search(index,page+1,from,query);
+        var search=SearchWorkspaceQuery.parse(request,limit);
+        int page=search.size();
+        server.checkWorkspace();
+        var hits=server.search(index,page+1,search.from(),search.query(),search.sort());
         var rows = new ArrayList<List<String>>();
         boolean clipped = false;
         for (var hit : hits) {
@@ -221,14 +305,38 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
         return new Preview(List.of("_id","_source"),List.copyOf(rows),clipped);
     }
 
+    private static Preview statusRows(OpenSearchHttp server,String path,List<String> columns,int limit) throws Exception {
+        server.checkWorkspace();
+        var data=server.json("GET",path+"?format=json&bytes=b&h="+String.join(",",columns),null);
+        if(!data.isArray()) throw invalid();
+        var rows=new ArrayList<List<String>>();
+        for(var row:data) {
+            rows.add(columns.stream().map(k->Preview.clipCell(row.path(k).asText(""))).toList());
+            if(rows.size()>limit) break;
+        }
+        return preview(columns,rows,limit);
+    }
+
+    private static Preview metrics(int limit,JsonNode data,String... fields) {
+        var rows=new ArrayList<List<String>>();
+        for(var field:fields) {
+            var value=data.at("/"+field);
+            if(value.isNumber() || value.isTextual()) rows.add(List.of(field,Preview.clipCell(value.asText())));
+        }
+        if(rows.isEmpty()) throw invalid();
+        return preview(List.of("metric","value"),rows,limit);
+    }
+
     @Override public boolean validObject(String name) { return OpenSearchHttp.index(name); }
 
     @Override public Preview select(Login login, String boundedSql, int limit) throws Exception {
         var server = server(login);
         server.cluster();
         var response = server.json("POST", "/_plugins/_sql?format=jdbc", Map.of("query", boundedSql));
-        var schema = response.path("schema");
-        var records = response.path("datarows");
+        return sqlResult(response.path("schema"), response.path("datarows"), limit);
+    }
+
+    protected static Preview sqlResult(JsonNode schema, JsonNode records, int limit) throws Exception {
         if (!schema.isArray() || schema.isEmpty() || schema.size() > 128 || !records.isArray())
             throw OpenSearchHttp.failure("OPENSEARCH_RESPONSE_INVALID", false);
         var columns = new ArrayList<String>();
@@ -247,7 +355,7 @@ public final class OpenSearchSnapshotProvider implements NativeSnapshotProvider 
 
     private static String prefix(SinkSettings settings) { return settings.mappings().values().iterator().next(); }
 
-    private static OpenSearchHttp server(Login login) {
+    protected OpenSearchHttp server(Login login) {
         return new OpenSearchHttp(login.endpoint(), login.username(), login.credential());
     }
 

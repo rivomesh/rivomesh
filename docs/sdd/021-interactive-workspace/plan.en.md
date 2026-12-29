@@ -1,5 +1,15 @@
 # RM-SDD-021 · Delivery plan
 
+[Visual workspaces and browser acceptance V1–V5](visual-workspace.md)
+
+## v0.3 · Extended acceptance
+
+Follow A through G. Begin at WS-29c alongside WS-31a and WS-34a. Require A before enablement. After shared B and C checks, start D with MariaDB and ClickHouse. E reads may start earlier, mutations require C. Repeat relevant F checks per batch. WS-11 gates distributed write acceptance and WS-50 only. G independently validates five future families. Earlier M0 sequencing below is historical.
+
+WS-01 through WS-27 retain their scope. Allocate 46 registered products across five existing SQL engines, 39 specialist products and two file providers. Prioritize 19 relational and seven analytical engines. AGE needs both SQL and graph checks. Each product has one owner and shares applicable common checks. Track entry points, declared capabilities and verified outcomes separately.
+
+[Overall review and delivery stages (Chinese)](delivery-review.md) · [46-product baseline (Chinese)](product-baseline.md)
+
 [Detailed design and code references](plan.md) · [Acceptance](acceptance.en.md)
 
 The existing grid contains display strings and truncation metadata. The legacy structured change path has one key, one operation, a 16-row ceiling and a delete restriction. Delegated routes and direct execution also enforce their own input formats. PostgreSQL and openGauss register dedicated workspace writers. Each additional product needs its own proof.

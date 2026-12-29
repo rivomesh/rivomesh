@@ -43,7 +43,9 @@ public final class RabbitStreamPublication implements AutoCloseable {
 
     public Retained origin() throws Exception {
         connected();
-        var extent = stream.extent();
+        // RabbitMQ 4.1 may expose the first offset without a committed record offset.
+        // Verify the actual first frame before accepting the producer cursor.
+        var extent = stream.statistics();
         if (extent.first() == -1) return null;
         if (extent.first() != 0) throw new IllegalStateException("RABBIT_STREAM_TARGET_ORIGIN_EXPIRED");
         return retained(0);

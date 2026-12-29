@@ -1,0 +1,23 @@
+{
+  "product": "POLARDB",
+  "version": "mysql:8.0@sha256:b7e118f56c5963e079252e0d6e2978c9c010eb7fc7aaaec100e367796b5dd08f",
+  "artifact": "9f9e58ba3e7231061c73cf41821f5e5d261e8ec757006d3ba884ab1141a97da9",
+  "topology": "MySQL compatibility, temporary product marker substitution",
+  "reference": "POLARDB-simulation.json",
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ],
+  "fixture": "polardb_sim.py",
+  "assertions": [
+    "PASS POLARDB bounded SELECT, denied write and connection ACL revocation",
+    "PASS POLARDB separate reviewer, approval and proposer execution",
+    "PASS POLARDB stale plan rejected, mixed grid changes and atomic rollback"
+  ],
+  "sources_sha256": "6404abb3e562125baee5f8e70cd6dbda7f103ff0c87987d04daab3874571bea5",
+  "log_sha256": "5feb5e47880af06fac01ce0ea85da466a7aa8b4a47eb60f1f9f023a4cf6c8822"
+}

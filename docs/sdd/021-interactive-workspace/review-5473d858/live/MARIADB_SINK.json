@@ -1,0 +1,41 @@
+{
+  "product": "MARIADB",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "11.4.13-MariaDB-ubu2404",
+  "topology": "H2 TCP to single MARIADB, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "MARIADB"
+    ],
+    "scope": "H2 TCP to isolated JDBC",
+    "result": "PASS",
+    "assertions": [
+      "PASS MARIADB packaged snapshot insert crash offline update delete readback",
+      "PASS MARIADB target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "11.4.13-MariaDB-ubu2404",
+    "image": "sha256:897b33841fe48f4d1b417112fa084bdc6dc13e75aef54eacbd9f05760c1f21f4",
+    "driverSha256": "bundled",
+    "outputSha256": "039ad11c96d0ecbf87c4bfa72d854f5dfa6b5750984ec726740a0b849af47c7f"
+  }
+}

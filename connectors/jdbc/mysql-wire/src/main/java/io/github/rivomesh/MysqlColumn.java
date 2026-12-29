@@ -21,8 +21,21 @@ final class MysqlColumn {
     String charset;
     TableSchema.Type type;
 
+    static String[] labels(String definition,String type){
+        if(!definition.startsWith(type+"('")||!definition.endsWith("')"))
+            throw new IllegalArgumentException("MYSQL_LABEL_DEFINITION");
+        String[] values=definition.substring(type.length()+2,definition.length()-2).split("','",-1);
+        for(String label:values)if(!label.matches("[\\p{L}][\\p{L}0-9 _-]*")||label.endsWith(" "))
+            throw new IllegalArgumentException("MYSQL_LABEL_DEFINITION");
+        if("set".equals(type)&&values.length>63)throw new IllegalArgumentException("MYSQL_SET_WIDTH");
+        return values;
+    }
     private boolean binary() { return type == TableSchema.Type.BYTES; }
     String fromJdbc(ResultSet rs, int index) throws SQLException {
+        if ("bit".equals(mysqlType)){
+            long bits=rs.getLong(index);
+            return rs.wasNull()?null:Long.toString(bits);
+        }
         if ("json".equals(mysqlType)) return JsonText.normalize(rs.getString(index));
         if (binary()) {
             byte[] value = rs.getBytes(index);
@@ -32,7 +45,13 @@ final class MysqlColumn {
             java.sql.Date value = rs.getDate(index);
             return value == null ? null : value.toString();
         }
-        if (type == TableSchema.Type.TIMESTAMP || type == TableSchema.Type.DATETIME) {
+        if (type == TableSchema.Type.DATETIME) {
+            // Civil time has no UTC offset. getTimestamp converts the connection zone into the JVM zone.
+            var value = rs.getObject(index, java.time.LocalDateTime.class);
+            return value == null ? null : value.format(java.time.format.DateTimeFormatter.ofPattern(
+                    "yyyy-MM-dd HH:mm:ss.SSSSSS", Locale.ROOT));
+        }
+        if (type == TableSchema.Type.TIMESTAMP) {
             Timestamp value = rs.getTimestamp(index);
             return value == null ? null : value.toLocalDateTime().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS"));
         }
@@ -40,6 +59,22 @@ final class MysqlColumn {
     }
     String fromBinlog(Object value) {
         if (value == null) return null;
+        if ("bit".equals(mysqlType) && value instanceof java.util.BitSet bits){
+            if(bits.length()>63)throw new IllegalArgumentException("MYSQL_BIT_WIDTH");
+            return bits.isEmpty()?"0":Long.toString(bits.toLongArray()[0]);
+        }
+        if ("enum".equals(mysqlType)||"set".equals(mysqlType)){
+            var options=labels(definition,mysqlType);
+            long number=((Number)value).longValue();
+            if ("enum".equals(mysqlType)){
+                if(number<=0||number>options.length)throw new IllegalArgumentException("MYSQL_ENUM_INDEX");
+                return options[(int)number-1];
+            }
+            if((number>>>options.length)!=0)throw new IllegalArgumentException("MYSQL_SET_INDEX");
+            var text=new java.util.StringJoiner(",");
+            for(int i=0;i<options.length;i++)if((number&(1L<<i))!=0)text.add(options[i]);
+            return text.toString();
+        }
         if ("json".equals(mysqlType)) return json(value);
         if ((mysqlType.equals("date") || mysqlType.equals("datetime") || mysqlType.equals("timestamp")) && value instanceof Long) {
             long micros = (Long) value;

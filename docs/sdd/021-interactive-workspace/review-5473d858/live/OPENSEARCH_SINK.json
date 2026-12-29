@@ -1,0 +1,41 @@
+{
+  "product": "OPENSEARCH",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "2.19.3",
+  "topology": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "script": "document_live.py",
+    "variant": [
+      "OPENSEARCH"
+    ],
+    "task": "WS-90",
+    "scope": "PostgreSQL 17.12 pgoutput to isolated single node, local journal",
+    "version": "2.19.3",
+    "image": "sha256:c49069f38d92a970bae78b3d5d988ae6ef38802361127b7a1d892d9b03f51193",
+    "result": "PASS",
+    "assertions": [
+      "PASS OPENSEARCH snapshot readback",
+      "PASS OPENSEARCH online insert readback",
+      "PASS OPENSEARCH SIGKILL offline update and delete replay readback"
+    ],
+    "outputSha256": "1a5b4a0042212589a2e33f25e9e227ee069f05a19fdbf732e3feb47509ef4523"
+  }
+}

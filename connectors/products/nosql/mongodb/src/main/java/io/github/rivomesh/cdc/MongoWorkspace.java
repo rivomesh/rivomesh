@@ -69,7 +69,9 @@ public final class MongoWorkspace {
     }
 
     public static Preview query(Login login, JsonNode request, int limit) {
-        allowFields(request, "operation", "collection", "equals", "projection", "canonical");
+        boolean documentById="document".equals(request.path("operation").textValue());
+        if (documentById) allowFields(request, "operation", "collection", "id");
+        else allowFields(request, "operation", "collection", "equals", "projection", "canonical", "field");
         if (limit < 1 || limit > 200) throw invalidRequest();
         try (var client = mongo(login)) {
             var database = client.getDatabase(mongoDatabase(login));
@@ -87,9 +89,31 @@ public final class MongoWorkspace {
                 }
                 return table(List.of("collection"), rows, limit);
             }
-            if (!"find".equals(operation)) throw invalidRequest();
+
             String collection = requiredText(request, "collection");
             if (collection.startsWith("system.") || collection.indexOf('$') >= 0) throw invalidRequest();
+            if (documentById) {
+                var key=MongoDocumentMutation.key(collection+"/"+requiredText(request,"id"));
+                String raw=MongoDocumentMutation.read(database,key);
+                if (raw.length()>Preview.CELL_LIMIT) throw invalidRequest();
+                if (!raw.isEmpty()) rows.add(List.of(raw));
+                return table(List.of("document"),rows,limit);
+            }
+            var source = database.getCollection(collection);
+            if ("indexes".equals(operation)) {
+                allowFields(request, "operation", "collection");
+                try (var cursor = source.listIndexes().batchSize(8).maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
+                    while (rows.size()<=limit && cursor.hasNext()) {
+                        var index = cursor.next();
+                        rows.add(List.of(Preview.clipCell(index.getString("name")),
+                                Preview.clipCell(index.get("key", Document.class).toJson()),
+                                Boolean.toString(Boolean.TRUE.equals(index.getBoolean("unique")) || "_id_".equals(index.getString("name")))));
+                    }
+                }
+                return table(List.of("index", "key", "unique"), rows, limit);
+            }
+            if ("groupSample".equals(operation)) allowFields(request, "operation", "collection", "equals", "field");
+            else if (!"find".equals(operation) || request.has("field")) throw invalidRequest();
             Document predicate = new Document();
             if (request.has("equals")) {
                 JsonNode filter = request.get("equals");
@@ -110,7 +134,29 @@ public final class MongoWorkspace {
             if (request.has("canonical") && !request.get("canonical").isBoolean()) throw invalidRequest();
             var format = org.bson.json.JsonWriterSettings.builder()
                     .outputMode(org.bson.json.JsonMode.EXTENDED).build();
-            var query = database.getCollection(collection).find(predicate);
+            if ("groupSample".equals(operation)) {
+                String field = requiredText(request, "field");
+                if (!field.matches("[A-Za-z_][A-Za-z0-9_]{0,127}")) throw invalidRequest();
+                // Only a fixed, read-only pipeline. Bound the group input and prohibit disk spill.
+                var pipeline = List.of(new Document("$match", predicate),
+                        new Document("$sort", new Document("_id", 1)), new Document("$limit", 500),
+                        new Document("$group", new Document("_id", "$"+field).append("n", new Document("$sum", 1))),
+                        new Document("$sort", new Document("n", -1).append("_id", 1)), new Document("$limit", limit+1));
+                int chars = 0;
+                try (var cursor = source.aggregate(pipeline).allowDiskUse(false).batchSize(1)
+                        .maxTime(QUERY_MILLIS, TimeUnit.MILLISECONDS).iterator()) {
+                    while (cursor.hasNext()) {
+                        var row = cursor.next();
+                        String value = new Document(field, row.get("_id")).toJson(format);
+                        chars += value.length();
+                        if (chars > RESPONSE_LIMIT || value.length()>Preview.CELL_LIMIT)
+                            return new Preview(List.of("group", "count_first_500"), rows, true);
+                        rows.add(List.of(value, row.get("n").toString()));
+                    }
+                }
+                return table(List.of("group", "count_first_500"), rows, limit);
+            }
+            var query = source.find(predicate);
             if (request.has("projection")) {
                 var fields = request.get("projection");
                 if (!fields.isArray() || fields.isEmpty() || fields.size()>64) throw invalidRequest();

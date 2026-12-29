@@ -1,0 +1,23 @@
+{
+  "product": "SQLSERVER",
+  "version": "mcr.microsoft.com/mssql/server:2025-latest@sha256:3223804284a41012588f40a2078f0b996e19a0541a661b4e2926d665b24adfca driver=mssql-jdbc-13.2.1.jre11.jar@sha256:2d137aa308c78932878952fe3624ea090ecfe644414b8b23e71a305f425698c5",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "isolated single node",
+  "reference": "SQLSERVER.json",
+  "fixture": "sqlserver.py",
+  "sources_sha256": "e16449a909f5b276b4d26e3348b59c8ca396c79e5550845000d5334e5f98029e",
+  "log_sha256": "bfaa40801c268124a4dac2048b97ba0c5ccd092a2f20df1db8fc25c0ec9710eb",
+  "marker": "PASS SQL Server grid Unicode, decimal, nulls, conflicts and mixed commit",
+  "assertions": [
+    "PASS independent approval, initiator execution and SELECT-only source and sink",
+    "PASS source and sink, default and explicit database, empty grid insert and delete"
+  ],
+  "actions": [
+    "query",
+    "preview",
+    "submit",
+    "approve",
+    "direct",
+    "readback"
+  ]
+}

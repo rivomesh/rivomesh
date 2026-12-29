@@ -1,0 +1,677 @@
+{
+  "artifactSha256": "c8a150cdf3dde0c45a4b8f83fa91562713ef01d3a4660f3c28c0d79b2647083e",
+  "completeTaskInventory": false,
+  "tasks": [],
+  "scopes": [
+    {
+      "product": "APACHE_AGE",
+      "version": "PG16 AGE 1.6.0",
+      "topology": "single primary pgoutput to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "AGE_PGOUTPUT_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "CLICKHOUSE",
+      "version": "25.8.33.6",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "CLOUDBERRY",
+      "version": "2.2.0",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "DM",
+      "version": "8.1.4.80",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "DORIS",
+      "version": "4.1.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "ELASTICSEARCH",
+      "version": "8.17",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GAUSSDB",
+      "version": "507.0.T1",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GAUSSDB",
+      "version": "505.2.1.SPC0800",
+      "topology": "fixed CN distributed",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GBASE_8A",
+      "version": "9.5.3.28.12 FREE",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GBASE_8C",
+      "version": "V6 S1.3.0B19",
+      "topology": "single primary mppdb_decoding to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "GBASE8C_MPPDB_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GBASE_8S",
+      "version": "8.8",
+      "topology": "single primary syscdcv1 full row logging",
+      "decision": "FEASIBLE",
+      "routeId": "GBASE8S_CDC_V66",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "GREENPLUM",
+      "version": "6.25.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "H2_DATABASE",
+      "version": "2.2.224",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "HBASE",
+      "version": "2.1.3",
+      "topology": "single region WAL plugin",
+      "decision": "FEASIBLE",
+      "routeId": "WAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "HBASE",
+      "version": "2.6.7",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "HIVE",
+      "version": "4.0.1",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "IBM_DB2",
+      "version": "11.5.9.0",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "KINGBASE",
+      "version": "V009R001C001B0025",
+      "topology": "single primary decoderbufs to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "KINGBASE_DECODERBUFS_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MARIADB",
+      "version": "11.4.13",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MONGODB",
+      "version": "8.0",
+      "topology": "replica set",
+      "decision": "FEASIBLE",
+      "routeId": "CHANGE_STREAM",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MYSQL",
+      "version": "5.7.44",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.0.46",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.2.0",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "MYSQL",
+      "version": "8.4.13",
+      "topology": "single primary ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "OCEANBASE",
+      "version": "4.4.2.1",
+      "topology": "single tenant libobcdc full row SCN",
+      "decision": "FEASIBLE",
+      "routeId": "OBCDC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "OPENGAUSS",
+      "version": "7.0.0-RC3",
+      "topology": "PG UTF8 single primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "OPENSEARCH",
+      "version": "2.19.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "ORACLE",
+      "version": "19c",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "ORACLE",
+      "version": "21c XE",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "ORACLE",
+      "version": "26ai Free",
+      "topology": "single PDB archived LogMiner",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "OSCAR",
+      "version": "V8.0.251217",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "PERCONA_SERVER",
+      "version": "8.4.13-13",
+      "topology": "GTID ROW FULL",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "POLARDB",
+      "version": "MySQL 8.0",
+      "topology": "MySQL dedicated writer",
+      "decision": "FEASIBLE",
+      "routeId": "TRANSACTION_LOG",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "POSTGRESQL",
+      "version": "17.12",
+      "topology": "pgoutput primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "POSTGRESQL",
+      "version": "18.7",
+      "topology": "pgoutput primary",
+      "decision": "FEASIBLE",
+      "routeId": "LOGICAL_REPLICATION",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "QDRANT",
+      "version": "1.16.3",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "REDIS",
+      "version": "7.4.2",
+      "topology": "single primary strings DB 0 to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "REDIS_PSYNC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "REDIS",
+      "version": "7.4.2",
+      "topology": "primary with replica hashtable hashes DB 3 to PostgreSQL",
+      "decision": "FEASIBLE",
+      "routeId": "REDIS_PSYNC_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "SAP_HANA",
+      "version": "2.00.089.06",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2017",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2019",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2022",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "SQLSERVER",
+      "version": "2025",
+      "topology": "database CDC primary",
+      "decision": "FEASIBLE",
+      "routeId": "DATABASE_CDC",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "STARROCKS",
+      "version": "3.5.8",
+      "topology": "no qualified native topology",
+      "decision": "UNKNOWN",
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    },
+    {
+      "product": "TIDB",
+      "version": "8.5.4",
+      "topology": "TiCDC Open Protocol Kafka",
+      "decision": "FEASIBLE",
+      "routeId": "TICDC_OPEN_V1",
+      "operations": [
+        "DELETE",
+        "INSERT",
+        "UPDATE"
+      ],
+      "capabilities": [
+        "INCREMENTAL",
+        "SNAPSHOT",
+        "SNAPSHOT_AND_INCREMENTAL"
+      ],
+      "basis": "docs/sdd/021-interactive-workspace/ws96-c8a150cd/decisions.json",
+      "sha256": "e5a41c0441af936b3171bd71149d690e0dd9fb3631820ceb426a75463dee65dd"
+    }
+  ]
+}

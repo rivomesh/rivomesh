@@ -1,5 +1,6 @@
 package io.github.rivomesh.platform;
 
+import io.github.rivomesh.api.WorkspaceExtension;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -67,20 +68,56 @@ final class ConnectionQuery implements AutoCloseable {
                       String historyScope, WorkspaceSqlDetail detail, String actorDisplayName) {}
     record OutputColumn(String name, boolean redacted) {}
     record Result(UUID queryId, String revision, String executor, Instant observedAt,
-                  List<OutputColumn> columns, List<List<String>> rows, boolean truncated) {}
+                  List<OutputColumn> columns, List<List<String>> rows, boolean truncated,
+                  @com.fasterxml.jackson.annotation.JsonIgnore WorkspaceExtension.Origin origin, boolean moreRows, boolean clipped) {
+        Result(UUID queryId,String revision,String executor,Instant observedAt,List<OutputColumn> columns,
+               List<List<String>> rows,boolean truncated, WorkspaceExtension.Origin origin) {
+            this(queryId,revision,executor,observedAt,columns,rows,truncated,origin,false,false);
+        }
+        Result(UUID queryId,String revision,String executor,Instant observedAt,List<OutputColumn> columns,
+               List<List<String>> rows,boolean truncated) {
+            this(queryId,revision,executor,observedAt,columns,rows,truncated,null);
+        }
+    }
+
+    private record Inspection(WorkspaceExtension.Lineage provider, String sql) {
+        WorkspaceExtension.Origin inspect(Connection connection, java.sql.ResultSet result, Profile profile,
+                                          BoundedSelect query, List<OutputColumn> columns) {
+            if (columns.stream().anyMatch(OutputColumn::redacted)) return null;
+            try {
+                var origin = query.plan == null ? provider.inspectRestricted(connection,query.restrictedSelect(),sql)
+                        : provider.inspect(connection,result.getMetaData(),sql);
+                if (origin.denial()!=null || !origin.database().equals(profile.database())
+                        || !origin.schema().equals(query.table().schema()) || !origin.table().equals(query.table().name())
+                        || !origin.columns().stream().map(WorkspaceExtension.Column::name).toList()
+                                .equals(columns.stream().map(OutputColumn::name).toList())) return null;
+                return origin;
+            } catch (SQLException | RuntimeException | LinkageError unavailable) {
+                // Missing lineage disables edits without dropping a successful bounded read.
+                return null;
+            }
+        }
+    }
 
     @FunctionalInterface
     interface Authorizer {
         boolean allowed(Scope scope, Action action);
     }
 
-    interface Profile {
+    sealed interface Profile permits StructuredProfile, JdbcProfile {
         default String database() { return null; }
         BoundedSelect parse(String sql, List<?> parameters, int limit);
+        default boolean timedOut(SQLException failure) { return false; }
+    }
+
+    non-sealed interface StructuredProfile extends Profile {
+        List<List<String>> structured(BoundedSelect query) throws SQLException;
+    }
+
+    non-sealed interface JdbcProfile extends Profile {
         Connection open() throws SQLException;
         void secure(Connection connection, Attempt attempt, BoundedSelect query) throws SQLException;
         String sql(BoundedSelect query);
-        default boolean timedOut(SQLException failure) { return false; }
         default void bind(BoundedSelect query, PreparedStatement statement) throws SQLException { query.bind(statement); }
     }
 
@@ -127,6 +164,11 @@ final class ConnectionQuery implements AutoCloseable {
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
                    String historyScope, String actorDisplayName, TenantInFlight.Permit permit) {
+        return execute(scope,queryId,sql,parameters,limit,authorizeResult,historyScope,actorDisplayName,permit,null);
+    }
+
+    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
+                   String historyScope, String actorDisplayName, TenantInFlight.Permit permit, WorkspaceExtension.Lineage lineage) {
         Key key = key(scope, queryId);
         long began=System.nanoTime();
         var summary=WorkspaceSqlAudit.start(sql,scope.revision(),scope.executor(),"READ_ONLY");
@@ -141,7 +183,7 @@ final class ConnectionQuery implements AutoCloseable {
             summary = summary.withDatabase(profile.database());
             BoundedSelect query = profile.parse(sql, parameters, limit);
             parsed = true;
-            result = run(key, profile, query, authorizeResult, permit);
+            result = run(key, profile, query, authorizeResult, permit, lineage == null ? null : new Inspection(lineage,sql));
             authorizeResult.run();
         } catch (RuntimeException failure) {
             Failure sanitized = failure instanceof Failure known ? known : new Failure(Code.FAILED);
@@ -175,7 +217,7 @@ final class ConnectionQuery implements AutoCloseable {
         return cancelled;
     }
 
-    private Result run(Key key, Profile profile, BoundedSelect query, Runnable authorize, TenantInFlight.Permit permit) {
+    private Result run(Key key, Profile profile, BoundedSelect query, Runnable authorize, TenantInFlight.Permit permit, Inspection inspection) {
         var attempt = new Attempt();
         if (active.putIfAbsent(key, attempt) != null) throw new Failure(Code.ALREADY_RUNNING);
         boolean submitted = false;
@@ -186,7 +228,7 @@ final class ConnectionQuery implements AutoCloseable {
                     try {
                         Result result;
                         try (var worker = permit == null ? null : permit.transfer()) {
-                            result = read(key, profile, query, attempt, authorize);
+                            result = read(key, profile, query, attempt, authorize, inspection);
                         }
                         attempt.result.complete(result);
                     } catch (SQLException failure) {
@@ -216,24 +258,52 @@ final class ConnectionQuery implements AutoCloseable {
         }
     }
 
-    private static Result read(Key key, Profile profile, BoundedSelect query, Attempt attempt, Runnable authorize) throws SQLException {
+    private static Result read(Key key, Profile profile, BoundedSelect query, Attempt attempt, Runnable authorize, Inspection inspection) throws SQLException {
         attempt.ensureActive();
-        try (var connection = profile.open()) {
+        if(profile instanceof StructuredProfile reader){
+            authorize.run();
+            var page=reader.structured(query);
+            attempt.ensureActive();
+            authorize.run();
+            var columns=query.selections().stream().map(c->new OutputColumn(c.name(),c.column().redacted())).toList();
+            var rows=new ArrayList<List<String>>();
+            boolean clipped=false,more=page.size()>query.limit();
+            for(var values:page){
+                if(rows.size()==query.limit())break;
+                if(values.size()!=columns.size())throw new SQLException("INVALID_RESULT_SHAPE");
+                var row=new ArrayList<String>();
+                for(int i=0;i<values.size();i++){
+                    String value=columns.get(i).redacted()?null:values.get(i);
+                    int max=BoundedSelect.MAX_CELL_CODE_POINTS;
+                    if(value!=null&&value.codePointCount(0,value.length())>max){
+                        value=value.substring(0,value.offsetByCodePoints(0,max));
+                        clipped=true;
+                    }
+                    row.add(value);
+                }
+                rows.add(Collections.unmodifiableList(row));
+            }
+            return new Result(key.queryId(),key.scope().revision(),key.scope().executor(),Instant.now(),
+                    columns,List.copyOf(rows),more||clipped,null,more,clipped);
+        }
+        var jdbc = (JdbcProfile) profile;
+        try (var connection = jdbc.open()) {
             attempt.connection = connection;
             attempt.ensureActive();
-            profile.secure(connection, attempt, query);
+            jdbc.secure(connection, attempt, query);
             authorize.run();
-            Result read = rows(connection, key, profile, query, attempt);
+            Result read = rows(connection, key, jdbc, query, attempt, inspection);
             connection.rollback();
             return read;
         }
     }
 
-    private static Result rows(Connection connection, Key key, Profile profile, BoundedSelect query, Attempt attempt) throws SQLException {
+    private static Result rows(Connection connection, Key key, JdbcProfile profile, BoundedSelect query, Attempt attempt, Inspection inspection) throws SQLException {
         var columns = query.selections().stream()
                 .map(selection -> new OutputColumn(selection.name(), selection.column().redacted())).toList();
         List<List<String>> rows = new ArrayList<>();
-        boolean truncated = false;
+        boolean truncated = false, moreRows = false, clipped = false;
+        WorkspaceExtension.Origin origin = null;
         try (var statement = connection.prepareStatement(profile.sql(query))) {
             profile.bind(query, statement);
             statement.setMaxRows(query.limit() + 1);
@@ -242,7 +312,7 @@ final class ConnectionQuery implements AutoCloseable {
                 while (result.next()) {
                     attempt.ensureActive();
                     if (rows.size() == query.limit()) {
-                        truncated = true;
+                        moreRows = truncated = true;
                         break;
                     }
                     List<String> row = new ArrayList<>(columns.size());
@@ -251,16 +321,18 @@ final class ConnectionQuery implements AutoCloseable {
                         int max = BoundedSelect.MAX_CELL_CODE_POINTS;
                         if (value != null && value.codePointCount(0, value.length()) > max) {
                             value = value.substring(0, value.offsetByCodePoints(0, max));
-                            truncated = true;
+                            clipped = truncated = true;
                         }
                         row.add(value);
                     }
                     rows.add(Collections.unmodifiableList(row));
                 }
+                if (!truncated && inspection != null)
+                    origin = inspection.inspect(connection,result,profile,query,columns);
             }
         }
         return new Result(key.queryId(), key.scope().revision(), key.scope().executor(),
-                Instant.now(), columns, List.copyOf(rows), truncated);
+                Instant.now(), columns, List.copyOf(rows), truncated, origin,moreRows,clipped);
     }
 
     private void authorize(Scope scope, Action action) {

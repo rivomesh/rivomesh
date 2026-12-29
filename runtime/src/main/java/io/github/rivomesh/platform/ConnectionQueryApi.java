@@ -88,14 +88,34 @@ final class ConnectionQueryApi implements AutoCloseable {
         profiles.revoke(id, revision(input, "expectedRevision"), revision(input, "expectedProfileRevision"));
     }
 
-    Map<String, Object> execute(AccessControl.Principal actor, String id, JsonNode input, String profileRevision,
-                                Runnable authorizeResult, String historyScope, TenantInFlight.Permit permit) {
+    ConnectionQuery.Result execute(AccessControl.Principal actor, String id, JsonNode input, String profileRevision,
+                                Runnable authorizeResult, String historyScope, TenantInFlight.Permit permit,
+                                io.github.rivomesh.api.WorkspaceExtension.Lineage lineage) {
         if (input.has("database")) fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit", "database");
         else fields(input, "expectedRevision", "queryId", "sql", "parameters", "limit");
         ConnectionQuery.Scope scope = scope(actor, id, input, profileRevision);
         if (!input.path("limit").isIntegralNumber() || !input.path("limit").canConvertToInt()) throw invalid();
-        var result = query.execute(scope, queryId(input), required(input, "sql", 4096),
-                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope, actor.auditDisplayName, permit);
+        return query.execute(scope, queryId(input), required(input, "sql", 4096),
+                parameters(input.get("parameters")), input.get("limit").intValue(), authorizeResult, historyScope, actor.auditDisplayName, permit, lineage);
+    }
+
+    static JsonNode projection(JsonNode input,ConnectionQueryProfiles.Relation relation) {
+        if (input.has("database")) fields(input,"expectedRevision","database","schema","table","queryId");
+        else fields(input,"expectedRevision","schema","table","queryId");
+        var table=new BoundedSelect.Table(required(input,"schema",63),required(input,"table",63));
+        var names=relation.columns().stream().filter(ConnectionQueryProfiles.ColumnDetail::queryable)
+                .map(ConnectionQueryProfiles.ColumnDetail::name).filter(BoundedSelect::identifier)
+                .limit(BoundedSelect.MAX_COLUMNS).toList();
+        if (names.isEmpty()) throw invalid();
+        var request=((com.fasterxml.jackson.databind.node.ObjectNode)input).deepCopy();
+        request.remove(List.of("schema","table"));
+        request.put("sql","SELECT "+String.join(", ",names)+" FROM "+table.schema()+"."+table.name());
+        request.put("limit",Math.min(500,BoundedSelect.MAX_ROWS));
+        request.putArray("parameters");
+        return request;
+    }
+
+    static Map<String,Object> response(ConnectionQuery.Result result) {
         return Map.of("queryId", result.queryId(), "revision", result.revision(), "executor", result.executor(),
                 "observedAt", result.observedAt().toString(), "columns", result.columns(), "rows", result.rows(),
                 "truncated", result.truncated());

@@ -79,7 +79,7 @@ def main():
             return docker("exec", "-i", database_name, "psql", "-U", "postgres", "-d", "postgres",
                           "-qAt", "-v", "ON_ERROR_STOP=1", input=statement)
         return docker("exec", "-i", database_name, "sh", "-ec",
-                      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -BN', input=statement)
+                      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -h127.0.0.1 -uroot -BN', input=statement)
 
     def sqlserver_capture_lsn(condition):
         return sql("SELECT LOWER(CONVERT(varchar(20),MAX(__$start_lsn),2)) "
@@ -243,7 +243,7 @@ def main():
                 docker("exec", rabbit_name, "rabbitmqctl", "set_permissions", "-p", "/", "queue-writer", "^$", ".*", "^$")
                 amqp = docker("port", rabbit_name, "5672/tcp")
                 admin = docker("port", rabbit_name, "15672/tcp")
-                for role, username, password, settings in (
+                for role, username, password, role_settings in (
                     ("SOURCE", "fixture", rabbit_password, {"rabbitQueue": {"adminUrl": f"http://{admin}"}}),
                     ("SINK", "queue-writer", writer_password, {}),
                 ):
@@ -251,7 +251,7 @@ def main():
                     result, saved = api("/api/connections", {
                         "id": connection_id, "name": connection_id, "product": "RABBITMQ",
                         "endpoint": f"amqp://{amqp}/%2F", "username": username, "credential": password,
-                        "roles": {role: settings},
+                        "roles": {role: role_settings},
                     })
                     assert result == 201 and set(saved["roles"]) == {role}, saved
                     result, login = api(f"/api/connections/{connection_id}/test", {"role": role, "expectedRevision": saved["revision"]})

@@ -38,6 +38,11 @@ def fixture(home, artifact, overlay):
     app = {"image": "eclipse-temurin:21-jre-jammy", "volumes": mounts, "user": f"{os.getuid()}:{os.getgid()}"}
     rocket = "apache/rocketmq:5.5.0"
     volume = "rocket:/home/rocketmq/store"
+    if os.environ.get("RIVOMESH_TEST_ROCKETMQ_BIND_STORE") == "1":
+        # Keep the original store through the broker restart on Docker Desktop.
+        store = home / "broker-store"
+        store.mkdir()
+        volume = f"{store}:/home/rocketmq/store"
     return {"services": {
         "rocket-init": {"image": rocket, "user": "0:0", "entrypoint": ["chown", "rocketmq:rocketmq", "/home/rocketmq/store"],
                         "volumes": [volume]},

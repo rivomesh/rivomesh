@@ -3,14 +3,15 @@
     {
       "role": "SOURCE",
       "status": "VERIFIED",
-      "note": "TiDB 8.5.4 on local UniStore: repeatable-read full load to PostgreSQL 17.12. Snapshot-only source.",
-      "noteZh": "TiDB 8.5.4 本地 UniStore 已验证可重复读全量到 PostgreSQL 17.12，源端仅全量。",
+      "note": "Full loads read the business table. Legacy tasks use transactional rm_cdc_head and rm_cdc_<table>. Select TICDC_OPEN_V1 for TiCDC 8.5.4 with a dedicated Kafka topic, full images and a single primary-key table. Native capture has partial verification.",
+      "noteZh": "全量读取业务表。兼容路径使用同事务变更表 rm_cdc_head 和 rm_cdc_表名。可指定 TICDC_OPEN_V1，从 TiCDC 8.5.4 的专用 Kafka 主题采集单张主键表的完整行镜像。原生路径已部分验证。",
       "profiles": [
         {
           "version": "8.5.4",
           "topology": "LOCAL_UNISTORE",
           "modes": [
-            "SNAPSHOT"
+            "SNAPSHOT",
+            "INCREMENTAL"
           ]
         }
       ],
@@ -19,8 +20,8 @@
     {
       "role": "SINK",
       "status": "VERIFIED",
-      "note": "TiDB 8.5.4 local UniStore: pessimistic JDBC writes, GTID changes and original external journal recovery. A TiKV cluster still needs qualification.",
-      "noteZh": "TiDB 8.5.4 本地 UniStore 已验证悲观事务写入、GTID 行级增量及原外部日志续传。TiKV 集群待验收。",
+      "note": "TiDB 8.5.4 UniStore target verified for full loads, MySQL GTID changes, pessimistic writes and external journal recovery. TiKV replication awaits qualification.",
+      "noteZh": "TiDB 8.5.4 UniStore 目标已验证全量写入、来自 MySQL GTID 的增删改、悲观事务及外部日志恢复。TiKV 集群同步待验收。",
       "profiles": [
         {
           "version": "8.5.4",

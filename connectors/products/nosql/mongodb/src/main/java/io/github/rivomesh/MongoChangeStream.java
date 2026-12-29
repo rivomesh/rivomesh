@@ -60,9 +60,11 @@ final class MongoChangeStream implements SourceAdapter.Stream {
 
     record Offset(BsonTimestamp cut, BsonTimestamp time, BsonDocument token) {}
 
+    private final boolean original;
     MongoChangeStream(SourcePosition identity, String generation, MongoClient client, MongoDatabase db,
                       Map<String, String> collections, BiFunction<String, String, String> tableId,
-                      Offset start, int maximumRows, SourceAdapter.Receiver receiver) {
+                      Offset start, int maximumRows, SourceAdapter.Receiver receiver,boolean original) {
+        this.original=original;
         this.identity = identity;
         this.generation = generation;
         this.client = client;
@@ -185,7 +187,7 @@ final class MongoChangeStream implements SourceAdapter.Stream {
         lastInCommit = token;
     }
 
-    private static Change convert(ChangeStreamDocument<BsonDocument> event, String table) {
+    private Change convert(ChangeStreamDocument<BsonDocument> event, String table) {
         var change = new Change();
         change.tableId = table;
         change.eventId = Codec.sha256(event.getResumeToken().toJson(MongoSnapshotSource.BSON_JSON));
@@ -209,9 +211,9 @@ final class MongoChangeStream implements SourceAdapter.Stream {
         return change;
     }
 
-    private static List<Cell> image(BsonDocument document, String key) {
+    private List<Cell> image(BsonDocument document, String key) {
         if (document == null) throw new IllegalStateException("MONGODB_CDC_DOCUMENT_IMAGE_UNAVAILABLE");
-        var row = MongoSnapshotSource.row(document);
+        var row = MongoSnapshotSource.row(document,original);
         if (!row.getFirst().value.equals(key)) throw new IllegalStateException("MONGODB_CDC_DOCUMENT_KEY_CHANGED");
         return row;
     }

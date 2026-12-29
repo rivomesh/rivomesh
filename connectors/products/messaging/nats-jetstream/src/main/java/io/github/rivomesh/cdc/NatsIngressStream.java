@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import io.github.rivomesh.api.MessageBrowse;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
@@ -72,7 +73,41 @@ final class NatsIngressStream implements AutoCloseable {
         }
     }
 
+    // Management lookups use stream sequence numbers and never create or advance a consumer.
+    List<MessageBrowse.Item> sample(MessageBrowse.Cursor cursor, long start, MessageBrowse.Guard guard) throws Exception {
+        long began = System.nanoTime();
+        var info = management.getStreamInfo(cursor.topic());
+        var state = info.getStreamState();
+        if (state.getMsgCount()==0) return List.of();
+        long first = Math.max(start, state.getFirstSequence());
+        long last = state.getLastSequence();
+        var items = new java.util.ArrayList<MessageBrowse.Item>();
+        while (items.size()<cursor.limit() && first<=last) {
+            if (System.nanoTime()-began >= TIMEOUT.toNanos())
+                throw new java.net.SocketTimeoutException("Stream sampling deadline");
+            guard.require(cursor);
+            try {
+                var message = management.getNextMessage(cursor.topic(),first,">");
+                long seq = message.getSeq();
+                if (seq<first) throw new IOException("Unexpected stream position");
+                if (seq>last) break;
+                items.add(MessageBrowse.Item.project(Long.toString(seq),message.getTime().toInstant().toEpochMilli(),
+                        message.getData(),guard.require(cursor)));
+                if (seq==last) break;
+                first = seq+1;
+            } catch (JetStreamApiException missing) {
+                if (missing.getApiErrorCode()!=10037) throw missing;
+                break;
+            }
+        }
+        return List.copyOf(items);
+    }
+
     void checkAccount() throws Exception { management.getAccountStatistics(); }
+
+    List<io.nats.client.api.ConsumerInfo> consumers(String name) throws Exception {
+        return management.getConsumers(name);
+    }
 
     List<String> streamNames() throws Exception { return management.getStreamNames(); }
 

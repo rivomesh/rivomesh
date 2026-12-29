@@ -1,0 +1,3 @@
+5.19.12 / OpenWire 5.16.8
+orders 事务回滚，文本含中文与零字符，BytesMessage、整型、布尔、关联 ID、优先级和过期点独立读回。对象正文读取前拒绝，未反序列化对象
+PASS ACTIVEMQ_CLASSIC JMS text, bytes, properties, expiry and transactional replay

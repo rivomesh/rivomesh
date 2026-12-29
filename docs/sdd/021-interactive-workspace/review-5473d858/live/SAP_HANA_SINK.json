@@ -1,0 +1,41 @@
+{
+  "product": "SAP_HANA",
+  "role": "SINK",
+  "routeId": "TARGET_APPLY",
+  "artifactSha256": "5473d8581506180bfe59c6a15431a3ccd2096f7b06f797e357bcc36b08563847",
+  "version": "2.00.089.06.1792503220",
+  "topology": "MySQL 8.4.13 to single SAP HANA Express HXE tenant, persistent local journal",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "DELETE": "PASS",
+    "INCREMENTAL_APPLY": "PASS",
+    "INSERT": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "SNAPSHOT_APPLY": "PASS",
+    "TARGET_APPLY": "PASS",
+    "TASK": "PASS",
+    "UPDATE": "PASS"
+  },
+  "sourceCase": {
+    "task": "WS-90",
+    "script": "sink_live.py",
+    "variant": [
+      "SAP_HANA"
+    ],
+    "scope": "MySQL 8.4.13 to SAP_HANA",
+    "result": "PASS",
+    "assertions": [
+      "PASS SAP_HANA packaged snapshot insert crash offline update delete readback",
+      "PASS SAP_HANA target snapshot, replay, rollback, update, delete, restart"
+    ],
+    "version": "2.00.089.06.1792503220",
+    "image": "sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5",
+    "driverSha256": "2d6036b896e1a5d6a743ccb6b07c2a8cb1715b4f2b73dffab0020b47b0657010",
+    "outputSha256": "3136b03ba49399d2119cecbc677eea7b41157eb23c38b1daedaf1f2c8eedfa28"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "product": "CLOUDBERRY",
+  "version": "H2 2.2.224",
+  "artifact": "412245b8defaf12bc0de59f9fee38f6d57e58b2272d3dc70dcac7dcd2844936f",
+  "topology": "H2 compatibility simulation",
+  "reference": "CLOUDBERRY-simulation.json",
+  "actions": [
+    "query",
+    "direct",
+    "readback"
+  ],
+  "fixture": "analytical_compat.py",
+  "assertions": [
+    "PASS CLOUDBERRY simulation bounded query, lineage, CRUD, stale batch and revocation rollback"
+  ],
+  "sources_sha256": "e16449a909f5b276b4d26e3348b59c8ca396c79e5550845000d5334e5f98029e",
+  "log_sha256": "bf1e6ebfcdcc47745202c5647c82a021aa3c73f426d013a6a763fa8d912ec41d"
+}

@@ -9,6 +9,8 @@
     "reportIdentity": true,
     "sourceIdentitySql": "SELECT @@server_uuid",
     "readOnlySnapshotTransaction": true,
-    "journalReadiness": true
+    "journalReadiness": true,
+    "captureVersion": "8.0",
+    "captureAddressError": "POLARDB_CAPTURE_ADDRESS_INVALID"
   }
 }

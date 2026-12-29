@@ -61,7 +61,7 @@ public final class MysqlCatalogSnapshot extends CatalogSnapshotAdapter {
         return authority + "/" + nativeIdentity;
     }
 
-    private Connection begin() throws SQLException {
+    Connection begin() throws SQLException {
         var db = open(settings.login());
         try {
             if (!baseline.equals(position(identity(db)))) throw new IllegalStateException("CATALOG_SOURCE_IDENTITY_CHANGED");
@@ -110,7 +110,7 @@ public final class MysqlCatalogSnapshot extends CatalogSnapshotAdapter {
         return tables;
     }
 
-    private TableSchema describe(Connection db, String catalog, String name) throws Exception {
+    TableSchema describe(Connection db, String catalog, String name) throws Exception {
         String mode;
         try (var query = db.createStatement(); var row = query.executeQuery("SELECT @@SESSION.sql_mode")) {
             if (!row.next()) throw new IllegalStateException("CATALOG_SOURCE_IDENTITY_UNAVAILABLE");

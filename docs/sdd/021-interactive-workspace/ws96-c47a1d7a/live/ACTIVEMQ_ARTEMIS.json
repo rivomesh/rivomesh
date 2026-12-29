@@ -1,0 +1,40 @@
+{
+  "product": "ACTIVEMQ_ARTEMIS",
+  "role": "SOURCE",
+  "routeId": "MESSAGE_STREAM",
+  "artifactSha256": "c47a1d7a7d64655a833fe8d74a1107ed92c086b11d70e3d9eceb648fed4c05f4",
+  "version": "2.57.0",
+  "topology": "single durable CORE queue to PostgreSQL 17.12",
+  "level": "LIVE",
+  "result": "PASS",
+  "failoverSupported": false,
+  "checks": {
+    "GAP_REJECTED": "PASS",
+    "IDENTITY_CHANGED": "PASS",
+    "READBACK": "PASS",
+    "REAL_INSTANCE": "PASS",
+    "REPLAY": "PASS",
+    "RESTART": "PASS",
+    "STREAM_CONSUME": "PASS",
+    "TASK": "PASS"
+  },
+  "sourceCase": {
+    "script": "stream_live.py",
+    "variant": [
+      "artemis-ingress"
+    ],
+    "task": "WS-90",
+    "scope": "single durable CORE queue to PostgreSQL 17.12",
+    "version": "2.57.0",
+    "image": "sha256:28d83018aa2e2a75a164e14df5dfe2d5a14461644e0d71bcde8b424f202cac8f",
+    "result": "PASS",
+    "assertions": [
+      "PASS Saved source and sink roles probe and bind by revision and export only references",
+      "PASS Persistent CORE bytes arrive at PostgreSQL and original durable queue acknowledges the message",
+      "PASS Artemis acknowledges after the local journal persists even while PostgreSQL is offline",
+      "PASS Original broker and controller restart replay the journal and queue without duplicate rows",
+      "PASS Replacing the durable queue with the same name refuses the old journal and preserves delivered rows"
+    ],
+    "outputSha256": "d27eb8a85c565f786b063b7d1a3d45b46e54eed36ea31062fd8febde8e9451e4"
+  }
+}

@@ -6,6 +6,7 @@
   </parent>
   <artifactId>rivomesh-gbase8c-connector</artifactId>
   <dependencies>
+    <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-native-rows</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-connector-api</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-pg-sql-compat</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>io.github.rivomesh</groupId><artifactId>rivomesh-pgjdbc-client</artifactId><version>${project.version}</version><scope>test</scope></dependency>
