@@ -183,6 +183,14 @@ public final class JdbcOutboxSource implements JournalBoundSource, io.github.riv
     @Override public void requireSeparateDatabase(String driver,String url,String username,String password) throws Exception {
         catalog.requireSeparateDatabase(driver,url,username,password);
     }
+    @Override public boolean verifySeparateDestinationDatabase(Connection db,String driver,String url,
+                                                               String username,String password) throws Exception {
+        return catalog.verifySeparateDestinationDatabase(db,driver,url,username,password);
+    }
+    @Override public boolean verifySeparateJournalDatabase(Connection db,String driver,String url,
+                                                           String username,String password) throws Exception {
+        return catalog.verifySeparateJournalDatabase(db,driver,url,username,password);
+    }
     @Override public void close() throws Exception { catalog.close(); }
 
     private void verify(Connection db) throws Exception {

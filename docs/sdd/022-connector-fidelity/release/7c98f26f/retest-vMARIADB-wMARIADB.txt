@@ -1,0 +1,10 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/sql/variants.py target/fd24/combo.jar target/fd24/grid/variants MARIADB
+exit 0
+PASS MARIADB outbox snapshot and full U/D/I replay
+PASS MARIADB create, reuse, null, rollback, replay, narrowing
+$ python3 tests/fidelity/sql/variant_worker.py target/fd24/combo.jar MARIADB
+exit 0
+COMPAT MARIADB previous -> candidate -> previous -> candidate, persisted journal and fresh/reused targets
+PASS MARIADB Worker snapshot+binlog same-product fresh/reused targets, rollback, offline replay, twice restarted

@@ -1,0 +1,31 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/analytics/check.sh target/fd25/combo.jar GBASE_8A_NATIVE GBASE_8A_DATETIME
+exit 0
+PASS GREENPLUM snapshot, I/U/D, post-merge counts and model guards
+PASS CLOUDBERRY snapshot, I/U/D, post-merge counts and model guards
+PASS CLICKHOUSE snapshot, I/U/D, post-merge counts and model guards
+PASS DORIS snapshot, I/U/D, post-merge counts and model guards
+PASS STARROCKS snapshot, I/U/D, post-merge counts and model guards
+PASS HIVE snapshot, I/U/D, post-merge counts and model guards
+PASS GBASE_8A snapshot, I/U/D, post-merge counts and model guards
+PASS SIMULATED GREENPLUM typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLOUDBERRY typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLICKHOUSE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED DORIS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED STARROCKS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED HIVE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED GBASE_8A typed SQL, 3 rows, cursor 1, one receipt
+PASS GBASE_8A old reader independently verified candidate output
+PASS GBASE_8A precision loss rejected: 9 us -> 0 us
+PASS GBASE_8A native rows old -> candidate -> old -> candidate, old reader verified destination
+PASS GBASE_8A old reader independently verified candidate output
+PASS GBASE_8A precision loss rejected: 9 us -> 0 us
+PASS GBASE_8A native DATETIME 9 us preserved, duplicate rows and NULL verified
+$ python3 tests/fidelity/release/analytical_worker.py target/fd25/combo.jar GBASE_8A
+exit 0
+CUT journal exit 81 snapshot 8ebaa465-1ebb-44a1-af52-d0615bf4c31b rows 3
+CUT commit exit 82 snapshot 8ebaa465-1ebb-44a1-af52-d0615bf4c31b rows 3
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '2\t20', '3\t30']
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '3\t31']
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '3\t31', '4\t40']

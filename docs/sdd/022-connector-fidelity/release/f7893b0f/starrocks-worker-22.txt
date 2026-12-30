@@ -1,0 +1,2 @@
+3.5.8-88ffb18 sha256:cfaa01a31b3fc2f59f3a36751e348786fd62548eacd57490a9533d53e324e952 f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+AssertionError: ('journal', 1, ['Exception in thread "main" java.lang.IllegalArgumentException: CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED'])

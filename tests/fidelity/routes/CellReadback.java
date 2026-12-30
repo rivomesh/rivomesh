@@ -1,6 +1,8 @@
 package io.github.rivomesh.hbase;
 
 import java.util.Arrays;
+import java.nio.file.*;
+import io.github.rivomesh.cdc.Codec;
 
 /** Verify the latest visible cell independently of the RegionServer client.
  * CellRoute additionally checks the complete version set via a native Get. */
@@ -23,6 +25,12 @@ public class CellReadback {
                 assert Arrays.equals(cell.get("$").binaryValue(),new byte[]{1,0,-5}) : cell;
                 assert cell.path("timestamp").asLong()==expected : cell;
                 assert rest.next(cursor,65536)==null;
+            }
+            if(args.length>3){
+                var file=Path.of(args[3]);
+                var image=Codec.JSON.readTree(Codec.encode(page));
+                if(Files.exists(file)) assert image.equals(Codec.JSON.readTree(Files.readString(file))) : args[1];
+                Files.writeString(file,Codec.encode(page));
             }
             System.out.println("PASS packaged Stargate "+args[1]+" latest="+expected);
         }finally{

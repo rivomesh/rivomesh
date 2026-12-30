@@ -20,7 +20,7 @@ public final class HanaTargetProvider extends CatalogJdbcTargetProvider implemen
     @Override public String endpointExample() { return "jdbc:sap://hana.example:30015"; }
     @Override public JdbcTargetDialect dialect() { return DIALECT; }
     @Override public TaskProfile taskProfile() {
-        return new TaskProfile(Set.of("MYSQL", "POSTGRESQL"),
+        return new TaskProfile(Set.of("MYSQL", "POSTGRESQL", HanaProvider.PRODUCT),
                 Set.of(TaskScope.Mode.SNAPSHOT_ONLY, TaskScope.Mode.SNAPSHOT_AND_INCREMENTAL));
     }
     @Override public void validateOptions(Map<String,String> options) {
@@ -50,7 +50,9 @@ public final class HanaTargetProvider extends CatalogJdbcTargetProvider implemen
         }
     }
     @Override public boolean provesSeparateSource(Connection db, String product) throws SQLException {
-        return taskProfile().sourceProducts().contains(product) && DIALECT.matchesDatabase(db);
+        // A matching engine alone cannot prove that two HANA tenants differ.
+        return !HanaProvider.PRODUCT.equals(product) && taskProfile().sourceProducts().contains(product)
+                && DIALECT.matchesDatabase(db);
     }
     @Override protected String schemaCatalog() { return "SYS.SCHEMAS"; }
     @Override protected String tableCatalogSql() {

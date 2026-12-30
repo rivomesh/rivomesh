@@ -191,6 +191,13 @@ def profile(options, mode, record):
     def view(base):
         return request(base, route, token)
 
+    def advanced_capture(base, before):
+        current = view(base)
+        status = current['status']
+        return current if (status.get('epoch', -1) > before['status']['epoch']
+                           and status.get('capture_lsn')
+                           and status['capture_lsn'] != before['status']['capture_lsn']) else None
+
     def start(base):
         current = view(base)
         if current['desired'] == 'RUNNING':
@@ -316,13 +323,7 @@ def profile(options, mode, record):
             wait(lambda: sql('sync_test', 'SELECT label FROM copy_sales.items') == previous_label,
                  'incremental delivery after the image replacement')
             with forward(client, replacement['metadata']['name']) as base:
-                def upgraded_capture():
-                    current = view(base)
-                    status = current['status']
-                    return current if (status.get('epoch', -1) > before['status']['epoch']
-                                       and status.get('capture_lsn')
-                                       and status['capture_lsn'] != before['status']['capture_lsn']) else None
-                after = wait(upgraded_capture, 'new lease and capture position after image replacement')
+                after = wait(lambda: advanced_capture(base, before), 'new lease and capture position after image replacement')
                 assert after['desired'] == 'RUNNING'
             assert snapshot() == initial
             record['upgrade'] = {
@@ -358,13 +359,7 @@ def profile(options, mode, record):
             wait(lambda:sql('sync_test','SELECT label FROM copy_sales.items')=='moved node','native CDC resumes automatically on the second node')
             assert snapshot()==initial
             with forward(client,replacement['metadata']['name']) as base:
-                def moved_capture():
-                    current = view(base)
-                    status = current['status']
-                    return current if (status.get('epoch',-1)>before['status']['epoch']
-                                       and status.get('capture_lsn')
-                                       and status['capture_lsn']!=before['status']['capture_lsn']) else None
-                after=wait(moved_capture, 'new lease and capture position on the second node')
+                after=wait(lambda: advanced_capture(base, before), 'new lease and capture position on the second node')
                 assert after['desired']=='RUNNING'
             record['crossNode']={'before':old_node,'after':next_node,'initialEpoch':before['status']['epoch'],'newEpoch':after['status']['epoch']}
             observe('The same RWO CSI claim moves to another node and restarts CDC automatically with original snapshot and newer lease')

@@ -24,6 +24,8 @@ public final class PipelineSources {
 
     static void validate(PipelineConfig config) {
         String type=config.effectiveSourceType();
+        if (DatabaseSources.find(type) instanceof io.github.rivomesh.api.PublishedAppendFeed.Database)
+            CatalogSnapshotSource.validateAnalyticalTargets(config, type);
         boolean mountedFiles = PipelineFileSnapshots.selected(config);
         boolean nativeSnapshot = PipelineNativeSnapshots.selected(config);
         boolean catalogSnapshot = CatalogSnapshotSource.selected(config);

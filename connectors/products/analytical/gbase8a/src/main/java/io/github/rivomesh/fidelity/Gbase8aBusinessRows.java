@@ -9,6 +9,7 @@ public final class Gbase8aBusinessRows extends AnalyticalRows {
                 "DECIMAL(12,2)", Kind.DECIMAL,
                 "CHAR(8)", Kind.CHAR8,
                 "VARBINARY(8)", Kind.BINARY,
+                "DATETIME", Kind.DATETIME6,
                 "TIMESTAMP(6)", Kind.DATETIME6));
     }
 }

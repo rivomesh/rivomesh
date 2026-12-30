@@ -1,0 +1,6 @@
+sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e
+DB2_READ_LOG_V1 b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea packaged JCC, same build restarts
+PASS Db2 log independent readback 1:10 receipt 1
+PASS Db2 log independent readback 1:-20 receipt 2
+PASS Db2 log independent readback 2:30 receipt 3
+PASS Db2 incremental only, offline update and delete, two LOCAL restarts

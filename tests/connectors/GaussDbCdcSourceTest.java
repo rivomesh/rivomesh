@@ -401,6 +401,45 @@ final class GaussDbCdcSourceTest {
                 () -> GaussDbTextDecoding.change("table sales.events INSERT: note[text]:unchanged-toast-datum")).getMessage());
     }
 
+    @Test void centralizedBProjectsWideImagesWithoutRelaxingDirectDn() throws Exception {
+        var config = config();
+        var options = config.source.legacyNativeOptions(GaussDbCaptureOptions.PROPERTY, GaussDbCaptureOptions.class);
+        options.profile = GaussDbCdcSource.CENTRALIZED_B_PROFILE;
+        var profile = GaussDbCdcSource.tupleProfile(GaussDbLegacySource.captureSettings(config).slot());
+        assertEquals(GaussDbCdcSource.TupleProfile.CENTRALIZED_B, profile);
+        var table = new TableSchema();
+        table.id = "orders";
+        table.database = "app";
+        table.name = "orders";
+        table.primaryKey.add("id");
+        addColumn(table,"id",TableSchema.Type.INT64,"20",false);
+        addColumn(table,"n",TableSchema.Type.DECIMAL,"1700",true);
+        addColumn(table,"v",TableSchema.Type.STRING,"3969",true);
+        addColumn(table,"c",TableSchema.Type.STRING,"90",true);
+        addColumn(table,"b",TableSchema.Type.BYTES,"17",true);
+        addColumn(table,"a",TableSchema.Type.STRING,"1009",true);
+        table.columns.getLast().sourceType = io.github.rivomesh.cdc.GaussDbTextArray.SOURCE_TYPE;
+        var catalog = Map.of("app.orders", table);
+        String old = "id[bigint]:42 n[numeric]:123.200000 v[nvarchar2]:'中文' c[clob]:'a''b' b[bytea]:'\\xff00' a[text[]]:'[0:1]={NULL,ab}'";
+        String next = old.replace("123.200000","-0.000001");
+        var update = tx(GaussDbTextDecoding.change("table app.orders UPDATE: old-key: "+old+" new-tuple: "+next));
+        var deletion = tx(GaussDbTextDecoding.change("table app.orders DELETE: old-key: "+next));
+        var change = GaussDbCdcSource.projectChanges(update,catalog,"u",profile).getFirst();
+        assertEquals("123.200000",change.before.get(1).value);
+        assertEquals("-0.000001",change.after.get(1).value);
+        assertEquals("/wA=",change.after.get(4).value);
+        assertEquals("[0:1]={NULL,ab}",change.after.getLast().value);
+        assertEquals(change.after,GaussDbCdcSource.projectChanges(deletion,catalog,"d",profile).getFirst().before);
+        options.profile = GaussDbCdcSource.DISTRIBUTED_DN_PROFILE;
+        var dn = GaussDbCdcSource.tupleProfile(GaussDbLegacySource.captureSettings(config).slot());
+        assertEquals(GaussDbCdcSource.TupleProfile.NATIVE_SQL,dn);
+        assertThrows(io.github.rivomesh.cdc.SourceColumnFailure.class,
+                () -> GaussDbCdcSource.projectChanges(update,catalog,"u",dn));
+        table.columns.getLast().sourceType = "1009";
+        assertThrows(io.github.rivomesh.cdc.SourceColumnFailure.class,
+                () -> GaussDbCdcSource.projectChanges(update,catalog,"u",profile));
+    }
+
     @Test void coordinatorMapsWideTextAndNativeTextArraysWithCompleteNullImages() {
         var table=new TableSchema();
         table.id="orders";

@@ -62,7 +62,7 @@ def main(jar, product, out, driver=None):
         json.dump(dict(formatVersion=3, artifactSha256=digest, releaseQualified=False, cases=cases), f, indent=2)
 
 
-def hive(jar, driver, x, record):
+def hive(jar, driver, x, record, *, same_product=None):
     site = x / "hive-site.xml"
     # Plain SASL is the default JDBC workspace endpoint. Only expose the test server on loopback.
     site.write_text((Path(__file__).parents[1] / "hive/hive-site.xml").read_text().replace(">NOSASL<", ">NONE<"))
@@ -85,7 +85,7 @@ def hive(jar, driver, x, record):
         "-e",
         "HADOOP_HEAPSIZE=1536",
         "-e",
-        "HADOOP_CLIENT_OPTS=-Xmx1536m",
+        "HADOOP_CLIENT_OPTS=-Xmx1536m -Djdk.lang.Process.launchMechanism=vfork",
         "-e",
         "HIVESERVER2_PID_DIR=/tmp",
     )
@@ -119,6 +119,8 @@ def hive(jar, driver, x, record):
             def publish(epoch, seq):
                 sql(f"UPDATE {db}.rm_feed_head SET epoch='{epoch}',last_seq={seq} WHERE table_name='orders'")
 
+            if same_product is not None:
+                return same_product(cid, version, url, db, sql, publish, env)
             record(
                 "SOURCE", cid, version, exercise_source("HIVE", url, db, sql, publish, jar, None, env, timeout=240)
             )
@@ -138,7 +140,7 @@ def hive(jar, driver, x, record):
             raise
 
 
-def starrocks(jar, driver, x, record):
+def starrocks(jar, driver, x, record, *, same_product=None):
     secret = secrets.token_hex(14)
     env = os.environ | dict(POSTGRES_PASSWORD=secret, OUTBOX_PASSWORD=secret)
     with instance("starrocks/allin1-ubuntu:3.5.8", 9030, options=("--memory=6g",)) as (cid, p):
@@ -166,7 +168,10 @@ def starrocks(jar, driver, x, record):
                 if len(lines) < 2:
                     return False
                 alive = lines[0].split("\t").index("Alive")
-                return any(row.split("\t")[alive] == "true" for row in lines[1:])
+                # Heartbeats can precede the first disk capacity report.
+                capacity = lines[0].split("\t").index("TotalCapacity")
+                return any(row[alive] == "true" and float(row[capacity].split()[0]) > 0
+                           for row in (line.split("\t") for line in lines[1:]))
 
             wait(ready, 200)
             version = sql("SELECT current_version()")
@@ -188,6 +193,8 @@ def starrocks(jar, driver, x, record):
             def publish(epoch, seq):
                 sql(f"INSERT INTO {db}.rm_feed_head VALUES('orders','{epoch}',{seq})")
 
+            if same_product is not None:
+                return same_product(cid, version, url, db, sql, publish, env)
             record("SOURCE", cid, version, exercise_source("STARROCKS", url, db, sql, publish, jar, driver, env))
             destination = dict(
                 id="sr",

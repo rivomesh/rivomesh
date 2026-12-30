@@ -1,0 +1,8 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/recovery.sh target/fd24/combo.jar PERCONA_SERVER
+exit 0
+CUT journal exit 81 snapshot 515efd93-4531-4246-9727-8e5cc7c127f4 rows 1
+CUT commit exit 82 snapshot 515efd93-4531-4246-9727-8e5cc7c127f4 rows 1
+COMPAT PERCONA_SERVER previous -> candidate -> previous -> candidate, persisted journal and fresh/reused targets
+PASS PERCONA_SERVER Worker snapshot+binlog same-product fresh/reused targets, rollback, offline replay, twice restarted

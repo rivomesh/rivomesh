@@ -1,0 +1,25 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/vendor.py target/fd24/combo.jar target/fd11/candidate.jar DM TRANSACTIONAL_OUTBOX
+exit 0
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS DM TRANSACTIONAL_OUTBOX init native JDBC equality 6 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS DM lossy update rejected and rolled back
+PASS DM TRANSACTIONAL_OUTBOX update native JDBC equality 6 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS DM TRANSACTIONAL_OUTBOX delete native JDBC equality 3 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS DM TRANSACTIONAL_OUTBOX verify native JDBC equality 3 fields
+$ python3 tests/fidelity/release/vendor_recovery.py target/fd24/combo.jar target/fd11/candidate.jar DM
+exit 0
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+CUT journal exit 81 snapshot 830e0f2f-d99d-40a1-b635-5f84c4cb3942 rows 1
+CUT commit exit 82 snapshot 830e0f2f-d99d-40a1-b635-5f84c4cb3942 rows 1
+PASS DM independent readback 11 receipt 1
+PASS DM independent readback 12 receipt 2
+PASS DM independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT DM candidate -> previous -> candidate; stable fingerprint and generation

@@ -1,0 +1,6 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/sql/variants.py target/fd24/combo.jar target/fd24/grid/variants OCEANBASE
+exit 0
+PASS OCEANBASE outbox snapshot and full U/D/I replay
+PASS OCEANBASE create, reuse, null, rollback, replay, narrowing

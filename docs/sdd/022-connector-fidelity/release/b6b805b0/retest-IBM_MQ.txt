@@ -1,0 +1,7 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/broker/check.sh target/fd25/combo.jar IBM_MQ
+exit 0
+COMPAT mq:DEV.QUEUE.1 old -> candidate -> old
+COMPAT mq:DEV.QUEUE.1 old -> candidate -> old
+PASS IBM_MQ MQMD RFH2 CCSID correlation, no conversion, syncpoint backout

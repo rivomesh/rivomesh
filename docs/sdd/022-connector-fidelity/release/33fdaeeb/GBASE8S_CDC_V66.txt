@@ -1,0 +1,64 @@
+python3 tests/fidelity/release/vendor.py target/fd22/full.jar target/fd13/candidate.jar GBASE_8S GBASE8S_CDC_V66 && GBASE_RUNTIME_CP=target/fd22/full.jar python3 tests/fixtures/workspace/gbase8s_cdc.py --ram --records --same-product --previous target/fd13/candidate.jar
+33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+GBASE_8S GBASE8S_CDC_V66 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS GBASE8S_CDC_V66 missing and mismatched decoder image refused
+PASS GBASE_8S GBASE8S_CDC_V66 init native JDBC equality 8 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS GBASE8S_CDC_V66 missing and mismatched decoder image refused
+PASS GBASE_8S lossy update rejected and rolled back
+PASS GBASE_8S GBASE8S_CDC_V66 update native JDBC equality 8 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS GBASE8S_CDC_V66 missing and mismatched decoder image refused
+PASS GBASE_8S GBASE8S_CDC_V66 delete native JDBC equality 4 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS GBASE8S_CDC_V66 missing and mismatched decoder image refused
+PASS GBASE_8S GBASE8S_CDC_V66 verify native JDBC equality 4 fields
+GBase8sV8.8_AEE_3.6.3_3X2_1_783c8d
+PASS GBase 8s full-row logging, open, startcapture, activation, deactivation and close
+PASS GBase 8s committed row images
+PASS GBase 8s rollback excluded during replay
+PASS GBase 8s JDBC reconnect and LSN replay
+PASS GBase 8s invalid LSN rejection
+PASS GBase live smart blob reconnect and unacknowledged update redelivery
+previous f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+GBASE_8S GBASE8S_CDC_V66 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f gbasedbt-jdbc-3.6.3.32.jar d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654
+CUT journal exit 81 snapshot b3f00d97-0963-44b7-91ad-152981ec3aa2 rows 1
+CUT commit exit 82 snapshot b3f00d97-0963-44b7-91ad-152981ec3aa2 rows 1
+PASS GBASE8S_CDC_V66 1:base,2:live receipt 1
+PASS GBASE8S_CDC_V66 1:changed receipt 3
+PASS GBASE8S_CDC_V66 1:changed,3:next receipt 4

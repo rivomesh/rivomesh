@@ -10,6 +10,19 @@ import java.util.*;
 /** One application-published row change per sequence. The producer advances head last. */
 final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.api.ReplicationProfile.BoundCapture {
     private final boolean wal;
+    private final String region;
+    private boolean route(JsonNode doc){
+        if(region==null)return walRecord(doc);
+        if(!region.equals(doc.path("region").asText()))throw gap();
+        return switch(doc.path("protocol").asText("")){
+            case "HBASE_CELLS_WAL_V1" -> {
+                if(doc.path("sequence").asLong()>0 && (!doc.path("wal").isIntegralNumber() || doc.path("wal").asLong()<=0))throw gap();
+                yield true;
+            }
+            case "HBASE_CELLS_APPEND_V1" -> false;
+            default -> throw gap();
+        };
+    }
     private String generation;
 
     @Override public void bindGeneration(String value) {
@@ -44,10 +57,11 @@ final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.
         var login=settings.login();
         rest=new HBaseRest(login.endpoint(),login.username(),login.credential());
         cluster=settings.clusterId();
-        endpoint=Codec.sha256(HBaseRest.endpoint(login.endpoint()).toString());
+        region=settings.sameProduct()?HBaseCellDelivery.region(table):null;
+        endpoint=Codec.sha256(HBaseRest.endpoint(login.endpoint()).toString()+(region==null?"":"/"+region));
         path="/"+HBaseRest.tablePath(table.database,"rm_cdc_"+table.name)+"/";
         var initial=read("head");
-        wal=walRecord(initial);
+        wal=route(initial);
         epoch=initial.path("epoch").asText("");
         if(!epoch.matches("[A-Za-z0-9_-]{1,64}"))throw gap();
         head();
@@ -70,7 +84,7 @@ final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.
     private long head()throws Exception{
         var doc=read("head");
         if(!epoch.equals(doc.path("epoch").asText()))throw gap();
-        if (walRecord(doc)!=wal) throw new IllegalStateException("CAPTURE_ROUTE_CHANGED");
+        if (route(doc)!=wal) throw new IllegalStateException("CAPTURE_ROUTE_CHANGED");
         return doc.get("sequence").longValue();
     }
     private SourcePosition at(long n){
@@ -124,6 +138,22 @@ final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.
         if(value.length()+key.length()>524288)throw gap();
         return List.of(Cell.value(key),Cell.value(value));
     }
+    private List<Cell> mutations(String key,JsonNode cells){
+        if(!cells.isArray() || cells.isEmpty())throw gap();
+        var seen=new HashSet<String>();
+        for(var c:cells){
+            if(c.size()!=4 || !c.path("column_base64").isTextual() || !c.path("value_base64").isTextual()
+                    || !c.path("timestamp").isIntegralNumber() || !c.get("timestamp").canConvertToLong()
+                    || c.get("timestamp").longValue()<0 || c.get("timestamp").longValue()==Long.MAX_VALUE
+                    || !Set.of("Put","Delete","DeleteColumn","DeleteFamily","DeleteFamilyVersion").contains(c.path("kind").asText())
+                    || !seen.add(c.get("column_base64").textValue()+"/"+c.get("timestamp")))throw gap();
+            Base64.getDecoder().decode(c.get("column_base64").textValue());
+            Base64.getDecoder().decode(c.get("value_base64").textValue());
+        }
+        var value=Codec.encode(cells);
+        if(value.length()+key.length()>524288)throw gap();
+        return List.of(Cell.value(key),Cell.value(value));
+    }
     private SourceTransaction next(long previous)throws Exception{
         long last=head();
         if(last<previous)throw gap();
@@ -137,16 +167,22 @@ final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.
         var tx=new SourceTransaction();
         tx.id=prefix()+n;
         tx.position=at(n);
-        if (walRecord(doc)!=wal) throw new IllegalStateException("CAPTURE_ROUTE_CHANGED");
+        if (route(doc)!=wal) throw new IllegalStateException("CAPTURE_ROUTE_CHANGED");
         tx.streamGeneration=generation==null?epoch:generation;
         var change=new Change();
         change.eventId=tx.id+"/1";
         change.tableId=table.id;
         change.schemaVersion=table.version;
-        change.before=image(key,doc.path("before"));
-        change.after=image(key,doc.path("after"));
-        if(change.before==null && change.after==null)throw gap();
-        change.operation=change.before==null?Change.Operation.INSERT:change.after==null?Change.Operation.DELETE:Change.Operation.UPDATE;
+        if(region!=null){
+            // Each ordered record inserts an immutable mutation batch. The cell kind carries the delete scope.
+            change.after=mutations(key,doc.path("mutations"));
+            change.operation=Change.Operation.INSERT;
+        }else{
+            change.before=image(key,doc.path("before"));
+            change.after=image(key,doc.path("after"));
+            if(change.before==null && change.after==null)throw gap();
+            change.operation=change.before==null?Change.Operation.INSERT:change.after==null?Change.Operation.DELETE:Change.Operation.UPDATE;
+        }
         tx.changes.add(change);
         tx.validate();
         return tx;
@@ -160,6 +196,7 @@ final class HBaseChangeSource implements JournalBoundSource, io.github.rivomesh.
     }
     @Override public void checkTopology(SourcePosition captured,List<SourcePosition> required)throws Exception{
         source.checkTopology(null,List.of());
+        if(region!=null && !region.equals(HBaseCellDelivery.region(rest,HBaseRest.tablePath(table.database,table.name))))throw gap();
         long n=head();
         if(captured!=null && seq(captured)>n || required.stream().anyMatch(p->seq(p)>n))throw gap();
     }

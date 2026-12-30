@@ -1077,6 +1077,10 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 9030), Forward) as sql:
     def task():
         return http(route)
 
+    def ddl_fault():
+        status=task()['status']
+        return status if status.get('error_stage')=='DDL' and status.get('run_state')=='ERROR' else None
+
     def equal():
         stored=',derived' if args.generated else ''
         tables=[
@@ -2427,11 +2431,7 @@ print(json.dumps(versions))
                          "TRUNCATE sales.items,sales.duplicates RESTART IDENTITY CASCADE; "
                          "INSERT INTO billing.ledger VALUES(3,'after truncate'); COMMIT")
 
-            def stopped_at_truncate():
-                status=task()['status']
-                return status if status.get('error_stage')=='DDL' and status.get('run_state')=='ERROR' else None
-
-            error=require(stopped_at_truncate,'published TRUNCATE stops the complete native transaction')
+            error=require(ddl_fault,'published TRUNCATE stops the complete native transaction')
             assert error['error_code']=='POSTGRESQL_TRUNCATE_REQUIRES_PLAN' and error['capture_lsn']==predecessor['lsn']
             assert sql('source','SELECT COUNT(*) FROM sales.items')=='0'
             assert sql('source','SELECT COUNT(*) FROM billing.ledger')=='3'
@@ -2478,7 +2478,7 @@ print(json.dumps(versions))
             passed('Current publication distinguishes the renamed OID and removed relation while native evidence and target cuts remain unchanged')
             compose('kill','-s','SIGKILL','runner')
             compose('up','-d','runner')
-            require(stopped_at_truncate,'restart retains the original error and source position')
+            require(ddl_fault,'restart retains the original error and source position')
             restored=http(route+'/capture-recovery')
             assert restored['checkpointHash']==review['checkpointHash']
             assert restored['blockedTruncateEvent']==blocked
@@ -2499,7 +2499,7 @@ print(json.dumps(versions))
                 '-user','','-password','','-sql',corrupt)
             assert '(Update count: 1' in changed.stdout,changed.stdout
             compose('up','-d','runner')
-            require(stopped_at_truncate,'corrupt evidence retains the paused pipeline state')
+            require(ddl_fault,'corrupt evidence retains the paused pipeline state')
             unhealthy=http(route+'/capture-recovery')
             assert unhealthy['blockedTruncateEvent']=={
                 'state':'UNAVAILABLE','code':'POSTGRESQL_TRUNCATE_EVIDENCE_INVALID'}
@@ -2510,7 +2510,7 @@ print(json.dumps(versions))
             compose('kill','-s','SIGKILL','runner')
             shutil.copy2(backup,journal)
             compose('up','-d','runner')
-            require(stopped_at_truncate,'the stopped journal backup restores the original failure')
+            require(ddl_fault,'the stopped journal backup restores the original failure')
             restored=http(route+'/capture-recovery')
             assert restored['blockedTruncateEvent']==blocked and restored['checkpointHash']==review['checkpointHash']
             assert restored['errorGeneration']==review['errorGeneration'] and bytea_receipt()==predecessor
@@ -2973,10 +2973,6 @@ print(json.dumps(versions))
             sql('source',"ALTER TABLE billing.ledger ADD COLUMN first_note TEXT; "
                          "ALTER TABLE billing.ledger ALTER COLUMN observed TYPE TIMESTAMP(6); "
                          "INSERT INTO billing.ledger(id,label,first_note) VALUES(2,'unapplied','pending')")
-
-            def ddl_fault():
-                status=task()['status']
-                return status if status.get('error_stage')=='DDL' and status.get('run_state')=='ERROR' else None
 
             refused=require(ddl_fault,'changed Relation stops at the intact logical cut')
             assert refused['error_code']=='POSTGRESQL_RELATION_CHANGED_REQUIRES_PLAN'

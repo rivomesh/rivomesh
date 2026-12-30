@@ -4,13 +4,29 @@ import io.github.rivomesh.api.NativeSnapshotProvider.SinkSettings;
 import io.github.rivomesh.cdc.*;
 import java.util.*;
 
-/** Dedicated row projection. Never remove a vertex, other tags or adjacent edges. */
+/** Dedicated row projection or a separately bound, complete native graph. */
 final class GraphSink implements SinkAdapter {
     private final SinkSettings settings;
     private final PublicationStore store;
     private final KeyedPublication changes = new KeyedPublication();
     private final String space;
     private String binding;
+    private GraphReplica replica;
+
+    static boolean nativeGraph(TableSchema t){return "NEBULAGRAPH".equals(t.sourceEngine);}
+    static void requireLayout(TableSchema t,GraphReplica replica,String space){
+        if(nativeGraph(t)!=(replica!=null) || replica!=null && (space.equals(t.database)
+                || !t.name.equals("tag_"+replica.tag())))throw GraphReplica.invalid();
+    }
+    static GraphReplica replica(GraphSession g,String space)throws Exception{
+        g.use(space);
+        return g.names("SHOW TAGS").contains("rm_row")?null:GraphReplica.inspect(g,space,false);
+    }
+    private String targetIdentity(GraphSession g)throws Exception{
+        if(replica==null)return identity(g,space);
+        if(!replica.equals(GraphReplica.inspect(g,space,false)))throw GraphReplica.invalid();
+        return Codec.encode(List.of(g.space(space),replica.signature()));
+    }
 
     GraphSink(SinkSettings settings, PublicationStore store) {
         this.settings=settings;
@@ -21,7 +37,7 @@ final class GraphSink implements SinkAdapter {
     static void validate(TableSchema t) {
         if (t.primaryKey.size()!=1 || t.columns.size()!=2 || !t.primaryKey.getFirst().equals("entity_id")
                 || !t.columns.getFirst().name.equals("entity_id") || t.columns.getFirst().type!=TableSchema.Type.STRING
-                || !t.columns.getLast().name.equals("properties") || t.columns.getLast().type!=TableSchema.Type.JSON)
+                || !t.columns.getLast().name.equals(nativeGraph(t)?"graph_image":"properties") || t.columns.getLast().type!=TableSchema.Type.JSON)
             throw new IllegalArgumentException("NEBULA_SCHEMA_INVALID");
     }
 
@@ -45,7 +61,8 @@ final class GraphSink implements SinkAdapter {
     @Override public Checkpoint activate(long epoch) throws Exception {
         var cp=store.activate(epoch);
         try(var g=new GraphSession(settings.login())){
-            String actual=identity(g,space);
+            replica=replica(g,space);
+            String actual=targetIdentity(g);
             store.identity(epoch,Codec.sha256(Codec.encode(List.of(settings.login().endpoint(),actual,settings.fingerprint()))));
             binding=actual;
         }
@@ -54,13 +71,14 @@ final class GraphSink implements SinkAdapter {
 
     private void verify(GraphSession g,long epoch) throws Exception {
         store.check(epoch);
-        if(!identity(g,space).equals(binding)) throw new IllegalStateException("NEBULA_TARGET_CHANGED");
+        if(!targetIdentity(g).equals(binding)) throw new IllegalStateException("NEBULA_TARGET_CHANGED");
     }
 
     @Override public void prepare(long epoch,TableSchema t) throws Exception {
         validate(t);
         if(!includes(t)) throw new IllegalArgumentException("NEBULA_SCHEMA_INVALID");
         try(var g=new GraphSession(settings.login())) {verify(g,epoch);}
+        requireLayout(t,replica,space);
         changes.register(t);
         store.schemaPrepared(epoch,t);
     }
@@ -100,7 +118,11 @@ final class GraphSink implements SinkAdapter {
             throw new IllegalStateException("NEBULA_TARGET_CHANGED");
         try(var g=new GraphSession(settings.login())){
             verify(g,epoch);
-            for(var row:part.rows) write(g,epoch,t,row.getFirst().value,row);
+            requireLayout(t,replica,space);
+            if(replica!=null){
+                if(part.rows.size()!=1)throw GraphReplica.invalid();
+                replica.copy(settings.login(),space,part.rows.getFirst());
+            }else for(var row:part.rows) write(g,epoch,t,row.getFirst().value,row);
         }
         store.part(epoch,t,snapshot,part.part,part.rows.size(),Codec.sha256(Codec.encode(part.rows)));
     }
@@ -115,7 +137,8 @@ final class GraphSink implements SinkAdapter {
         changes.apply(store,epoch,sequence,tx,(digest,rows)->{
             try(var g=new GraphSession(settings.login())){
                 verify(g,epoch);
-                for(var row:rows) write(g,epoch,row.schema(),row.key().getFirst().value,row.image());
+                if(replica!=null)replica.update(settings.login(),space,tx);
+                else for(var row:rows) write(g,epoch,row.schema(),row.key().getFirst().value,row.image());
             }
         });
     }

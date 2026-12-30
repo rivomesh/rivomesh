@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SPEC = ROOT/'docs/sdd/022-connector-fidelity'
 CHECKS = ('positive', 'negative', 'recovery', 'readback', 'upgradeRollback')
+POLARDB_MYSQL = 'FD-09/POLARDB/TRANSACTION_LOG/POLARDB/TARGET_APPLY'
 
 
 def digest(path):
@@ -104,6 +105,17 @@ def matrix(artifact, archive):
                 ready=not missing and not invalid and bool(checks) and all(v=='PASS' for v in checks.values()),rows=rows)
 
 
+def closure(result):
+    """T-FD-30 only. Retain the complete release inventory and all archive errors."""
+    rows = result['rows'].copy()
+    excluded = rows.pop(POLARDB_MYSQL)
+    if tuple(excluded) != CHECKS:
+        raise ValueError('PolarDB route definition changed')
+    ready = (not result['missingPrerequisites'] and not result['invalidArchives']
+             and bool(rows) and all(value == 'PASS' for row in rows.values() for value in row.values()))
+    return dict(result, rows=rows, excluded={POLARDB_MYSQL: excluded}, ready=ready)
+
+
 def markdown(result):
     """Render one candidate, including every missing or failed check."""
     rows=result['rows']
@@ -112,14 +124,22 @@ def markdown(result):
     complete=sum(all(value=='PASS' for value in row.values()) for row in rows.values())
     blocked=sum(value=='BLOCKED' for row in rows.values() for value in row.values())
     missing=sum(value=='MISSING' for row in rows.values() for value in row.values())
+    if 'excluded' in result:
+        heading = '关闭验收矩阵'
+        status = '满足关闭条件' if result['ready'] else '关闭受阻'
+    else:
+        heading = '发布验收矩阵'
+        status = '允许发布' if result['ready'] else '发布阻塞'
     lines=[
-        '# T-FD-30 发布验收矩阵','',
+        f'# T-FD-30 {heading}','',
         f"候选制品 `{result['artifact']}`",
         f"冻结范围 `{result['scope']}`",'',
-        f"**{'允许发布' if result['ready'] else '发布阻塞'}**。{complete}/{len(rows)} 行齐备。"
+        f"**{status}**。{complete}/{len(rows)} 行齐备。"
         f"{passed}/{total} 项通过，{blocked} 项实测受阻，{missing} 项缺证据，"
         f"{total-passed-blocked-missing} 项校验失败。",
     ]
+    if 'excluded' in result:
+        lines.extend(['', f'经确认，`{POLARDB_MYSQL}` 的 5 项仅豁免本任务关闭条件。未计入通过，不改变产品验证等级或完整发布门禁。'])
     for label,field in [('前置任务缺失','missingPrerequisites'),('归档错误','invalidArchives')]:
         if result[field]:
             lines.append(label+' ' + '、'.join(result[field]))
@@ -137,7 +157,10 @@ if __name__=='__main__':
     parser.add_argument('jar',type=Path)
     parser.add_argument('archive',type=Path)
     parser.add_argument('--markdown',action='store_true',help='print route coverage instead of JSON')
+    parser.add_argument('--closure',action='store_true',help='T-FD-30 closure only, excluding PolarDB MySQL 8.0')
     args=parser.parse_args()
     result=matrix(digest(args.jar),args.archive)
+    if args.closure:
+        result=closure(result)
     print(markdown(result) if args.markdown else json.dumps(result,indent=2)+'\n',end='')
     raise SystemExit(0 if result['ready'] else 1)

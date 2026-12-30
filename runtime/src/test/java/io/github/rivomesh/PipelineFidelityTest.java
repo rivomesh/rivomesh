@@ -8,18 +8,53 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PipelineFidelityTest {
+    @Test void hanaOutboxRequiresOpenedTenantIdentityAndInitialSnapshot() throws Exception {
+        var task = new PipelineConfigTest().config();
+        task.databases = List.of("SALES");
+        task.sourceTables.put("SALES", List.of("ORDERS"));
+        task.source.type = "SAP_HANA";
+        task.source.topology = "SINGLE";
+        task.source.database = "HXE";
+        task.source.captureRouteId = "TRANSACTIONAL_OUTBOX";
+        task.source.jdbc = new Config.JdbcSource();
+        task.source.jdbc.url = "jdbc:sap://source:39041";
+        var dst = task.targets.getFirst();
+        dst.setProductId("SAP_HANA");
+        dst.url = "jdbc:sap://target:39044";
+        dst.metadataSchema = "RECEIPTS";
+        dst.mappings.clear();
+        dst.mappings.put("SALES", "MIRROR");
+        assertDoesNotThrow(task::validate);
+        assertTrue(DatabaseSources.requiresOpenedJdbcIdentity(task.source.type));
+        assertFalse(JdbcTargets.require(dst.productId()).provider().provesSeparateSource(null,task.source.type));
+        dst.syncMode = PipelineConfig.SyncMode.INCREMENTAL_ONLY;
+        assertThrows(IllegalArgumentException.class,task::validate);
+    }
+
     @Test void analyticalFeedRequiresDisjointNamespacesAndSameProduct() {
+        checkFeed("GBASE_8A", "jdbc:gbase://source:5258/orders?vcName=vc1", "jdbc:gbase://target:5258/app?vcName=vc1");
+        checkFeed("HIVE", "jdbc:hive2://source:10000/default", "jdbc:hive2://target:10000/default");
+        checkFeed("DORIS", "jdbc:mysql://source:9030/orders", "jdbc:mysql://target:9030/");
+        checkFeed("CLICKHOUSE", "http://127.0.0.1:8124", "http://127.0.0.1:8123");
+        checkFeed("STARROCKS", "jdbc:mysql://127.0.0.1:9030/orders", "jdbc:mysql://127.0.0.1:9030/");
+    }
+
+    private void checkFeed(String product, String sourceUrl, String targetUrl) {
         var task = new PipelineConfigTest().config();
         task.databases = List.of("orders");
         task.sourceTables.put("orders", List.of("items"));
-        task.source.type = "CLICKHOUSE";
+        task.source.type = product;
         task.source.topology = "SINGLE";
         task.source.jdbc = new Config.JdbcSource();
-        task.source.jdbc.url = "http://127.0.0.1:8124";
+        task.source.jdbc.url = sourceUrl;
         var dst = task.targets.getFirst();
-        dst.setProductId("CLICKHOUSE");
+        dst.setProductId(product);
         dst.password = "fixture";
-        dst.url = "http://127.0.0.1:8123";
+        dst.url = targetUrl;
+        if ("DORIS".equals(product))
+            dst.setLegacyAnalyticalGroup("doris", Codec.JSON.createObjectNode().put("loadUrl","http://target:8040"));
+        if ("HIVE".equals(product))
+            dst.setLegacyAnalyticalGroup("hive", Codec.JSON.createObjectNode().put("acknowledgeIndexOmission",true));
         dst.mappings.clear();
         dst.mappings.put("orders", "mirror");
         assertEquals("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED",
@@ -30,7 +65,7 @@ class PipelineFidelityTest {
         assertEquals("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP",
                 assertThrows(IllegalArgumentException.class, task::validate).getMessage());
         dst.mappings.put("orders", "mirror");
-        dst.setProductId("DORIS");
+        dst.setProductId("DORIS".equals(product) ? "CLICKHOUSE" : "DORIS");
         assertEquals("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED",
                 assertThrows(IllegalArgumentException.class, task::validate).getMessage());
     }

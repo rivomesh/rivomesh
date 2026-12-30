@@ -11,7 +11,7 @@ class VendorRows extends SqlMatrix {
             var m=r.getMetaData();
             for(int i=1;i<=m.getColumnCount();i++)
                 System.out.println(table+" "+m.getColumnLabel(i)+" "+m.getColumnTypeName(i)+" "+m.getPrecision(i)+","+m.getScale(i));
-            if (p.product().equals("SAP_HANA") && "1".equals(System.getenv("FD_CURRENT_ONLY"))) {
+            if (p.product().equals("SAP_HANA")) {
                 // Resolve at runtime to keep the frozen earlier-JAR probe compilable.
                 var scope=new Scope(p.product(),c.getMetaData().getDatabaseProductVersion(),dialect,"SINGLE",
                                     table.toUpperCase(Locale.ROOT),"1");
@@ -38,6 +38,13 @@ class VendorRows extends SqlMatrix {
             System.out.println(c.getMetaData().getDatabaseProductVersion()+" "+c.getMetaData().getDriverVersion());
             String route=a[5],phase=a[6];
             String suffix=route.equals("DB2_READ_LOG_V1")?"_log":"";
+            if (a[3].equals("IBM_DB2")) {
+                String run=System.getenv("FD_DB2_RUN");
+                if (run!=null) {
+                    if (!run.matches("[a-f0-9]{10}")) throw new IllegalArgumentException("invalid fixture");
+                    suffix+="_"+run;
+                }
+            }
             String src="fd_origin"+suffix,dst="fd_dest"+suffix;
             if(Set.of("GAUSSDB","OPENGAUSS").contains(a[3])){
                 if(phase.equals("init"))q.execute("CREATE SCHEMA fdsample");

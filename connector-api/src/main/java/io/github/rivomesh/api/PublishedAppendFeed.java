@@ -8,6 +8,15 @@ public interface PublishedAppendFeed {
     String ROUTE = "APPEND_FEED";
 
     interface Database extends DatabaseSourceProvider<DatabaseSourceProvider.NativeSettings>, CaptureProvider {
+        @Override default void validateTask(TaskScope.Source scope) {
+            for (var target : scope.targets()) {
+                if (target == null) continue;
+                if (target.messaging() || target.materialized() && !(product().equals(target.product())
+                        && target.mode() == TaskScope.Mode.SNAPSHOT_AND_INCREMENTAL))
+                    throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
+            }
+        }
+
         @Override default Map<String,Factory> captureFactories() {
             if (PublishedAppendFeed.find(product()) == null) return Map.of();
             return Map.of(ROUTE, context -> {

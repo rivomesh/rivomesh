@@ -1,0 +1,21 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ mkdir -p target/fd24/grid/brokers && javac -proc:none -cp target/fd24/combo.jar -d target/fd24/grid/brokers tests/fidelity/broker/OriginalUpgrade.java tests/fidelity/routes/BrokerRoutes.java && python3 tests/fidelity/routes/brokers.py target/fd24/grid/brokers:target/fd24/combo.jar
+exit 0
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+PASS Kafka RAW / PostgreSQL inbox
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:1 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+PASS Pulsar STRING redelivery
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+COMPAT partition:0 old -> candidate -> old
+PASS four cross-route replays, cursor conflict and malformed event rejection
+PASS batch, delay, collision, schema conflict and nanosecond guards
+PASS Kafka <-> Pulsar and event envelope

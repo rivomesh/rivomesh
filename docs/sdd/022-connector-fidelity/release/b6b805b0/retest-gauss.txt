@@ -1,0 +1,14 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/vendor.py target/fd25/combo.jar target/fd11/candidate.jar GAUSSDB LOGICAL_REPLICATION
+exit 0
+sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS GAUSSDB LOGICAL_REPLICATION init native JDBC equality 16 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS GAUSSDB lossy update rejected and rolled back
+PASS GAUSSDB LOGICAL_REPLICATION update native JDBC equality 16 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS GAUSSDB LOGICAL_REPLICATION delete native JDBC equality 8 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS GAUSSDB LOGICAL_REPLICATION verify native JDBC equality 8 fields

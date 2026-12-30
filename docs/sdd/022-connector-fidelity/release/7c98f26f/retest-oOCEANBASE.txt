@@ -1,0 +1,10 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/outbox.py target/fd24/combo.jar target/fd23/full.jar OCEANBASE
+exit 0
+CUT journal exit 81 snapshot 0da2591c-22e2-46f9-bdb3-b28510df7c15 rows 1
+CUT commit exit 82 snapshot 0da2591c-22e2-46f9-bdb3-b28510df7c15 rows 1
+PASS OCEANBASE independent readback 11 receipt 1
+PASS OCEANBASE independent readback 12 receipt 2
+PASS OCEANBASE independent readback 13 receipt 3
+COMPAT OCEANBASE candidate -> previous -> candidate; stable fingerprint and generation

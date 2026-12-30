@@ -18,6 +18,22 @@ def wait(check,seconds=90):
         time.sleep(.5)
     raise TimeoutError("condition not reached")
 
+
+def expect_rows(process, read_rows, expected, *, seconds=35, log=None):
+    """Wait for committed rows, failing promptly if the fixture worker exits."""
+    def ready():
+        if log is not None:
+            failures = [line for line in log.read_text().splitlines()
+                        if line.startswith('RIVOMESH_FAILURE_CONTEXT') and 'JOURNAL_BUSY' not in line]
+            if failures:
+                raise RuntimeError(str(failures)[:460])
+        if process.poll() is not None:
+            raise RuntimeError('worker stopped')
+        return read_rows() == expected
+
+    wait(ready, seconds)
+
+
 @contextmanager
 def worker(jar,home,env,config,*,driver=None):
     log=home/'log'

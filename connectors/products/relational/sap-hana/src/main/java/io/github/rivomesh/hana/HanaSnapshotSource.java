@@ -118,8 +118,19 @@ final class HanaSnapshotSource implements SourceAdapter {
     @Override public void requireSeparateDatabase(String driver, String url, String user, String password) throws SQLException {
         if (!HanaProvider.DRIVER.equals(driver)) return;
         try (var connection = connect(url, user, password)) {
-            if (baseline.equals(identity(connection))) throw new IllegalStateException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+            verifySeparateJournalDatabase(connection, driver, url, user, password);
         }
+    }
+
+    @Override public boolean verifySeparateJournalDatabase(Connection connection, String driver, String url,
+                                                            String user, String password) throws SQLException {
+        if (!HanaProvider.DRIVER.equals(driver)) return false;
+        HanaProvider.verify(connection);
+        // identity() salts both system IDs with the source endpoint, so a second
+        // URL for the same tenant cannot defeat the physical identity check.
+        if (baseline.equals(identity(connection)))
+            throw new IllegalStateException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+        return true;
     }
 
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {

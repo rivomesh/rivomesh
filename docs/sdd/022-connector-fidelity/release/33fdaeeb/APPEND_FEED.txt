@@ -1,0 +1,23 @@
+FD_PREVIOUS_JAR=target/fd13/candidate.jar bash tests/fidelity/analytics/check.sh target/fd22/full.jar STARROCKS && python3 tests/fidelity/release/starrocks.py target/fd22/full.jar
+33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+3.5.8-88ffb18 sha256:cfaa01a31b3fc2f59f3a36751e348786fd62548eacd57490a9533d53e324e952
+origin -170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+-170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+2	NULL	NULL	NULL
+COMPAT STARROCKS native rows old -> candidate -> old -> candidate
+dest -170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+-170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+2	NULL	NULL	NULL
+PASS STARROCKS old reader independently verified candidate output
+dest -170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+-170141183460469231731687303715884105728	9999999999.99	[1,null]	{"k": 9007199254740993}
+2	NULL	NULL	NULL
+2	NULL	NULL	NULL
+PASS STARROCKS duplicate counts, LARGEINT, decimal, JSON, array and NULLs
+3.5.8-88ffb18 sha256:cfaa01a31b3fc2f59f3a36751e348786fd62548eacd57490a9533d53e324e952 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+CUT journal exit 81 snapshot 0fbe2fb5-611c-475e-875a-97fc897a662e rows 3
+CUT commit exit 82 snapshot 0fbe2fb5-611c-475e-875a-97fc897a662e rows 3
+PASS StarRocks independent readback ['1\t10', '2\t20', '2\t20', '3\t30']
+PASS StarRocks independent readback ['1\t10', '2\t20', '3\t31']
+PASS StarRocks independent readback ['1\t10', '2\t20', '3\t31', '4\t40']

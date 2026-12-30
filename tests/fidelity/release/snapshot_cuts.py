@@ -7,7 +7,7 @@ import tempfile
 SOURCE = Path(__file__).resolve().parents[3] / "runtime/src/main/java/io/github/rivomesh/cdc/SnapshotDispatcher.java"
 
 
-def exercise(jar, config, *, java="java", env=None, cwd=None, driver=None):
+def exercise(jar, config, *, java="java", env=None, cwd=None, driver=None, timeout=90):
     jar = Path(jar).resolve()
     config = Path(config).resolve()
     code = SOURCE.read_text()
@@ -32,7 +32,7 @@ def exercise(jar, config, *, java="java", env=None, cwd=None, driver=None):
             command = [java,"-Xmx256m","-XX:ActiveProcessorCount=2","-Dfd.stop="+phase,
                                    "-cp",temp+os.pathsep+str(jar)+(os.pathsep+str(driver) if driver else ""),"io.github.rivomesh.Main","run",config]
             try:
-                proc = subprocess.run(command,cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=90)
+                proc = subprocess.run(command,cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
             except subprocess.TimeoutExpired as error:
                 import re
                 codes = re.findall(rb'"code":"([A-Z_0-9]+)"', error.stdout or b"")

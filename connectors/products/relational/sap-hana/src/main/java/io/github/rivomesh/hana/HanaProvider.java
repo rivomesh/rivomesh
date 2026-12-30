@@ -34,6 +34,7 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
 
     public record Settings(NativeSettings source, String database) implements io.github.rivomesh.api.CaptureProvider.DatabaseSelection {}
 
+    @Override public boolean requiresOpenedJdbcIdentity() { return true; }
     @Override public String product() { return PRODUCT; }
     @Override public String driver() { return DRIVER; }
     @Override public Class<Settings> settingsType() { return Settings.class; }
@@ -91,11 +92,11 @@ public final class HanaProvider implements DatabaseSourceProvider.Configured<Han
                 List.of(ConnectorCapability.Mode.SNAPSHOT, ConnectorCapability.Mode.INCREMENTAL)));
         return role == ConnectorCapability.Role.SOURCE
                 ? new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
-                "HANA Express 2.00.089.06 verified with ngdbc 2.25.9. Full loads to PostgreSQL, restart and gap detection. Incremental capture requires a transactional outbox on one primary-key table. Unlogged changes are invisible.",
-                "HANA Express 2.00.089.06 与 ngdbc 2.25.9 已验证全量到 PostgreSQL、断点恢复和缺口停止。增量限一张主键表，业务事务须同步维护变更表。未记录的写入不会同步。", profiles)
+                "HANA Express 2.00.089.06 verified with ngdbc 2.25.9. Full loads to PostgreSQL or a distinct HANA tenant, restart and gap detection. Incremental capture requires a transactional outbox on one primary-key table. Unlogged changes are invisible.",
+                "HANA Express 2.00.089.06 与 ngdbc 2.25.9 已验证全量到 PostgreSQL 或另一 HANA 租户、断点恢复和缺口停止。增量限一张主键表，业务事务须同步维护变更表。未记录的写入不会同步。", profiles)
                 : new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
-                "MySQL or PostgreSQL to fresh tables. HANA Express 2.00.089.06 verified snapshots, incremental delivery, replay, rollback and restart receipts.",
-                "支持 MySQL 或 PostgreSQL 源写入新表。HANA Express 2.00.089.06 已验证全量、增量、重放、冲突回滚和重启回执。", profiles);
+                "MySQL, PostgreSQL or a distinct HANA tenant to fresh tables. HANA Express 2.00.089.06 verified snapshots, incremental delivery, replay, rollback and restart receipts.",
+                "支持 MySQL、PostgreSQL 或不同 HANA 租户写入新表。HANA Express 2.00.089.06 已验证全量、增量、重放、冲突回滚和重启回执。", profiles);
     }
 
     @Override public ConnectorCapability.Status sqlRoleStatus() { return ConnectorCapability.Status.VERIFIED; }

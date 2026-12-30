@@ -1,0 +1,61 @@
+python3 tests/fidelity/release/vendor.py target/fd22/full.jar target/fd13/candidate.jar GBASE_8S TRANSACTIONAL_OUTBOX && python3 tests/fidelity/release/vendor_recovery.py target/fd22/full.jar target/fd13/candidate.jar GBASE_8S
+33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+GBASE_8S TRANSACTIONAL_OUTBOX 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S lossy update rejected and rolled back
+PASS GBASE_8S TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+8.8 3.6.3_3X2_1_377ee9
+fd_origin id serial 10,0
+fd_origin n money 12,2
+fd_origin spanval interval day(3) to fraction(5) 18,5
+fd_origin dt datetime year to fraction(5) 25,5
+fd_dest id serial 10,0
+fd_dest n money 12,2
+fd_dest spanval interval day(3) to fraction(5) 18,5
+fd_dest dt datetime year to fraction(5) 25,5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+GBASE_8S 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 gbasedbt-jdbc-3.6.3.32.jar d6049f4cbe04dda26456a4d31070f140d75959dc4eb47bad95b0ef3e81b88654
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+8.8
+CUT journal exit 81 snapshot f02c3912-9d56-4b74-af42-782ad419df2c rows 1
+CUT commit exit 82 snapshot f02c3912-9d56-4b74-af42-782ad419df2c rows 1
+PASS GBASE_8S independent readback 11 receipt 1
+PASS GBASE_8S independent readback 12 receipt 2
+PASS GBASE_8S independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT GBASE_8S candidate -> previous -> candidate; stable fingerprint and generation

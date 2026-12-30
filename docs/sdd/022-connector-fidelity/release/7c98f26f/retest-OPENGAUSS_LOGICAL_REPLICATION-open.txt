@@ -1,0 +1,22 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/vendor.py target/fd24/combo.jar target/fd11/candidate.jar OPENGAUSS LOGICAL_REPLICATION
+exit 0
+sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS OPENGAUSS LOGICAL_REPLICATION init native JDBC equality 8 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS PG empty string preserved and A mode rejected
+PASS OPENGAUSS LOGICAL_REPLICATION update native JDBC equality 8 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS OPENGAUSS LOGICAL_REPLICATION delete native JDBC equality 4 fields
+PASS LOGICAL_REPLICATION missing and mismatched decoder image refused
+PASS OPENGAUSS LOGICAL_REPLICATION verify native JDBC equality 4 fields
+$ python3 tests/fidelity/release/open_gauss.py target/fd24/combo.jar target/fd11/candidate.jar
+exit 0
+sha256:e2f3d328094322c94d1f815c0d5b58b9bfa12d75cffadfe96288f5c29097d566
+CUT journal exit 81 snapshot db54c6d1-cb21-47f1-ac5c-1b1987f4f124 rows 1
+CUT commit exit 82 snapshot db54c6d1-cb21-47f1-ac5c-1b1987f4f124 rows 1
+PASS openGauss 1:base,2:live receipt 1
+PASS openGauss 1:changed receipt 3
+PASS openGauss 1:changed,3:next receipt 4

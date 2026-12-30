@@ -1,0 +1,20 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/contracts.sh target/fd24/combo.jar
+exit 0
+[         5 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.cdc.ReservedFidelityTest
+[         3 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.platform.FidelityEvidenceTest
+[         6 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.PipelineFidelityTest
+$ bash tests/fidelity/release/workspace.sh target/fd24/combo.jar ui
+exit 0
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+# tests 15
+# pass 15
+# fail 0
+# skipped 0

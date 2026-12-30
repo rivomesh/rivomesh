@@ -38,6 +38,11 @@ final class GraphSource extends CatalogSnapshotAdapter {
             var id = new ArrayList<Object>();
             id.add(settings.login().endpoint());
             id.add(graph.space(space));
+            if(settings.sameProduct()){
+                var replica=GraphReplica.inspect(graph,space,true);
+                if(!objects.equals(List.of("tag_"+replica.tag())))throw GraphReplica.invalid();
+                id.add(replica.signature());
+            }
             graph.use(space);
             for (String name : objects) {
                 id.add(name);
@@ -55,7 +60,7 @@ final class GraphSource extends CatalogSnapshotAdapter {
             t.database = space;
             t.name = object;
             t.sourceEngine = type();
-            for (String field : List.of("entity_id","properties")) {
+            for (String field : List.of("entity_id",settings.sameProduct()?"graph_image":"properties")) {
                 var c = new TableSchema.Column();
                 c.name = field;
                 c.type = field.equals("entity_id") ? TableSchema.Type.STRING : TableSchema.Type.JSON;
@@ -114,6 +119,13 @@ final class GraphSource extends CatalogSnapshotAdapter {
                 int count = Math.min(256,max);
                 try (var graph = new GraphSession(settings.login())) {
                     graph.use(space);
+                    if(settings.sameProduct()){
+                        var replica=GraphReplica.inspect(graph,space,true);
+                        var row=replica.snapshot(settings.login(),space);
+                        validateFailover(baseline,List.of());
+                        finished=true;
+                        return List.of(List.of(Cell.value(row.getFirst()),Cell.value(row.getLast())));
+                    }
                     var rows = page(graph,table.name,offset,count);
                     offset += rows.size();
                     if (rows.size()<count) {

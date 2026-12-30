@@ -1,4 +1,4 @@
-"""Exercise the released tag feed into a separate graph space. Native edges are checked by NebulaPair."""
+"""Recover an isolated graph publication, independently checking both vertices and ranked edges."""
 import json,os,subprocess,sys,tempfile
 from pathlib import Path
 from snapshot_cuts import exercise
@@ -13,11 +13,16 @@ login=dict(username='root',password='${NEBULA_PASSWORD}')
 
 def peer(action):
     return subprocess.check_output(['java','-cp',str(jar)+os.pathsep+classes,
-        'io.github.rivomesh.nebula.Peer',port,str(action)],text=True,timeout=25)
+        'io.github.rivomesh.nebula.GraphPeer',port,str(action)],text=True,timeout=25)
 
 def rows():
-    return {row['entity_id']:row['properties'] for row in
-            (json.loads(r[0]) for r in json.loads(peer('read')))}
+    return json.loads(peer('read'))
+
+a=['a','Ada',30]
+b=['b','Bob',42]
+loop=['a','a',-1,'loop']
+edges=[loop,['a','b',0,'parallel'],['a','b',1,'knows']]
+initial=[[a,b],edges]
 
 with tempfile.TemporaryDirectory() as tmp:
     home=Path(tmp)
@@ -30,13 +35,14 @@ with tempfile.TemporaryDirectory() as tmp:
     peer(0)
     exercise(jar,path,env=env,cwd=home)
     with worker(jar,home,env,config) as proc:
-        wait(lambda:len(rows())==2,40)
-        initial=rows()
+        wait(lambda:rows()==initial,40)
+        print("PASS native VID, parallel edges at ranks 0 and 1 and self-loop at -1")
         peer(1)
-        wait(lambda:rows().get('["c"]')=={'n':1},40)
+        wait(lambda:rows()==[[a,['b','new',22]],edges],40)
     peer(2)
     with worker(jar,home,env,config) as proc:
-        wait(lambda:rows().get('["c"]')=={'n':2},40)
+        wait(lambda:rows()==[[a],[loop]],40)
+        print("PASS offline dependent deletion and preserved self-loop")
         peer(3)
         wait(lambda:rows()==initial,40)
-    print("PASS NebulaGraph independent tag readback, I/U/D and offline update")
+    print("PASS NebulaGraph restart and complete native graph readback")

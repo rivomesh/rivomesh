@@ -1,0 +1,15 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fixtures/workspace/ticdc_lab.py target/fd25/combo.jar --same-product target/fd23/full.jar
+exit 0
+CUT journal exit 81 snapshot 7f299442-5ea3-499c-bbde-38631fabbdc4 rows 1
+CUT commit exit 82 snapshot 7f299442-5ea3-499c-bbde-38631fabbdc4 rows 1
+PASS snapshot and committed insert excluding rollback
+PASS previous version update and delete
+PASS expired offset refused
+$ python3 tests/fixtures/workspace/ticdc_lab.py target/fd25/combo.jar --same-product target/fd23/full.jar
+exit 0
+CUT journal exit 81 snapshot 0ef3f30c-895b-4457-b6ef-f87ca939d4b1 rows 2
+CUT commit exit 82 snapshot 0ef3f30c-895b-4457-b6ef-f87ca939d4b1 rows 2
+PASS TiCDC UINT64_MAX BIT VARBINARY DATETIME(6) null rollback
+PASS TiCDC typed offline update delete and resumed candidate update

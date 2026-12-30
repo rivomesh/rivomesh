@@ -68,8 +68,8 @@ public final class StarRocksSnapshotProvider implements CatalogSnapshotProvider.
                     "StarRocks 3.5.8 已验证 FE SQL、内部 OLAP 表全量到 PostgreSQL 及同步日志恢复。",
                     List.of(new ConnectorCapability.Profile("3.5.8", "SINGLE_FE_BE_OLAP", snapshot)));
             case SINK -> new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
-                    "PostgreSQL 17 full load to StarRocks 3.5.8. Verified staged primary-key tables, sealed read views, duplicate-row retention and recovery after interrupted receipt writes. Use local storage or a PostgreSQL journal. Development support includes sealed INSERT batches and single-row UPDATE or DELETE with stable keys and full images. Mixed batches and DDL stop delivery.",
-                    "已验证 PostgreSQL 17 全量到 StarRocks 3.5.8、完成后通过业务视图读取、保留重复行，以及日志回执写入中断后恢复。同步日志可使用本地存储或 PostgreSQL。开发版支持单表批量新增、稳定主键和完整行镜像下的单行更新或删除。混合批次和 DDL 停止投递。",
+                    "PostgreSQL 17 full load to StarRocks 3.5.8. Verified staged primary-key tables, sealed read views, duplicate-row retention and recovery after interrupted receipt writes. Use local storage or a PostgreSQL journal. Development support includes sealed INSERT batches and single-row UPDATE or DELETE with stable keys and full images. StarRocks-to-StarRocks APPEND_FEED uses a full before image to select one matching duplicate. Mixed batches and DDL stop delivery.",
+                    "已验证 PostgreSQL 17 全量到 StarRocks 3.5.8、完成后通过业务视图读取、保留重复行，以及日志回执写入中断后恢复。同步日志可使用本地存储或 PostgreSQL。开发版支持单表批量新增、稳定主键和完整行镜像下的单行更新或删除。StarRocks 同构 APPEND_FEED 按完整变更前镜像匹配一条重复行。混合批次和 DDL 停止投递。",
                     List.of(new ConnectorCapability.Profile("3.5.8", "SINGLE_FE_BE_OLAP", snapshot)));
             case JOURNAL -> null;
         };
@@ -127,7 +127,9 @@ public final class StarRocksSnapshotProvider implements CatalogSnapshotProvider.
 
     @Override
     public void validateTask(TaskScope.Target scope) {
-        if (!"POSTGRESQL".equals(scope.sourceProduct()) || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
+        boolean sameProduct = "STARROCKS".equals(scope.sourceProduct())
+                && scope.mode() == TaskScope.Mode.SNAPSHOT_AND_INCREMENTAL;
+        if ((!sameProduct && !"POSTGRESQL".equals(scope.sourceProduct())) || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
                 || !scope.downgradeBusinessUnique() || scope.reuseBusinessStructure() || scope.hasCustomRoutes())
             throw new IllegalArgumentException("STARROCKS_SNAPSHOT_PROFILE_UNSUPPORTED");
     }

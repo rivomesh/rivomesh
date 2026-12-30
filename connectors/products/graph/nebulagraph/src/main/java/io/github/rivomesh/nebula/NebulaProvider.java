@@ -6,7 +6,16 @@ import io.github.rivomesh.cdc.*;
 import java.util.*;
 import static io.github.rivomesh.nebula.GraphSession.*;
 
-public final class NebulaProvider implements NativeSnapshotProvider, ReplicationProfile.KeyedTarget {
+public final class NebulaProvider implements NativeSnapshotProvider, ReplicationProfile.KeyedTarget, FidelityProvider {
+    @Override public java.util.Optional<Description> describe(Scope scope) {
+        var profile=profile();
+        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
+                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
+                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
+        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
+                profile.id(),"graph",Map.of("peer",profile.product()),List.of(),"JSON")));
+    }
+
     private static final String SPACES = "{\"operation\":\"spaces\"}";
     @Override public Profile profile(){return new Profile("NEBULAGRAPH","nebula-graph-v1","NEBULA","GRAPH OBJECT",Workspace.QUERY);}
     @Override public ConsoleBrand consoleBrand(){
@@ -17,12 +26,14 @@ public final class NebulaProvider implements NativeSnapshotProvider, Replication
         if(role==ConnectorCapability.Role.JOURNAL)return null;
         boolean source=role==ConnectorCapability.Role.SOURCE;
         return new CatalogEvidence(ConnectorCapability.Status.AVAILABLE,
-            source?"Pause writes for tag and ranked edge snapshots. Incremental inserts, updates and deletes require a published batch feed for one object. No native WAL capture."
-                  :"Project entity_id and properties from PostgreSQL into a dedicated rm_row vertex tag with readback. Does not recreate graph topology.",
-            source?"暂停写入后全量读取点标签和有向边，保留 Rank。单对象增删改需上游发布有序批次，不读取原生 WAL。"
-                  :"将 PostgreSQL 的 entity_id 和 properties 投影到专用 rm_row 点标签，写入后回读。不会重建原图关系。",
+            source?"Pause writes for tag and ranked edge snapshots. Incremental inserts, updates and deletes require a published batch feed for one object. Same-product delivery uses complete before/after graph images. No native WAL capture."
+                  :"Project entity_id and properties from PostgreSQL into a dedicated rm_row vertex tag with readback. Dedicated NebulaGraph pairs preserve one tag and edge type with ranks, up to 1,000 vertices and 1,000 edges.",
+            source?"暂停写入后全量读取点标签和有向边，保留 Rank。增量需上游发布有序批次，同构任务要求完整的变更前后图映像。不读取原生 WAL。"
+                  :"将 PostgreSQL 的 entity_id 和 properties 投影到专用 rm_row 点标签，写入后回读。同构任务使用独立图空间，保留一种标签、一种边和 Rank，点和边各限 1000 条。",
             List.of(new ConnectorCapability.Profile("3.8.0",source?"QUIESCED_GRAPH_TO_POSTGRESQL":"POSTGRESQL_TO_DEDICATED_TAG",
-                    List.of(ConnectorCapability.Mode.SNAPSHOT))));
+                    List.of(ConnectorCapability.Mode.SNAPSHOT)),
+                new ConnectorCapability.Profile("3.8.0","DEDICATED_GRAPH_IMAGE",
+                    List.of(ConnectorCapability.Mode.SNAPSHOT,ConnectorCapability.Mode.INCREMENTAL))));
     }
     private static LocalizedText label(String zh,String en){return new LocalizedText(zh,en);}
     @Override public ConsoleHints consoleHints(){
@@ -114,6 +125,7 @@ public final class NebulaProvider implements NativeSnapshotProvider, Replication
         if(s.clusterId()==null||s.clusterId().isBlank()||s.namespaces().size()!=1||!valid(s.namespaces().getFirst())
                 ||!s.sourceTables().keySet().equals(Set.copyOf(s.namespaces())))throw invalid();
         var names=s.sourceTables().get(s.namespaces().getFirst());
+        if(s.sameProduct() && (names.size()!=1 || !names.getFirst().startsWith("tag_")))throw invalid();
         if(names.isEmpty()||names.stream().distinct().count()!=names.size()||!names.stream().allMatch(GraphSource::object))throw invalid();
     }
     @Override public String changeProtocol(){return PublishedBatchFeed.PROTOCOL;}
@@ -145,9 +157,14 @@ public final class NebulaProvider implements NativeSnapshotProvider, Replication
     @Override public String checkTarget(SinkSettings s,List<TableSchema> tables)throws Exception{
         validateSink(s);
         for(var t:tables)if(s.mappings().containsKey(t.database))validateTable(s,t);
-        try(var g=new GraphSession(s.login())){GraphSink.identity(g,s.mappings().values().iterator().next());}
+        try(var g=new GraphSession(s.login())){
+            String space=s.mappings().values().iterator().next();
+            var replica=GraphSink.replica(g,space);
+            if(replica==null)GraphSink.identity(g,space);
+            for(var t:tables)if(s.mappings().containsKey(t.database))GraphSink.requireLayout(t,replica,space);
+        }
         return "NebulaGraph";
     }
-    @Override public String outputName(SinkSettings s,TableSchema t){return s.mappings().get(t.database)+".rm_row";}
+    @Override public String outputName(SinkSettings s,TableSchema t){return s.mappings().get(t.database)+(GraphSink.nativeGraph(t)?".*":".rm_row");}
     @Override public String columnType(TableSchema.Column column){return "string";}
 }

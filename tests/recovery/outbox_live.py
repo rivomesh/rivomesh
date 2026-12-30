@@ -11,7 +11,7 @@ import tempfile
 
 from release import sha
 from sink_live import service, instance, docker, PRODUCTS, DRIVERS, ROOT
-from task_live import wait, worker, isolated_fault
+from task_live import expect_rows, wait, worker, isolated_fault
 
 OUTBOX_DRIVERS=DRIVERS|{'GBASE_8S':'gbasedbt-jdbc-3.6.3.32.jar'}
 VERSIONS = {'IBM_DB2':'DB2 v11.5.9.0','SAP_HANA':'2.00.089','OCEANBASE':'4.4.2.1','GBASE_8S':'8.8','OSCAR':'神通数据库管理系统V8.0.251217 ', 'DM':'8.1.4.80', 'MARIADB':'11.4.13-MariaDB-', 'TIDB':'8.0.11-TiDB-v8.5.4',
@@ -161,14 +161,9 @@ def run(jar, product, output, tenant=None, *, hxe=None, db2=None, trigger=False)
             if upper:
                 return target('SELECT "ID","N" FROM mirror."ORDERS" ORDER BY "ID"')
             return target('SELECT id,n FROM mirror.orders ORDER BY id')
-        def expect(p,expected):
-            def ready():
-                if p.poll() is not None:
-                    raise RuntimeError('worker exited')
-                return rows()==expected
-            wait(ready,45)
+
         with worker(jar,home,env,config,driver=driver) as p:
-            expect(p,'1|10')
+            expect_rows(p, rows, '1|10', seconds=45)
             target("SELECT pg_create_logical_replication_slot('observed','test_decoding')")
             for key,action in [(9,'ROLLBACK'),(2,'COMMIT')]:
                 if trigger:
@@ -176,7 +171,7 @@ def run(jar, product, output, tenant=None, *, hxe=None, db2=None, trigger=False)
                     continue
                 sql(f"""BEGIN; UPDATE sales.rm_cdc_head SET last_seq=1; INSERT INTO sales.orders VALUES({key},{key*10});
                     INSERT INTO sales.rm_cdc_orders VALUES('run',1,1,'I',1,{key},{key*10}); {action}""")
-            expect(p,'1|10\n2|20')
+            expect_rows(p, rows, '1|10\n2|20', seconds=45)
         passed()
         if trigger:
             sql("BEGIN; UPDATE sales.orders SET n=11 WHERE id=1; DELETE FROM sales.orders WHERE id=2; COMMIT")
@@ -187,7 +182,7 @@ def run(jar, product, output, tenant=None, *, hxe=None, db2=None, trigger=False)
             INSERT INTO sales.rm_cdc_orders VALUES('run',2,1,'U1',2,1,11);
             INSERT INTO sales.rm_cdc_orders VALUES('run',2,2,'D',2,2,20); COMMIT""")
         with worker(jar,home,env,config,driver=driver) as p:
-            expect(p,'1|11')
+            expect_rows(p, rows, '1|11', seconds=45)
         events = target("SELECT data FROM pg_logical_slot_get_changes('observed',NULL,NULL)")
         operations = [line.split(': ')[1] for line in events.splitlines() if line.startswith(f'table mirror.{table}: ') or line.startswith(f'table mirror."{table}": ')]
         if operations != ['INSERT','UPDATE','DELETE']:

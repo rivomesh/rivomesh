@@ -1,0 +1,45 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/sql/check.sh target/fd25/combo.jar target/fd11/candidate.jar target/fd25/grid/sql
+exit 0
+PASS GaussDB complete decimal/array/timezone images, update and delete, partial key rejection
+PASS decoderbufs numeric, mppdb bytea, truncated, mismatch and scale guards
+PASS TiCDC & OBCDC frame checks
+PASS ORACLE -> ORACLE SINGLE TRANSACTION_LOG BOTH EXACT
+PASS SQLSERVER -> SQLSERVER SINGLE DATABASE_CDC BOTH EXACT
+PASS IBM_DB2 -> IBM_DB2 SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS IBM_DB2 -> IBM_DB2 SINGLE DB2_READ_LOG_V1 INCREMENTAL EXACT
+PASS DM -> DM SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS DM -> DM SINGLE DM_LOGMNR_V1 BOTH EXACT
+PASS GBASE_8S -> GBASE_8S SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS GBASE_8S -> GBASE_8S SINGLE GBASE8S_CDC_V66 BOTH EXACT
+PASS OSCAR -> OSCAR SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS SAP_HANA -> SAP_HANA SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS H2_DATABASE -> H2_DATABASE SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+CUT after journal
+CUT after commit before receipt
+PASS resume one committed row and one receipt
+PASS verify one committed row and one receipt
+PASS PG native catalog, pgoutput before/after, generated, negative scale, bounds, enum/domain drift
+PASS GAUSSDB -> GAUSSDB SINGLE LOGICAL_REPLICATION BOTH EXACT
+PASS GAUSSDB -> GAUSSDB CN LOGICAL_REPLICATION BOTH EXACT
+PASS GAUSSDB -> GAUSSDB DN LOGICAL_REPLICATION INCREMENTAL EXACT
+PASS GAUSSDB -> POSTGRESQL SINGLE LOGICAL_REPLICATION BOTH LOSSLESS
+PASS OPENGAUSS -> OPENGAUSS SINGLE LOGICAL_REPLICATION BOTH EXACT
+PASS KINGBASE -> KINGBASE SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS KINGBASE -> KINGBASE SINGLE KINGBASE_DECODERBUFS_V1 BOTH EXACT
+PASS GBASE_8C -> GBASE_8C SINGLE TRANSACTIONAL_OUTBOX BOTH EXACT
+PASS GBASE_8C -> GBASE_8C SINGLE GBASE8C_MPPDB_V1 BOTH EXACT
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart
+PASS baseline default and integer-only targets resumed on the new artifact
+PASS simulated Db2 interleaving, resume, chain replacement, missing and repeated frames
+PASS Db2 DMS images, update rollback, delete and mirror resume
+PASS Db2 malformed, truncated, compressed and unrelated table images rejected
+PASS simulated Db2 interleaving, resume, chain replacement, missing and repeated frames
+PASS Db2 DMS images, update rollback, delete and mirror resume
+PASS Db2 malformed, truncated, compressed and unrelated table images rejected
+$ python3 tests/postgres-native-type-pairing.py --artifact target/fd25/combo.jar --baseline-artifact target/fd11/candidate.jar --rollback-check
+exit 0
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart
+PASS baseline default and integer-only targets resumed on the new artifact
+COMPAT PostgreSQL default and integer previous -> candidate -> previous -> candidate

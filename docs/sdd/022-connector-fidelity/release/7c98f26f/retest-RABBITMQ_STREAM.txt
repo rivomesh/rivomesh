@@ -1,0 +1,7 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/broker/check.sh target/fd24/combo.jar RABBITMQ_STREAM
+exit 0
+COMPAT rabbit-stream:orders old -> candidate -> old
+COMPAT rabbit-stream:orders old -> candidate -> old
+PASS RABBITMQ_STREAM byte-for-byte sections, partition, expiry and replay

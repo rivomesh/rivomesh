@@ -1,0 +1,12 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/gauss_cross.py target/fd24/combo.jar target/fd11/candidate.jar
+exit 0
+PASS strict, driver type, narrowing and nullability drift refused
+PASS initial insert
+PASS strict, driver type, narrowing and nullability drift refused
+PASS upgraded update and readback
+PASS strict, driver type, narrowing and nullability drift refused
+PASS cross native image
+PASS strict, driver type, narrowing and nullability drift refused
+PASS final empty source and destination

@@ -61,16 +61,27 @@ final class GaussDbCdcSource implements SlotCaptureSource {
             "21", Set.of("smallint", "int2"), "23", Set.of("integer", "int4"),
             "25", Set.of("text"), "1043", Set.of("character varying", "varchar"));
 
-    private static final Map<String, Set<String>> CENTRALIZED_B_TYPES = Map.of(
+    private static final Map<String, Set<String>> NATIVE_SQL_TYPES = Map.of(
             "5545", Set.of("tinyint", "int1"), "114", Set.of("json"), "3802", Set.of("jsonb"),
             "1114", Set.of("timestamp", "timestamp without time zone"),
             "1184", Set.of("timestamptz", "timestamp with time zone"));
     private static final Map<String, Set<String>> COORDINATOR_TYPES = Map.of(
+            "701", Set.of("double precision", "float8"), "1082", Set.of("date"));
+    private static final Map<String, Set<String>> WIDE_TYPES = Map.of(
             "17", Set.of("bytea"), "90", Set.of("clob", "text"),
-            "701", Set.of("double precision", "float8"), "1082", Set.of("date"),
             "1700", Set.of("numeric", "decimal"),
             "3969", Set.of("nvarchar2"), "1009", Set.of("text[]", "_text"));
-    enum TupleProfile { BASIC, NATIVE_SQL, COORDINATOR }
+    enum TupleProfile {
+        BASIC, NATIVE_SQL, CENTRALIZED_B, COORDINATOR;
+
+        boolean supportsWideTypes() { return this == CENTRALIZED_B || this == COORDINATOR; }
+    }
+
+    static TupleProfile tupleProfile(GaussDbCaptureSettings.Slot slot) {
+        if (coordinator(slot)) return TupleProfile.COORDINATOR;
+        if (centralizedB(slot)) return TupleProfile.CENTRALIZED_B;
+        return distributedDn(slot) ? TupleProfile.NATIVE_SQL : TupleProfile.BASIC;
+    }
 
     private final GaussDbCaptureSettings config;
     private String selectedRelations;
@@ -537,7 +548,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     }
 
     @Override public List<TableSchema> discover() throws SQLException {
-        return discover(coordinator(config.slot()));
+        return discover(tupleProfile(config.slot()).supportsWideTypes());
     }
 
     @Override public List<TableSchema> discoverForReplay(List<TableSchema> history, SnapshotLookup snapshots) throws Exception {
@@ -711,7 +722,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         if (usesOlderSlotCatalog()) {
             if (table.keyless()) requireKeylessBaseline(config, schema, name, ustore, replicaIdentity,
                     approvedKeylessIdentityRiskIds.contains(id));
-            var profile = coordinator ? TupleProfile.COORDINATOR : TupleProfile.NATIVE_SQL;
+            var profile = tupleProfile(config.slot());
             for (var column : table.columns)
                 if (nativeTypes(table,column,profile)==null)
                     throw columnFailure("GAUSSDB_CDC_COLUMN_TYPE_UNSUPPORTED",table,column,null,null);
@@ -896,7 +907,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
     }
 
     void verifySnapshotSchema(Connection db, TableSchema table) throws SQLException {
-        var current = describe(db,table.database,table.name,coordinator(config.slot()));
+        var current = describe(db,table.database,table.name,tupleProfile(config.slot()).supportsWideTypes());
         current.version = table.version;
         if (!Codec.encode(current).equals(Codec.encode(table))) throw rejected("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
     }
@@ -1488,7 +1499,7 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         result.id = TX_PREFIX + PostgresSourcePosition.format(transaction.commitLsn());
         result.position = position(transaction.commitLsn());
         result.streamGeneration = generation;
-        result.changes = projectChanges(transaction, tables, result.id, usesOlderSlotCatalog());
+        result.changes = projectChanges(transaction, tables, result.id, tupleProfile(config.slot()));
         result.validate();
         return result;
     }
@@ -1530,11 +1541,12 @@ final class GaussDbCdcSource implements SlotCaptureSource {
         String oid = table.properties.get("pg.oid." + column.name);
         if (oid == null) return null;
         Set<String> supported = NATIVE_TYPES.get(oid);
-        if (supported == null && profile != TupleProfile.BASIC) supported = CENTRALIZED_B_TYPES.get(oid);
-        if (supported == null && profile == TupleProfile.COORDINATOR) {
+        if (supported == null && profile != TupleProfile.BASIC) supported = NATIVE_SQL_TYPES.get(oid);
+        if (supported == null && profile.supportsWideTypes()) {
             if ("1009".equals(oid) && !GaussDbTableCatalog.TEXT_ARRAY.equals(column.sourceType)) return null;
-            supported = COORDINATOR_TYPES.get(oid);
+            supported = WIDE_TYPES.get(oid);
         }
+        if (supported == null && profile == TupleProfile.COORDINATOR) supported = COORDINATOR_TYPES.get(oid);
         return supported;
     }
 

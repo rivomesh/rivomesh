@@ -31,9 +31,17 @@ final class Db2TargetDialect implements JdbcSqlTarget {
     }
     @Override public boolean qualifyIndexName() { return true; }
 
+    @Override public boolean supportsPositionOnlyStart(TaskScope.Target scope, String captureRoute) {
+        return Db2ContinuousSource.ROUTE.equals(captureRoute)
+                && Db2ConnectionProfile.PRODUCT.equals(scope.sourceProduct())
+                && scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
+                && !scope.reuseBusinessStructure() && !scope.hasCustomRoutes() && !scope.managedJournal();
+    }
+
     @Override public void validateTask(TaskScope.Target scope, boolean configuredDatabaseSource) {
         if ((!configuredDatabaseSource && !Set.of("MYSQL", Db2ConnectionProfile.PRODUCT).contains(scope.sourceProduct()))
-                || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY || scope.reuseBusinessStructure())
+                || (scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY && !Db2ConnectionProfile.PRODUCT.equals(scope.sourceProduct()))
+                || scope.reuseBusinessStructure())
             throw new IllegalArgumentException("DB2_TARGET_PROFILE_UNSUPPORTED");
     }
 

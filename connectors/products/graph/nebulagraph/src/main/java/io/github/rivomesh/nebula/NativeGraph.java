@@ -20,9 +20,14 @@ public final class NativeGraph {
     }
     private static IllegalStateException invalid(){return new IllegalStateException("NEBULA_NATIVE_GRAPH_MISMATCH");}
     public static Image read(Login login,String space,String tag,String edge)throws Exception{
+        return read(login,space,tag,edge,false);
+    }
+    static Image read(Login login,String space,String tag,String edge,boolean source)throws Exception{
         try(var g=new GraphSession(login)){
             g.use(space);
-            if(!g.names("SHOW EDGES").equals(List.of(edge))||!g.names("SHOW TAGS").equals(List.of(tag)))throw invalid();
+            var tags=g.names("SHOW TAGS");
+            if(!g.names("SHOW EDGES").equals(List.of(edge)) || !(tags.equals(List.of(tag))
+                    || source && tags.size()==2 && tags.contains(tag) && tags.contains("rm_feed_tag_"+tag)))throw invalid();
             var vertices=new TreeMap<String,String>();
             var edges=new HashMap<Edge,String>();
             var points=GraphSource.page(g,"tag_"+tag,0,1001);

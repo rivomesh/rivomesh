@@ -1,0 +1,31 @@
+python3 tests/fidelity/release/analytical_worker.py target/fd23/full.jar GBASE_8A && FD_PREVIOUS_JAR=target/fd13/candidate.jar bash tests/fidelity/analytics/check.sh target/fd23/full.jar GBASE_8A_NATIVE
+d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+gbase-connector-java-9.5.0.10-build1-bin.jar ac3d899f717c9fc6ae53277dd1d619884d619358ddfa9026db5add80e1d62ba8
+9.5.3.28.12509af275af
+9.5.3.28.12509af275af sha256:95e99b877bbb03581d5347b28c32fc1efd675714a354a0e42005866557194b71 d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+CUT journal exit 81 snapshot 90e2588a-e3da-49c2-87f6-3e5859fa8ccc rows 3
+CUT commit exit 82 snapshot 90e2588a-e3da-49c2-87f6-3e5859fa8ccc rows 3
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '2\t20', '3\t30']
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '3\t31']
+PASS GBASE_8A independent readback ['1\t10', '2\t20', '3\t31', '4\t40']
+9.5.3.28.12509af275af
+65536
+
+origin	CREATE TABLE "origin" (
+  "id" int(11) NOT NULL,
+  "v1" decimal(12,2) DEFAULT NULL,
+  "v2" char(8) DEFAULT NULL,
+  "v3" varbinary(8) DEFAULT NULL,
+  "v4" timestamp NULL DEFAULT NULL
+) ENGINE=EXPRESS DISTRIBUTED BY('id') DEFAULT CHARSET=utf8 TABLESPACE='sys_tablespace'
+origin 1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+2	NULL	NULL	NULL	NULL	NULL
+PASS GBASE_8A old reader independently verified candidate output
+PASS GBASE_8A precision loss rejected: 9 us -> 0 us
+dest 1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+1	9999999999.99	E6968720202020202020	FF0000	2026-12-29 00:00:00.000000	0
+2	NULL	NULL	NULL	NULL	NULL
+PASS GBASE_8A native rows old -> candidate -> old -> candidate, old reader verified destination
+LIMIT stored timestamp seconds only; microsecond sample remains unsupported

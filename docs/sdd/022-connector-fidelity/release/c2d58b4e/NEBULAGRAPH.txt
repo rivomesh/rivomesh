@@ -1,0 +1,12 @@
+FD_PREVIOUS_JAR=$PWD/target/fd24/hana.jar FD_SNAPSHOT_CUTS=1 bash tests/fidelity/routes/nebula.sh $PWD/target/fd24/graph.jar
+c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a
+82aa3996cbb32ee0ebe2e9d644188c7fc1f9a620a132e38e83cfef9efa0e5a1b
+CUT journal exit 81 snapshot 41e6f517-3f52-4651-aa0a-09ce89af0c92 rows 1
+CUT commit exit 82 snapshot 41e6f517-3f52-4651-aa0a-09ce89af0c92 rows 1
+PASS native VID, parallel edges at ranks 0 and 1 and self-loop at -1
+PASS offline dependent deletion and preserved self-loop
+PASS NebulaGraph restart and complete native graph readback
+PASS previous graph initial
+PASS previous graph rollback
+COMPAT Nebula old -> candidate -> old, same graph and ranks
+PASS Nebula native self-loop, parallel edges, dependent deletion

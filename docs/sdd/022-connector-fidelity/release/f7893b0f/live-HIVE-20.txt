@@ -1,0 +1,10 @@
+4.0.1 r3af4517eb8cfd9407ad34ed78a0b48b57dfaa264 sha256:9bb619cde18603cdc437eca9e6037bb49445ad07be205c62bb26f71ee405b3f6
+Hive source [1,9999999999.99,[1,null],{"k":4},{"n":3,"s":"文"},"p1"]
+[1,9999999999.99,[1,null],{"k":4},{"n":3,"s":"文"},"p1"]
+[2,null,null,null,null,"p2"]
+COMPAT HIVE native rows old -> candidate -> old -> candidate
+Hive destination [1,9999999999.99,[1,null],{"k":4},{"n":3,"s":"文"},"p1"]
+[1,9999999999.99,[1,null],{"k":4},{"n":3,"s":"文"},"p1"]
+[2,null,null,null,null,"p2"]
+PASS HIVE old reader independently verified candidate output
+PASS HIVE ORC partitions, decimal, nested values, NULLs and duplicate drift rejected

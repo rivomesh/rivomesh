@@ -8,10 +8,9 @@ import re
 import secrets
 import subprocess
 import sys
-import tempfile
 
 from release import sha
-from sink_live import instance, docker
+from sink_live import docker
 from task_live import wait
 from analytical_replay import MARKERS, exercise_source, exercise_sink
 
@@ -43,7 +42,7 @@ def evidence(role, images, version, assertions):
 
 
 @contextmanager
-def cluster():
+def cluster(*, local_load=False):
     network = "rm-doris-" + secrets.token_hex(6)
     fe, be = network + "-fe", network + "-be"
     with ExitStack() as cleanup:
@@ -61,6 +60,7 @@ def cluster():
                 "be",
                 be,
                 [
+                    *(["-p","127.0.0.1::8040"] if local_load else []),
                     "--memory",
                     "5g",
                     "--tmpfs",
@@ -165,7 +165,7 @@ def delivery(d, jar, home, env, config, driver):
             proc.wait(timeout=30)
 
 
-def source(d, sql, jar, driver):
+def source(d, sql, jar, driver, *, same_product=None):
     fe = d + "-fe"
     p = docker("port", fe, "9030").split(":")[-1]
     db = "rm" + secrets.token_hex(4)
@@ -188,7 +188,10 @@ def source(d, sql, jar, driver):
     def publish(epoch, seq):
         sql(f"INSERT INTO {db}.rm_feed_head VALUES('orders','{epoch}',{seq})")
 
-    return exercise_source("DORIS", f"jdbc:mysql://127.0.0.1:{p}/{db}", db, sql, publish, jar, driver, env)
+    url = f"jdbc:mysql://127.0.0.1:{p}/{db}"
+    if same_product is not None:
+        return same_product(fe, VERSION, url, db, sql, publish, env)
+    return exercise_source("DORIS", url, db, sql, publish, jar, driver, env)
 
 
 def sink(d, sql, jar, driver):

@@ -1,0 +1,70 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/workspace.sh target/fd25/combo.jar messages
+exit 0
+PASS document, search, grid, CSV and 11 directory fixtures Chrome/159.0.8154.113
+# tests 15
+# pass 15
+# fail 0
+# skipped 0
+PASS Redis Streams directory, lag and pending, unchanged groups and viewer denial
+PASS stream publication submit, approval, execute, direct, stale tail, cancellation and restart replay
+PASS JetStream consumer metrics and bounded positions without delivery or acknowledgment
+PASS JetStream approved and direct publication, stale tail, replay and independent readback
+PASS Kafka partial deadline, missing, denied, unavailable, zero and 64-bit offset
+PASS Kafka lost response, durable claim, content mismatch, confirmed replay and exact broker count
+PASS Kafka metadata, bounded body, partition offsets and group membership
+PASS Kafka inactive group rewind, approval, forward, stale offset and restart replay
+PASS Kafka independent approval, submission, execution, stale position and restart replay
+PASS Kafka offset readback from independent admin
+PASS Kafka independent partition readback
+PASS KAFKA directory page boundaries and zero metrics
+PASS KAFKA HTTP metadata, viewer denial and strict cursor
+PASS Kafka HTTP boundary sizes, key, header and body isolation
+PASS Kafka group grant, scoped lag and missing commit
+PASS KAFKA connection grant, metadata only and revocation
+PASS Kafka group position and membership after HTTP directory and cursor
+PASS Pulsar metadata and exact message ID
+PASS Pulsar bounded body, metadata and in-flight revocation
+PASS Pulsar partial stats denial, gateway timeout, missing stats and recovery
+PASS PULSAR directory page boundaries and zero metrics
+PASS PULSAR HTTP metadata, viewer denial and strict cursor
+PASS PULSAR connection grant, metadata only and revocation
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar independent retained payload readback
+PASS Pulsar independent approval, submission, execution, stale position and restart replay
+PASS Pulsar explicit partition isolation
+PASS unchanged Pulsar subscriptions, consumers and backlog
+PASS live exchanges and bidirectional routing
+PASS live Stream empty and populated extents {committedChunkId=0, committedOffset=MISSING, earliestOffset=0, vhost=/}
+PASS RabbitMQ directory, queue and exchange routes, stale version
+PASS /api/ NODES
+PASS /api/ CLIENTS
+PASS /api/ SUBSCRIPTIONS
+PASS /api/ ROUTES
+PASS /api/ METRICS
+PASS EMQX /api/ connection ACL, directory, detail and stale version
+PASS /api/tenants/default/ NODES
+PASS /api/tenants/default/ CLIENTS
+PASS /api/tenants/default/ SUBSCRIPTIONS
+PASS /api/tenants/default/ ROUTES
+PASS /api/tenants/default/ METRICS
+PASS EMQX /api/tenants/default/ connection ACL, directory, detail and stale version
+PASS classic {messages=0, expired=0, enqueued=0, consumers=0, messages_unacknowledged=0, dequeued=0}
+PASS classic /api/ connection ACL, directory, detail and stale version
+PASS classic /api/tenants/default/ connection ACL, directory, detail and stale version
+PASS artemis {messages=0, consumers=0, durable=true, routingType=ANYCAST, address=Orders}
+PASS artemis /api/ connection ACL, directory, detail and stale version
+PASS artemis /api/tenants/default/ connection ACL, directory, detail and stale version
+PASS rocket {clusterName=RivomeshTest, readQueues=2, writeQueues=3, brokerName=rivomesh-broker}
+PASS rocket /api/ connection ACL, directory, detail and stale version
+PASS rocket /api/tenants/default/ connection ACL, directory, detail and stale version
+PASS IBM directory SDK present=false
+PASS IBM directory HTTP, SDK present False
+PASS IBM directory SDK present=true
+PASS IBM directory HTTP, SDK present True
+$ bash tests/fidelity/release/ibm-workspace.sh target/fd25/combo.jar --accept-ibm-developer-license
+exit 0
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+PASS IBM MQ repeated HTTP queue inquiry, depth 1
+PASS IBM MQ repeated HTTP queue inquiry, depth 0

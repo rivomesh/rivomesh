@@ -65,7 +65,7 @@ def start_registered_tenant(cid):
     """)
 
 
-def run(jar, driver, rosetta, probe=verify, *, ram_log=False):
+def run(jar, driver, rosetta, probe=verify, *, ram_log=False, paired=False):
     password = secrets.token_hex(13) + "Az4"
     data = json.dumps({"master_password": password}).encode()
     tar = io.BytesIO()
@@ -76,6 +76,7 @@ def run(jar, driver, rosetta, probe=verify, *, ram_log=False):
     cid = docker("create", "--pull=never", "--platform", "linux/amd64", "--hostname", "hxehost",
                  *(["--tmpfs", "/hana/mounts/log:uid=12000,gid=79,mode=0750,size=3g"] if ram_log else []),
                  "--memory", "10g", "--cpus", "6", "--shm-size", "2g", "-p", "127.0.0.1::39041",
+                 *(["-p", "127.0.0.1::39044"] if paired else []),
                  "--ulimit", "nofile=1048576:1048576", "--sysctl", "kernel.shmmax=1073741824",
                  "--sysctl", "kernel.shmmni=32768", "--sysctl", "kernel.shmall=8388608",
                  "--sysctl", "net.ipv4.ip_local_port_range=40000 60999", "saplabs/hanaexpress:latest",

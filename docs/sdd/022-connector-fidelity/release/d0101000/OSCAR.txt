@@ -1,0 +1,61 @@
+python3 tests/fidelity/release/vendor.py target/fd23/full.jar target/fd22/full.jar OSCAR TRANSACTIONAL_OUTBOX && python3 tests/fidelity/release/vendor_recovery.py target/fd23/full.jar target/fd22/full.jar OSCAR
+d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+OSCAR TRANSACTIONAL_OUTBOX d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days) 7.20
+fd_origin ID int4 10,0
+fd_origin N numeric 12,2
+fd_origin PADDED char 8,0
+fd_origin DT timestamp 23,0
+fd_dest ID int4 10,0
+fd_dest N numeric 12,2
+fd_dest PADDED char 8,0
+fd_dest DT timestamp 23,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days) 7.20
+fd_origin ID int4 10,0
+fd_origin N numeric 12,2
+fd_origin PADDED char 8,0
+fd_origin DT timestamp 23,0
+fd_dest ID int4 10,0
+fd_dest N numeric 12,2
+fd_dest PADDED char 8,0
+fd_dest DT timestamp 23,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days) 7.20
+fd_origin ID int4 10,0
+fd_origin N numeric 12,2
+fd_origin PADDED char 8,0
+fd_origin DT timestamp 23,0
+fd_dest ID int4 10,0
+fd_dest N numeric 12,2
+fd_dest PADDED char 8,0
+fd_dest DT timestamp 23,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days) 7.20
+fd_origin ID int4 10,0
+fd_origin N numeric 12,2
+fd_origin PADDED char 8,0
+fd_origin DT timestamp 23,0
+fd_dest ID int4 10,0
+fd_dest N numeric 12,2
+fd_dest PADDED char 8,0
+fd_dest DT timestamp 23,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+
+OSCAR d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9 33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f oscarJDBC16.jar 23712540e4bdf7bc9d8fc273ac6368b00dd8d4c0984990d950c3e71837f7b902
+sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220
+神通数据库管理系统V8.0.251217 for Linux(x86 64bit) (2000 connections) (license invalid after 180 days)
+CUT journal exit 81 snapshot e8635926-72b7-4090-ac07-58ee7cbb76cb rows 1
+CUT commit exit 82 snapshot e8635926-72b7-4090-ac07-58ee7cbb76cb rows 1
+PASS OSCAR independent readback 11 receipt 1
+PASS OSCAR independent readback 12 receipt 2
+PASS OSCAR independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT OSCAR candidate -> previous -> candidate; stable fingerprint and generation

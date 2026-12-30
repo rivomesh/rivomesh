@@ -9,7 +9,7 @@ import tempfile
 
 from release import sha
 from sink_live import docker, instance
-from task_live import worker, wait, isolated_fault
+from task_live import expect_rows, worker, wait, isolated_fault
 
 SCOPE='GBase 8s single owner syscdcv1 with frozen baseline to PostgreSQL 17.12'
 MARKERS=['PASS GBase task snapshot and committed inserts excluding rollback',
@@ -50,17 +50,11 @@ def run(jar,driver,port,password,anchor,cli,cid,out):
             print(observed[-1],flush=True)
         def rows():
             return target('SELECT id,note FROM mirror.events ORDER BY id')
-        def expect(p,value):
-            def check():
-                errors=[s for s in log.read_text().splitlines() if s.startswith('RIVOMESH_FAILURE_CONTEXT') and 'JOURNAL_BUSY' not in s]
-                if p.poll() is not None or errors:
-                    raise RuntimeError(str(errors)[:460])
-                return rows()==value
-            wait(check,55)
+
         with worker(jar,home,opts(),config,driver=driver) as proc:
-            expect(proc,'')
+            expect_rows(proc, rows, '', seconds=55, log=log)
             source("BEGIN WORK; INSERT INTO events VALUES(101,'rollback'); ROLLBACK WORK; INSERT INTO events VALUES(1,'base'); INSERT INTO events VALUES(2,'live')")
-            expect(proc,'1|base\n2|live')
+            expect_rows(proc, rows, '1|base\n2|live', seconds=55, log=log)
         passed()
         source("UPDATE events SET note='changed' WHERE id=1; DELETE FROM events WHERE id=2")
         with worker(jar,home,opts(),config,driver=driver) as proc:
@@ -68,7 +62,7 @@ def run(jar,driver,port,password,anchor,cli,cid,out):
             wait(lambda:'1|changed' in rows().splitlines(),55)
             source("INSERT INTO events VALUES(3,'next')")
             source("UPDATE events SET note='next' WHERE id=3")
-            expect(proc,'1|changed\n3|next')
+            expect_rows(proc, rows, '1|changed\n3|next', seconds=55, log=log)
         passed()
         with isolated_fault(home),worker(jar,home,opts(epoch='other'),config,driver=driver):
             wait(lambda:'GBASE8S_CDC_BOUNDARY' in log.read_text(),40)

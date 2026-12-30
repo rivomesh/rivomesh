@@ -5,7 +5,7 @@ import secrets
 import subprocess
 import sys
 
-from log_worker import docker, here, instance, wait
+from log_worker import docker, instance, wait
 
 
 def run(jar,old):
@@ -33,12 +33,24 @@ def run(jar,old):
                 raise RuntimeError((proc.stdout+proc.stderr).replace(pw,'***')[-550:])
             return proc.stdout.strip()
         print(sql('select version_full from v$instance;'))
-        if sql('select log_mode from v$database;')!='ARCHIVELOG':
-            sql('shutdown immediate\nstartup mount\nalter database archivelog;\nalter database open;\nalter pluggable database all open;')
+        archive = sql('select log_mode from v$database;') != 'ARCHIVELOG'
+        supplemental = sql('select supplemental_log_data_min from v$database;') not in ('YES','IMPLICIT')
+        if archive or supplemental:
+            # Configure this disposable CDB before opening PDBs and starting
+            # background transactions that can block supplemental logging.
+            commands = ['shutdown immediate', 'startup mount']
+            if archive:
+                commands.append('alter database archivelog;')
+            if supplemental:
+                commands.append('alter database add supplemental log data;')
+            sql('\n'.join(commands + ['alter database open;']))
+            if sql("select open_mode from v$pdbs where name='FREEPDB1';") != 'READ WRITE':
+                sql('alter pluggable database FREEPDB1 open;')
+            if (sql('select log_mode from v$database;') != 'ARCHIVELOG'
+                    or sql('select supplemental_log_data_min from v$database;') not in ('YES','IMPLICIT')):
+                raise RuntimeError('Oracle fixture logging configuration not active')
         if sql('select force_logging from v$database;')!='YES':
             sql('alter database force logging;')
-        if sql('select supplemental_log_data_min from v$database;') not in ('YES','IMPLICIT'):
-            sql('alter database add supplemental log data;')
         sql(f"""CREATE PLUGGABLE DATABASE FDSINK ADMIN USER FDADMIN IDENTIFIED BY "{pw}"
             FILE_NAME_CONVERT=('/pdbseed/','/FDSINK/');
             ALTER PLUGGABLE DATABASE FDSINK OPEN;

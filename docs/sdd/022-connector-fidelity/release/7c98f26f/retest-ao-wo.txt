@@ -1,0 +1,24 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/vendor.py target/fd24/combo.jar target/fd23/full.jar OSCAR TRANSACTIONAL_OUTBOX
+exit 0
+sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS OSCAR TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+$ python3 tests/fidelity/release/vendor_recovery.py target/fd24/combo.jar target/fd23/full.jar OSCAR
+exit 0
+sha256:98e4452a4065041d1c751ec2006a7a282b1c487d35e39601d9ed9d53708b3220
+CUT journal exit 81 snapshot ee0df92d-f40f-449f-80f0-1cdab7be5cd4 rows 1
+CUT commit exit 82 snapshot ee0df92d-f40f-449f-80f0-1cdab7be5cd4 rows 1
+PASS OSCAR independent readback 11 receipt 1
+PASS OSCAR independent readback 12 receipt 2
+PASS OSCAR independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT OSCAR candidate -> previous -> candidate; stable fingerprint and generation

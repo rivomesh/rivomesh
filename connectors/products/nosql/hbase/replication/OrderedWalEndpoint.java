@@ -19,6 +19,7 @@ public final class OrderedWalEndpoint extends BaseReplicationEndpoint {
     private TableName source,feed;
     private String epoch,region;
     private TableName nativeTarget;
+    private boolean versioned;
 
     @Override public UUID getPeerUUID(){return ctx.getClusterId();}
     @Override public boolean canReplicateToSameCluster(){return true;}
@@ -37,6 +38,12 @@ public final class OrderedWalEndpoint extends BaseReplicationEndpoint {
             require(epoch!=null && epoch.matches("[A-Za-z0-9_]{1,64}"));
             connection=ConnectionFactory.createConnection(ctx.getConfiguration());
             String target=ctx.getPeerConfig().getConfiguration().get("rivomesh.nativeTarget");
+            versioned="HBASE_CELLS_WAL_V1".equals(ctx.getPeerConfig().getConfiguration().get("rivomesh.feedProtocol"));
+            if(versioned){
+                require(target==null);
+                region=ctx.getPeerConfig().getConfiguration().get("rivomesh.sourceRegion");
+                require(region!=null);
+            }
             if(target!=null){
                 nativeTarget=TableName.valueOf(target);
                 region=ctx.getPeerConfig().getConfiguration().get("rivomesh.sourceRegion");
@@ -46,8 +53,9 @@ public final class OrderedWalEndpoint extends BaseReplicationEndpoint {
             }
             try(Admin admin=connection.getAdmin()){
                 require(admin.getRegions(source).size()==1);
+                if(versioned)require(region.equals(admin.getRegions(source).get(0).getEncodedName()));
                 for(ColumnFamilyDescriptor family:admin.getDescriptor(source).getColumnFamilies())
-                    require(family.getScope()==1 && family.getMaxVersions()==1 && family.getTimeToLive()==Integer.MAX_VALUE);
+                    require(family.getScope()==1 && (versioned || family.getMaxVersions()==1) && family.getTimeToLive()==Integer.MAX_VALUE);
                 ColumnFamilyDescriptor family=admin.getDescriptor(feed).getColumnFamily(RM);
                 require(family!=null && family.getScope()==0 && family.getTimeToLive()==Integer.MAX_VALUE);
             }
@@ -93,13 +101,48 @@ public final class OrderedWalEndpoint extends BaseReplicationEndpoint {
         try(Table table=connection.getTable(feed)){
             for(WAL.Entry entry:batch.getEntries()){
                 require(source.equals(entry.getKey().getTableName()));
-                append(table,epoch,entry);
+                if(versioned){
+                    require(region.equals(Bytes.toString(entry.getKey().getEncodedRegionName())));
+                    publishCells(table,epoch,region,entry.getKey().getSequenceId(),entry.getEdit().getCells());
+                }else append(table,epoch,entry);
             }
             return true;
         }catch(Exception error){
             java.util.logging.Logger.getLogger(getClass().getName()).warning("HBase WAL batch unconfirmed: "+error.getClass().getSimpleName());
             return false;
         }
+    }
+
+    /** One row mutation per immutable slot. A retry must reproduce the same slot before advancing head. */
+    public static void publishCells(Table feed,String epoch,String region,long wal,List<Cell> cells)throws IOException{
+        String protocol=wal>0?"HBASE_CELLS_WAL_V1":"HBASE_CELLS_APPEND_V1";
+        byte[] raw=read(feed,"head");
+        require(raw!=null && !cells.isEmpty() && wal>=0);
+        JsonNode head=JSON.readTree(raw);
+        require(epoch.equals(head.path("epoch").asText()) && region.equals(head.path("region").asText())
+                && protocol.equals(head.path("protocol").asText()) && head.path("sequence").isIntegralNumber());
+        if(wal>0 && wal<=head.path("wal").asLong(0))return;
+        long seq=Math.addExact(head.get("sequence").longValue(),1L);
+        require(seq>0);
+        ObjectNode next=JSON.createObjectNode().put("epoch",epoch).put("region",region)
+                .put("sequence",seq).put("protocol",protocol);
+        if(wal>0)next.put("wal",wal);
+        byte[] row=CellUtil.cloneRow(cells.get(0));
+        ObjectNode event=next.deepCopy();
+        event.put("row_key",encode(row));
+        ArrayNode mutations=event.putArray("mutations");
+        for(Cell cell:cells){
+            require(CellUtil.matchingRows(cell,row) && cell.getTagsLength()==0);
+            byte[] column=Bytes.add(CellUtil.cloneFamily(cell),new byte[]{':'},CellUtil.cloneQualifier(cell));
+            mutations.addObject().put("column_base64",encode(column)).put("value_base64",encode(CellUtil.cloneValue(cell)))
+                    .put("kind",KeyValue.Type.codeToType(cell.getTypeByte()).name()).put("timestamp",cell.getTimestamp());
+        }
+        require(JSON.writeValueAsBytes(event).length<=524288);
+        String key=epoch+"-"+seq;
+        byte[] pending=read(feed,key);
+        if(pending==null)write(feed,key,null,event);
+        else require(Arrays.equals(pending,JSON.writeValueAsBytes(event)));
+        write(feed,"head",raw,next);
     }
 
     static String shadow(String epoch,byte[] row)throws IOException{

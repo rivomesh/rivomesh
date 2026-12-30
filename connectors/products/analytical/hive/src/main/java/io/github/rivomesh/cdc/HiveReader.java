@@ -5,6 +5,8 @@ import io.github.rivomesh.api.NativeSnapshotProvider.Login;
 import java.util.*;
 
 public final class HiveReader extends AnalyticalReader {
+    @Override public boolean supportsSameProductApply() { return true; }
+
     public HiveReader(){super("HIVE","jdbc:hive2://",10000,"",null);}
     @Override protected String stringLiteral(String hex){return "decode(unhex('"+hex+"'),'UTF-8')";}
     @Override protected List<QueryTable> discover(Endpoint e,String table)throws Exception{
@@ -21,7 +23,13 @@ public final class HiveReader extends AnalyticalReader {
         return result;
     }
     @Override protected List<List<String>> execute(Endpoint e,String sql,int limit)throws Exception{
-        try(var client=new HiveSqlClient(url(e),e.login(),e.credential(),4,32768,1024*1024)){
+        return query(e,sql,limit,4);
+    }
+    @Override protected List<List<String>> executeFeed(Endpoint e,String sql,int limit)throws Exception{
+        return query(e,sql,limit,120);
+    }
+    private List<List<String>> query(Endpoint e,String sql,int limit,int seconds)throws Exception{
+        try(var client=new HiveSqlClient(url(e),e.login(),e.credential(),seconds,32768,1024*1024)){
             return client.runStatement(sql,(result,count)->rows(result,limit));
         }
     }

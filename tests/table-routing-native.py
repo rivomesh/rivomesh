@@ -312,6 +312,28 @@ with tempfile.TemporaryDirectory(prefix=scope + "-") as scratch:
             SELECT stream_seq FROM fresh_meta.rm_sink_job;
         """) == "5:fresh-route\n1")
 
+    def baseline_probes(name, pipeline, destination):
+        state = f"FROM sync_log.rm_subscription WHERE pipeline_id='{pipeline}'"
+        failure = state + " AND subscription_id='existing'"
+        receipts = f"FROM sync_meta.rm_sink_table WHERE pipeline_id='{pipeline}' AND subscription_id='existing'"
+
+        def paused(code):
+            return psql("SELECT run_state||'|'||error_code " + failure) == "PAUSED|" + code
+
+        def resume():
+            generation = psql("SELECT error_generation " + failure)
+            result = app("resume", name, "existing", generation)
+            assert result.returncode == 0, redact(result.stderr)
+
+        def acknowledged(sequence, existing_sequence=None):
+            return psql("SELECT string_agg(subscription_id||'='||acknowledged,',' ORDER BY subscription_id) "
+                        + state) == f"companion={sequence},existing={sequence if existing_sequence is None else existing_sequence}"
+
+        def snapshots():
+            return destination("SELECT snapshot_id " + receipts + " ORDER BY table_id")
+
+        return paused, resume, acknowledged, snapshots, receipts
+
     def verify_sqlserver_incremental(base, product):
         task = deepcopy(base)
         task.update(pipelineId="sqlserver_baseline", databases=["baseline_sales"], chunkSize=2)
@@ -344,24 +366,7 @@ with tempfile.TemporaryDirectory(prefix=scope + "-") as scratch:
         assert checked.returncode == 0, redact(checked.stderr)
         docker("rm", "-f", worker)
         app("run", name, worker_name=worker)
-        state = "FROM sync_log.rm_subscription WHERE pipeline_id='sqlserver_baseline'"
-        failure = state + " AND subscription_id='existing'"
-        receipts = "FROM sync_meta.rm_sink_table WHERE pipeline_id='sqlserver_baseline' AND subscription_id='existing'"
-
-        def paused(code):
-            return psql("SELECT run_state||'|'||error_code " + failure) == "PAUSED|" + code
-
-        def resume():
-            generation = psql("SELECT error_generation " + failure)
-            result = app("resume", name, "existing", generation)
-            assert result.returncode == 0, redact(result.stderr)
-
-        def acknowledged(sequence, existing_sequence=None):
-            return psql("SELECT string_agg(subscription_id||'='||acknowledged,',' ORDER BY subscription_id) "
-                        + state) == f"companion={sequence},existing={sequence if existing_sequence is None else existing_sequence}"
-
-        def snapshots():
-            return sql_server("SELECT snapshot_id " + receipts + " ORDER BY table_id")
+        paused, resume, acknowledged, snapshots, receipts = baseline_probes(name, task["pipelineId"], sql_server)
 
         until("SQL Server leaves missing business tables for the operator to provision",
               lambda: paused("TARGET_BASELINE_TABLE_MISSING") and
@@ -484,24 +489,7 @@ with tempfile.TemporaryDirectory(prefix=scope + "-") as scratch:
             print("PASS openGauss changes-only qualification rejects a different database engine before writes", flush=True)
         docker("rm", "-f", worker)
         app("run", name, worker_name=worker)
-        state = "FROM sync_log.rm_subscription WHERE pipeline_id='compatible_baseline'"
-        failure = state + " AND subscription_id='existing'"
-        receipts = "FROM sync_meta.rm_sink_table WHERE pipeline_id='compatible_baseline' AND subscription_id='existing'"
-
-        def paused(code):
-            return psql("SELECT run_state||'|'||error_code " + failure) == "PAUSED|" + code
-
-        def resume():
-            generation = psql("SELECT error_generation " + failure)
-            result = app("resume", name, "existing", generation)
-            assert result.returncode == 0, redact(result.stderr)
-
-        def acknowledged(sequence, existing_sequence=None):
-            return psql("SELECT string_agg(subscription_id||'='||acknowledged,',' ORDER BY subscription_id) "
-                        + state) == f"companion={sequence},existing={sequence if existing_sequence is None else existing_sequence}"
-
-        def snapshots():
-            return compatible_sql("SELECT snapshot_id " + receipts + " ORDER BY table_id")
+        paused, resume, acknowledged, snapshots, receipts = baseline_probes(name, task["pipelineId"], compatible_sql)
 
         until(f"{compatible_name} refuses an existing target with row-level security before recording ownership",
               lambda: paused("REPAIR_DEPENDENCY_PLAN_REQUIRED"))

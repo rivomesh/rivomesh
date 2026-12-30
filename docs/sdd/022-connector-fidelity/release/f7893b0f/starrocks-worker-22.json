@@ -1,0 +1,19 @@
+[
+  {
+    "path": "FD-13/STARROCKS/APPEND_FEED/STARROCKS/TARGET_APPLY",
+    "check": "recovery",
+    "result": "BLOCKED",
+    "artifact": "f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424",
+    "scope": "8b9b5a7925a17fa9346e5f8860b906cec492d9b42dfdf82e14e81d25a0705c36",
+    "live": true,
+    "version": "3.5.8-88ffb18",
+    "driver": "MySQL Connector/J + mysql CLI",
+    "topology": "single FE and BE, one replica, disjoint databases",
+    "input": "DUPLICATE KEY 表含两条 2,20，变更流已发布序号 1",
+    "command": "python3 tests/fidelity/release/starrocks.py target/fd13/candidate.jar",
+    "expected": "日志落盘和目标提交后强停，恢复后快照身份一致并独立回读业务视图",
+    "actual": "建表成功，原包在首个断点前返回 CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED。",
+    "report": "starrocks-worker-22.txt",
+    "sha256": "e76c1d07e7f3fb7698289fb0380bf716f020c830217a533ac76300368b246cbe"
+  }
+]

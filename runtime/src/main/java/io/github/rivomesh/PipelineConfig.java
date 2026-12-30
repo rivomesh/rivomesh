@@ -737,7 +737,8 @@ public final class PipelineConfig {
                         &&!t.existingForeignKeys&&t.uniquePolicy==JdbcSink.UniquePolicy.DOWNGRADE_BUSINESS;
                 boolean analyticalBaseline = legacyAnalytical(t) && AnalyticalTargets.operations(t.productId())
                         .allowsIncrementalOnly(TaskScopes.target(this, t), legacyAnalyticalOptions(t));
-                if(!messageStart&&!existingDatabase&&!analyticalBaseline)
+                boolean positionOnly = sqlTarget != null && sqlTarget.supportsPositionOnlyStart(taskScope, source.captureRouteId);
+                if(!messageStart&&!existingDatabase&&!analyticalBaseline&&!positionOnly)
                     throw new IllegalArgumentException("TARGET_INCREMENTAL_MODE_UNSUPPORTED_PROFILE");
             }
             t.validateLegacyAnalyticalGroups(true);

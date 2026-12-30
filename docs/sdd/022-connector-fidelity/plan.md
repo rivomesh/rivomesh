@@ -4,7 +4,7 @@
 
 ## 接手第一步
 
-01–29 已完成开发验收。见[集成及恢复记录](implementation-tests.md)、[七种产品同构回读](native-pair-tests.md)、[五项路径验收](route-tests.md)、[关系库行镜像验收](sql-tests.md)和[MySQL 兼容系列验收](mysql-variant-tests.md)、[分析型数据库](analytics-tests.md)、[消息协议](broker-tests.md)。FD-30 [发布矩阵](release-tests.md)已生成，缺少同制品证据，发布阻塞。以下保留原始执行顺序。
+01–30 已完成开发验收。见[集成及恢复记录](implementation-tests.md)、[七种产品同构回读](native-pair-tests.md)、[五项路径验收](route-tests.md)、[关系库行镜像验收](sql-tests.md)和[MySQL 兼容系列验收](mysql-variant-tests.md)、[分析型数据库](analytics-tests.md)、[消息协议](broker-tests.md)。FD-30 [开发验收](release-tests.md)于 2026-12-30 关闭。候选包 b6b805b0 仍缺 GaussDB 三项和 PolarDB MySQL 五项实测，发布阻塞。以下保留原始执行顺序。
 
 先读 [requirements.json](requirements.json) 的状态和依赖，再读 [逐产品清单](../021-interactive-workspace/fidelity-review-20261229.md)。第一批按 02 → 03 → 04、05 实现，03 后可做 29。首个闭环用 GaussDB → PostgreSQL 与 GaussDB 同构对照，连接 06、28、29。只使用隔离夹具，不改动 test222 等运行任务。不要为演示重置复制槽、清理日志或替换既有检查点。
 

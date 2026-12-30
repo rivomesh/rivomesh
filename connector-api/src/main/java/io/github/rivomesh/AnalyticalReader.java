@@ -60,13 +60,17 @@ public abstract class AnalyticalReader implements StructuredQueryProvider, Publi
             if(!product.equals(snapshot.type()))throw new IllegalArgumentException("SOURCE_PRODUCT_MISMATCH");
             var a=address(url);
             var endpoint=new Endpoint(a.host(),a.port(),a.database(),login,password,null,a.transport(),"rivomesh-append");
-            return new PublishedAppendSource(snapshot,cluster,maxRows,(sql,limit)->execute(endpoint,sql,limit));
+            return new PublishedAppendSource(snapshot,cluster,maxRows,(sql,limit)->executeFeed(endpoint,sql,limit));
         }catch(Exception failure){
             try{snapshot.close();}catch(Exception close){failure.addSuppressed(close);}
             throw failure;
         }
     }
     protected abstract List<QueryTable> discover(Endpoint e,String table)throws Exception;
+    /** Feed reads can require a different execution budget than interactive previews. */
+    protected List<List<String>> executeFeed(Endpoint e,String sql,int limit)throws Exception{
+        return execute(e,sql,limit);
+    }
     protected abstract List<List<String>> execute(Endpoint e,String sql,int limit)throws Exception;
     protected String text(String name,int max){return "SUBSTR(CAST("+name+" AS STRING),1,"+max+")";}
     protected String stringLiteral(String hex){return "UNHEX('"+hex+"')";}

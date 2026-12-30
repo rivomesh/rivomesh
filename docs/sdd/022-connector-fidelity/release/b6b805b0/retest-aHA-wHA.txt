@@ -1,0 +1,26 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/vendor.py target/fd25/combo.jar target/fd23/full.jar SAP_HANA TRANSACTIONAL_OUTBOX
+exit 0
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA lossy update rejected and rolled back
+PASS SAP_HANA TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+$ python3 tests/fidelity/release/vendor_recovery.py target/fd25/combo.jar target/fd23/full.jar SAP_HANA
+exit 0
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+PASS same-tenant alias on opened JDBC connection rejected
+PASS distinct HANA tenant verified
+CUT journal exit 81 snapshot e89e8f7e-ab58-4990-b804-86e2dbcd6906 rows 1
+CUT commit exit 82 snapshot e89e8f7e-ab58-4990-b804-86e2dbcd6906 rows 1
+PASS SAP_HANA independent readback 11 receipt 1
+PASS SAP_HANA independent readback 12 receipt 2
+PASS SAP_HANA independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5

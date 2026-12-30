@@ -5,7 +5,7 @@ from snapshot_cuts import exercise
 tests=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(tests/'fixtures/workspace'),str(tests/'recovery')]
 from nosql import instance,docker
-from task_live import worker,wait
+from task_live import expect_rows, worker,wait
 
 def run(jar):
     env=os.environ|dict(CLICKHOUSE_PASSWORD=secrets.token_hex(20))
@@ -32,14 +32,9 @@ def run(jar):
         exercise(jar,task,env=env,cwd=home)
         def rows():
             return ch("SELECT concat(toString(id),'|',n) FROM mirror.orders ORDER BY id")
-        def expect(p,expected):
-            def check():
-                if p.poll() is not None:
-                    raise RuntimeError('worker stopped')
-                return rows()==expected
-            wait(check,35)
+
         with worker(jar,home,env,config) as p:
-            expect(p,'1|a\n2|b\n3|c')
+            expect_rows(p, rows, '1|a\n2|b\n3|c')
         print("PASS ClickHouse independent readback",rows().splitlines())
         def head(epoch,n):
             ch(f"TRUNCATE TABLE default.rm_feed_head; INSERT INTO default.rm_feed_head VALUES('orders','{epoch}',{n})")
@@ -48,7 +43,7 @@ def run(jar):
         INSERT INTO default.part_b VALUES ('one',2,2,2,'{"op":"D","before":["2","Yg=="]}')""")
         head('one',2)
         with worker(jar,home,env,config) as p:
-            expect(p,'1|a\n3|changed')
+            expect_rows(p, rows, '1|a\n3|changed')
         print("PASS ClickHouse independent readback",rows().splitlines())
 
 if __name__=='__main__':

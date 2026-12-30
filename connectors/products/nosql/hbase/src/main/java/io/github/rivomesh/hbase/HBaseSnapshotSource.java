@@ -55,7 +55,7 @@ final class HBaseSnapshotSource implements SourceAdapter {
                 table.sourceEngine = TYPE;
                 table.id = TableSchema.identity(settings.clusterId(), namespace, name);
                 table.columns.add(column("row_key", TableSchema.Type.BYTES));
-                table.columns.add(column("cells", TableSchema.Type.JSON));
+                table.columns.add(column(settings.sameProduct()?"cells_"+HBaseCellDelivery.region(rest,tableName):"cells", TableSchema.Type.JSON));
                 table.primaryKey.add("row_key");
                 table.validate();
                 tables.add(table);
@@ -75,7 +75,10 @@ final class HBaseSnapshotSource implements SourceAdapter {
     @Override public Snapshot snapshot(TableSchema table) throws Exception {
         if (!settings.sourceTables().getOrDefault(table.database, List.of()).contains(table.name))
             throw failure("HBASE_SOURCE_SELECTION_REQUIRED", false, null);
-        return new Scan(call(() -> rest.scanner(HBaseRest.tablePath(table.database, table.name))));
+        String name=HBaseRest.tablePath(table.database,table.name);
+        if(settings.sameProduct() && !HBaseCellDelivery.region(rest,name).equals(HBaseCellDelivery.region(table)))
+            throw HBaseCellDelivery.invalid();
+        return new Scan(call(() -> rest.scanner(name,settings.sameProduct())));
     }
 
     private final class Scan implements Snapshot {

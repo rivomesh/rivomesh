@@ -61,4 +61,4 @@
 | FD-27 | P1 / DONE | Message directory, metrics and actions | Verify hierarchy, lookup, metric units, non-consuming browsing, controlled publication and offset operations per protocol. Distinguish denied, unavailable and zero. |
 | FD-28 | P0 / DONE | Task mapping preview | Both UI languages, API, CLI and worker agree on per-target plan digest, field risk, denial and remedy. Existing tasks remain unchanged. |
 | FD-29 | P0 / DONE | Catalog and evidence | Separate support, fidelity, historical evidence and current build. Added types preserve qualified scopes. Mismatched versions or digests cannot raise current grades. |
-| FD-30 | P0 / PARTIAL | Release qualification | Produce positive, negative, recovery, independent readback and upgrade or rollback evidence per route on one candidate. Missing coverage, real instances or invalid archives block affected release scopes. |
+| FD-30 | P0 / DONE | Release qualification | Produce positive, negative, recovery, independent readback and upgrade or rollback evidence per route on one candidate. Missing coverage, real instances or invalid archives block affected release scopes. |

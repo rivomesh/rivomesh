@@ -2,7 +2,7 @@
 import hashlib,json,os,secrets,sys,tempfile
 from pathlib import Path
 from sink_live import instance,docker
-from task_live import wait,worker,isolated_fault
+from task_live import expect_rows, wait,worker,isolated_fault
 from release import sha
 
 
@@ -47,14 +47,9 @@ def run(jar,out):
             journal=dict(mode='LOCAL',path=str(home/'local')),leaseMillis=5000,heartbeatMillis=300,pollIntervalMillis=150,retryDelayMillis=300)
         def rows():
             return target("SELECT id,convert_from(n,'UTF8') FROM mirror.orders ORDER BY id")
-        def expect(p,expected):
-            def check():
-                if p.poll() is not None:
-                    raise RuntimeError('worker stopped')
-                return rows()==expected
-            wait(check,35)
+
         with worker(jar,home,env,config) as p:
-            expect(p,'1|a\n2|b\n3|c')
+            expect_rows(p, rows, '1|a\n2|b\n3|c')
         passed()
         def head(epoch,n):
             ch(f"TRUNCATE TABLE default.rm_feed_head; INSERT INTO default.rm_feed_head VALUES('orders','{epoch}',{n})")
@@ -63,7 +58,7 @@ def run(jar,out):
         INSERT INTO default.part_b VALUES ('one',2,2,2,'{"op":"D","before":["2","Yg=="]}')""")
         head('one',2)
         with worker(jar,home,env,config) as p:
-            expect(p,'1|a\n3|changed')
+            expect_rows(p, rows, '1|a\n3|changed')
         passed()
         def reject():
             with worker(jar,home,env,config):

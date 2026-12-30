@@ -1,0 +1,25 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/vendor.py target/fd24/combo.jar target/fd11/candidate.jar GBASE_8S TRANSACTIONAL_OUTBOX
+exit 0
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S lossy update rejected and rolled back
+PASS GBASE_8S TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS GBASE_8S TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+$ python3 tests/fidelity/release/vendor_recovery.py target/fd24/combo.jar target/fd23/full.jar GBASE_8S
+exit 0
+sha256:05044fe4a1ab99329e6e7022f71ebe17f56a92c14d3cf50e4b45ad8ccad283fb
+CUT journal exit 81 snapshot f870018d-4dd7-43d8-83e4-5256ac5c5094 rows 1
+CUT commit exit 82 snapshot f870018d-4dd7-43d8-83e4-5256ac5c5094 rows 1
+PASS GBASE_8S independent readback 11 receipt 1
+PASS GBASE_8S independent readback 12 receipt 2
+PASS GBASE_8S independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT GBASE_8S candidate -> previous -> candidate; stable fingerprint and generation

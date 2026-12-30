@@ -1,0 +1,28 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/ocean.py target/fd25/combo.jar target/fd23/full.jar target/connector-followup/obcdc.rpm target/fd25/ob-sdk-fixed
+exit 0
+PASS OceanBase commit SCN before and after images
+PASS OceanBase incomplete UPDATE before image rejected
+PASS OceanBase capture SCN snapshot, partial commit, restart and prefix rejection
+PASS OceanBase follow live update and delete after overlap
+PASS OceanBase SDK tenant and row replay
+CUT journal exit 81 snapshot c3f65702-67c8-4eda-8909-1bd69dff296f rows 2
+CUT commit exit 82 snapshot c3f65702-67c8-4eda-8909-1bd69dff296f rows 2
+PASS independent readback 1:first,15:second
+PASS stable generation and receipt 0
+PASS independent readback 1:changed,5:end
+PASS stable generation and receipt 2
+PASS independent readback 1:changed
+PASS stable generation and receipt 4
+$ python3 tests/fidelity/release/ocean.py target/fd25/combo.jar target/fd23/full.jar target/connector-followup/obcdc.rpm target/fd25/ob-sdk-fixed
+exit 0
+PASS OceanBase SDK typed five commits
+CUT journal exit 81 snapshot 4407b962-1120-4727-aa6d-eeff79849936 rows 2
+CUT commit exit 82 snapshot 4407b962-1120-4727-aa6d-eeff79849936 rows 2
+PASS independent readback 1::9999999999.99,15:NULL:NULL
+PASS stable generation and receipt 0
+PASS independent readback 1:NULL:-0.01,5:E4B8ADE69687:1.20
+PASS stable generation and receipt 2
+PASS independent readback 1:NULL:-0.01
+PASS stable generation and receipt 4

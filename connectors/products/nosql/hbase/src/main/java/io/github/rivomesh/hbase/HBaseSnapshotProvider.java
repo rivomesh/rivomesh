@@ -21,7 +21,16 @@ import static io.github.rivomesh.api.DataWorkspaceProvider.allowFields;
 import static io.github.rivomesh.api.DataWorkspaceProvider.invalidRequest;
 import static io.github.rivomesh.api.DataWorkspaceProvider.requiredText;
 
-public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget {
+public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
+    @Override public java.util.Optional<Description> describe(Scope scope) {
+        var profile=profile();
+        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
+                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
+                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
+        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
+                profile.id(),"cells",Map.of("peer",profile.product()),List.of(),"JSON")));
+    }
+
     private static final int RESPONSE_LIMIT = 262_144;
     private static final String SOURCE_ONLY = "HBASE_SOURCE_POSTGRESQL_SNAPSHOT_REQUIRED";
 
@@ -58,14 +67,14 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.g
 
     @Override public CatalogEvidence catalogEvidence(ConnectorCapability.Role role) {
         if (role == ConnectorCapability.Role.SINK) return new CatalogEvidence(ConnectorCapability.Status.AVAILABLE,
-                "PostgreSQL snapshots and incremental row versions over Stargate. Incremental delivery requires primary keys. Consume sealed batches only. Live rows use Put and Delete. History retains tombstones.",
-                "通过 Stargate 接收 PostgreSQL 全量和增量。增量表须有主键，按版本写入专用 rm_ 表。当前行执行 Put 和 Delete，历史保留删除标记。按完成标记读取整批。",
+                "PostgreSQL snapshots and incremental row versions over Stargate. Incremental delivery requires primary keys. Consume sealed batches only. Live rows use Put and Delete. History retains tombstones. Native HBase pairs require the operator-bound SDK writer and distinct namespaces on one cluster.",
+                "通过 Stargate 接收 PostgreSQL 全量和增量。增量表须有主键，按版本写入专用 rm_ 表。当前行执行 Put 和 Delete，历史保留删除标记。按完成标记读取整批。同构任务限同集群独立命名空间，需部署绑定表及 Region 的 SDK 写入器。",
                 List.of(new ConnectorCapability.Profile("2.1.3","STARGATE_MANIFEST",List.of(ConnectorCapability.Mode.SNAPSHOT)),
                         new ConnectorCapability.Profile("2.1.3","STARGATE_VERSIONED_ROWS",List.of(ConnectorCapability.Mode.SNAPSHOT,ConnectorCapability.Mode.INCREMENTAL))));
         if (role != ConnectorCapability.Role.SOURCE) return null;
         return new CatalogEvidence(ConnectorCapability.Status.VERIFIED,
-                "Verified HBase 2.6.7 REST catalog and row queries, quiesced full loads to PostgreSQL 17, binary cell values, and restart. 2.1.3 supports a single-region WAL replication plugin or an application-published ordered feed. Pause writes during initialization.",
-                "HBase 2.6.7 已验证 REST 目录及行查询、暂停源表写入后的全量到 PostgreSQL 17、二进制单元格，以及本地和 PostgreSQL 日志恢复。2.1.3 支持单 Region 表 WAL 复制插件或应用有序变更表，初始化及全量期间需停写。",
+                "Verified HBase 2.6.7 REST catalog and row queries, quiesced full loads to PostgreSQL 17, binary cell values, and restart. 2.1.3 supports a single-region WAL replication plugin or an application-published ordered feed. Pause writes during initialization. Native pairs use versioned cell batches and explicit delete scopes.",
+                "HBase 2.6.7 已验证 REST 目录及行查询、暂停源表写入后的全量到 PostgreSQL 17、二进制单元格，以及本地和 PostgreSQL 日志恢复。2.1.3 支持单 Region 表 WAL 复制插件或应用有序变更表，初始化及全量期间需停写。同构任务传递多版本单元格及原生删除范围。",
                 List.of(new ConnectorCapability.Profile("2.6.7", "STARGATE_QUIESCED_LATEST_CELLS_POSTGRESQL",
                         List.of(ConnectorCapability.Mode.SNAPSHOT)),
                         new ConnectorCapability.Profile("2.1.3","SINGLE_REGION_WAL",List.of(ConnectorCapability.Mode.SNAPSHOT,ConnectorCapability.Mode.INCREMENTAL)),
@@ -122,6 +131,9 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.g
 
     @Override public void validateSource(SourceSettings settings) {
         validateEndpoint(settings.login().endpoint());
+        if(settings.sameProduct() && (settings.namespaces().size()!=1 || settings.sourceTables().size()!=1
+                || settings.sourceTables().getOrDefault(settings.namespaces().getFirst(),List.of()).size()!=1))
+            throw new IllegalArgumentException("HBASE_SOURCE_SELECTION_REQUIRED");
         if (settings.sourceTables().isEmpty()
                 || settings.namespaces().stream().anyMatch(name -> !HBaseRest.namespace(name) || name.equals("hbase"))
                 || settings.sourceTables().values().stream().flatMap(List::stream).anyMatch(name -> !HBaseRest.table(name)))
@@ -158,12 +170,13 @@ public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.g
         var login=settings.login();
         var rest=new HBaseRest(login.endpoint(),login.username(),login.credential());
         for(var table:tables)if(settings.mappings().containsKey(table.database))
-            HBaseSnapshotSink.checkFamily(rest,outputName(settings,table));
+            if(HBaseCellDelivery.nativeTable(table))HBaseCellDelivery.send(rest,table,outputName(settings,table),List.of());
+            else HBaseSnapshotSink.checkFamily(rest,outputName(settings,table));
         return probe(login);
     }
     @Override public String outputName(SinkSettings settings,TableSchema table) {
         validateTable(settings,table);
-        return HBaseRest.tablePath(settings.mappings().get(table.database),"rm_"+table.name);
+        return HBaseRest.tablePath(settings.mappings().get(table.database),HBaseCellDelivery.nativeTable(table)?table.name:"rm_"+table.name);
     }
     @Override public String columnType(TableSchema.Column column){return "rm:data JSON";}
 

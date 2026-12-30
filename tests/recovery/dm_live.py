@@ -10,7 +10,7 @@ import tempfile
 
 from release import sha
 from sink_live import docker, instance
-from task_live import worker, wait, isolated_fault
+from task_live import expect_rows, worker, wait, isolated_fault
 
 
 SCOPE='DM8 8.1.4.80 single owner retained archives ID and NOTE to PostgreSQL 17.12'
@@ -48,22 +48,16 @@ def run(jar,port,anchor,commit,query,cid,out):
             print(observed[-1],flush=True)
         def rows():
             return target('SELECT "ID","NOTE" FROM mirror."RM_LOG_PROBE" ORDER BY "ID"')
-        def expect(p,value):
-            def check():
-                errors=[s for s in log.read_text().splitlines() if s.startswith('RIVOMESH_FAILURE_CONTEXT') and 'JOURNAL_BUSY' not in s]
-                if p.poll() is not None or errors:
-                    raise RuntimeError(str(errors)[:460])
-                return rows()==value
-            wait(check,55)
+
 
         with worker(jar,home,opts(),config,driver=driver) as proc:
-            expect(proc,'')
+            expect_rows(proc, rows, '', seconds=55, log=log)
             source("INSERT INTO RM_LOG_PROBE VALUES(2,'base');\nCOMMIT;\nINSERT INTO RM_LOG_PROBE VALUES(3,'live')")
-            expect(proc,'2|base\n3|live')
+            expect_rows(proc, rows, '2|base\n3|live', seconds=55, log=log)
         passed()
         source("UPDATE RM_LOG_PROBE SET NOTE='discard' WHERE ID=2;\nROLLBACK;\nUPDATE RM_LOG_PROBE SET NOTE='changed' WHERE ID=2;\nCOMMIT;\nDELETE FROM RM_LOG_PROBE WHERE ID=3")
         with worker(jar,home,opts(),config,driver=driver) as proc:
-            expect(proc,'2|changed')
+            expect_rows(proc, rows, '2|changed', seconds=55, log=log)
         passed()
         with isolated_fault(home),worker(jar,home,opts(end=commit+1),config,driver=driver):
             wait(lambda:'DM_LOGMNR_BOUNDARY' in log.read_text(),40)

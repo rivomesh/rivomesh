@@ -524,6 +524,10 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
     def task(node='node-a', task_path=route):
         return http(node, task_path)
 
+    def paused_postgres_target():
+        sub = next(s for s in task()['status']['subscriptions'] if s['id']=='pg')
+        return sub if sub.get('state')=='PAUSED' and sub.get('failurePhase')=='TARGET_APPLY' else None
+
     def outcome(request, node='node-a', task_path=route):
         for operation in task(node, task_path).get('operations', []):
             if operation['id'] == request:
@@ -1976,11 +1980,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
                 UPDATE billing.ledger SET amount=987.65 WHERE id=1;
                 COMMIT""")
 
-            def compensation_failure():
-                sub = next(s for s in task()['status']['subscriptions'] if s['id']=='pg')
-                return sub if sub.get('state')=='PAUSED' and sub.get('failurePhase')=='TARGET_APPLY' else None
-
-            sub = wait(compensation_failure, 'duplicate-key transaction fails atomically on PostgreSQL')
+            sub = wait(paused_postgres_target, 'duplicate-key transaction fails atomically on PostgreSQL')
             wait(lambda:sql('mysql-target','SELECT note FROM rm_my_sales.items WHERE id=97')=='after primary-key move','healthy peer applies the original transaction')
             action('PAUSE', node='node-b')
             options = dict(subscriptionId='pg',errorCount=sub['errorGeneration'])
@@ -2005,7 +2005,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             wait(lambda:operation(applied).get('result',{}).get('hash'),'owner compensation receipt visible across entries')
             receipt = operation(applied)['result']
             assert receipt['code']=='COMPENSATION_COMPLETED'
-            assert task()['desired']=='PAUSED' and compensation_failure()['acknowledged']==sub['acknowledged']
+            assert task()['desired']=='PAUSED' and paused_postgres_target()['acknowledged']==sub['acknowledged']
             if args.recovery_jobs:
                 # The helper already retries the original body. This deliberately uses the revision before cancellation.
                 assert http('node-b',route+'/actions',replay,request=applied,expected=409)['code']=='REQUEST_ID_REUSED'
@@ -2434,10 +2434,7 @@ with tempfile.TemporaryDirectory(prefix='global-cdc-', dir=ROOT / 'target') as t
             if args.handoff_failure_custody:
                 sql('postgres', "ALTER TABLE rm_pg_sales.items ADD CONSTRAINT handoff_fixture CHECK (id<>173)")
                 sql('mysql', "INSERT INTO sales.items(id,note,payload) VALUES(173,'custody-private-fixture',JSON_OBJECT('n',173))")
-                def paused_destination():
-                    sub=next(s for s in task()['status']['subscriptions'] if s['id']=='pg')
-                    return sub if sub.get('state')=='PAUSED' and sub.get('failurePhase')=='TARGET_APPLY' else None
-                failed=wait(paused_destination,'native target constraint failure for custody')
+                failed=wait(paused_postgres_target,'native target constraint failure for custody')
                 wait(lambda:sql('mysql-target','SELECT COUNT(*) FROM rm_my_sales.items WHERE id=173')=='1',
                      'healthy target applies the same native transaction')
                 review,_=action('FAILURE_REVIEW',node='node-b',subscriptionId='pg',errorCount=failed['errorGeneration'])

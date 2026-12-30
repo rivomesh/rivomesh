@@ -437,33 +437,52 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     // Keep the existing physical row and seal so snapshot and append receipts remain stable.
     private void replace(long epoch,long sequence,Change change,String digest)throws Exception {
         var binding=bindings.get(change.tableId);
-        if(binding==null || binding.schema().version!=change.schemaVersion || binding.schema().primaryKey.isEmpty())
+        if(binding==null || binding.schema().version!=change.schemaVersion)
             throw new IllegalArgumentException("STARROCKS_PREPARED_KEY_REQUIRED");
         var table=binding.schema();
         boolean remove=change.operation==Change.Operation.DELETE;
         if(change.before.size()!=table.columns.size() || !remove && change.after.size()!=table.columns.size())
             throw new IllegalArgumentException("STARROCKS_ROW_WIDTH_INVALID");
-        var keys=new ArrayList<Object>();
-        for(var column:table.primaryKey){
-            int index=table.column(column);
-            var cell=change.before.get(index);
-            if(cell.value==null || !remove && !cell.equals(change.after.get(index)))
-                throw new IllegalArgumentException("STARROCKS_STABLE_KEY_REQUIRED");
-            keys.add(value(table.columns.get(index),cell));
-        }
-        String predicate=table.primaryKey.stream().map(k->q(k)+"=?").collect(Collectors.joining(" AND "));
+        String before=Codec.sha256(Codec.encode(change.before));
         String data=binding.data();
-        String id=scalar("SELECT _rm_id FROM "+data+" WHERE "+predicate,keys.toArray());
         String intent=key("intent",sequence);
         String prior=receipt(intent);
         if(prior!=null && !prior.equals(digest))throw new IllegalStateException("STARROCKS_RECEIPT_CHANGED");
+        String id;
+        if(table.primaryKey.isEmpty()){
+            if(!"STARROCKS".equals(table.sourceEngine))
+                throw new IllegalArgumentException("STARROCKS_PREPARED_KEY_REQUIRED");
+            // Pin one sealed occurrence before mutation. Replaying a delete must
+            // never select the next identical row in a DUPLICATE KEY table.
+            String choice=key("occurrence",sequence,digest);
+            id=receipt(choice);
+            if(id==null){
+                if(prior!=null)throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");
+                id=scalar("SELECT MIN(d._rm_id) FROM "+data+" d INNER JOIN "+root()
+                        +" m ON d._rm_seal=m._rm_id WHERE d._rm_hash=?",before);
+                if(id==null)throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");
+                store.check(epoch);
+                confirm(choice,id);
+            }
+        }else{
+            var keys=new ArrayList<Object>();
+            for(var column:table.primaryKey){
+                int index=table.column(column);
+                var cell=change.before.get(index);
+                if(cell.value==null || !remove && !cell.equals(change.after.get(index)))
+                    throw new IllegalArgumentException("STARROCKS_STABLE_KEY_REQUIRED");
+                keys.add(value(table.columns.get(index),cell));
+            }
+            String predicate=table.primaryKey.stream().map(k->q(k)+"=?").collect(Collectors.joining(" AND "));
+            id=scalar("SELECT _rm_id FROM "+data+" WHERE "+predicate,keys.toArray());
+        }
         if(id==null){
             if(remove && prior!=null)return;
             throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");
         }
         String read="SELECT _rm_hash FROM "+data+" WHERE _rm_id=?";
         String observed=scalar(read,id);
-        String before=Codec.sha256(Codec.encode(change.before));
+        if(remove && prior!=null && observed==null)return;
         String after=remove?null:Codec.sha256(Codec.encode(change.after));
         if(!remove && prior!=null && after.equals(observed))return;
         if(!before.equals(observed))throw new IllegalStateException("STARROCKS_BEFORE_MISMATCH");

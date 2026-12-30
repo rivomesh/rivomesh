@@ -1,0 +1,32 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/check-pairs.sh target/fd25/combo.jar redis
+exit 0
+PASS search/vector/Redis guards
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+TARGET_SNAPSHOT_DELIVERED dest
+TARGET_SNAPSHOT_DELIVERED dest
+PASS Redis feed 8ae73be1cd0c2f7938e1832ee9acc42c30254609ee046e6b03ca2d797e2f4288
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+TARGET_SNAPSHOT_DELIVERED dest
+PASS Redis PSYNC f479c9dde776ecb467bc1a08a0ce171da4064a0783fc13b8e70548c0bc2e4d8c
+CUT redis0 journal
+CUT redis0 commit
+CUT redis0 commit
+COMPAT redis0 old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+PASS Redis DB0 43f9bba1b75e90431b5e020dbdd11d2fa2a35ea5de02ab942e9a37bf6dead274
+CUT redis1 journal
+CUT redis1 commit
+CUT redis1 commit
+COMPAT redis1 old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+PASS Redis DB1 5e37a36a78ee018c56c1c57916be419faf9296ede5e512544c1e11ea861dc912

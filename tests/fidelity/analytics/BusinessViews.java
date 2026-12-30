@@ -96,11 +96,20 @@ public class BusinessViews {
     public static void main(String[] args)throws Exception{
         if(args.length==0){fixtures.forEach(BusinessViews::exercise);return;}
         var f=fixtures.stream().filter(x->x.product.equals(args[0])).findFirst().orElseThrow();
+        if(args.length==4 && args[3].equals("DATETIME") && f.product.equals("GBASE_8A"))
+            f=new Fixture(f.product,"9.5.3.28.12509af275af",f.model,f.types.replace("TIMESTAMP(6)","DATETIME"),
+                    f.row,f.next,f.sparse);
+        else if(args.length!=3)throw new IllegalArgumentException("unexpected native model");
         var plan=plan(f);
         var rows=Files.readAllLines(Path.of(args[1]));
         var expected=f.model.equals("HEAP")?List.of(f.row,f.sparse):List.of(f.row,f.row,f.sparse);
         switch(args[2]){
             case "encode" -> {plan.verify(expected,rows);for(String row:rows)System.out.println(plan.encode(row));}
+            case "native-roundtrip" -> {
+                var encoded=rows.stream().map(plan::encode).toList();
+                plan.verify(rows,encoded);
+                encoded.forEach(System.out::println);
+            }
             case "partition" -> {assert rows.size()==1;plan(f,rows.getFirst());}
             case "verify" -> plan.verify(expected,rows);
             case "reject" -> reject(()->plan.verify(expected,rows));

@@ -1,0 +1,7 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/recovery.sh target/fd24/combo.jar POSTGRESQL
+exit 0
+CUT journal exit 81 snapshot b6f03955-a40e-43ab-8f36-8cd610953a0e rows 2
+CUT commit exit 82 snapshot b6f03955-a40e-43ab-8f36-8cd610953a0e rows 2
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart

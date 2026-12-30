@@ -1,0 +1,8 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/clickhouse.py target/fd24/combo.jar
+exit 0
+CUT journal exit 81 snapshot 89e48d61-32c6-4c7c-aeb5-8e423a5d4290 rows 2
+CUT commit exit 82 snapshot 89e48d61-32c6-4c7c-aeb5-8e423a5d4290 rows 2
+PASS ClickHouse independent readback ['1|a', '2|b', '3|c']
+PASS ClickHouse independent readback ['1|a', '3|changed']

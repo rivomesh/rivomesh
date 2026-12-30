@@ -1,0 +1,10 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/log_worker.py target/fd24/combo.jar target/fd11/candidate.jar
+exit 0
+sha256:3223804284a41012588f40a2078f0b996e19a0541a661b4e2926d665b24adfca
+CUT journal exit 81 snapshot 5bf19fa1-d3f2-4d5b-b45d-58f0662995f8 rows 1
+CUT commit exit 82 snapshot 5bf19fa1-d3f2-4d5b-b45d-58f0662995f8 rows 1
+PASS insert 1:base,2:live receipt 2
+PASS change 1:changed receipt 4
+PASS resume 1:changed,3:next receipt 5

@@ -1,0 +1,22 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/analytics/check.sh target/fd24/combo.jar GREENPLUM
+exit 0
+PASS GREENPLUM snapshot, I/U/D, post-merge counts and model guards
+PASS CLOUDBERRY snapshot, I/U/D, post-merge counts and model guards
+PASS CLICKHOUSE snapshot, I/U/D, post-merge counts and model guards
+PASS DORIS snapshot, I/U/D, post-merge counts and model guards
+PASS STARROCKS snapshot, I/U/D, post-merge counts and model guards
+PASS HIVE snapshot, I/U/D, post-merge counts and model guards
+PASS GBASE_8A snapshot, I/U/D, post-merge counts and model guards
+PASS SIMULATED GREENPLUM typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLOUDBERRY typed SQL, 1 rows, cursor 1, one receipt
+PASS SIMULATED CLICKHOUSE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED DORIS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED STARROCKS typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED HIVE typed SQL, 3 rows, cursor 1, one receipt
+PASS SIMULATED GBASE_8A typed SQL, 3 rows, cursor 1, one receipt
+COMPAT GREENPLUM native rows old -> candidate -> old -> candidate
+PASS GREENPLUM old reader independently verified candidate output
+PASS GREENPLUM lost NULL array element rejected [1,9999999999.99,[1,-3]]
+PASS GREENPLUM 6.25.3 distributed snapshot and independent readback

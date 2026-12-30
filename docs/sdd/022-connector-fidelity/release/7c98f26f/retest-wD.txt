@@ -1,0 +1,9 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/analytical_worker.py target/fd24/combo.jar DORIS
+exit 0
+CUT journal exit 81 snapshot 43f800e0-72b4-4aa7-b3fe-d7953a1c5852 rows 3
+CUT commit exit 82 snapshot 43f800e0-72b4-4aa7-b3fe-d7953a1c5852 rows 3
+PASS DORIS independent readback ['1\t10', '2\t20', '2\t20', '3\t30']
+PASS DORIS independent readback ['1\t10', '2\t20', '3\t31']
+PASS DORIS independent readback ['1\t10', '2\t20', '3\t31', '4\t40']

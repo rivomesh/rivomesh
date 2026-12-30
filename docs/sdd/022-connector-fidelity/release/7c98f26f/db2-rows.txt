@@ -1,0 +1,93 @@
+IBM_DB2 both 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60 c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a
+sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e
+external JCC jcc-12.1.5.0.jar 04150111a29370247d162c3f05b8e938bf1314f19a63ad9a5302d88dd478e8e8
+SQL110590 4.38.7
+fd_origin_d3c085dae3 ID INTEGER 10,0
+fd_origin_d3c085dae3 V VARCHAR 8,0
+fd_origin_d3c085dae3 N DECFLOAT 34,0
+fd_origin_d3c085dae3 T TIMESTAMP 26,6
+fd_dest_d3c085dae3 ID INTEGER 10,0
+fd_dest_d3c085dae3 V VARCHAR 8,0
+fd_dest_d3c085dae3 N DECFLOAT 34,0
+fd_dest_d3c085dae3 T TIMESTAMP 26,6
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS IBM_DB2 TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+SQL110590 4.38.7
+fd_origin_d3c085dae3 ID INTEGER 10,0
+fd_origin_d3c085dae3 V VARCHAR 8,0
+fd_origin_d3c085dae3 N DECFLOAT 34,0
+fd_origin_d3c085dae3 T TIMESTAMP 26,6
+fd_dest_d3c085dae3 ID INTEGER 10,0
+fd_dest_d3c085dae3 V VARCHAR 8,0
+fd_dest_d3c085dae3 N DECFLOAT 34,0
+fd_dest_d3c085dae3 T TIMESTAMP 26,6
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS IBM_DB2 TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+SQL110590 4.38.7
+fd_origin_d3c085dae3 ID INTEGER 10,0
+fd_origin_d3c085dae3 V VARCHAR 8,0
+fd_origin_d3c085dae3 N DECFLOAT 34,0
+fd_origin_d3c085dae3 T TIMESTAMP 26,6
+fd_dest_d3c085dae3 ID INTEGER 10,0
+fd_dest_d3c085dae3 V VARCHAR 8,0
+fd_dest_d3c085dae3 N DECFLOAT 34,0
+fd_dest_d3c085dae3 T TIMESTAMP 26,6
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS IBM_DB2 TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+SQL110590 4.38.7
+fd_origin_d3c085dae3 ID INTEGER 10,0
+fd_origin_d3c085dae3 V VARCHAR 8,0
+fd_origin_d3c085dae3 N DECFLOAT 34,0
+fd_origin_d3c085dae3 T TIMESTAMP 26,6
+fd_dest_d3c085dae3 ID INTEGER 10,0
+fd_dest_d3c085dae3 V VARCHAR 8,0
+fd_dest_d3c085dae3 N DECFLOAT 34,0
+fd_dest_d3c085dae3 T TIMESTAMP 26,6
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS IBM_DB2 TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e
+external JCC jcc-12.1.5.0.jar 04150111a29370247d162c3f05b8e938bf1314f19a63ad9a5302d88dd478e8e8
+SQL110590 4.38.7
+fd_origin_log_f0874142b2 ID INTEGER 10,0
+fd_origin_log_f0874142b2 V VARCHAR 8,0
+fd_origin_log_f0874142b2 N DECFLOAT 34,0
+fd_origin_log_f0874142b2 T TIMESTAMP 26,6
+fd_dest_log_f0874142b2 ID INTEGER 10,0
+fd_dest_log_f0874142b2 V VARCHAR 8,0
+fd_dest_log_f0874142b2 N DECFLOAT 34,0
+fd_dest_log_f0874142b2 T TIMESTAMP 26,6
+PASS DB2_READ_LOG_V1 missing and mismatched decoder image refused
+PASS IBM_DB2 DB2_READ_LOG_V1 init native JDBC equality 8 fields
+SQL110590 4.38.7
+fd_origin_log_f0874142b2 ID INTEGER 10,0
+fd_origin_log_f0874142b2 V VARCHAR 8,0
+fd_origin_log_f0874142b2 N DECFLOAT 34,0
+fd_origin_log_f0874142b2 T TIMESTAMP 26,6
+fd_dest_log_f0874142b2 ID INTEGER 10,0
+fd_dest_log_f0874142b2 V VARCHAR 8,0
+fd_dest_log_f0874142b2 N DECFLOAT 34,0
+fd_dest_log_f0874142b2 T TIMESTAMP 26,6
+PASS DB2_READ_LOG_V1 missing and mismatched decoder image refused
+PASS IBM_DB2 DB2_READ_LOG_V1 update native JDBC equality 8 fields
+SQL110590 4.38.7
+fd_origin_log_f0874142b2 ID INTEGER 10,0
+fd_origin_log_f0874142b2 V VARCHAR 8,0
+fd_origin_log_f0874142b2 N DECFLOAT 34,0
+fd_origin_log_f0874142b2 T TIMESTAMP 26,6
+fd_dest_log_f0874142b2 ID INTEGER 10,0
+fd_dest_log_f0874142b2 V VARCHAR 8,0
+fd_dest_log_f0874142b2 N DECFLOAT 34,0
+fd_dest_log_f0874142b2 T TIMESTAMP 26,6
+PASS DB2_READ_LOG_V1 missing and mismatched decoder image refused
+PASS IBM_DB2 DB2_READ_LOG_V1 delete native JDBC equality 4 fields
+SQL110590 4.38.7
+fd_origin_log_f0874142b2 ID INTEGER 10,0
+fd_origin_log_f0874142b2 V VARCHAR 8,0
+fd_origin_log_f0874142b2 N DECFLOAT 34,0
+fd_origin_log_f0874142b2 T TIMESTAMP 26,6
+fd_dest_log_f0874142b2 ID INTEGER 10,0
+fd_dest_log_f0874142b2 V VARCHAR 8,0
+fd_dest_log_f0874142b2 N DECFLOAT 34,0
+fd_dest_log_f0874142b2 T TIMESTAMP 26,6
+PASS DB2_READ_LOG_V1 missing and mismatched decoder image refused
+PASS IBM_DB2 DB2_READ_LOG_V1 verify native JDBC equality 4 fields

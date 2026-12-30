@@ -1,0 +1,64 @@
+FD_CURRENT_ONLY=1 python3 tests/fidelity/release/vendor_recovery.py target/fd24/hana.jar target/fd24/full.jar SAP_HANA && python3 tests/fidelity/release/vendor.py target/fd24/hana.jar target/fd24/full.jar SAP_HANA TRANSACTIONAL_OUTBOX
+82aa3996cbb32ee0ebe2e9d644188c7fc1f9a620a132e38e83cfef9efa0e5a1b
+f98a2d176252f84ef7610b936fc9b1c450479fbeeac548d712947e04328c651f
+SAP_HANA 82aa3996cbb32ee0ebe2e9d644188c7fc1f9a620a132e38e83cfef9efa0e5a1b f98a2d176252f84ef7610b936fc9b1c450479fbeeac548d712947e04328c651f ngdbc-2.25.9.jar 2d6036b896e1a5d6a743ccb6b07c2a8cb1715b4f2b73dffab0020b47b0657010
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+2.00.089.06.1792503220
+PASS same-tenant alias on opened JDBC connection rejected
+PASS distinct HANA tenant verified
+CUT journal exit 81 snapshot 87938c3d-7edf-4a0e-8ebb-2e06cb4ba44a rows 1
+CUT commit exit 82 snapshot 87938c3d-7edf-4a0e-8ebb-2e06cb4ba44a rows 1
+PASS SAP_HANA independent readback 11 receipt 1
+PASS SAP_HANA independent readback 12 receipt 2
+PASS SAP_HANA independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+RECOVERY SAP_HANA candidate only; stable fingerprint and generation
+SAP_HANA TRANSACTIONAL_OUTBOX 82aa3996cbb32ee0ebe2e9d644188c7fc1f9a620a132e38e83cfef9efa0e5a1b f98a2d176252f84ef7610b936fc9b1c450479fbeeac548d712947e04328c651f
+sha256:55a2349721348b5746d04f84607a800571fe5cd7f59ea53eae251f03b7f734d5
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+fd_dest ID INTEGER 10,0
+fd_dest V NVARCHAR 8,0
+fd_dest DT TIMESTAMP 19,0
+fd_dest N DECIMAL 16,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX init native JDBC equality 8 fields
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+fd_dest ID INTEGER 10,0
+fd_dest V NVARCHAR 8,0
+fd_dest DT TIMESTAMP 19,0
+fd_dest N DECIMAL 16,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA lossy update rejected and rolled back
+PASS SAP_HANA TRANSACTIONAL_OUTBOX update native JDBC equality 8 fields
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+fd_dest ID INTEGER 10,0
+fd_dest V NVARCHAR 8,0
+fd_dest DT TIMESTAMP 19,0
+fd_dest N DECIMAL 16,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX delete native JDBC equality 4 fields
+2.00.089.06.1792503220 2.25.9-e2020fde88eb29186435e32bf661e929172165b7
+fd_origin ID INTEGER 10,0
+fd_origin V NVARCHAR 8,0
+fd_origin DT TIMESTAMP 19,0
+fd_origin N DECIMAL 16,0
+fd_dest ID INTEGER 10,0
+fd_dest V NVARCHAR 8,0
+fd_dest DT TIMESTAMP 19,0
+fd_dest N DECIMAL 16,0
+PASS TRANSACTIONAL_OUTBOX missing and mismatched decoder image refused
+PASS SAP_HANA TRANSACTIONAL_OUTBOX verify native JDBC equality 4 fields
+PASS HANA paired row checks

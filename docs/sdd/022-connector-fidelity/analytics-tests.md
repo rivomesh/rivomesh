@@ -12,11 +12,11 @@
 | --- | --- | --- |
 | ClickHouse | MergeTree，UInt64 最大值、微秒、Nullable、Array、Map、Tuple、LowCardinality | 25.8.33.6 执行 OPTIMIZE FINAL 后回读 3 行，ReplacingMergeTree 仅 2 行被拒绝 |
 | Apache Cloudberry | HEAP，主键分布、中文、精确小数、空值 | 2.2.0-incubating 分布表目录检查、删除回滚、独立查询 2 行 |
-| Greenplum | HEAP，主键分布、精确小数、含 NULL 的数组 | Cloudberry 兼容 SQL。6.25.3 在本机 Rosetta 下查询版本超时，未通过实库验收 |
-| Apache Doris | DUPLICATE KEY，LARGEINT 上界、数组、映射、结构 | 仅兼容，按键去重的窗口查询返回 2 行，被拒绝 |
-| StarRocks | DUPLICATE KEY，LARGEINT 下界、数组、JSON 大整数 | 仅兼容，同上 |
-| Apache Hive | 分区 ORC，数组、映射、结构、分区值 | 仅兼容，未验证 ORC 文件 |
-| GBase 8a | EXPRESS，CHAR 尾空格、二进制、微秒 | 仅兼容，未验证厂商引擎 |
+| Greenplum | HEAP，主键分布、精确小数、含 NULL 的数组 | [6.25.3 实库](release/f7893b0f/native-GREENPLUM-18.txt) 读回两行，移除数组内空元素后拒绝 |
+| Apache Doris | DUPLICATE KEY，LARGEINT 上界、数组、映射、结构 | [4.1.6 实库](release/f7893b0f/isolated-doris.txt) 验证重复行、嵌套列与空值 |
+| StarRocks | DUPLICATE KEY，LARGEINT 下界、数组、JSON 大整数 | [3.5.8 ARM64 实库](release/f7893b0f/live-STARROCKS-20.txt) 读回三行，额外重复行被拒绝 |
+| Apache Hive | 分区 ORC，数组、映射、结构、分区值 | [4.0.1 实库分区表](release/f7893b0f/live-HIVE-20.txt) 三行回读一致，额外重复行被拒绝 |
+| GBase 8a | EXPRESS，CHAR 尾空格、二进制、微秒 | [实库精度反例](release/f7893b0f/isolated-gb.txt) TIMESTAMP(6) 的 9 微秒读回为 0，继续拒绝。[原生 DATETIME](release/f98a2d17/GBASE_8A.txt) 源和目标各两份重复行均读回 9 微秒，另含一行 NULL。[秒级存储值](release/f7893b0f/native-GBASE_8A-21.txt)独立回读和行接口升级回退通过 |
 
 ## 复现
 

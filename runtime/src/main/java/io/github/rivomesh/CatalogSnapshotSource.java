@@ -89,23 +89,25 @@ final class CatalogSnapshotSource {
         if (config.databases.stream().anyMatch(db -> DatabaseSources.reservedV1Catalog(db)
                 || compatible != null && compatible.reservedDatabase(db)))
             throw new IllegalArgumentException("CATALOG_SOURCE_SCOPE_UNAVAILABLE");
-        if (product.materialized()) {
-            var feed = PublishedAppendFeed.find(productId);
-            for (var target : config.targets) {
-                if (target == null || target.product == null) continue;
-                if (target.product.messaging() || target.product.materialized()
-                        && !(feed != null && feed.supportsSameProductApply()
-                        && PublishedAppendFeed.ROUTE.equals(source.captureRouteId)
-                        && productId.equals(target.productId())
-                        && target.effectiveSyncMode() == PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL))
-                    throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
-                if (target.product.materialized() && target.mappings != null
-                        && (config.databases.contains(target.metadataSchema)
-                        || target.mappings.values().stream().anyMatch(config.databases::contains)))
-                    throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
-            }
-        }
+        if (product.materialized()) validateAnalyticalTargets(config, productId);
         if (CatalogSnapshots.external(productId)) source.connectorKind = CatalogSnapshotProvider.KIND;
+    }
+
+    static void validateAnalyticalTargets(PipelineConfig config, String productId) {
+        var feed = PublishedAppendFeed.find(productId);
+        for (var target : config.targets) {
+            if (target == null || target.product == null) continue;
+            if (target.product.messaging() || target.product.materialized()
+                    && !(feed != null && feed.supportsSameProductApply()
+                    && PublishedAppendFeed.ROUTE.equals(config.source.captureRouteId)
+                    && productId.equals(target.productId())
+                    && target.effectiveSyncMode() == PipelineConfig.SyncMode.SNAPSHOT_AND_INCREMENTAL))
+                throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
+            if (target.product.materialized() && target.mappings != null
+                    && (config.databases.contains(target.metadataSchema)
+                    || target.mappings.values().stream().anyMatch(config.databases::contains)))
+                throw new IllegalArgumentException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
+        }
     }
 
     static Connection open(PipelineConfig config) throws SQLException {

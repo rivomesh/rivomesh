@@ -1,0 +1,10 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+$ python3 tests/fidelity/release/outbox.py target/fd24/combo.jar target/fd23/full.jar CLOUDBERRY
+exit 0
+CUT journal exit 81 snapshot bc09aaa9-e4b8-41d1-b9ca-42dec28d3388 rows 1
+CUT commit exit 82 snapshot bc09aaa9-e4b8-41d1-b9ca-42dec28d3388 rows 1
+PASS CLOUDBERRY independent readback 11 receipt 1
+PASS CLOUDBERRY independent readback 12 receipt 2
+PASS CLOUDBERRY independent readback 13 receipt 3
+COMPAT CLOUDBERRY candidate -> previous -> candidate; stable fingerprint and generation

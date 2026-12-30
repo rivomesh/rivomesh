@@ -34,7 +34,7 @@ def evidence(role, image, version, driver, checks):
     )
 
 
-def main(jar, driver, out, roles):
+def main(jar, driver, out, roles, *, same_product=None):
     if not __debug__ or not roles or not set(roles) <= MARKERS.keys():
         raise ValueError("require assertions and valid roles")
     digest, driver_hash = sha(jar), sha(driver)
@@ -123,6 +123,8 @@ def main(jar, driver, out, roles):
                 def publish(epoch, seq):
                     sql(f"UPDATE {db}.rm_feed_head SET epoch='{epoch}',last_seq={seq} WHERE table_name='orders'")
 
+                if same_product is not None:
+                    return same_product(cid, version, url, db, sql, publish, env)
                 checks = exercise_source("GBASE_8A", url, db, sql, publish, jar, driver, env)
             else:
                 destination = dict(

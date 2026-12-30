@@ -6,6 +6,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PipelineConfigTest {
+    @Test void db2PositionOnlyStartRequiresExplicitLogRoute() throws Exception {
+        var document = """
+            {"formatVersion":1,"pipelineId":"db2log","nodeId":"test","databases":["DB2INST1"],
+             "sourceTables":{"DB2INST1":["EVENTS"]},
+             "source":{"type":"IBM_DB2","clusterId":"lab","topology":"SINGLE","database":"FDSRC",
+                       "username":"db2inst1","password":"${FD_DB_PASSWORD}","db2":{"url":"jdbc:db2://127.0.0.1:50000/FDSRC"},
+                       "captureRouteId":"DB2_READ_LOG_V1"},
+             "targets":[{"product":"IBM_DB2","id":"dst","url":"jdbc:db2://127.0.0.1:50001/FDDEST",
+                         "username":"db2inst1","password":"${FD_DB_PASSWORD}","metadataSchema":"META",
+                         "syncMode":"INCREMENTAL_ONLY","mappings":{"DB2INST1":"MIRROR"}}],
+             "journal":{"mode":"LOCAL","path":"local"}}
+            """;
+        var dir = java.nio.file.Path.of(".");
+        PipelineConfig.parse(document, dir, key -> "fixture").validate();
+        assertThrows(IllegalArgumentException.class, () -> PipelineConfig.parse(
+                document.replace("DB2_READ_LOG_V1", "TRANSACTIONAL_OUTBOX"), dir, key -> "fixture").validate());
+    }
+
     @Test void nativeTypePreservationIsOptInAndRequiresACompatiblePair() throws Exception {
         var task = config();
         var target = task.targets.getFirst();

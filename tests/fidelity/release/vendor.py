@@ -77,12 +77,16 @@ def isolated(product,password):
         yield login,docker('inspect','-f','{{.Image}}',cid)
 
 
-def run(current,previous,product,route):
+def run(current,previous,product,route,*,hxe=None,db2=None):
     dialect,routes,*sql=cases[product]
     selected=routes.split() if route=='both' and product=='IBM_DB2' else [route]
     if not __debug__ or not set(selected)<=set(routes.split()) or sha(current)==sha(previous):
         raise ValueError("require assertions, distinct artifacts and valid route")
     password='Grid8'+secrets.token_hex(5) if product=='OSCAR' else 'Grid@8'+secrets.token_hex(9)
+    if db2:
+        if product!='IBM_DB2' or hxe:
+            raise ValueError('require a Db2 pair fixture')
+        password=db2[2]
     print(product,route,sha(current),sha(previous),flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['javac','-proc:none','-cp',current,'-d',tmp,here/'VendorRows.java',
@@ -98,17 +102,31 @@ def run(current,previous,product,route):
             if os.getenv('FD_CURRENT_ONLY')=='1':
                 sequence=[current]*4
                 print('candidate only; no upgrade/rollback claim',flush=True)
+            fixture=dict(FD_PASSWORD=password)
+            if product=='IBM_DB2':
+                fixture['FD_DB2_RUN']=secrets.token_hex(5)
+            jcc=os.getenv('FD_DB2_JCC') if product=='IBM_DB2' else None
+            if jcc:
+                jcc=Path(jcc).resolve(strict=True)
+                print('external JCC',jcc.name,sha(jcc),flush=True)
             for phase,jar in zip(['init','update','delete','verify'],sequence):
-                subprocess.run(['java','-ea','-cp',os.pathsep.join(map(str,[tmp,jar,driver])),'VendorRows',
-                                *login,product,dialect,route,phase,*sql],env=os.environ|dict(FD_PASSWORD=password),
-                               check=True,timeout=90)
+                entries=[tmp,jcc,jar] if jcc else [tmp,jar,driver]
+                subprocess.run(['java','-ea','-cp',os.pathsep.join(map(str,entries)),'VendorRows',
+                                *login,product,dialect,route,phase,*sql],env=os.environ|fixture,
+                               check=True,timeout=300 if db2 else 90)
 
         if product=='SAP_HANA':
             from hana_matrix import run as start
             def probe(jar,driver,cid,pw):
                 port=docker('port',cid,'39041').split(':')[-1]
                 check([f'jdbc:sap://127.0.0.1:{port}','SYSTEM','com.sap.db.jdbc.Driver'],docker('inspect','-f','{{.Image}}',cid),pw,route)
-            start(current,None,True,probe,ram_log=True)
+            if hxe is None:
+                start(current,None,True,probe,ram_log=True)
+            else:
+                probe(current,None,*hxe)
+        elif db2:
+            for choice in selected:
+                check(*db2[:2],password,choice)
         else:
             with isolated(product,password) as (login,image):
                 for choice in selected:

@@ -1,0 +1,10 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/outbox.py target/fd24/combo.jar target/fd11/candidate.jar TIDB
+exit 0
+CUT journal exit 81 snapshot 5e183f92-793f-4bb1-8d58-b0051e0e0f4a rows 1
+CUT commit exit 82 snapshot 5e183f92-793f-4bb1-8d58-b0051e0e0f4a rows 1
+PASS TIDB independent readback 11 receipt 1
+PASS TIDB independent readback 12 receipt 2
+PASS TIDB independent readback 13 receipt 3
+COMPAT TIDB candidate -> previous -> candidate; stable fingerprint and generation

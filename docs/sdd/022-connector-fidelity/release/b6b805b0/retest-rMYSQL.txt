@@ -1,0 +1,12 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/recovery.sh target/fd25/combo.jar MYSQL
+exit 0
+PASS CLI previews native declarations and rejects a cross-product profile
+PASS existing tables require exact type, signedness, length, precision and scale
+CUT journal exit 81 snapshot a3aa21cc-cac8-44f5-9ed8-37289dc845f9 rows 2
+CUT commit exit 82 snapshot a3aa21cc-cac8-44f5-9ed8-37289dc845f9 rows 2
+PASS snapshot preserves native definitions and byte values while default projection still runs
+PASS CDC preserves unsigned limits, decimals, NULL and binary padding including fixed binary keys
+PASS the old artifact still writes its historical unpadded BLOB for fixed binary values
+PASS forced restart retains fingerprints, generations and receipt sequence without a new snapshot

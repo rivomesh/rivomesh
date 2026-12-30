@@ -10,6 +10,7 @@ final class HBaseSnapshotSink implements SinkAdapter {
     private final SinkSettings settings;
     private final PublicationStore store;
     private final HBaseRest rest;
+    private final KeyedPublication nativeChanges=new KeyedPublication();
     private final String root;
     private final Map<String,TableSchema> tables=new HashMap<>();
     private final Map<String,String> prepared=new HashMap<>();
@@ -44,6 +45,14 @@ final class HBaseSnapshotSink implements SinkAdapter {
     @Override public void prepare(long epoch,TableSchema table)throws Exception{
         store.check(epoch);
         String name=provider.outputName(settings,table);
+        if(HBaseCellDelivery.nativeTable(table)){
+            HBaseCellDelivery.send(rest,table,name,List.of());
+            nativeChanges.register(table);
+            prepared.put(table.id,Codec.sha256(Codec.encode(table)));
+            tables.put(table.id,table);
+            if(!store.schemaPrepared(table))store.schemaPrepared(epoch,table);
+            return;
+        }
         checkFamily(rest,name);
         String path="/"+name;
         String binding=Codec.sha256(Codec.encode(table));
@@ -80,6 +89,11 @@ final class HBaseSnapshotSink implements SinkAdapter {
         if(cp==null || !snapshot.equals(cp.snapshotId) || !"BUILDING".equals(cp.state)
                 || part==null || part.rows==null || part.rows.isEmpty() || part.part!=cp.nextPart)
             throw new IllegalStateException("HBASE_TARGET_PART_INVALID");
+        if(HBaseCellDelivery.nativeTable(table)){
+            HBaseCellDelivery.send(rest,table,path.substring(1),part.rows);
+            store.part(epoch,table,snapshot,part.part,part.rows.size(),Codec.sha256(Codec.encode(part.rows)));
+            return;
+        }
         String key=prefix(table,snapshot)+"-"+part.part;
         for(int i=0;i<part.rows.size();i++){
             var row=part.rows.get(i);
@@ -134,6 +148,11 @@ final class HBaseSnapshotSink implements SinkAdapter {
         var cp=store.snapshot(table.id);
         if(cp==null || !snapshot.snapshotId.equals(cp.snapshotId) || cp.rows!=snapshot.rows || cp.nextPart!=snapshot.nextPart)
             throw new IllegalStateException("HBASE_TARGET_MANIFEST_CHANGED");
+        if(HBaseCellDelivery.nativeTable(table)){
+            HBaseCellDelivery.send(rest,table,path.substring(1),List.of());
+            store.finish(epoch,table,snapshot);
+            return;
+        }
         checkFamily(rest,path.substring(1));
         store.check(epoch);
         if(!prepared.get(table.id).equals(Codec.sha256(published(path,"rm-"+root+"-"+Codec.sha256(table.id)+"-schema"))))
@@ -150,6 +169,15 @@ final class HBaseSnapshotSink implements SinkAdapter {
         var cp=store.checkpoint();
         if(sequence==cp.sequence && sequence>0){cp.requireTransaction(sequence,tx);return;}
         if(sequence<=0 || sequence!=cp.sequence+1)throw new IllegalStateException("PUBLICATION_SEQUENCE_GAP");
+        if(tables.values().stream().anyMatch(HBaseCellDelivery::nativeTable)){
+            nativeChanges.apply(store,epoch,sequence,tx,(digest,rows)->{
+                if(rows.size()!=1 || tx.changes.size()!=1 || tx.changes.getFirst().operation!=Change.Operation.INSERT)
+                    throw HBaseCellDelivery.invalid();
+                var row=rows.getFirst();
+                HBaseCellDelivery.send(rest,row.schema(),path(epoch,row.schema()).substring(1),List.of(row.image()));
+            });
+            return;
+        }
         var versions=HBaseRowVersions.project(tx,tables);
         String hash=Codec.sha256(Codec.encode(tx));
         Map<String,String> paths=new TreeMap<>();

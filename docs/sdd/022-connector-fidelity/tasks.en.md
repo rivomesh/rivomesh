@@ -180,7 +180,7 @@ Follow dependencies. Each task covers only its listed scope and matching AC. Pro
   - **Boundary cases** Reject mismatched version, digest, missing negative cases and simulated proofs for live grades
   - **Excluded** No bulk regrading
 
-- [ ] T-FD-30 Release qualification · M4 · P0 · PARTIAL
+- [x] T-FD-30 Release qualification · M4 · P0 · DONE
   - Requires FD-06, FD-07, FD-08, FD-09, FD-10, FD-11, FD-12, FD-13, FD-14, FD-15, FD-16, FD-18, FD-19, FD-20, FD-21, FD-22, FD-23, FD-24, FD-25, FD-26, FD-27, FD-28, FD-29 · Area `release`
   - **Deliver** Aggregate frozen scope, contracts and prerequisite evidence per build
   - **Boundary cases** Block missing, failed, mixed-build, wrong-scope and missing-live evidence

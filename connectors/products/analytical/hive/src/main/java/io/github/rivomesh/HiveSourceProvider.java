@@ -1,7 +1,6 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.DatabaseSourceProvider;
-import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.cdc.HiveRows;
 import io.github.rivomesh.cdc.SourceAdapter;
 
@@ -19,11 +18,6 @@ public final class HiveSourceProvider implements io.github.rivomesh.api.Publishe
         try (var ignored = HiveSnapshotSource.client(settings)) {
             return null;
         }
-    }
-
-    @Override public void validateTask(TaskScope.Source scope) {
-        if (scope.targets().stream().anyMatch(target -> target.materialized() || target.messaging()))
-            throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
     }
 
     @Override public SourceAdapter open(NativeSettings settings, DatabaseSourceProvider.Context context) throws Exception {

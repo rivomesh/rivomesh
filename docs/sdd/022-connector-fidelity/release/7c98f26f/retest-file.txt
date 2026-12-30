@@ -1,0 +1,17 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/check-pairs.sh target/fd24/combo.jar file
+exit 0
+PASS search/vector/Redis guards
+CUT filescsv journal
+CUT filescsv commit
+CUT filescsv commit
+COMPAT filescsv old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+PASS csv bd4209dcc930020a9a755f9d943310c00f735774e74f26fd1113cd49b26dc749
+CUT filesparquet journal
+CUT filesparquet commit
+CUT filesparquet commit
+COMPAT filesparquet old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+PASS parquet 278caa745ce38a5b51522eb94167e7728d6cad4e6338142c659e3c5316d57274

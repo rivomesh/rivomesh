@@ -1,0 +1,28 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ python3 tests/fidelity/release/vendor.py target/fd24/combo.jar target/fd11/candidate.jar DM DM_LOGMNR_V1
+exit 0
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+PASS DM_LOGMNR_V1 missing and mismatched decoder image refused
+PASS DM DM_LOGMNR_V1 init native JDBC equality 6 fields
+PASS DM_LOGMNR_V1 missing and mismatched decoder image refused
+PASS DM lossy update rejected and rolled back
+PASS DM DM_LOGMNR_V1 update native JDBC equality 6 fields
+PASS DM_LOGMNR_V1 missing and mismatched decoder image refused
+PASS DM DM_LOGMNR_V1 delete native JDBC equality 3 fields
+PASS DM_LOGMNR_V1 missing and mismatched decoder image refused
+PASS DM DM_LOGMNR_V1 verify native JDBC equality 3 fields
+$ python3 tests/fixtures/workspace/dm_log_probe.py target/fd24/combo.jar --same-product target/fd11/candidate.jar
+exit 0
+PASS DM8 LogMiner package present, archive mode off
+PASS DM8 native archive snapshot rollback update SCN resume delete and corrupt prefix refusal
+PASS DM8 resume after retiring first archive with commit overlap
+PASS DM8 XID rollback, commit SCN resume and isolated target readback
+PASS DM8 archived log row operations
+sha256:eb5f243c8f4322596d0eac611c0fa2d8cd8a03a5d3f69889f3549a530354b210
+previous 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+CUT journal exit 81 snapshot b6a4cac5-e8c4-4a8a-83b0-8f783c16ded6 rows 1
+CUT commit exit 82 snapshot b6a4cac5-e8c4-4a8a-83b0-8f783c16ded6 rows 1
+PASS DM_LOGMNR_V1 1:base,2:live receipt 4
+PASS DM_LOGMNR_V1 1:changed receipt 6
+PASS DM_LOGMNR_V1 1:changed,3:next receipt 7

@@ -1,0 +1,18 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/routes/age.sh target/fd25/combo.jar
+exit 0
+PASS AGE vertex-only projection rejected by shared target
+CUT age_feed journal
+CUT age_feed commit
+CUT age_feed commit
+COMPAT age_feed old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dst
+PASS AGE feed 423dac210ee5ddc5ade9aa71951c97bfee27d5532e850c93d5cd59731c969a2e
+CUT age_test journal
+CUT age_test commit
+CUT age_test commit
+COMPAT age_test old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dst
+TARGET_SNAPSHOT_DELIVERED dst
+PASS AGE f08172e7af54eeb25808d4fe7c19a823a6c911e29b505a5e3ee61b61262cf3f3

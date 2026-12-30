@@ -54,9 +54,10 @@ final class HBaseRest {
         return Codec.JSON.readTree(response.body());
     }
 
-    public String scanner(String table) throws Exception {
+    public String scanner(String table) throws Exception {return scanner(table,false);}
+    String scanner(String table,boolean history) throws Exception {
         String path = "/" + table + "/scanner";
-        var response = request("POST", path, "<Scanner batch=\"32\" caching=\"64\" maxVersions=\"1\"/>", 262_144);
+        var response = request("POST", path, "<Scanner batch=\"32\" caching=\"64\" maxVersions=\""+(history?Integer.MAX_VALUE:1)+"\"/>", 262_144);
         require(response, 201);
         var location = URI.create(response.headers().firstValue("Location").orElseThrow(() -> new ResponseError(0)));
         // Some Stargate deployments advertise their internal host. Use only the validated cursor path.

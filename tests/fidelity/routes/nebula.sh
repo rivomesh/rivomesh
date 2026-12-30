@@ -27,7 +27,7 @@ port=$(docker port "$net-graphd" 9669/tcp |cut -d: -f2)
 javac -proc:none -cp "$jar" -d "$work" tests/nebulagraph/Seed.java tests/fidelity/routes/NebulaPair.java
 java -ea -cp "$jar:$work" io.github.rivomesh.nebula.Seed "$port" "$net-storaged"
 if [[ ${FD_SNAPSHOT_CUTS:-0} == 1 ]]; then
-  javac -proc:none -cp "$jar:$work" -d "$work" tests/nebulagraph/NebulaLive.java tests/nebulagraph/Peer.java
+  javac -proc:none -cp "$jar:$work" -d "$work" tests/nebulagraph/NebulaLive.java tests/fidelity/release/GraphPeer.java
   python3 tests/fidelity/release/nebula.py "$jar" "$work" "$port"
 fi
 java -ea -cp "$jar:$work" io.github.rivomesh.nebula.NebulaPair "$port"

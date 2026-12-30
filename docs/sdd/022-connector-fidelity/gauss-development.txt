@@ -1,0 +1,40 @@
+2026-12-30  T-FD-30 development replay | synthetic source frames and fixture journal | no live Worker or slot
+python3 tests/fidelity/release/gauss_development.py "$DEV_JAR"
+DEVELOPMENT ONLY | simulated slot | 55c84ad1c54f841178055c965ff93abfc39f16e112ea65269d2a2ce613f0d28b
+gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release
+gaussdb (GaussDB Kernel 507.0.T1 build abb74b87) compiled at 2026-09-14 15:48:01 last mr 27532 release
+GAUSSDB sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74
+POSTGRESQL sha256:33988404b8ea7e27e722c362cd9bac88090824f684b34c41724e13deb357de74
+CUT persisted update before apply
+GAUSSDB journal exit 81
+POSTGRESQL sha256:6865912920d21689de1485f9965b718ef0d5cac229ba7be3042d7251738bd9de
+CUT committed update before receipt
+GAUSSDB commit exit 82
+CUT persisted update before apply
+POSTGRESQL journal exit 81
+READBACK [-.000001, null, 70000, ff00, a, null, 1, 2026-12-28 19:32:03.123456+00]
+PASS GAUSSDB EXACT update replay skipped, readback and delete
+GAUSSDB resume exit 0
+CUT committed update before receipt
+POSTGRESQL commit exit 82
+PASS GAUSSDB durable receipt and empty tables after delete
+GAUSSDB verify exit 0
+READBACK [-0.000001, null, 70000, ff00, a, null, 1, 2026-12-28 19:32:03.123456+00]
+PASS POSTGRESQL LOSSLESS update replay skipped, readback and delete
+POSTGRESQL resume exit 0
+PASS POSTGRESQL durable receipt and empty tables after delete
+POSTGRESQL verify exit 0
+PASS FD-30 development: GaussDB positive, GaussDB recovery, PostgreSQL recovery
+
+Gauss*Test, PipelineFidelityTest, PipelineConfigTest | PostgreSQL 17.12 fixture enabled
+[WARNING] Tests run: 172, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS
+Skipped GaussCnTenantAcceptanceTest.realCoordinator (RIVOMESH_CT08_LIVE unavailable)
+bash tests/fidelity/sql/check.sh "$DEV_JAR" "$PREVIOUS_JAR"
+PASS GaussDB complete decimal/array/timezone images, update and delete, partial key rejection
+PASS GAUSSDB -> GAUSSDB SINGLE LOGICAL_REPLICATION BOTH EXACT
+PASS GAUSSDB -> GAUSSDB CN LOGICAL_REPLICATION BOTH EXACT
+PASS GAUSSDB -> GAUSSDB DN LOGICAL_REPLICATION INCREMENTAL EXACT
+PASS GAUSSDB -> POSTGRESQL SINGLE LOGICAL_REPLICATION BOTH LOSSLESS
+PASS PostgreSQL native projection, target shape checks, snapshot and CDC, durable restart
+PASS baseline default and integer-only targets resumed on the new artifact

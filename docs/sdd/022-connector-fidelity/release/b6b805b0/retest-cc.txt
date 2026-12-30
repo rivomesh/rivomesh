@@ -1,0 +1,13 @@
+artifact b6b805b0f063888263378e606692edd1c6fb95c4c75e8c23ed0839da27ebf7ea
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/release/contracts.sh target/fd25/combo.jar
+exit 0
+[         5 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.cdc.ReservedFidelityTest
+[         3 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.platform.FidelityEvidenceTest
+[         6 tests successful      ]
+[         0 tests failed          ]
+PASS io.github.rivomesh.PipelineFidelityTest

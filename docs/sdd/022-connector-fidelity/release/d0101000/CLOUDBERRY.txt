@@ -1,0 +1,14 @@
+FD_PREVIOUS_JAR=target/fd22/full.jar bash tests/fidelity/analytics/check.sh target/fd23/full.jar CLOUDBERRY && python3 tests/fidelity/release/outbox.py target/fd23/full.jar target/fd22/full.jar CLOUDBERRY
+d01010000cd9a81c0e42b843f0b3f5a64475273a3daa72fdfe25f3df53f9ece9
+33fdaeeb41cbc5cbf72c57a13ecbce4f56f1782cee36611584572ab0db1c592f
+PASS CLOUDBERRY incompatible range partition rejected before write
+COMPAT CLOUDBERRY native rows old -> candidate -> old -> candidate
+PASS CLOUDBERRY old reader independently verified candidate output
+PASS CLOUDBERRY 2.2.0-incubating distributed snapshot and independent readback
+
+CUT journal exit 81 snapshot 783e0499-cf37-400b-8cc7-5df499f345be rows 1
+CUT commit exit 82 snapshot 783e0499-cf37-400b-8cc7-5df499f345be rows 1
+PASS CLOUDBERRY independent readback 11 receipt 1
+PASS CLOUDBERRY independent readback 12 receipt 2
+PASS CLOUDBERRY independent readback 13 receipt 3
+COMPAT CLOUDBERRY candidate -> previous -> candidate; stable fingerprint and generation

@@ -1,0 +1,112 @@
+python3 tests/fidelity/routes/cells.py target/fd24/combo.jar --worker && python3 tests/fixtures/workspace/hbase_wal.py target/fd24/combo.jar --handoff target/fd24/graph.jar && FD_PREVIOUS_JAR=$PWD/target/fd24/graph.jar python3 tests/fidelity/routes/cells.py target/fd24/combo.jar --compat
+7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a
+candidate 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60 plugin b37564f761c55e1d3bbfd364f724e83967717abd3d60124c34d6e7dca830cd62
+sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03
+APPEND_FEED
+CUT journal exit 81 snapshot d0095352-c6b0-44c1-8cf2-8ab23879cf7f rows 1
+CUT commit exit 82 snapshot d0095352-c6b0-44c1-8cf2-8ab23879cf7f rows 1
+PASS appendcells 00ff00 f:ff00 versions 102 and 101
+PASS appendcells wrong Region and conflicting timestamp rejected
+PASS append exact delete 101 preserved 102
+WAL_REPLICATION
+CUT journal exit 81 snapshot 6b2c488d-90cc-4d37-b2c6-e9486632d42d rows 1
+CUT commit exit 82 snapshot 6b2c488d-90cc-4d37-b2c6-e9486632d42d rows 1
+PASS walcells 00ff00 f:ff00 versions 102 and 101
+PASS walcells wrong Region and conflicting timestamp rejected
+PASS WAL put 103 and range delete through 102
+PASS WAL family delete
+
+candidate 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60 previous c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a
+image sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03 plugin 606f4729255406c0dacc92ff6ef4db59b476de02ef24644bc05591488ea79ad1
+previous seed
+PASS APPEND_FEED seed
+candidate 1
+PASS APPEND_FEED 1
+previous 2
+PASS APPEND_FEED 2
+candidate 3
+PASS APPEND_FEED 3
+candidate conflict
+PASS APPEND_FEED conflicting cells refused at 3
+previous seed
+PASS WAL_REPLICATION seed
+PASS WAL 1
+PASS WAL 2
+PASS WAL 3
+PASS WAL 4
+PASS WAL 5
+candidate 1
+PASS WAL_REPLICATION 1
+previous 2
+PASS WAL_REPLICATION 2
+candidate 3
+PASS WAL_REPLICATION 3
+previous 4
+PASS WAL_REPLICATION 4
+candidate 5
+PASS WAL_REPLICATION 5
+candidate conflict
+PASS WAL_REPLICATION conflicting cells refused at 5
+
+previous c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a
+candidate 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+plugin 9e60a137759ab127aa400b23f05850beecd5655ce4a3a3b493712058356e6511
+sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03
+CHECK snapshot 102
+previous snapshot
+PASS packaged Stargate snapshot latest=102
+candidate snapshot
+PASS packaged Stargate snapshot latest=102
+previous snapshot
+PASS packaged Stargate snapshot latest=102
+candidate snapshot
+PASS packaged Stargate snapshot latest=102
+PASS HBase snapshot/append exact delete
+CHECK append 102
+previous append
+PASS packaged Stargate append latest=102
+candidate append
+PASS packaged Stargate append latest=102
+previous append
+PASS packaged Stargate append latest=102
+candidate append
+PASS packaged Stargate append latest=102
+CHECK wal-put 103
+previous wal-put
+PASS packaged Stargate wal-put latest=103
+candidate wal-put
+PASS packaged Stargate wal-put latest=103
+previous wal-put
+PASS packaged Stargate wal-put latest=103
+candidate wal-put
+PASS packaged Stargate wal-put latest=103
+PASS WAL Region drift rejected, versions 103 and 102 intact
+CHECK wal-drift 103
+previous wal-drift
+PASS packaged Stargate wal-drift latest=103
+candidate wal-drift
+PASS packaged Stargate wal-drift latest=103
+previous wal-drift
+PASS packaged Stargate wal-drift latest=103
+candidate wal-drift
+PASS packaged Stargate wal-drift latest=103
+CHECK wal-range 103
+previous wal-range
+PASS packaged Stargate wal-range latest=103
+candidate wal-range
+PASS packaged Stargate wal-range latest=103
+previous wal-range
+PASS packaged Stargate wal-range latest=103
+candidate wal-range
+PASS packaged Stargate wal-range latest=103
+CHECK wal-family 0
+previous wal-family
+PASS packaged Stargate wal-family latest=0
+candidate wal-family
+PASS packaged Stargate wal-family latest=0
+previous wal-family
+PASS packaged Stargate wal-family latest=0
+candidate wal-family
+PASS packaged Stargate wal-family latest=0
+PASS HBase WAL version/range/family

@@ -134,4 +134,6 @@ public interface JdbcSqlTarget {
     default boolean bindAsText(TableSchema.Type type) { return false; }
 
     default void validateTask(TaskScope.Target scope, boolean configuredDatabaseSource) {}
+    /** Opt-in for a capture route that starts at a log position with no relational snapshot. */
+    default boolean supportsPositionOnlyStart(TaskScope.Target scope, String captureRoute) { return false; }
 }

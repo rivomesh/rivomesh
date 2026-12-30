@@ -4,7 +4,7 @@
 
 ## Start here
 
-01–29 passed development checks. See the [implementation report](implementation-tests.md), [same-product readbacks](native-pair-tests.md), [route checks](route-tests.md), [SQL row checks](sql-tests.md) and [MySQL variant checks](mysql-variant-tests.md), [analytical checks](analytics-tests.md), [broker checks](broker-tests.md). FD-30 [release matrix](release-tests.md) remains blocked on missing evidence for this build. The original sequence follows.
+01–30 passed development checks. See the [implementation report](implementation-tests.md), [same-product readbacks](native-pair-tests.md), [route checks](route-tests.md), [SQL row checks](sql-tests.md) and [MySQL variant checks](mysql-variant-tests.md), [analytical checks](analytics-tests.md), [broker checks](broker-tests.md). FD-30 [development checks](release-tests.md) closed on 2026-12-30. The release remains blocked on three GaussDB checks and five PolarDB MySQL checks for candidate b6b805b0. The original sequence follows.
 
 Read status and dependencies in [requirements.json](requirements.json) and the [product review](../021-interactive-workspace/fidelity-review-20261229.md). Implement 02 → 03 → 04 and 05. Start 29 after 03. First integrate 06, 28 and 29 for GaussDB to PostgreSQL and a same-product comparison. Use isolated fixtures only. Leave running tasks such as test222, replication slots, logs and checkpoints intact.
 

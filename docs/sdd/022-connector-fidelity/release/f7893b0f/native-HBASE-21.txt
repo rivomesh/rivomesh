@@ -1,0 +1,93 @@
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424 previous 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+image sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03 plugin 4c713f11f2fd1d2262093c2b6d5e29aecf48cc00473f0561abba174c7144e71e
+previous seed
+PASS APPEND_FEED seed
+candidate 1
+PASS APPEND_FEED 1
+previous 2
+PASS APPEND_FEED 2
+candidate 3
+PASS APPEND_FEED 3
+candidate conflict
+PASS APPEND_FEED conflicting cells refused at 3
+previous seed
+PASS WAL_REPLICATION seed
+PASS WAL 1
+PASS WAL 2
+PASS WAL 3
+PASS WAL 4
+PASS WAL 5
+candidate 1
+PASS WAL_REPLICATION 1
+previous 2
+PASS WAL_REPLICATION 2
+candidate 3
+PASS WAL_REPLICATION 3
+previous 4
+PASS WAL_REPLICATION 4
+candidate 5
+PASS WAL_REPLICATION 5
+candidate conflict
+PASS WAL_REPLICATION conflicting cells refused at 5
+
+previous 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+candidate f7893b0f94de6b6ddd7f7f3023748ed69219a6f4761e26d578fa7da170eca424
+plugin 4a1b70b6d25e2df6c2b485082b9549439f6d40151040f3936f0a296a18f6cca3
+sha256:c2f78e407322d29d5e19d9d82fecef8920638a4a835546b602fea28f79704e03
+CHECK snapshot 102
+previous snapshot
+PASS packaged Stargate snapshot latest=102
+candidate snapshot
+PASS packaged Stargate snapshot latest=102
+previous snapshot
+PASS packaged Stargate snapshot latest=102
+candidate snapshot
+PASS packaged Stargate snapshot latest=102
+PASS HBase snapshot/append exact delete
+CHECK append 102
+previous append
+PASS packaged Stargate append latest=102
+candidate append
+PASS packaged Stargate append latest=102
+previous append
+PASS packaged Stargate append latest=102
+candidate append
+PASS packaged Stargate append latest=102
+CHECK wal-put 103
+previous wal-put
+PASS packaged Stargate wal-put latest=103
+candidate wal-put
+PASS packaged Stargate wal-put latest=103
+previous wal-put
+PASS packaged Stargate wal-put latest=103
+candidate wal-put
+PASS packaged Stargate wal-put latest=103
+PASS WAL Region drift rejected, versions 103 and 102 intact
+CHECK wal-drift 103
+previous wal-drift
+PASS packaged Stargate wal-drift latest=103
+candidate wal-drift
+PASS packaged Stargate wal-drift latest=103
+previous wal-drift
+PASS packaged Stargate wal-drift latest=103
+candidate wal-drift
+PASS packaged Stargate wal-drift latest=103
+CHECK wal-range 103
+previous wal-range
+PASS packaged Stargate wal-range latest=103
+candidate wal-range
+PASS packaged Stargate wal-range latest=103
+previous wal-range
+PASS packaged Stargate wal-range latest=103
+candidate wal-range
+PASS packaged Stargate wal-range latest=103
+CHECK wal-family 0
+previous wal-family
+PASS packaged Stargate wal-family latest=0
+candidate wal-family
+PASS packaged Stargate wal-family latest=0
+previous wal-family
+PASS packaged Stargate wal-family latest=0
+candidate wal-family
+PASS packaged Stargate wal-family latest=0
+PASS HBase WAL version/range/family

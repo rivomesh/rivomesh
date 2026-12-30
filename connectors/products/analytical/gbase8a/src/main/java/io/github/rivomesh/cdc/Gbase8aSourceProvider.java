@@ -2,7 +2,6 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.DatabaseSourceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider;
-import io.github.rivomesh.api.TaskScope;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -27,11 +26,6 @@ public final class Gbase8aSourceProvider implements io.github.rivomesh.api.Publi
         if (settings.databases().stream().anyMatch(database -> SYSTEM_DATABASES.contains(database.toLowerCase(Locale.ROOT))))
             throw new IllegalArgumentException("CATALOG_SOURCE_SCOPE_UNAVAILABLE");
         return null;
-    }
-
-    @Override public void validateTask(TaskScope.Source scope) {
-        if (scope.targets().stream().anyMatch(target -> target != null && (target.materialized() || target.messaging())))
-            throw new IllegalArgumentException("CATALOG_ANALYTICAL_SOURCE_TARGET_UNSUPPORTED");
     }
 
     @Override public SourceAdapter open(NativeSettings settings, DatabaseSourceProvider.Context context) throws Exception {

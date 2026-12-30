@@ -1,0 +1,12 @@
+artifact 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+baseline 271b31021a01e02d55ea71fafdc7defe8f7e65dc418a1fb5aa8eeb77f7f86968
+$ bash tests/fidelity/check-pairs.sh target/fd24/combo.jar mongo
+exit 0
+PASS search/vector/Redis guards
+CUT bsonpair journal
+CUT bsonpair commit
+CUT bsonpair commit
+COMPAT bsonpair old journal -> candidate commit -> old replay
+TARGET_SNAPSHOT_DELIVERED dest
+TARGET_SNAPSHOT_DELIVERED dest
+PASS MongoDB 6801a0ce0e687778c86b92d19bf0d4aadf99e211b6f94f04f50b2c22073eab68

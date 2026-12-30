@@ -1,0 +1,11 @@
+IBM_DB2 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60 c2d58b4e080912df235e5c1a36836c37bac072607307532395cc77f04b7bc91a packaged JCC 7c98f26fc5fa6c74f4622b1dff55f6120a24b293930f493dff093d38ffcc6f60
+sha256:dee45baf523a6261bc8837574f37568b0f81c727d36f2076cd89d94b31deda8e
+DB2 v11.5.9.0
+CUT journal exit 81 snapshot 9a9d6be9-5323-4faa-a151-49658d601af0 rows 1
+CUT commit exit 82 snapshot 9a9d6be9-5323-4faa-a151-49658d601af0 rows 1
+PASS IBM_DB2 independent readback 11 receipt 1
+PASS IBM_DB2 independent readback 12 receipt 2
+PASS IBM_DB2 independent readback 13 receipt 3
+PASS committed insert and rollback exclusion receipt 4
+PASS delete receipt 5
+COMPAT IBM_DB2 candidate -> previous -> candidate; stable fingerprint and generation
