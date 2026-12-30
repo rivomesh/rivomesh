@@ -11,7 +11,7 @@ import java.util.List;
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
 /** Captures a pre-provisioned, durable, exclusive Artemis ANYCAST queue using CORE. */
-public final class ArtemisCdcSource implements SourceAdapter {
+public final class ArtemisCdcSource extends MessageCaptureSource.OrderedQueue<ArtemisQueuePosition> {
     private static final String DATABASE = "artemis";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
@@ -21,10 +21,9 @@ public final class ArtemisCdcSource implements SourceAdapter {
     private final Settings settings;
     private final ArtemisTransport.Ingress transport;
     private final String generation;
-    private ArtemisQueuePosition origin;
-    private volatile Capture capture;
 
     public ArtemisCdcSource(Settings settings, String generation) throws Exception {
+        super(TABLE_ID, "ARTEMIS_SOURCE_");
         this.generation = generation;
         this.settings = settings;
         var profile = transportSettings(settings);
@@ -73,9 +72,7 @@ public final class ArtemisCdcSource implements SourceAdapter {
 
     @Override public String type() { return "ACTIVEMQ_ARTEMIS"; }
 
-    @Override public boolean hasRelationalSnapshot() { return false; }
-
-    private static TableSchema table() {
+    @Override protected TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "ACTIVEMQ_ARTEMIS",
                 List.of("source_id", "queue_identity", "native_id"), List.of(
                     messageField("source_id", TableSchema.Type.STRING, false),
@@ -85,87 +82,39 @@ public final class ArtemisCdcSource implements SourceAdapter {
                     messageField("message_value", TableSchema.Type.BYTES, false)));
     }
 
-    @Override public List<TableSchema> discover() throws Exception {
-        identity();
-        return List.of(table());
-    }
-
-    private String identity() throws Exception {
-        try { return transport.identity(); }
-        catch (Exception failure) { throw translated(failure); }
-    }
+    @Override protected String readIdentity() throws Exception { return transport.identity(); }
 
     @Override public SourcePosition position() throws Exception {
         return new ArtemisQueuePosition(settings.sourceId, settings.queue, identity(), 0, "").encode();
     }
 
-    @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
-        checkTopology(captured, dependencies);
-    }
-
     @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
         String current = identity();
-        if (captured == null) {
-            if (!dependencies.isEmpty()) throw invalid("SCOPE_WITHOUT_JOURNAL");
-            return;
-        }
-        var durable = decode(captured);
-        if (!durable.identity().equals(current)) throw invalid("QUEUE_CHANGED");
-        for (SourcePosition dependency : dependencies)
-            if (!durable.covers(decode(dependency))) throw invalid("DEPENDENCY_CHANGED");
+        checkQueueIdentity(current, captured, dependencies, ArtemisQueuePosition::identity);
     }
 
-    private ArtemisQueuePosition decode(SourcePosition position) {
+    @Override protected ArtemisQueuePosition decode(SourcePosition position) {
         return ArtemisQueuePosition.decode(position, settings.sourceId, settings.queue);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !TABLE_ID.equals(table.id)) throw invalid("BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var initial = decode(captured);
-        origin = initial.initial();
-        var result = new Capture(initial, receiver);
-        capture = result;
-        result.start();
-        return result;
+    @Override protected Reader reader(ArtemisQueuePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     @Override public void close() throws Exception {
-        try { if (capture != null) capture.close(); }
+        try { super.close(); }
         finally { transport.close(); }
     }
 
     private SourceTransaction transaction(ArtemisQueuePosition position, byte[] body) {
-        var transaction = new SourceTransaction();
-        transaction.id = position.transactionId();
-        transaction.streamGeneration = generation;
-        transaction.position = position.encode();
-        var change = new Change();
-        change.eventId = transaction.id + "/0";
-        change.tableId = TABLE_ID;
-        change.operation = Change.Operation.INSERT;
-        change.after = List.of(Cell.value(settings.sourceId), Cell.value(settings.queue), Cell.value(position.identity()),
-                Cell.value(Long.toString(position.last())), Cell.value(Base64.getEncoder().encodeToString(body)));
-        transaction.changes.add(change);
-        return transaction;
+        return singleInsert(position.transactionId(), generation, position.encode(),
+                List.of(Cell.value(settings.sourceId), Cell.value(settings.queue), Cell.value(position.identity()),
+                Cell.value(Long.toString(position.last())), Cell.value(Base64.getEncoder().encodeToString(body))));
     }
 
     private static IllegalStateException invalid(String suffix) { return new IllegalStateException("ARTEMIS_SOURCE_" + suffix); }
 
-    private static Exception translated(Exception error) {
+    @Override protected Exception translated(Exception error) {
         if (error instanceof ArtemisTransport.Failure failure)
             return new SyncFailure(failure.code, "ARTEMIS_CAPTURE", failure.retryable, "The Artemis CORE operation was not confirmed",
                     failure, null, 0, null);

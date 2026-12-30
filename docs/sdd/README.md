@@ -31,6 +31,7 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-022 · 全连接器原生类型与数据语义保真 | [规格](022-connector-fidelity/spec.md) / [English](022-connector-fidelity/spec.en.md) | 范围冻结 / Scope frozen · [交接与设计](022-connector-fidelity/plan.md) · [任务](022-connector-fidelity/tasks.md) · [验收](022-connector-fidelity/acceptance.md) · [基线](022-connector-fidelity/baseline.json) |
 | RM-SDD-023 · 代码治理 / Code governance | [规格](023-code-governance/spec.md) / [English](023-code-governance/spec.en.md) | 已完成 / Complete · [计划](023-code-governance/plan.md) / [任务](023-code-governance/tasks.md) / [验收](023-code-governance/acceptance.md) |
 | RM-SDD-024 · 生产代码精简与旧实现退役 / Code reduction and legacy retirement | [规格](024-code-reduction/spec.md) / [English](024-code-reduction/spec.en.md) | 已完成 / Complete · [计划](024-code-reduction/plan.md) / [任务](024-code-reduction/tasks.md) / [验收](024-code-reduction/acceptance.md) / [基线](024-code-reduction/baseline.json) |
+| RM-SDD-025 · 连接器公共逻辑合并 / Shared connector logic | [规格](025-connector-consolidation/spec.md) / [English](025-connector-consolidation/spec.en.md) | [任务](025-connector-consolidation/tasks.md) / [验收](025-connector-consolidation/acceptance.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

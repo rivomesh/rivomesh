@@ -10,11 +10,10 @@ import java.net.URI;
 import io.github.rivomesh.api.BrokerCa;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
-public final class PulsarCdcSource implements SourceAdapter {
+public final class PulsarCdcSource extends MessageCaptureSource<PulsarSourcePosition> {
     private static final String DATABASE = "pulsar";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
     public record Settings(String sourceId, String username, String password,
@@ -23,10 +22,9 @@ public final class PulsarCdcSource implements SourceAdapter {
     private final Settings settings;
     private final String generation, subscription;
     private final PulsarIngressTransport transport;
-    private PulsarSourcePosition origin;
-    private volatile Capture capture;
 
     public PulsarCdcSource(Settings settings, String pipelineId, String generation) throws Exception {
+        super(() -> TABLE_ID, "PULSAR_SOURCE_");
         this.settings = settings;
         this.generation = generation;
         String owner = Codec.sha256(pipelineId + "\u0000" + generation);
@@ -88,8 +86,6 @@ public final class PulsarCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "PULSAR"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "PULSAR",
@@ -176,41 +172,17 @@ public final class PulsarCdcSource implements SourceAdapter {
         return Codec.sha256(message.body());
     }
 
-    private PulsarSourcePosition decode(SourcePosition position) {
+    @Override protected PulsarSourcePosition decode(SourcePosition position) {
         return PulsarSourcePosition.decode(position, settings.sourceId, settings.topic, subscription);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema schema) {
-        if (origin == null || !TABLE_ID.equals(schema.id)) throw new IllegalStateException("PULSAR_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var durable = decode(captured);
-        origin = durable.initial();
-        var result = new Capture(durable, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
+    @Override protected Reader reader(PulsarSourcePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     @Override public void close() throws Exception {
-        try {
-            var current = capture;
-            if (current != null) current.close();
-        } finally {
-            transport.close();
-        }
+        try { super.close(); }
+        finally { transport.close(); }
     }
 
     private SourceTransaction transaction(PulsarSourcePosition position, PulsarIngressTransport.Entry message) {
@@ -240,21 +212,15 @@ public final class PulsarCdcSource implements SourceAdapter {
         return error;
     }
 
-    private final class Capture implements Stream {
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
+    private final class Capture extends ThreadReader {
         private PulsarSourcePosition durable;
-        private volatile Exception failure;
 
         private Capture(PulsarSourcePosition durable, Receiver receiver) {
-            this.receiver = receiver;
+            super(receiver, "rivomesh-pulsar-capture");
             this.durable = durable;
-            thread = new Thread(this::run, "rivomesh-pulsar-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try (var read = transport.open(durable.instance(), durable.last().equals(Id.EARLIEST))) {
                 while (!closed.get()) {
                     var entry = read.receive();
@@ -275,11 +241,6 @@ public final class PulsarCdcSource implements SourceAdapter {
             } catch (Exception error) {
                 if (!closed.get()) failure = translated(error);
             }
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

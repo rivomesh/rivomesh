@@ -3,6 +3,7 @@ package io.github.rivomesh.age;
 import io.github.rivomesh.api.ConnectorCapability;
 import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider;
+import io.github.rivomesh.cdc.PublishedBatchFeed;
 import io.github.rivomesh.cdc.PublicationStore;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.SourceAdapter;
@@ -16,7 +17,7 @@ import java.util.Map;
 import static java.util.Map.entry;
 
 /** Reads and publishes complete Apache AGE graphs with the original graph entity shape. */
-public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
+public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider.SingleScopeFeed, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
         return profile().describeJsonPair(scope, "graph");
     }
@@ -196,13 +197,6 @@ public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, 
             throw new IllegalArgumentException("TARGET_CONFIG_INVALID");
     }
 
-    @Override public String changeProtocol(){return io.github.rivomesh.cdc.PublishedBatchFeed.PROTOCOL;}
-
-    @Override public void validateChanges(SourceSettings settings){
-        validateSource(settings);
-        settings.requireSingleChangeScope();
-    }
-
     @Override public Map<String, Factory> captureFactories() {
         return Map.of("APPEND_FEED", context -> openChanges(context.settings()),
                 AgeLogicalSource.ROUTE, context -> {
@@ -211,10 +205,8 @@ public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, 
                 });
     }
 
-    @Override public SourceAdapter openChanges(SourceSettings settings)throws Exception{
-        validateChanges(settings);
-        return new io.github.rivomesh.cdc.PublishedAppendSource(openSource(settings),settings.clusterId(),1000,
-                new io.github.rivomesh.cdc.PublishedBatchFeed(){
+    @Override public PublishedBatchFeed batchFeed(SourceSettings settings) {
+        return new PublishedBatchFeed() {
             @Override protected com.fasterxml.jackson.databind.JsonNode fetch(
                     io.github.rivomesh.cdc.TableSchema table,String record)throws Exception{
                 try(var db=ApacheAgeJdbc.open(settings.login());
@@ -230,7 +222,7 @@ public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, 
                     }
                 }
             }
-        });
+        };
     }
 
     @Override public SourceAdapter openSource(SourceSettings settings) throws Exception {

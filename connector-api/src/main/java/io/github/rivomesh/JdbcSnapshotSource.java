@@ -22,6 +22,22 @@ public abstract class JdbcSnapshotSource implements SourceAdapter {
 
     /** Returns a new transaction after checking the live product and identity against the initial baseline. */
     protected abstract Connection begin() throws SQLException;
+
+    @FunctionalInterface
+    protected interface TransactionSetup {
+        void prepare(Connection connection) throws SQLException;
+    }
+
+    /** The caller owns the transaction only after setup and identity checks succeed. */
+    protected static Connection beginChecked(Connection connection, TransactionSetup setup) throws SQLException {
+        try {
+            setup.prepare(connection);
+            return connection;
+        } catch (SQLException | RuntimeException failure) {
+            try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+    }
     protected abstract SourcePosition baseline();
     protected abstract List<TableSchema> tables(Connection db, String schema, List<String> names) throws SQLException;
     protected abstract Snapshot rows(Connection db, TableSchema table) throws Exception;

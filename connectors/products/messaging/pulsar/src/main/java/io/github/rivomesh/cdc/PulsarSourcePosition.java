@@ -5,8 +5,8 @@ import io.github.rivomesh.transport.pulsar.PulsarIngressTransport.Id;
 
 import java.util.Map;
 
-record PulsarSourcePosition(String sourceId, String topic, String subscription, String instance, Id last, String hash) {
-    SourcePosition encode() {
+record PulsarSourcePosition(String sourceId, String topic, String subscription, String instance, Id last, String hash) implements MessageCaptureSource.Position<PulsarSourcePosition> {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, "PULSAR", sourceId, Map.of("topic", topic, "subscription", subscription,
                 "instance", instance, "last", last.toString(), "hash", hash));
     }
@@ -26,7 +26,7 @@ record PulsarSourcePosition(String sourceId, String topic, String subscription, 
         return new PulsarSourcePosition(sourceId, topic, subscription, instance, last, hash);
     }
 
-    PulsarSourcePosition initial() {
+    @Override public PulsarSourcePosition initial() {
         return new PulsarSourcePosition(sourceId, topic, subscription, instance, Id.EARLIEST, "");
     }
 
@@ -39,13 +39,13 @@ record PulsarSourcePosition(String sourceId, String topic, String subscription, 
         return "pulsar:" + instance + ":" + id;
     }
 
-    boolean includes(String token) {
+    @Override public boolean includes(String token) {
         String prefix = "pulsar:" + instance + ":";
         return token != null && token.startsWith(prefix)
                 && Id.parse(token.substring(prefix.length())).compareTo(last) <= 0;
     }
 
-    boolean covers(PulsarSourcePosition required) {
+    @Override public boolean covers(PulsarSourcePosition required) {
         return initial().equals(required.initial()) && last.compareTo(required.last) >= 0;
     }
 

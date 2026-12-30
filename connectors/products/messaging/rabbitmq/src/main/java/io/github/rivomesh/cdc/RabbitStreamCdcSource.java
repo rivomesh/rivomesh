@@ -6,12 +6,11 @@ import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
 
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
 /** Captures one pre-provisioned RabbitMQ stream with an exact retained-message witness. */
-public final class RabbitStreamCdcSource implements SourceAdapter {
+public final class RabbitStreamCdcSource extends MessageCaptureSource<RabbitStreamPosition> {
     private static final String DATABASE = "rabbitmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
@@ -21,14 +20,13 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
     private final String sourceId;
     private final String generation, consumer, stream;
     private final RabbitStreamIngress transport;
-    private RabbitStreamPosition origin;
-    private volatile Capture capture;
 
     public RabbitStreamCdcSource(Settings settings, String pipelineId, String generation) throws Exception {
         this(settings, pipelineId, generation, settings.connection().stream());
     }
 
     RabbitStreamCdcSource(Settings settings, String pipelineId, String generation, String stream) throws Exception {
+        super(() -> TABLE_ID, "RABBIT_STREAM_SOURCE_");
         sourceId = settings.sourceId();
         this.stream = stream;
         this.generation = generation;
@@ -40,8 +38,6 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "RABBITMQ_STREAM"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     static TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "RABBITMQ_STREAM",
@@ -96,7 +92,7 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
         } catch (RabbitStreamIngress.Failure failure) { throw translated(failure); }
     }
 
-    private RabbitStreamPosition decode(SourcePosition position) {
+    @Override protected RabbitStreamPosition decode(SourcePosition position) {
         return RabbitStreamPosition.decode(position, sourceId, stream, consumer);
     }
 
@@ -108,32 +104,12 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
         return Codec.sha256(frame.timestampMillis() + "\n" + Codec.sha256(body));
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !TABLE_ID.equals(table.id)) throw invalid("BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var initial = decode(captured);
-        origin = initial.initial();
-        var result = new Capture(initial, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
+    @Override protected Reader reader(RabbitStreamPosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     @Override public void close() throws Exception {
-        try { if (capture != null) capture.close(); }
+        try { super.close(); }
         finally { transport.close(); }
     }
 
@@ -159,20 +135,15 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
                 failure, null, 0, null);
     }
 
-    private final class Capture implements Stream {
-        final Receiver receiver;
-        final Thread thread;
-        final AtomicBoolean closed = new AtomicBoolean();
-        volatile Exception failure;
+    private final class Capture extends ThreadReader {
         volatile RabbitStreamPosition durable;
 
         Capture(RabbitStreamPosition durable, Receiver receiver) {
-            this.receiver = receiver;
+            super(receiver, "rivomesh-rabbit-stream-capture");
             this.durable = durable;
-            thread = Thread.ofPlatform().name("rivomesh-rabbit-stream-capture").daemon().unstarted(this::run);
         }
 
-        void run() {
+        @Override protected void run() {
             try {
                 verifyRetained(durable);
                 try (var reader = transport.open(consumer, () -> durable.last() + 1)) {
@@ -199,8 +170,6 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
                 if (!closed.get()) failure = error instanceof RabbitStreamIngress.Failure refused ? translated(refused) : error;
             }
         }
-
-        @Override public void check() throws Exception { if (failure != null) throw failure; }
 
         @Override public void close() throws InterruptedException {
             if (closed.compareAndSet(false, true)) {

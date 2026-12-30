@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.NativeSnapshotProvider.RemoteSnapshot;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
@@ -9,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-final class OpenSearchSnapshotSource implements SourceAdapter {
+final class OpenSearchSnapshotSource implements RemoteSnapshot {
     private final Map<String,SearchDefinition> definitions=new java.util.HashMap<>();
     private final boolean original;
     private final String product;
@@ -143,14 +144,6 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
 
     @Override public String type() { return product; }
     @Override public SourcePosition position() { return baseline; }
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return baseline.equals(captured) && baseline.equals(required);
-    }
-    @Override public boolean includes(SourcePosition position, String transactionId) { return false; }
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) { }
-    @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
-        validateFailover(captured, dependencies);
-    }
     @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
         if (captured != null && !baseline.equals(captured) || dependencies.stream().anyMatch(value -> !baseline.equals(value)))
             throw OpenSearchHttp.failure("OPENSEARCH_SOURCE_INDEX_CHANGED", false);
@@ -158,5 +151,4 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {
         throw new UnsupportedOperationException("OPENSEARCH_SOURCE_POSTGRESQL_FULL_REQUIRED");
     }
-    @Override public void close() { }
 }

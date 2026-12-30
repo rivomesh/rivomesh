@@ -2,6 +2,8 @@ package io.github.rivomesh.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.cdc.PublicationStore;
+import io.github.rivomesh.cdc.PublishedAppendSource;
+import io.github.rivomesh.cdc.PublishedBatchFeed;
 import io.github.rivomesh.cdc.SinkAdapter;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
@@ -128,6 +130,37 @@ public interface NativeSnapshotProvider extends CaptureProvider {
 
     /** Optional ordered change feed, independent of the snapshot-only endpoint. */
     default String sinkChangeProtocol(){return null;}
+    /** Single-resource feeds with a published batch manifest and product-specific record lookup. */
+    interface SingleScopeFeed extends NativeSnapshotProvider {
+        PublishedBatchFeed batchFeed(SourceSettings settings);
+
+        @Override default String changeProtocol() { return PublishedBatchFeed.PROTOCOL; }
+
+        @Override default void validateChanges(SourceSettings settings) {
+            validateSource(settings);
+            settings.requireSingleChangeScope();
+        }
+
+        @Override default SourceAdapter openChanges(SourceSettings settings) throws Exception {
+            validateChanges(settings);
+            return new PublishedAppendSource(openSource(settings), settings.clusterId(), 1000, batchFeed(settings));
+        }
+    }
+
+    /** Remote snapshots have a fixed position and no database session or row log. */
+    interface RemoteSnapshot extends SourceAdapter {
+        @Override SourcePosition position();
+        @Override default boolean covers(SourcePosition captured, SourcePosition required) {
+            return position().equals(captured) && position().equals(required);
+        }
+        @Override default boolean includes(SourcePosition position, String transactionId) { return false; }
+        @Override default void requireSeparateDatabase(String driver, String url, String username, String password) {}
+        @Override default void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
+            validateFailover(captured, dependencies);
+        }
+        @Override default void close() {}
+    }
+
     default String changeProtocol() { return null; }
     default void validateChanges(SourceSettings settings) {
         throw new IllegalArgumentException("NATIVE_SOURCE_CHANGES_UNSUPPORTED");

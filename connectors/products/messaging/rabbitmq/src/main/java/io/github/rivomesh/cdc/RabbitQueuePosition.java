@@ -4,8 +4,8 @@ import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Map;
 
-record RabbitQueuePosition(String sourceId, String queue, String instance, String messageId) {
-    SourcePosition encode() {
+record RabbitQueuePosition(String sourceId, String queue, String instance, String messageId) implements MessageCaptureSource.Position<RabbitQueuePosition> {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, "RABBITMQ_QUEUE", sourceId, Map.of("queue", queue, "instance", instance, "messageId", messageId));
     }
 
@@ -29,7 +29,7 @@ record RabbitQueuePosition(String sourceId, String queue, String instance, Strin
         return id != null && id.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,254}");
     }
 
-    RabbitQueuePosition initial() { return new RabbitQueuePosition(sourceId, queue, instance, ""); }
+    @Override public RabbitQueuePosition initial() { return new RabbitQueuePosition(sourceId, queue, instance, ""); }
 
     RabbitQueuePosition message(String id) {
         if (!validMessageId(id)) throw new IllegalStateException("RABBIT_QUEUE_SOURCE_MESSAGE_ID_REQUIRED");
@@ -38,9 +38,9 @@ record RabbitQueuePosition(String sourceId, String queue, String instance, Strin
 
     String transactionId() { return "rabbit-queue:" + instance + ":" + Codec.sha256(messageId); }
 
-    boolean includes(String token) { return !messageId.isEmpty() && transactionId().equals(token); }
+    @Override public boolean includes(String token) { return !messageId.isEmpty() && transactionId().equals(token); }
 
-    boolean covers(RabbitQueuePosition required) {
+    @Override public boolean covers(RabbitQueuePosition required) {
         return initial().equals(required.initial()) && (required.messageId.isEmpty() || messageId.equals(required.messageId));
     }
 }

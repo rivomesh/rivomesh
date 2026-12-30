@@ -1,5 +1,6 @@
 package io.github.rivomesh;
 
+import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.CatalogDialect;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.RoleSql;
 
@@ -9,6 +10,14 @@ import java.util.Set;
 /** PG catalog name comparisons, preview text and driver observation settings. */
 public enum PgWorkspaceCatalog implements CatalogDialect {
     INSTANCE;
+
+    public interface Provider extends JdbcWorkspaceProvider {
+        @Override default String currentDatabaseSql() { return PgWorkspaceCatalog.CURRENT_DATABASE_SQL; }
+        @Override default String databaseListSql() { return PgWorkspaceCatalog.DATABASE_LIST_SQL; }
+        @Override default RoleSql roleSql() { return PgWorkspaceCatalog.ROLE_SQL; }
+        @Override default boolean visibleCatalog(String name) { return PgWorkspaceCatalog.visibleCatalog(name); }
+        @Override default boolean visibleSchema(String name) { return PgWorkspaceCatalog.visibleSchema(name); }
+    }
 
     public static final String CURRENT_DATABASE_SQL = "SELECT pg_catalog.current_database()";
 

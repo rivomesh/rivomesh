@@ -4,7 +4,7 @@ import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Map;
 
-record RabbitStreamPosition(String sourceId, String stream, String consumer, long first, long last, String bodyHash) {
+record RabbitStreamPosition(String sourceId, String stream, String consumer, long first, long last, String bodyHash) implements MessageCaptureSource.Position<RabbitStreamPosition> {
     private static final String TYPE = "RABBITMQ_STREAM";
 
     RabbitStreamPosition {
@@ -13,7 +13,7 @@ record RabbitStreamPosition(String sourceId, String stream, String consumer, lon
             throw invalid();
     }
 
-    SourcePosition encode() {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, TYPE, sourceId, Map.of("stream", stream, "consumer", consumer,
                 "first", Long.toString(first), "last", Long.toString(last), "bodyHash", bodyHash));
     }
@@ -27,7 +27,7 @@ record RabbitStreamPosition(String sourceId, String stream, String consumer, lon
                 payload.get("bodyHash"));
     }
 
-    RabbitStreamPosition initial() {
+    @Override public RabbitStreamPosition initial() {
         return new RabbitStreamPosition(sourceId, stream, consumer, first, first - 1, "");
     }
 
@@ -38,14 +38,14 @@ record RabbitStreamPosition(String sourceId, String stream, String consumer, lon
 
     String transactionId(long offset) { return "rabbitstream:" + consumer + ":" + offset; }
 
-    boolean includes(String transaction) {
+    @Override public boolean includes(String transaction) {
         String prefix = "rabbitstream:" + consumer + ":";
         if (transaction == null || !transaction.startsWith(prefix)) return false;
         long offset = number(transaction.substring(prefix.length()));
         return offset >= first && offset <= last;
     }
 
-    boolean covers(RabbitStreamPosition previous) {
+    @Override public boolean covers(RabbitStreamPosition previous) {
         return initial().equals(previous.initial()) && last >= previous.last
                 && (last > previous.last || bodyHash.equals(previous.bodyHash));
     }

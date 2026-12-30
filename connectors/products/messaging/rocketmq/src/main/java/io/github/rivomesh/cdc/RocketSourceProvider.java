@@ -6,7 +6,7 @@ import io.github.rivomesh.SyncFailure;
 import java.util.List;
 import java.util.Map;
 
-public final class RocketSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+public final class RocketSourceProvider implements MessageSourceProvider.ExplicitResources, io.github.rivomesh.api.MessageDirectory {
     @Override public Page explore(Settings settings, Request request) throws Exception {
         var saved = profile(settings.login(), settings.sourceId(), settings.options());
         RocketMqCdcSource.validateConnection(saved);
@@ -44,20 +44,18 @@ public final class RocketSourceProvider implements MessageSourceProvider, io.git
     }
 
     @Override public String probeStatus(Settings settings) {
-        try {
-            RocketMqCdcSource.probeConnection(profile(settings.login(), settings.sourceId(), settings.options()));
-            return "CONNECTION_REACHABLE";
-        } catch (SyncFailure rejected) {
-            if ("ROCKETMQ_SOURCE_ACCESS_REJECTED".equals(rejected.code)) return rejected.code;
-            return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
-        } catch (IllegalArgumentException | IllegalStateException rejected) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
+        return Probe.status(
+                () -> RocketMqCdcSource.probeConnection(profile(settings.login(), settings.sourceId(), settings.options())),
+                this::probeFailure);
     }
 
-    @Override public List<String> resources(Login login) { return List.of(); }
+    private String probeFailure(Exception failure) {
+        if (failure instanceof SyncFailure rejected) {
+            if ("ROCKETMQ_SOURCE_ACCESS_REJECTED".equals(rejected.code)) return rejected.code;
+            return rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
+        }
+        return Probe.failure(failure);
+    }
 
     @Override public SourceAdapter open(Settings settings, String pipelineId, String generation) throws Exception {
         return new RocketMqCdcSource(profile(settings.login(), settings.sourceId(), settings.options()), pipelineId, generation);

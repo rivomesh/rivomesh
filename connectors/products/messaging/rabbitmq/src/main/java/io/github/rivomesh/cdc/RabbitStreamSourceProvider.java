@@ -6,7 +6,7 @@ import io.github.rivomesh.transport.rabbitstream.RabbitStreamIngress;
 import java.util.List;
 import java.util.Map;
 
-public final class RabbitStreamSourceProvider implements MessageSourceProvider, io.github.rivomesh.api.MessageDirectory {
+public final class RabbitStreamSourceProvider implements MessageSourceProvider.ExplicitResources, io.github.rivomesh.api.MessageDirectory {
     @Override public Page explore(Settings settings, Request request) throws Exception {
         if (request.kind() == Kind.ROOT)
             return Page.of(request,List.of(new Item(Kind.STREAM_LOOKUP,"stream",false,Map.of())));
@@ -96,8 +96,6 @@ public final class RabbitStreamSourceProvider implements MessageSourceProvider, 
             return "CONNECTION_PROBE_FAILED";
         }
     }
-
-    @Override public List<String> resources(Login login) { return List.of(); }
 
     @Override public SourceAdapter open(Settings settings, String pipelineId, String generation) throws Exception {
         var profile = profile(settings);

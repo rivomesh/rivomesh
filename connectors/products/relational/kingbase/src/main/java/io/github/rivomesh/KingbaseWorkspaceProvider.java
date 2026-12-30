@@ -4,7 +4,6 @@ import io.github.rivomesh.api.ConnectorCapability.Mode;
 import io.github.rivomesh.api.ConnectorCapability.Profile;
 import io.github.rivomesh.api.ConnectorCapability.Role;
 import io.github.rivomesh.api.ConnectorCapability.Status;
-import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider.CatalogEvidence;
 
 import java.sql.Connection;
@@ -12,14 +11,13 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 
-public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
+public final class KingbaseWorkspaceProvider implements PgWorkspaceCatalog.Provider {
     private static final String VERSION = "SELECT pg_catalog.version()";
     private static final String MODE = "SHOW database_mode";
     private static final String ENCODING = "SHOW server_encoding";
 
     @Override public String product() { return KingbaseSourceProvider.PRODUCT; }
     @Override public String driver() { return KingbaseSourceProvider.DRIVER; }
-    @Override public String currentDatabaseSql() { return PgWorkspaceCatalog.CURRENT_DATABASE_SQL; }
     @Override public String catalogCapability() { return "LOCAL_KINGBASE"; }
 
     @Override public ConnectionProfile jdbcConnectionProfile() {
@@ -41,14 +39,6 @@ public final class KingbaseWorkspaceProvider implements JdbcWorkspaceProvider {
             default -> null;
         };
     }
-
-    @Override public String databaseListSql() { return PgWorkspaceCatalog.DATABASE_LIST_SQL; }
-
-    @Override public RoleSql roleSql() { return PgWorkspaceCatalog.ROLE_SQL; }
-
-    @Override public boolean visibleCatalog(String name) { return PgWorkspaceCatalog.visibleCatalog(name); }
-
-    @Override public boolean visibleSchema(String name) { return PgWorkspaceCatalog.visibleSchema(name); }
 
     @Override public String inspect(Connection connection) throws SQLException {
         var name = connection.getMetaData().getDatabaseProductName();

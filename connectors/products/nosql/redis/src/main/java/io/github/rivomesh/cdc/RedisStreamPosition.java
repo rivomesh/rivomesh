@@ -5,7 +5,7 @@ import io.github.rivomesh.api.SourcePosition;
 import java.util.Map;
 
 record RedisStreamPosition(String sourceId, String stream, String group, String anchor, long deleted,
-                           Id origin, Id last) {
+                           Id origin, Id last) implements MessageCaptureSource.Position<RedisStreamPosition> {
     private static final String TYPE = "REDIS_STREAMS";
 
     record Id(long time, long sequence) implements Comparable<Id> {
@@ -34,7 +34,7 @@ record RedisStreamPosition(String sourceId, String stream, String group, String 
         }
     }
 
-    SourcePosition encode() {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, TYPE, sourceId, Map.of("stream", stream, "group", group, "anchor", anchor,
                 "deleted", Long.toString(deleted), "origin", origin.toString(), "last", last.toString()));
     }
@@ -58,7 +58,7 @@ record RedisStreamPosition(String sourceId, String stream, String group, String 
         }
     }
 
-    RedisStreamPosition initial() {
+    @Override public RedisStreamPosition initial() {
         return new RedisStreamPosition(sourceId, stream, group, anchor, deleted, origin, origin);
     }
 
@@ -71,13 +71,13 @@ record RedisStreamPosition(String sourceId, String stream, String group, String 
         return "redis:" + anchor + ":" + id;
     }
 
-    boolean includes(String token) {
+    @Override public boolean includes(String token) {
         String prefix = "redis:" + anchor + ":";
         return token != null && token.startsWith(prefix)
                 && Id.parse(token.substring(prefix.length())).compareTo(last) <= 0;
     }
 
-    boolean covers(RedisStreamPosition required) {
+    @Override public boolean covers(RedisStreamPosition required) {
         return initial().equals(required.initial()) && last.compareTo(required.last) >= 0;
     }
 

@@ -5,7 +5,7 @@ import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Map;
 
-record ClassicQueuePosition(String sourceId, String queue, String marker, long last, String digest) {
+record ClassicQueuePosition(String sourceId, String queue, String marker, long last, String digest) implements MessageCaptureSource.Position<ClassicQueuePosition> {
     private static final String TYPE = "ACTIVEMQ_CLASSIC";
 
     ClassicQueuePosition {
@@ -14,7 +14,7 @@ record ClassicQueuePosition(String sourceId, String queue, String marker, long l
             throw invalid();
     }
 
-    SourcePosition encode() {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, TYPE, sourceId, Map.of("queue", queue, "marker", marker,
                 "last", Long.toString(last), "digest", digest));
     }
@@ -27,7 +27,7 @@ record ClassicQueuePosition(String sourceId, String queue, String marker, long l
         return new ClassicQueuePosition(sourceId, queue, payload.get("marker"), number(payload.get("last")), payload.get("digest"));
     }
 
-    ClassicQueuePosition initial() { return new ClassicQueuePosition(sourceId, queue, marker, 0, ""); }
+    @Override public ClassicQueuePosition initial() { return new ClassicQueuePosition(sourceId, queue, marker, 0, ""); }
 
     ClassicQueuePosition following(long sequence, String witness) {
         if (sequence != last + 1) throw new IllegalStateException("CLASSIC_SOURCE_SEQUENCE_GAP");
@@ -36,7 +36,7 @@ record ClassicQueuePosition(String sourceId, String queue, String marker, long l
 
     String transactionId() { return prefix() + last; }
 
-    boolean includes(String transaction) {
+    @Override public boolean includes(String transaction) {
         String prefix = prefix();
         if (transaction == null || !transaction.startsWith(prefix)) return false;
         long sequence = number(transaction.substring(prefix.length()));
@@ -45,7 +45,7 @@ record ClassicQueuePosition(String sourceId, String queue, String marker, long l
 
     private String prefix() { return "classic-ingress:" + marker + ":"; }
 
-    boolean covers(ClassicQueuePosition previous) {
+    @Override public boolean covers(ClassicQueuePosition previous) {
         return initial().equals(previous.initial()) && last >= previous.last
                 && (last > previous.last || digest.equals(previous.digest));
     }

@@ -7,22 +7,7 @@ import java.util.Map;
 public final class DmSnapshotProvider extends JdbcCatalogSnapshotProvider implements io.github.rivomesh.api.CaptureProvider {
     @Override public String capturePresentationKey() { return "DM_LOG_OR_OUTBOX"; }
     @Override public Map<String,Factory> captureFactories() {
-        return Map.of("TRANSACTIONAL_OUTBOX", c -> selected(c,false), "DM_LOGMNR_V1", c -> selected(c,true));
-    }
-
-    private io.github.rivomesh.cdc.SourceAdapter selected(io.github.rivomesh.api.CaptureProvider.Context c,
-                                                         boolean nativeLog) throws Exception {
-        var input=c.settings();
-        var login=input.login();
-        var source=new NativeSettings(input.clusterId(),login.endpoint(),login.username(),login.credential(),
-                input.expectedVersion(),true,!nativeLog,input.namespaces(),input.sourceTables());
-        var settings=new Settings(source,c.database());
-        validate(settings,c.maxRows());
-        var catalog=open(settings,new io.github.rivomesh.api.DatabaseSourceProvider.Context(
-                c.journalNamespace(),null,c.maxRows(),input.namespaces(),input.sourceTables(),login.jdbc()));
-        if (!nativeLog) return catalog;
-        try { return new DmArchiveSource(catalog,c); }
-        catch(Exception e){ catalog.close(); throw e; }
+        return captureRoutes("DM_LOGMNR_V1", DmArchiveSource::new);
     }
 
     @Override public String product() { return "DM"; }

@@ -21,16 +21,19 @@ public final class JdbcOutboxSource implements JournalBoundSource, io.github.riv
     /** Explicit selection uses the same validation and adapter as a legacy configured task. */
     public static <S> Map<String,CaptureProvider.Factory> factories(DatabaseSourceProvider.Configured<S> provider,
             BiFunction<NativeSettings,String,S> bind) {
-        return Map.of(ROUTE, context -> {
-            var input = context.settings();
-            var login = input.login();
-            var source = new NativeSettings(input.clusterId(), login.endpoint(), login.username(), login.credential(),
-                    input.expectedVersion(), true, true, input.namespaces(), input.sourceTables());
-            var settings = bind.apply(source, context.database());
-            provider.validate(settings, context.maxRows());
-            return provider.open(settings, new DatabaseSourceProvider.Context(context.journalNamespace(), null,
-                    context.maxRows(), input.namespaces(), input.sourceTables(), login.jdbc()));
-        });
+        return Map.of(ROUTE, context -> openCatalog(provider, bind, context, true));
+    }
+
+    static <S> SourceAdapter openCatalog(DatabaseSourceProvider.Configured<S> provider,
+            BiFunction<NativeSettings, String, S> bind, CaptureProvider.Context context, boolean outbox) throws Exception {
+        var input = context.settings();
+        var login = input.login();
+        var source = new NativeSettings(input.clusterId(), login.endpoint(), login.username(), login.credential(),
+                input.expectedVersion(), true, outbox, input.namespaces(), input.sourceTables());
+        var settings = bind.apply(source, context.database());
+        provider.validate(settings, context.maxRows());
+        return provider.open(settings, new DatabaseSourceProvider.Context(context.journalNamespace(), null,
+                context.maxRows(), input.namespaces(), input.sourceTables(), login.jdbc()));
     }
     @Override public void validateCheckpoint(SourcePosition position) {
         if (!position.getPayload().keySet().equals(java.util.Set.of("table","epoch","sequence")))
@@ -59,6 +62,16 @@ public final class JdbcOutboxSource implements JournalBoundSource, io.github.riv
     private final int maxRows;
     private final TableSchema table;
     private final String epoch;
+
+    public static void validateCatalog(NativeSettings source, String database, String product, String prefix) {
+        if (source.endpoint() == null || database == null || database.isBlank()
+                || source.username() == null || source.username().isBlank()
+                || source.clusterId() == null || !source.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+                || !source.singlePrimary())
+            throw new IllegalArgumentException(product + "_SOURCE_CONFIGURATION_INVALID");
+        if (!source.endpoint().startsWith(prefix)) throw new IllegalArgumentException("TARGET_URL_INVALID");
+        validate(source);
+    }
 
     public static void validate(NativeSettings source) {
         if (!source.streaming()) return;

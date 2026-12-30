@@ -1,6 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.api.AnalyticalBaseline;
+import io.github.rivomesh.api.AnalyticalBaseline.Cut;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -17,7 +18,6 @@ final class DorisExistingBaseline {
     static final String VISIBLE = "PARQUET_VISIBLE";
 
     record Content(long rows, String digest) {}
-    record Cut(String tableId, String schemaSha256, String snapshotId, String positionSha256, long rows) {}
     record Seal(Cut cut, Content content, DorisOptions.ParquetBaseline file) {}
 
     private DorisExistingBaseline() {}
@@ -36,19 +36,7 @@ final class DorisExistingBaseline {
         if (table.primaryKey.size() != 1 || table.columns.size() > 8) throw fail("TABLE_UNSUPPORTED");
         var key = table.columns.get(table.column(table.primaryKey.getFirst()));
         if (key.nullable || key.type != TableSchema.Type.INT64) throw fail("TABLE_UNSUPPORTED");
-        for (var column : table.columns) {
-            if (column.type != TableSchema.Type.INT64 && column.type != TableSchema.Type.STRING
-                    || column.generationKind != null && !column.generationKind.isBlank()
-                    || column.generationExpression != null && !column.generationExpression.isBlank())
-                throw fail("TABLE_UNSUPPORTED");
-        }
-        if (snapshot == null || !"COMPLETE".equals(snapshot.state) || !table.id.equals(snapshot.tableId)
-                || snapshot.schemaVersion != table.version || snapshot.columnCount != table.columns.size()
-                || snapshot.baseline == null || snapshot.snapshotId == null
-                || !snapshot.snapshotId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-                || snapshot.rows < 0 || snapshot.rows > MAX_ROWS || snapshot.nextPart < 0 || snapshot.nextPart > snapshot.rows)
-            throw fail("SNAPSHOT_MANIFEST_CHANGED");
-        return new Cut(table.id, Codec.sha256(Codec.encode(table)), snapshot.snapshotId, Codec.sha256(Codec.encode(snapshot.baseline)), snapshot.rows);
+        return AnalyticalBaseline.boundedCut(table, snapshot, MAX_ROWS, DorisExistingBaseline::fail, "SNAPSHOT_MANIFEST_CHANGED");
     }
 
     static Content source(Journal journal, TableSchema table, Journal.SnapshotState snapshot,

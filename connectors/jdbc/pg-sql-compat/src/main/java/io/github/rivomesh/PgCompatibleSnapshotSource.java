@@ -53,8 +53,7 @@ final class PgCompatibleSnapshotSource extends JdbcSnapshotSource {
     }
 
     @Override protected Connection begin() throws SQLException {
-        var connection = open();
-        try {
+        return beginChecked(open(), connection -> {
             profile.check(connection);
             connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             connection.setAutoCommit(false);
@@ -63,11 +62,7 @@ final class PgCompatibleSnapshotSource extends JdbcSnapshotSource {
                 PostgresFamilySql.configureSnapshot(statement);
             }
             if (!baseline.equals(identity(connection))) throw failure("IDENTITY_CHANGED");
-            return connection;
-        } catch (SQLException | RuntimeException failure) {
-            try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-            throw failure;
-        }
+        });
     }
 
     @Override protected SourcePosition baseline() { return baseline; }

@@ -1,5 +1,6 @@
 package io.github.rivomesh.age;
 
+import io.github.rivomesh.PgSlotReader;
 import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
 import io.github.rivomesh.api.ReplicationProfile.BoundCapture;
 import io.github.rivomesh.api.SourcePosition;
@@ -77,7 +78,9 @@ final class AgeLogicalSource implements JournalBoundSource, BoundCapture {
     }
 
     private long confirmed(Connection db)throws Exception{return confirmed(db,false);}
-    private long confirmed(Connection db,boolean topology)throws Exception{
+    // A peek or advance briefly marks our slot active. Serialize the slot check with those
+    // operations on this source only. Foreign readers must still fail the NOT active check.
+    private synchronized long confirmed(Connection db,boolean topology)throws Exception{
         require(labels.equals(relations(db)) && binding.equals(identity(db)));
         try(var q=db.prepareStatement("""
                 SELECT (confirmed_flush_lsn-'0/0'::pg_lsn)::bigint FROM pg_replication_slots
@@ -155,7 +158,7 @@ final class AgeLogicalSource implements JournalBoundSource, BoundCapture {
         }
     }
 
-    private Optional<AgePgOutput.Commit> peek(Connection db)throws Exception{
+    private synchronized Optional<AgePgOutput.Commit> peek(Connection db)throws Exception{
         var decoder=new AgePgOutput(graph,discover().getFirst().id,labels,limit);
         try(var q=db.prepareStatement("""
                 SELECT CASE WHEN octet_length(data)<=1048576 THEN data END
@@ -178,7 +181,7 @@ final class AgeLogicalSource implements JournalBoundSource, BoundCapture {
         return Optional.empty();
     }
 
-    private void advance(Connection db,long end)throws SQLException{
+    private synchronized void advance(Connection db,long end)throws SQLException{
         try(var q=db.prepareStatement("""
                 SELECT (end_lsn-'0/0'::pg_lsn)::bigint FROM pg_replication_slot_advance(?,?::pg_lsn)
                 """)){
@@ -197,49 +200,30 @@ final class AgeLogicalSource implements JournalBoundSource, BoundCapture {
                 try(var rows=q.executeQuery()){require(rows.next() && rows.getBoolean(1));}
             }
             require(confirmed(db)<=start && start<=head(db));
-            class Worker implements Stream {
-                volatile boolean stopped;
-                volatile Exception failure;
-                final Thread thread=Thread.ofPlatform().daemon().name("age-pgoutput").unstarted(this::run);
-                void run(){
-                    long durable=start;
-                    try(db){
-                        while(!stopped){
-                            require(confirmed(db)<=durable);
-                            var batch=peek(db);
-                            if(batch.isEmpty()){Thread.sleep(300);continue;}
-                            var commit=batch.get();
-                            require(confirmed(db)<=durable);
-                            if(commit.end()>durable){
-                                var tx=new SourceTransaction();
-                                tx.id=binding+"/"+commit.end();
-                                tx.position=at(commit.end());
-                                tx.streamGeneration=Objects.requireNonNull(generation);
-                                tx.changes.addAll(commit.changes());
-                                for(int i=0;i<tx.changes.size();i++)tx.changes.get(i).eventId=tx.id+"/"+i;
-                                tx.validate();
-                                if(stopped)return;
-                                receiver.committed(tx);
-                                durable=commit.end();
-                                delivered=durable;
-                            }
-                            if(!stopped)advance(db,commit.end());
-                        }
-                    }catch(Exception e){if(!stopped)failure=e;}
+            return new PgSlotReader("age-pgoutput", db, receiver, "AGE_SLOT_PUBLICATION_OR_HISTORY_INVALID", stopped -> {
+                long durable=start;
+                while(!stopped.getAsBoolean()){
+                    require(confirmed(db)<=durable);
+                    var batch=peek(db);
+                    if(batch.isEmpty()){Thread.sleep(300);continue;}
+                    var commit=batch.get();
+                    require(confirmed(db)<=durable);
+                    if(commit.end()>durable){
+                        var tx=new SourceTransaction();
+                        tx.id=binding+"/"+commit.end();
+                        tx.position=at(commit.end());
+                        tx.streamGeneration=Objects.requireNonNull(generation);
+                        tx.changes.addAll(commit.changes());
+                        for(int i=0;i<tx.changes.size();i++)tx.changes.get(i).eventId=tx.id+"/"+i;
+                        tx.validate();
+                        if(stopped.getAsBoolean())return;
+                        receiver.committed(tx);
+                        durable=commit.end();
+                        delivered=durable;
+                    }
+                    if(!stopped.getAsBoolean())advance(db,commit.end());
                 }
-                public void check()throws Exception{if(failure!=null)throw failure;}
-                public void close()throws Exception{
-                    stopped=true;
-                    receiver.cancelled();
-                    thread.interrupt();
-                    db.close();
-                    thread.join(10000);
-                    require(!thread.isAlive());
-                }
-            }
-            var worker=new Worker();
-            worker.thread.start();
-            return worker;
+            }).start();
         }catch(Exception e){db.close();throw e;}
     }
     public void close(){base.close();}

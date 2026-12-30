@@ -69,14 +69,7 @@ public abstract class PgCompatibleSnapshotProvider implements DatabaseSourceProv
     }
 
     @Override public String validate(Settings settings, int maximumRows) {
-        var source = settings.source();
-        if (source.endpoint() == null || settings.database() == null || settings.database().isBlank()
-                || source.username() == null || source.username().isBlank()
-                || source.clusterId() == null || !source.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || !source.singlePrimary())
-            throw new IllegalArgumentException(product + "_SOURCE_CONFIGURATION_INVALID");
-        if (!source.endpoint().startsWith(prefix)) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        JdbcOutboxSource.validate(source);
+        JdbcOutboxSource.validateCatalog(settings.source(), settings.database(), product, prefix);
         return null;
     }
 

@@ -12,22 +12,7 @@ import java.util.Set;
 public final class SqlISnapshotProvider extends JdbcCatalogSnapshotProvider implements io.github.rivomesh.api.CaptureProvider {
     @Override public String capturePresentationKey() { return "SQLI_CDC_OR_OUTBOX"; }
     @Override public Map<String,Factory> captureFactories() {
-        return Map.of("TRANSACTIONAL_OUTBOX", c -> selected(c,false), "GBASE8S_CDC_V66", c -> selected(c,true));
-    }
-
-    private io.github.rivomesh.cdc.SourceAdapter selected(io.github.rivomesh.api.CaptureProvider.Context c,
-                                                         boolean nativeLog) throws Exception {
-        var input=c.settings();
-        var login=input.login();
-        var source=new NativeSettings(input.clusterId(),login.endpoint(),login.username(),login.credential(),
-                input.expectedVersion(),true,!nativeLog,input.namespaces(),input.sourceTables());
-        var settings=new Settings(source,c.database());
-        validate(settings,c.maxRows());
-        var catalog=open(settings,new io.github.rivomesh.api.DatabaseSourceProvider.Context(
-                c.journalNamespace(),null,c.maxRows(),input.namespaces(),input.sourceTables(),login.jdbc()));
-        if (!nativeLog) return catalog;
-        try { return new GbaseLiveSource(catalog,c); }
-        catch(Exception e){ catalog.close(); throw e; }
+        return captureRoutes("GBASE8S_CDC_V66", GbaseLiveSource::new);
     }
 
     private static final SqlIConnectionProfile PROFILE = new SqlIConnectionProfile();

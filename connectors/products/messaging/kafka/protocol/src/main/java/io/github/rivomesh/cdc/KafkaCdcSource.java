@@ -22,11 +22,10 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.KafkaIngressTransport.TIMEOUT_MILLIS;
 
-public final class KafkaCdcSource implements SourceAdapter {
+public final class KafkaCdcSource extends MessageCaptureSource<KafkaSourcePosition> {
     private static final String STAGE = "KAFKA_CAPTURE";
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(1);
     private static final Set<String> SECURITY_PROTOCOLS = Set.of("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL");
@@ -40,10 +39,9 @@ public final class KafkaCdcSource implements SourceAdapter {
     private final String generation, receiptTag;
     private final Properties client;
     private final Admin admin;
-    private KafkaSourcePosition origin;
-    private volatile Capture capture;
 
     public KafkaCdcSource(Settings settings, String pipelineId, String generation) {
+        super(() -> KafkaIngressRecord.table().id, "KAFKA_SOURCE_");
         this.settings = settings;
         this.generation = generation;
         receiptTag = "rivomesh:" + Codec.sha256(pipelineId + "\u0000" + generation);
@@ -126,8 +124,6 @@ public final class KafkaCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "KAFKA"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     @Override public List<TableSchema> discover() throws Exception {
         try {
@@ -234,60 +230,29 @@ public final class KafkaCdcSource implements SourceAdapter {
         return topic.partitions().stream().map(partition -> new TopicPartition(topic.name(), partition)).toList();
     }
 
-    private KafkaSourcePosition decode(SourcePosition position) {
+    @Override protected KafkaSourcePosition decode(SourcePosition position) {
         return KafkaSourcePosition.decode(position, settings.sourceId, settings.topic, settings.groupId);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !KafkaIngressRecord.table().id.equals(table.id))
-            throw new IllegalStateException("KAFKA_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var durable = decode(captured);
-        origin = durable.initial();
-        var result = new Capture(durable, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
+    @Override protected Reader reader(KafkaSourcePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     @Override public void close() throws Exception {
-        var current = capture;
-        try {
-            if (current != null) current.close();
-        } finally {
-            admin.close(CLOSE_TIMEOUT);
-        }
+        try { super.close(); }
+        finally { admin.close(CLOSE_TIMEOUT); }
     }
 
-    private final class Capture implements Stream {
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
-        private volatile Exception failure;
+    private final class Capture extends ThreadReader {
         private volatile KafkaConsumer<byte[], byte[]> reader;
         private KafkaSourcePosition durable;
 
         private Capture(KafkaSourcePosition durable, Receiver receiver) {
+            super(receiver, "rivomesh-kafka-capture");
             this.durable = durable;
-            this.receiver = receiver;
-            thread = new Thread(this::run, "rivomesh-kafka-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try {
                 runConsumer();
             } catch (WakeupException wakeup) {
@@ -356,11 +321,6 @@ public final class KafkaCdcSource implements SourceAdapter {
             if (closed.get() || offsets.isEmpty()) return;
             requireIdentity();
             client.commitSync(offsets, Duration.ofMillis(TIMEOUT_MILLIS));
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

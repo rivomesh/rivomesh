@@ -3,7 +3,7 @@ package io.github.rivomesh.cdc;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Serial queue delivery. A broker acknowledgment follows a durable commit or a validated redelivery. */
-public abstract class OrderedQueueCapture<P, M> implements SourceAdapter.Stream {
+public abstract class OrderedQueueCapture<P, M> implements MessageCaptureSource.Reader {
     protected record PendingDelivery<P>(P position, SourceTransaction transaction) {}
 
     private final SourceAdapter.Receiver receiver;

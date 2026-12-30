@@ -7,8 +7,8 @@ import io.github.rivomesh.transport.rocketmq.RocketIngressTransport.Record;
 import java.util.Map;
 
 record RocketSourcePosition(String sourceId, String topic, String broker, String group, long origin, long next,
-                            long anchorOffset, long anchorPhysical, String anchorHash, long lastPhysical, String lastHash) {
-    SourcePosition encode() {
+                            long anchorOffset, long anchorPhysical, String anchorHash, long lastPhysical, String lastHash) implements MessageCaptureSource.Position<RocketSourcePosition> {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, "ROCKETMQ", sourceId, Map.of("topic", topic, "broker", broker, "group", group,
                 "origin", Long.toString(origin), "next", Long.toString(next), "anchorOffset", Long.toString(anchorOffset),
                 "anchorPhysical", Long.toString(anchorPhysical), "anchorHash", anchorHash,
@@ -38,7 +38,7 @@ record RocketSourcePosition(String sourceId, String topic, String broker, String
         return Codec.sha256(Codec.encode(stored));
     }
 
-    RocketSourcePosition initial() {
+    @Override public RocketSourcePosition initial() {
         return new RocketSourcePosition(sourceId, topic, broker, group, origin, origin, anchorOffset,
                 anchorPhysical, anchorHash, -1, "");
     }
@@ -51,13 +51,13 @@ record RocketSourcePosition(String sourceId, String topic, String broker, String
 
     String transactionId(long offset) { return prefix() + offset; }
 
-    boolean includes(String token) { return token != null && token.startsWith(prefix()) && number(token.substring(prefix().length())) < next; }
+    @Override public boolean includes(String token) { return token != null && token.startsWith(prefix()) && number(token.substring(prefix().length())) < next; }
 
     private String prefix() {
         return "rocketmq:" + Codec.sha256(broker + "\u0000" + topic + "\u0000" + anchorHash) + ":";
     }
 
-    boolean covers(RocketSourcePosition required) { return initial().equals(required.initial()) && next >= required.next; }
+    @Override public boolean covers(RocketSourcePosition required) { return initial().equals(required.initial()) && next >= required.next; }
 
     void requireAnchor(Record stored) {
         if (stored.offset() != anchorOffset || stored.physicalOffset() != anchorPhysical || !anchorHash.equals(digest(stored)))

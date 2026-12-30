@@ -175,6 +175,11 @@ for number, item in enumerate(scope, 1):
 frozen = [scope, json.loads((reduction / 'baseline.json').read_text())]
 assert sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest() == (
     'f1f3c27be6365b6a05bb8d82fc63f3a0d8f68b45aa619c18262da2df9809c7e0'), 'RM-SDD-024 scope or baseline changed'
+verify_extension('025-connector-consolidation')
+consolidation = ROOT / 'docs/sdd/025-connector-consolidation/requirements.json'
+assigned = Counter(group for task in json.loads(consolidation.read_text())['requirements'] for group in task['groups'])
+assert assigned == Counter('C12 C13 C20 C21 C22 C24 C26 C27 C36 C37 C38 C39 C41 C42 C44 C45 C46 C47 C49 C50 C51 C53 C56 C58 C60'.split()), (
+    'RM-SDD-025 must assign the agreed 25 groups exactly once')
 fidelity = ROOT / 'docs/sdd/022-connector-fidelity'
 assert fidelity_scope(fidelity) == (fidelity / 'scope.sha256').read_text().strip(), \
     'RM-SDD-022 frozen scope changed. Review the scope diff separately from implementation.'

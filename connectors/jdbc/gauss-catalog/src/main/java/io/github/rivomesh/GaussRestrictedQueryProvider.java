@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Runs only controller-compiled reads against the saved Gauss connection. */
-public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQueryProvider, RestrictedJdbcQueryProvider.Dialect {
+public abstract class GaussRestrictedQueryProvider extends PgReadOnlyQuery {
     private static final int TABLES = 512;
     private static final int COLUMNS = 32;
     private static final String TABLE_FILTER = """
@@ -45,11 +45,6 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
 
     protected abstract Driver driver();
     @Override public boolean supportsSavedQueries() { return true; }
-
-    @Override public List<String> queryDatabases(Connection connection) throws SQLException {
-        prepare(connection, statement -> statement.setQueryTimeout(3));
-        return PgWorkspaceCatalog.readableDatabases(connection);
-    }
 
     @Override public List<String> querySchemas(Connection connection) throws SQLException {
         prepare(connection, statement -> statement.setQueryTimeout(3));
@@ -253,20 +248,6 @@ public abstract class GaussRestrictedQueryProvider implements RestrictedJdbcQuer
             default -> throw new IllegalArgumentException("Unsupported Gauss query column");
         };
         return new Column(name, type, false);
-    }
-
-    private static void prepare(Connection connection, StatementUse statements) throws SQLException {
-        connection.setAutoCommit(false);
-        execute(connection, statements, "SET TRANSACTION READ ONLY");
-        execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
-        execute(connection, statements, "SET LOCAL statement_timeout TO '" + RestrictedJdbcQueryProvider.queryTimeoutSeconds() + "s'");
-    }
-
-    private static void execute(Connection connection, StatementUse statements, String sql) throws SQLException {
-        try (var statement = connection.prepareStatement(sql)) {
-            statements.use(statement);
-            statement.execute();
-        }
     }
 
     private static String qualified(Select select) { return quote(select.schema()) + "." + quote(select.table()); }

@@ -10,13 +10,13 @@ import java.util.TreeMap;
 import java.util.stream.IntStream;
 
 record KafkaSourcePosition(String sourceId, String group, KafkaIngressTransport.Topic topic,
-                           Map<Integer, Long> origin, Map<Integer, Long> next) {
+                           Map<Integer, Long> origin, Map<Integer, Long> next) implements MessageCaptureSource.Position<KafkaSourcePosition> {
     KafkaSourcePosition {
         origin = Collections.unmodifiableMap(new TreeMap<>(origin));
         next = Collections.unmodifiableMap(new TreeMap<>(next));
     }
 
-    SourcePosition encode() {
+    @Override public SourcePosition encode() {
         Map<String, String> payload = new TreeMap<>();
         payload.put("cluster", topic.cluster());
         payload.put("topicId", topic.id());
@@ -68,7 +68,7 @@ record KafkaSourcePosition(String sourceId, String group, KafkaIngressTransport.
         return new IllegalArgumentException("KAFKA_SOURCE_POSITION_INVALID");
     }
 
-    KafkaSourcePosition initial() {
+    @Override public KafkaSourcePosition initial() {
         return new KafkaSourcePosition(sourceId, group, topic, origin, origin);
     }
 
@@ -84,7 +84,7 @@ record KafkaSourcePosition(String sourceId, String group, KafkaIngressTransport.
         return "kafka:" + topic.id() + ":" + partition + ":" + offset;
     }
 
-    boolean includes(String id) {
+    @Override public boolean includes(String id) {
         if (id == null) return false;
         String[] fields = id.split(":", -1);
         if (fields.length != 4 || !"kafka".equals(fields[0]) || !topic.id().equals(fields[1])) return false;
@@ -94,7 +94,7 @@ record KafkaSourcePosition(String sourceId, String group, KafkaIngressTransport.
         return following != null && record < following;
     }
 
-    boolean covers(KafkaSourcePosition required) {
+    @Override public boolean covers(KafkaSourcePosition required) {
         return topic.equals(required.topic) && origin.equals(required.origin)
                 && topic.partitions().stream().allMatch(p -> next.get(p) >= required.next.get(p));
     }

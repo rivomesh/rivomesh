@@ -5,7 +5,7 @@ import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Map;
 
-record ArtemisQueuePosition(String sourceId, String queue, String identity, long last, String digest) {
+record ArtemisQueuePosition(String sourceId, String queue, String identity, long last, String digest) implements MessageCaptureSource.Position<ArtemisQueuePosition> {
     private static final String TYPE = "ACTIVEMQ_ARTEMIS";
 
     ArtemisQueuePosition {
@@ -14,7 +14,7 @@ record ArtemisQueuePosition(String sourceId, String queue, String identity, long
             throw invalid();
     }
 
-    SourcePosition encode() {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, TYPE, sourceId, Map.of("queue", queue, "identity", identity,
                 "last", Long.toString(last), "digest", digest));
     }
@@ -27,7 +27,7 @@ record ArtemisQueuePosition(String sourceId, String queue, String identity, long
         return new ArtemisQueuePosition(sourceId, queue, payload.get("identity"), number(payload.get("last")), payload.get("digest"));
     }
 
-    ArtemisQueuePosition initial() { return new ArtemisQueuePosition(sourceId, queue, identity, 0, ""); }
+    @Override public ArtemisQueuePosition initial() { return new ArtemisQueuePosition(sourceId, queue, identity, 0, ""); }
 
     ArtemisQueuePosition following(long id, String bodyHash) {
         if (id <= last) throw invalid();
@@ -36,14 +36,14 @@ record ArtemisQueuePosition(String sourceId, String queue, String identity, long
 
     String transactionId() { return prefix() + last; }
 
-    boolean includes(String transaction) {
+    @Override public boolean includes(String transaction) {
         String prefix = prefix();
         return transaction != null && transaction.startsWith(prefix) && number(transaction.substring(prefix.length())) <= last;
     }
 
     private String prefix() { return "artemis-ingress:" + identity + ":"; }
 
-    boolean covers(ArtemisQueuePosition previous) {
+    @Override public boolean covers(ArtemisQueuePosition previous) {
         return initial().equals(previous.initial()) && last >= previous.last
                 && (last > previous.last || digest.equals(previous.digest));
     }

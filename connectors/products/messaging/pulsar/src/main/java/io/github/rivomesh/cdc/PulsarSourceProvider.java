@@ -9,7 +9,7 @@ import io.github.rivomesh.transport.pulsar.PulsarTransport;
 import java.util.List;
 import java.util.Map;
 
-public final class PulsarSourceProvider implements MessageSourceProvider, MessageBrowse.Factory, MessageDirectory {
+public final class PulsarSourceProvider implements MessageSourceProvider.ExplicitResources, MessageBrowse.Factory, MessageDirectory {
     public static PulsarTransport.Settings workspaceSettings(Settings settings) {
         var source = profile(settings.login(),settings.sourceId(),settings.options());
         PulsarCdcSource.validateConnection(source);
@@ -56,24 +56,25 @@ public final class PulsarSourceProvider implements MessageSourceProvider, Messag
     }
 
     @Override public String probeStatus(Settings settings) {
-        try {
-            PulsarCdcSource.probeConnection(profile(settings.login(), settings.sourceId(), settings.options()));
-            return "CONNECTION_REACHABLE";
-        } catch (PulsarTransport.Failure rejected) {
+        return Probe.status(
+                () -> PulsarCdcSource.probeConnection(profile(settings.login(), settings.sourceId(), settings.options())),
+                this::probeFailure);
+    }
+
+    private String probeFailure(Exception failure) {
+        if (failure instanceof PulsarTransport.Failure rejected) {
             return switch (rejected.code) {
                 case "BROKER_AUTHENTICATION_REJECTED" -> "CONNECTION_AUTHENTICATION_FAILED";
                 case "BROKER_TLS_REJECTED" -> "CONNECTION_TLS_REJECTED";
                 default -> rejected.retryable ? "CONNECTION_NETWORK_UNAVAILABLE" : "CONNECTION_PROBE_FAILED";
             };
-        } catch (IllegalArgumentException | IllegalStateException rejected) {
-            return "PULSAR_SOURCE_CLUSTER_MISMATCH".equals(rejected.getMessage())
-                    ? "PULSAR_SOURCE_CLUSTER_MISMATCH" : "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
         }
+        if ((failure instanceof IllegalArgumentException || failure instanceof IllegalStateException)
+                && "PULSAR_SOURCE_CLUSTER_MISMATCH".equals(failure.getMessage())) {
+            return "PULSAR_SOURCE_CLUSTER_MISMATCH";
+        }
+        return Probe.failure(failure);
     }
-
-    @Override public List<String> resources(Login login) { return List.of(); }
 
     @Override public SourceAdapter open(Settings settings, String pipelineId, String generation) throws Exception {
         return new PulsarCdcSource(profile(settings.login(), settings.sourceId(), settings.options()), pipelineId, generation);

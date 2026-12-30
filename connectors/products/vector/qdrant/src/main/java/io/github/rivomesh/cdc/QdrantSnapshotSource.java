@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.NativeSnapshotProvider.RemoteSnapshot;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.NativeSnapshotProvider.SourceSettings;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Reads dense vectors and payloads from selected quiesced Qdrant collections. */
-final class QdrantSnapshotSource implements SourceAdapter {
+final class QdrantSnapshotSource implements RemoteSnapshot {
     static final String TYPE = "QDRANT";
     static final String SCOPE = "collections";
     private static final int MAX_POINT_BYTES = 128 * 1024;
@@ -141,14 +142,6 @@ final class QdrantSnapshotSource implements SourceAdapter {
 
     @Override public String type() { return TYPE; }
     @Override public SourcePosition position() { return baseline; }
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return baseline.equals(captured) && baseline.equals(required);
-    }
-    @Override public boolean includes(SourcePosition position, String transactionId) { return false; }
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) { }
-    @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
-        validateFailover(captured, dependencies);
-    }
     @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
         if (captured != null && !baseline.equals(captured) || dependencies.stream().anyMatch(value -> !baseline.equals(value)))
             throw QdrantHttp.failure("QDRANT_SOURCE_COLLECTION_CHANGED", false);
@@ -156,5 +149,4 @@ final class QdrantSnapshotSource implements SourceAdapter {
     @Override public Stream stream(SourcePosition captured, Receiver receiver) {
         throw new UnsupportedOperationException("QDRANT_SOURCE_POSTGRESQL_FULL_REQUIRED");
     }
-    @Override public void close() { }
 }

@@ -11,11 +11,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
-public final class RocketMqCdcSource implements SourceAdapter {
+public final class RocketMqCdcSource extends MessageCaptureSource<RocketSourcePosition> {
     private static final String DATABASE = "rocketmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
     public record Settings(String sourceId, String username, String password,
@@ -23,10 +22,9 @@ public final class RocketMqCdcSource implements SourceAdapter {
 
     private final Settings settings;
     private final String generation, group, nameservers;
-    private RocketSourcePosition origin;
-    private volatile Capture capture;
 
     public RocketMqCdcSource(Settings settings, String pipelineId, String generation) {
+        super(() -> TABLE_ID, "ROCKETMQ_SOURCE_");
         this.settings = settings;
         this.generation = generation;
         group = settings.groupId + "_" + Codec.sha256(pipelineId + "\u0000" + generation);
@@ -88,8 +86,6 @@ public final class RocketMqCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "ROCKETMQ"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "ROCKETMQ",
@@ -186,37 +182,12 @@ public final class RocketMqCdcSource implements SourceAdapter {
         }
     }
 
-    private RocketSourcePosition decode(SourcePosition position) {
+    @Override protected RocketSourcePosition decode(SourcePosition position) {
         return RocketSourcePosition.decode(position, settings.sourceId, settings.topic, settings.broker, group);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !TABLE_ID.equals(table.id)) throw new IllegalStateException("ROCKETMQ_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var durable = decode(captured);
-        origin = durable.initial();
-        var result = new Capture(durable, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
-    }
-
-    @Override public void close() throws Exception {
-        var current = capture;
-        if (current != null) current.close();
+    @Override protected Reader reader(RocketSourcePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     private SourceTransaction transaction(RocketSourcePosition position, Record message) {
@@ -245,21 +216,15 @@ public final class RocketMqCdcSource implements SourceAdapter {
         return failure;
     }
 
-    private final class Capture implements Stream {
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
+    private final class Capture extends ThreadReader {
         private RocketSourcePosition durable;
-        private volatile Exception failure;
 
         private Capture(RocketSourcePosition durable, Receiver receiver) {
-            this.receiver = receiver;
+            super(receiver, "rivomesh-rocketmq-capture");
             this.durable = durable;
-            thread = new Thread(this::run, "rivomesh-rocketmq-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try (var rocket = open()) {
                 requireRetained(durable, rocket, rocket.queue());
                 long confirmed = rocket.confirmed();
@@ -284,11 +249,6 @@ public final class RocketMqCdcSource implements SourceAdapter {
             } catch (Exception rejected) {
                 if (!closed.get()) failure = translated(rejected);
             }
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

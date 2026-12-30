@@ -54,18 +54,35 @@ public interface MessageSourceProvider {
     default void probeConnection(Settings settings) throws Exception { probe(settings.login()); }
     List<String> resources(Login login) throws Exception;
 
+    /** Task resources must be specified by the caller. This does not disable directory browsing. */
+    interface ExplicitResources extends MessageSourceProvider {
+        @Override default List<String> resources(Login login) { return List.of(); }
+    }
+
+    @FunctionalInterface
+    interface Probe {
+        void run() throws Exception;
+
+        static String status(Probe action, java.util.function.Function<Exception, String> onFailure) {
+            try {
+                action.run();
+                return "CONNECTION_REACHABLE";
+            } catch (Exception failure) {
+                return onFailure.apply(failure);
+            }
+        }
+
+        static String failure(Exception cause) {
+            return cause instanceof IllegalArgumentException || cause instanceof IllegalStateException
+                    ? "CONNECTION_PROFILE_MISMATCH" : "CONNECTION_PROBE_FAILED";
+        }
+    }
+
     /** Uses the saved role options without requiring a task resource. */
     default String probeStatus(Settings settings) { return probeStatus(settings.login()); }
 
     default String probeStatus(Login login) {
-        try {
-            probe(login);
-            return "CONNECTION_REACHABLE";
-        } catch (IllegalArgumentException | IllegalStateException unsupported) {
-            return "CONNECTION_PROFILE_MISMATCH";
-        } catch (Exception unavailable) {
-            return "CONNECTION_PROBE_FAILED";
-        }
+        return Probe.status(() -> probe(login), Probe::failure);
     }
 
     record Endpoint(String uri, String host, int port, String path, boolean tls) {}

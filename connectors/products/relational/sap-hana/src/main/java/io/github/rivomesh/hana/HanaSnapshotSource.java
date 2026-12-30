@@ -56,18 +56,13 @@ final class HanaSnapshotSource extends JdbcSnapshotSource {
 
     @Override protected Connection begin() throws SQLException {
         var source = settings.source();
-        var connection = connect(source.endpoint(), source.username(), source.credential());
-        try {
+        return beginChecked(connect(source.endpoint(), source.username(), source.credential()), connection -> {
             HanaProvider.verify(connection);
             connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
             connection.setAutoCommit(false);
             try (var statement = connection.createStatement()) { statement.execute("SET TRANSACTION READ ONLY"); }
             if (!baseline.equals(identity(connection))) throw failure("IDENTITY_CHANGED");
-            return connection;
-        } catch (SQLException | RuntimeException failure) {
-            try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-            throw failure;
-        }
+        });
     }
 
     @Override public String type() { return HanaProvider.PRODUCT; }

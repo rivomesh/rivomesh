@@ -1,6 +1,7 @@
 package io.github.rivomesh.oracle;
 
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.JdbcSnapshotRows;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -127,16 +128,7 @@ final class OracleExistingBaseline {
     }
 
     private static PreparedStatement prepare(Connection connection, String sql, String schema, String table) throws SQLException {
-        var query = connection.prepareStatement(sql);
-        try {
-            query.setString(1, schema);
-            query.setString(2, table);
-            query.setQueryTimeout(15);
-            return query;
-        } catch (SQLException failure) {
-            try { query.close(); } catch (SQLException closing) { failure.addSuppressed(closing); }
-            throw failure;
-        }
+        return JdbcSnapshotRows.prepareCatalogQuery(connection, sql, schema, table, 15);
     }
 
     private static IllegalStateException unsupported() {

@@ -4,7 +4,6 @@ import io.github.rivomesh.api.ConnectorCapability.Mode;
 import io.github.rivomesh.api.ConnectorCapability.Profile;
 import io.github.rivomesh.api.ConnectorCapability.Role;
 import io.github.rivomesh.api.ConnectorCapability.Status;
-import io.github.rivomesh.api.JdbcWorkspaceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider.CatalogEvidence;
 import io.github.rivomesh.cdc.Gbase8cProfile;
 
@@ -13,7 +12,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
-public final class Gbase8cWorkspaceProvider implements JdbcWorkspaceProvider {
+public final class Gbase8cWorkspaceProvider implements PgWorkspaceCatalog.Provider {
     private static final ConsoleText CONSOLE_TEXT = new ConsoleText(Map.of(
             "GBASE_8C_JOURNAL_DATABASE", List.of("日志 Schema 可见性", "Journal schema visibility",
                     "请核对日志库名与账号的可见权限。新日志库可先由 DBA 创建。",
@@ -26,7 +25,6 @@ public final class Gbase8cWorkspaceProvider implements JdbcWorkspaceProvider {
 
     @Override public String product() { return Gbase8cSourceProvider.PRODUCT; }
     @Override public String driver() { return Gbase8cSourceProvider.DRIVER; }
-    @Override public String currentDatabaseSql() { return PgWorkspaceCatalog.CURRENT_DATABASE_SQL; }
     @Override public String catalogCapability() { return "LOCAL_GBASE8C"; }
     @Override public Status sqlRoleStatus() { return Status.AVAILABLE; }
     @Override public Operations operations(Role role) {
@@ -58,14 +56,6 @@ public final class Gbase8cWorkspaceProvider implements JdbcWorkspaceProvider {
             default -> null;
         };
     }
-
-    @Override public String databaseListSql() { return PgWorkspaceCatalog.DATABASE_LIST_SQL; }
-
-    @Override public RoleSql roleSql() { return PgWorkspaceCatalog.ROLE_SQL; }
-
-    @Override public boolean visibleCatalog(String name) { return PgWorkspaceCatalog.visibleCatalog(name); }
-
-    @Override public boolean visibleSchema(String name) { return PgWorkspaceCatalog.visibleSchema(name); }
 
     @Override public String inspect(Connection connection) throws SQLException {
         return Gbase8cProfile.observe(connection).get("version");

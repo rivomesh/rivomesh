@@ -3,6 +3,7 @@ package io.github.rivomesh.cdc;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.ConnectorCapability;
 import io.github.rivomesh.api.NativeSnapshotProvider;
+import io.github.rivomesh.cdc.PublishedBatchFeed;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +12,7 @@ import java.util.Map;
 import static java.util.Map.entry;
 
 /** Qdrant's native dense-vector snapshot and alias publication profile. */
-public final class QdrantSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
+public final class QdrantSnapshotProvider implements NativeSnapshotProvider.SingleScopeFeed, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
         return profile().describeJsonPair(scope, "point");
     }
@@ -132,17 +133,8 @@ public final class QdrantSnapshotProvider implements NativeSnapshotProvider, io.
         throw new IllegalArgumentException("QDRANT_VECTOR_DIMENSION_REQUIRED");
     }
 
-    @Override public String changeProtocol(){return io.github.rivomesh.cdc.PublishedBatchFeed.PROTOCOL;}
-
-    @Override public void validateChanges(SourceSettings settings){
-        validateSource(settings);
-        settings.requireSingleChangeScope();
-    }
-
-    @Override public SourceAdapter openChanges(SourceSettings settings)throws Exception{
-        validateChanges(settings);
-        return new io.github.rivomesh.cdc.PublishedAppendSource(openSource(settings),settings.clusterId(),1000,
-                new io.github.rivomesh.cdc.PublishedBatchFeed(){
+    @Override public PublishedBatchFeed batchFeed(SourceSettings settings) {
+        return new PublishedBatchFeed() {
             @Override protected com.fasterxml.jackson.databind.JsonNode fetch(
                     io.github.rivomesh.cdc.TableSchema table,String record)throws Exception{
                 var server=new QdrantHttp(settings.login().endpoint(),settings.login().credential());
@@ -151,7 +143,7 @@ public final class QdrantSnapshotProvider implements NativeSnapshotProvider, io.
                 if(!id.toString().equals(point.path("id").asText()))throw new IllegalStateException("SOURCE_LOG_GAP");
                 return point.path("payload");
             }
-        });
+        };
     }
 
     @Override public SourceAdapter openSource(SourceSettings settings) throws Exception {

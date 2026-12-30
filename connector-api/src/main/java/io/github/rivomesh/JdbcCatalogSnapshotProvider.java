@@ -1,6 +1,7 @@
 package io.github.rivomesh;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.rivomesh.api.CaptureProvider;
 import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.DatabaseSourceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess;
@@ -20,6 +21,20 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
     @Override public final boolean transactionalOutbox() { return true; }
 
     public record Settings(NativeSettings source, String database) implements io.github.rivomesh.api.CaptureProvider.DatabaseSelection {}
+
+    @FunctionalInterface
+    protected interface NativeCapture {
+        SourceAdapter open(SourceAdapter catalog, CaptureProvider.Context context) throws Exception;
+    }
+
+    protected final Map<String, CaptureProvider.Factory> captureRoutes(String route, NativeCapture capture) {
+        return Map.of("TRANSACTIONAL_OUTBOX", c -> JdbcOutboxSource.openCatalog(this, Settings::new, c, true),
+                route, c -> {
+                    SourceAdapter catalog = JdbcOutboxSource.openCatalog(this, Settings::new, c, false);
+                    try { return capture.open(catalog, c); }
+                    catch (Exception failure) { catalog.close(); throw failure; }
+                });
+    }
 
     protected abstract String driver();
     protected abstract String endpointPrefix();
@@ -50,14 +65,7 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
     }
 
     @Override public String validate(Settings settings, int maximumRows) {
-        var source = settings.source();
-        if (source.endpoint() == null || settings.database() == null || settings.database().isBlank()
-                || source.username() == null || source.username().isBlank()
-                || source.clusterId() == null || !source.clusterId().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-                || !source.singlePrimary())
-            throw new IllegalArgumentException(product() + "_SOURCE_CONFIGURATION_INVALID");
-        if (!source.endpoint().startsWith(endpointPrefix())) throw new IllegalArgumentException("TARGET_URL_INVALID");
-        JdbcOutboxSource.validate(source);
+        JdbcOutboxSource.validateCatalog(settings.source(), settings.database(), product(), endpointPrefix());
         return null;
     }
 
@@ -106,17 +114,12 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
         }
 
         @Override protected Connection begin() throws SQLException {
-            var connection = openInspection(settings, jdbc);
-            try {
+            return beginChecked(openInspection(settings, jdbc), connection -> {
                 check(connection, settings.database());
                 connection.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
                 connection.setAutoCommit(false);
                 if (!baseline.equals(identity(connection))) throw failure("IDENTITY_CHANGED");
-                return connection;
-            } catch (SQLException | RuntimeException failure) {
-                try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-                throw failure;
-            }
+            });
         }
 
         @Override public String type() { return product(); }

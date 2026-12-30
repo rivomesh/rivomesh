@@ -6,11 +6,10 @@ import io.github.rivomesh.api.SourcePosition;
 import java.net.URI;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
-public final class RabbitMqQueueCdcSource implements SourceAdapter {
+public final class RabbitMqQueueCdcSource extends MessageCaptureSource<RabbitQueuePosition> {
     private static final String DATABASE = "rabbitmq";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
     public record Settings(String sourceId, String username, String password,
@@ -18,10 +17,9 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
 
     private final Settings settings;
     private final String generation;
-    private RabbitQueuePosition origin;
-    private volatile Capture capture;
 
     public RabbitMqQueueCdcSource(Settings settings, String generation) {
+        super(() -> TABLE_ID, "RABBIT_QUEUE_SOURCE_");
         this.settings = settings;
         this.generation = generation;
     }
@@ -63,8 +61,6 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "RABBITMQ_QUEUE"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "RABBITMQ_QUEUE",
@@ -119,36 +115,12 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
         if (!position.instance().equals(instance)) throw new IllegalStateException("RABBIT_QUEUE_SOURCE_INSTANCE_CHANGED");
     }
 
-    private RabbitQueuePosition decode(SourcePosition position) {
+    @Override protected RabbitQueuePosition decode(SourcePosition position) {
         return RabbitQueuePosition.decode(position, settings.sourceId, settings.queue);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema schema) {
-        if (origin == null || !TABLE_ID.equals(schema.id)) throw new IllegalStateException("RABBIT_QUEUE_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        origin = decode(captured).initial();
-        var result = new Capture(origin, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
-    }
-
-    @Override public void close() throws Exception {
-        var current = capture;
-        if (current != null) current.close();
+    @Override protected Reader reader(RabbitQueuePosition durable, Receiver receiver) {
+        return new Capture(origin(), receiver);
     }
 
     private SourceTransaction transaction(RabbitQueuePosition original, GetResponse delivery) {
@@ -156,38 +128,23 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
         if (properties == null || !Integer.valueOf(2).equals(properties.getDeliveryMode()) || properties.getExpiration() != null)
             throw new IllegalStateException("RABBIT_QUEUE_SOURCE_PERSISTENT_MESSAGE_REQUIRED");
         var position = original.message(properties.getMessageId());
-        var transaction = new SourceTransaction();
-        transaction.id = position.transactionId();
-        transaction.streamGeneration = generation;
-        transaction.position = position.encode();
-        var change = new Change();
-        change.eventId = transaction.id + "/0";
-        change.tableId = TABLE_ID;
-        change.operation = Change.Operation.INSERT;
-        change.after = List.of(Cell.value(position.sourceId()), Cell.value(position.queue()), Cell.value(position.instance()),
+        return singleInsert(position.transactionId(), generation, position.encode(),
+                List.of(Cell.value(position.sourceId()), Cell.value(position.queue()), Cell.value(position.instance()),
                 Cell.value(position.messageId()), Cell.value(delivery.getEnvelope().getExchange()),
                 Cell.value(delivery.getEnvelope().getRoutingKey()),
                 Cell.value(Base64.getEncoder().encodeToString(delivery.getBody())),
-                Cell.value(RabbitIngressQueue.metadata(properties)));
-        transaction.changes.add(change);
-        return transaction;
+                Cell.value(RabbitIngressQueue.metadata(properties))));
     }
 
-    private final class Capture implements Stream {
+    private final class Capture extends ThreadReader {
         private final RabbitQueuePosition position;
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
-        private volatile Exception failure;
 
         private Capture(RabbitQueuePosition position, Receiver receiver) {
+            super(receiver, "rivomesh-rabbit-queue-capture");
             this.position = position;
-            this.receiver = receiver;
-            thread = new Thread(this::run, "rivomesh-rabbit-queue-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try (var broker = new RabbitIngressQueue(settings)) {
                 requireIdentity(position, broker.identity());
                 while (!closed.get()) {
@@ -204,11 +161,6 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
             } catch (Exception error) {
                 if (!closed.get()) failure = RabbitIngressQueue.failure(error);
             }
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

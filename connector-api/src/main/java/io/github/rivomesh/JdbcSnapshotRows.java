@@ -7,6 +7,7 @@ import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -20,6 +21,20 @@ import java.util.TreeMap;
 /** Table metadata and typed cursor reads within a JDBC snapshot transaction. */
 public final class JdbcSnapshotRows {
     private JdbcSnapshotRows() {}
+
+    public static PreparedStatement prepareCatalogQuery(Connection connection, String sql,
+                                                         String first, String second, int timeoutSeconds) throws SQLException {
+        var query = connection.prepareStatement(sql);
+        try {
+            query.setString(1, first);
+            query.setString(2, second);
+            query.setQueryTimeout(timeoutSeconds);
+            return query;
+        } catch (SQLException failure) {
+            try { query.close(); } catch (SQLException closing) { failure.addSuppressed(closing); }
+            throw failure;
+        }
+    }
 
     @FunctionalInterface
     public interface CatalogTableReader {

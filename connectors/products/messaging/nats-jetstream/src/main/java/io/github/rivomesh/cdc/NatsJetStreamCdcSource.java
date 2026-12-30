@@ -10,19 +10,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
-final class NatsJetStreamCdcSource implements SourceAdapter {
+final class NatsJetStreamCdcSource extends MessageCaptureSource<NatsSourcePosition> {
     private static final String DATABASE = "jetstream";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
     private final MessageSourceProvider.Login login;
     private final String sourceId, stream, start, generation, consumer, owner;
-    private NatsSourcePosition origin;
-    private volatile Capture capture;
 
     NatsJetStreamCdcSource(MessageSourceProvider.Settings settings, String pipelineId, String generation) {
+        super(() -> TABLE_ID, "NATS_SOURCE_");
         login = settings.login();
         sourceId = settings.sourceId();
         stream = settings.options().get("stream");
@@ -76,8 +74,6 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "NATS_JETSTREAM"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     private NatsIngressStream open() throws Exception { return new NatsIngressStream(login, stream, consumer, owner); }
 
@@ -150,37 +146,12 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
         }
     }
 
-    private NatsSourcePosition decode(SourcePosition position) {
+    @Override protected NatsSourcePosition decode(SourcePosition position) {
         return NatsSourcePosition.decode(position, sourceId, stream, consumer);
     }
 
-    @Override public boolean includes(SourcePosition captured, String transactionId) {
-        return captured != null && decode(captured).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema schema) {
-        if (origin == null || !TABLE_ID.equals(schema.id)) throw new IllegalStateException("NATS_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var durable = decode(captured);
-        origin = durable.initial();
-        var result = new Capture(durable, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
-    }
-
-    @Override public void close() throws Exception {
-        var current = capture;
-        if (current != null) current.close();
+    @Override protected Reader reader(NatsSourcePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     private SourceTransaction transaction(NatsSourcePosition position, io.nats.client.Message record) {
@@ -202,21 +173,15 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
         return transaction;
     }
 
-    private final class Capture implements Stream {
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
+    private final class Capture extends ThreadReader {
         private NatsSourcePosition durable;
-        private volatile Exception failure;
 
         private Capture(NatsSourcePosition durable, Receiver receiver) {
-            this.receiver = receiver;
+            super(receiver, "rivomesh-nats-jetstream-capture");
             this.durable = durable;
-            thread = new Thread(this::run, "rivomesh-nats-jetstream-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try (var transport = open()) {
                 transport.validateRetained(durable, transport.stream());
                 var subscription = transport.open(durable);
@@ -244,11 +209,6 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
             } catch (Exception error) {
                 if (!closed.get()) failure = NatsIngressStream.failure(error);
             }
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

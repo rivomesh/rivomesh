@@ -6,18 +6,16 @@ import io.github.rivomesh.api.SourcePosition;
 import redis.clients.jedis.Jedis;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.rivomesh.cdc.RedisIngressStream.binary;
 
-public final class RedisStreamsCdcSource implements SourceAdapter {
+public final class RedisStreamsCdcSource extends MessageCaptureSource<RedisStreamPosition> {
     private final Login login;
     private final String sourceId, stream, start;
     private final String generation, group;
-    private RedisStreamPosition origin;
-    private volatile Capture capture;
 
     RedisStreamsCdcSource(Settings settings, String pipelineId, String generation) {
+        super(() -> RedisIngressStream.table().id, "REDIS_SOURCE_");
         login = settings.login();
         sourceId = settings.sourceId();
         stream = settings.options().get("stream");
@@ -27,8 +25,6 @@ public final class RedisStreamsCdcSource implements SourceAdapter {
     }
 
     @Override public String type() { return "REDIS_STREAMS"; }
-
-    @Override public boolean hasRelationalSnapshot() { return false; }
 
     @Override public List<TableSchema> discover() throws Exception {
         try (Jedis client = RedisIngressStream.connect(login)) {
@@ -110,55 +106,23 @@ public final class RedisStreamsCdcSource implements SourceAdapter {
         }
     }
 
-    private RedisStreamPosition decode(SourcePosition position) {
+    @Override protected RedisStreamPosition decode(SourcePosition position) {
         return RedisStreamPosition.decode(position, sourceId, stream, group);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
+    @Override protected Reader reader(RedisStreamPosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !RedisIngressStream.table().id.equals(table.id))
-            throw new IllegalStateException("REDIS_SOURCE_BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var current = decode(captured);
-        origin = current.initial();
-        var result = new Capture(current, receiver);
-        capture = result;
-        result.thread.start();
-        return result;
-    }
-
-    @Override public void close() throws Exception {
-        var current = capture;
-        if (current != null) current.close();
-    }
-
-    private final class Capture implements Stream {
-        private final Receiver receiver;
-        private final Thread thread;
-        private final AtomicBoolean closed = new AtomicBoolean();
-        private volatile Exception failure;
+    private final class Capture extends ThreadReader {
         private RedisStreamPosition durable;
 
         private Capture(RedisStreamPosition durable, Receiver receiver) {
+            super(receiver, "rivomesh-redis-stream-capture");
             this.durable = durable;
-            this.receiver = receiver;
-            thread = new Thread(this::run, "rivomesh-redis-stream-capture");
-            thread.setDaemon(true);
         }
 
-        private void run() {
+        @Override protected void run() {
             try (Jedis client = RedisIngressStream.connect(login)) {
                 RedisIngressStream.checkProfile(client);
                 requireStream(durable, RedisIngressStream.metadata(client, stream));
@@ -201,11 +165,6 @@ public final class RedisStreamsCdcSource implements SourceAdapter {
                 if (!closed.get() && client.xack(binary(stream), binary(group), binary(record.id().toString())) != 1)
                     throw new IllegalStateException("REDIS_SOURCE_PENDING_ACK_CHANGED");
             }
-        }
-
-        @Override public void check() throws Exception {
-            Exception error = failure;
-            if (error != null) throw error;
         }
 
         @Override public void close() throws InterruptedException {

@@ -11,7 +11,7 @@ import java.util.List;
 import static io.github.rivomesh.cdc.TableSchema.Column.messageField;
 
 /** Captures a provisioned KahaDB queue with a persistent identity marker and ordered publisher sequence. */
-public final class ClassicCdcSource implements SourceAdapter {
+public final class ClassicCdcSource extends MessageCaptureSource.OrderedQueue<ClassicQueuePosition> {
     private static final String DATABASE = "classic";
     private static final String TABLE_ID = TableSchema.identity(DATABASE, "", "messages");
 
@@ -21,10 +21,9 @@ public final class ClassicCdcSource implements SourceAdapter {
     private final Settings settings;
     private final ClassicTransport.Ingress transport;
     private final String generation;
-    private ClassicQueuePosition origin;
-    private volatile Capture capture;
 
     public ClassicCdcSource(Settings settings, String generation) throws Exception {
+        super(TABLE_ID, "CLASSIC_SOURCE_");
         this.generation = generation;
         this.settings = settings;
         var profile = transportSettings(settings);
@@ -82,9 +81,7 @@ public final class ClassicCdcSource implements SourceAdapter {
 
     @Override public String type() { return "ACTIVEMQ_CLASSIC"; }
 
-    @Override public boolean hasRelationalSnapshot() { return false; }
-
-    private static TableSchema table() {
+    @Override protected TableSchema table() {
         return TableSchema.messageTable(TABLE_ID, DATABASE, "ACTIVEMQ_CLASSIC",
                 List.of("source_id", "queue_marker", "queue_sequence"), List.of(
                     messageField("source_id", TableSchema.Type.STRING, false),
@@ -95,90 +92,42 @@ public final class ClassicCdcSource implements SourceAdapter {
                     messageField("message_value", TableSchema.Type.BYTES, false)));
     }
 
-    @Override public List<TableSchema> discover() throws Exception {
-        identity();
-        return List.of(table());
-    }
-
-    private String identity() throws Exception {
-        try { return transport.identity(); }
-        catch (Exception failure) { throw translated(failure); }
-    }
+    @Override protected String readIdentity() throws Exception { return transport.identity(); }
 
     @Override public SourcePosition position() throws Exception {
         return new ClassicQueuePosition(settings.sourceId, settings.queue, identity(), 0, "").encode();
-    }
-
-    @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
-        checkTopology(captured, dependencies);
     }
 
     @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws Exception {
         String current = identity();
         try { transport.verifyConsumer(); }
         catch (Exception failure) { throw translated(failure); }
-        if (captured == null) {
-            if (!dependencies.isEmpty()) throw invalid("SCOPE_WITHOUT_JOURNAL");
-            return;
-        }
-        var durable = decode(captured);
-        if (!durable.marker().equals(current)) throw invalid("QUEUE_CHANGED");
-        for (SourcePosition dependency : dependencies)
-            if (!durable.covers(decode(dependency))) throw invalid("DEPENDENCY_CHANGED");
+        checkQueueIdentity(current, captured, dependencies, ClassicQueuePosition::marker);
     }
 
-    private ClassicQueuePosition decode(SourcePosition position) {
+    @Override protected ClassicQueuePosition decode(SourcePosition position) {
         return ClassicQueuePosition.decode(position, settings.sourceId, settings.queue);
     }
 
-    @Override public boolean includes(SourcePosition position, String transactionId) {
-        return position != null && decode(position).includes(transactionId);
-    }
-
-    @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-        return captured != null && required != null && decode(captured).covers(decode(required));
-    }
-
-    @Override public void requireSeparateDatabase(String driver, String url, String username, String password) {}
-
-    @Override public Snapshot snapshot(TableSchema table) {
-        if (origin == null || !TABLE_ID.equals(table.id)) throw invalid("BASELINE_REQUIRED");
-        return Snapshot.positionOnly(origin.encode());
-    }
-
-    @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-        var initial = decode(captured);
-        origin = initial.initial();
-        var result = new Capture(initial, receiver);
-        capture = result;
-        result.start();
-        return result;
+    @Override protected Reader reader(ClassicQueuePosition durable, Receiver receiver) {
+        return new Capture(durable, receiver);
     }
 
     @Override public void close() throws Exception {
-        try { if (capture != null) capture.close(); }
+        try { super.close(); }
         finally { transport.close(); }
     }
 
     private SourceTransaction transaction(ClassicQueuePosition position, ClassicTransport.Received message) {
-        var transaction = new SourceTransaction();
-        transaction.id = position.transactionId();
-        transaction.streamGeneration = generation;
-        transaction.position = position.encode();
-        var change = new Change();
-        change.eventId = transaction.id + "/0";
-        change.tableId = TABLE_ID;
-        change.operation = Change.Operation.INSERT;
-        change.after = List.of(Cell.value(settings.sourceId), Cell.value(settings.queue), Cell.value(position.marker()),
+        return singleInsert(position.transactionId(), generation, position.encode(),
+                List.of(Cell.value(settings.sourceId), Cell.value(settings.queue), Cell.value(position.marker()),
                 Cell.value(Long.toString(position.last())), Cell.value(message.jmsId()),
-                Cell.value(Base64.getEncoder().encodeToString(message.body())));
-        transaction.changes.add(change);
-        return transaction;
+                Cell.value(Base64.getEncoder().encodeToString(message.body()))));
     }
 
     private static IllegalStateException invalid(String suffix) { return new IllegalStateException("CLASSIC_SOURCE_" + suffix); }
 
-    private static Exception translated(Exception error) {
+    @Override protected Exception translated(Exception error) {
         if (error instanceof ClassicTransport.Failure failure)
             return new SyncFailure(failure.code, "CLASSIC_CAPTURE", failure.retryable, "The Classic OpenWire operation was not confirmed",
                     failure, null, 0, null);

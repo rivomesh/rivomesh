@@ -3,6 +3,7 @@ import io.github.rivomesh.api.WorkspaceExtension.*;
 import java.sql.Connection;
 import java.util.List;
 import java.sql.DriverManager;
+import java.sql.Types;
 import java.util.ServiceLoader;
 
 class ResultOriginProbe {
@@ -48,9 +49,7 @@ class ResultOriginProbe {
                     "id bigint UNIQUE NOT NULL, note text",
                     "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, note text",
                     "id bigint PRIMARY KEY, note bigint GENERATED ALWAYS AS (id+1) STORED",
-                    "id bigint PRIMARY KEY, note bytea",
-                    "id bigint PRIMARY KEY, note numeric(35,15)",
-                    "id bigint PRIMARY KEY, note timestamptz")) {
+                    "id bigint PRIMARY KEY, note bytea")) {
                 statement.execute("CREATE TABLE origin_probe.guarded ("+definition+")");
                 String query="SELECT * FROM origin_probe.guarded";
                 try (var rows=statement.executeQuery(query)) {
@@ -58,6 +57,17 @@ class ResultOriginProbe {
                         throw new AssertionError(definition);
                 }
                 statement.execute("DROP TABLE origin_probe.guarded");
+            }
+            statement.execute("CREATE TABLE origin_probe.scalars (id bigint PRIMARY KEY, amount numeric(35,15), created timestamptz)");
+            String scalars = "SELECT * FROM origin_probe.scalars";
+            try (var rows = statement.executeQuery(scalars)) {
+                var origin = provider.inspect(connection, rows.getMetaData(), scalars);
+                if (origin.denial() != null || origin.columns().size() != 3) throw new AssertionError(origin);
+                var amount = origin.columns().get(1);
+                var created = origin.columns().get(2);
+                if (!amount.writable() || amount.jdbcType() != Types.NUMERIC
+                        || !created.writable() || created.jdbcType() != Types.TIMESTAMP_WITH_TIMEZONE)
+                    throw new AssertionError(origin);
             }
             var planner = (Planner) ServiceLoader.load(WorkspaceExtension.class).stream()
                     .map(ServiceLoader.Provider::get).filter(p -> p instanceof Planner

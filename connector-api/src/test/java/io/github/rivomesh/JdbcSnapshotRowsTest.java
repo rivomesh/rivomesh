@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +34,34 @@ class JdbcSnapshotRowsTest {
                     if (failCleanup) throw new SQLException(name);
                     return null;
                 });
+    }
+
+    @Test void catalogSetupBindsBothNamesAndClosesOnlyOnFailure() throws Exception {
+        var loader = getClass().getClassLoader();
+        var statement = (PreparedStatement) Proxy.newProxyInstance(loader, new Class<?>[]{PreparedStatement.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "setString" -> calls.add(args[0] + "=" + args[1]);
+                        case "setQueryTimeout" -> {
+                            calls.add("timeout=" + args[0]);
+                            if (args[0].equals(15)) throw new SQLException("timeout rejected");
+                        }
+                        case "close" -> throw new SQLException("close");
+                        default -> throw new AssertionError(method);
+                    }
+                    return null;
+                });
+        var db = (Connection) Proxy.newProxyInstance(loader, new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+            assertEquals("prepareStatement", method.getName());
+            assertEquals("catalog", args[0]);
+            return statement;
+        });
+        assertSame(statement, JdbcSnapshotRows.prepareCatalogQuery(db, "catalog", "business", "orders", 5));
+        assertEquals(List.of("1=business", "2=orders", "timeout=5"), calls);
+        var error = assertThrows(SQLException.class,
+                () -> JdbcSnapshotRows.prepareCatalogQuery(db, "catalog", "owner", "items", 15));
+        assertEquals("timeout rejected", error.getMessage());
+        assertEquals("close", error.getSuppressed()[0].getMessage());
     }
 
     @Test void handsTheOriginalTransactionToTheCursorOnlyAfterCheckingTheTable() throws Exception {

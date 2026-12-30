@@ -1,6 +1,7 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.SyncFailure;
+import io.github.rivomesh.JdbcSnapshotRows;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -121,16 +122,7 @@ final class DmExistingBaseline {
     }
 
     private static PreparedStatement prepare(Connection connection, String sql, String first, String second) throws SQLException {
-        var query = connection.prepareStatement(sql);
-        try {
-            query.setString(1, first);
-            query.setString(2, second);
-            query.setQueryTimeout(5);
-            return query;
-        } catch (SQLException failure) {
-            try { query.close(); } catch (SQLException closing) { failure.addSuppressed(closing); }
-            throw failure;
-        }
+        return JdbcSnapshotRows.prepareCatalogQuery(connection, sql, first, second, 5);
     }
 
     private static IllegalStateException unsupported() {

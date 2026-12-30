@@ -18,7 +18,7 @@ import java.util.Properties;
 import java.util.Set;
 
 /** Shared PG JDBC compiler and session guards. Each provider pins the supported server major. */
-public abstract class PgRestrictedQuery implements RestrictedJdbcQueryProvider, RestrictedJdbcQueryProvider.Dialect {
+public abstract class PgRestrictedQuery extends PgReadOnlyQuery {
     private record NativeType(int oid, String name) {}
 
     private static final Map<Type, NativeType> TYPES = Map.of(
@@ -187,11 +187,6 @@ public abstract class PgRestrictedQuery implements RestrictedJdbcQueryProvider, 
 
     @Override public Dialect dialect() { return this; }
 
-    @Override public List<String> queryDatabases(Connection connection) throws SQLException {
-        prepare(connection, statement -> statement.setQueryTimeout(3));
-        return PgWorkspaceCatalog.readableDatabases(connection);
-    }
-
     @Override public List<String> querySchemas(Connection connection) throws SQLException {
         prepare(connection, statement -> statement.setQueryTimeout(3));
         var schemas = new ArrayList<String>();
@@ -311,12 +306,9 @@ public abstract class PgRestrictedQuery implements RestrictedJdbcQueryProvider, 
         return checkSavedTable(connection, statements, select);
     }
 
-    private static void prepare(Connection connection, StatementUse statements) throws SQLException {
+    @Override void prepare(Connection connection, StatementUse statements) throws SQLException {
         connection.setNetworkTimeout(Runnable::run, (RestrictedJdbcQueryProvider.queryTimeoutSeconds() + 1) * 1000);
-        connection.setAutoCommit(false);
-        execute(connection, statements, "SET TRANSACTION READ ONLY");
-        execute(connection, statements, "SET LOCAL search_path TO pg_catalog");
-        execute(connection, statements, "SET LOCAL statement_timeout TO '" + RestrictedJdbcQueryProvider.queryTimeoutSeconds() + "s'");
+        super.prepare(connection, statements);
         execute(connection, statements, "SET LOCAL lock_timeout TO '1s'");
         execute(connection, statements, "SET LOCAL idle_in_transaction_session_timeout TO '5s'");
         execute(connection, statements, "SET LOCAL row_security TO off");
@@ -345,13 +337,6 @@ public abstract class PgRestrictedQuery implements RestrictedJdbcQueryProvider, 
             case Oid.TEXT, Oid.VARCHAR -> Type.TEXT;
             default -> throw new IllegalArgumentException("Unsupported PostgreSQL query column");
         };
-    }
-
-    private static void execute(Connection connection, StatementUse statements, String sql) throws SQLException {
-        try (var statement = connection.prepareStatement(sql)) {
-            statements.use(statement);
-            statement.execute();
-        }
     }
 
     private static boolean checkTable(Connection connection, StatementUse statements, String schema, String table,

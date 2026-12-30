@@ -7,8 +7,8 @@ import java.time.Instant;
 import java.util.Map;
 
 record NatsSourcePosition(String sourceId, String stream, String consumer, String instance,
-                          long origin, long last, String hash) {
-    SourcePosition encode() {
+                          long origin, long last, String hash) implements MessageCaptureSource.Position<NatsSourcePosition> {
+    @Override public SourcePosition encode() {
         return new SourcePosition(1, "NATS_JETSTREAM", sourceId, Map.of("stream", stream, "consumer", consumer,
                 "instance", instance, "origin", Long.toString(origin), "last", Long.toString(last), "hash", hash));
     }
@@ -32,7 +32,7 @@ record NatsSourcePosition(String sourceId, String stream, String consumer, Strin
         return new NatsSourcePosition(sourceId, stream, consumer, instance, origin, last, hash);
     }
 
-    NatsSourcePosition initial() { return new NatsSourcePosition(sourceId, stream, consumer, instance, origin, origin, ""); }
+    @Override public NatsSourcePosition initial() { return new NatsSourcePosition(sourceId, stream, consumer, instance, origin, origin, ""); }
 
     NatsSourcePosition following(long sequence, String payloadHash) {
         if (sequence != Math.addExact(last, 1)) throw new IllegalStateException("NATS_SOURCE_SEQUENCE_GAP");
@@ -43,7 +43,7 @@ record NatsSourcePosition(String sourceId, String stream, String consumer, Strin
         return prefix() + sequence;
     }
 
-    boolean includes(String token) {
+    @Override public boolean includes(String token) {
         String prefix = prefix();
         return token != null && token.startsWith(prefix) && number(token.substring(prefix.length())) <= last;
     }
@@ -52,7 +52,7 @@ record NatsSourcePosition(String sourceId, String stream, String consumer, Strin
         return "jetstream:" + Codec.sha256(stream + "\u0000" + instance) + ":";
     }
 
-    boolean covers(NatsSourcePosition required) { return initial().equals(required.initial()) && last >= required.last; }
+    @Override public boolean covers(NatsSourcePosition required) { return initial().equals(required.initial()) && last >= required.last; }
 
     private static long number(String value) {
         return MessageSourceProvider.parseSequence(value, NatsSourcePosition::invalid);

@@ -85,4 +85,21 @@ class JdbcSnapshotSourceTest {
         assertEquals("FIXTURE_SOURCE_SNAPSHOT_ONLY", assertThrows(UnsupportedOperationException.class,
                 () -> source.stream(START, tx -> fail("snapshot only"))).getMessage());
     }
+
+    @Test void failedSetupKeepsTheOriginalFailureAndSuppressesCloseErrors() throws Exception {
+        var closing = new SQLException("close");
+        var db = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    assertEquals("close", method.getName());
+                    throw closing;
+                });
+        assertSame(db, JdbcSnapshotSource.beginChecked(db, opened -> assertSame(db, opened)));
+        var setup = new SQLException("setup");
+        assertSame(setup, assertThrows(SQLException.class, () -> JdbcSnapshotSource.beginChecked(db, opened -> { throw setup; })));
+        assertArrayEquals(new Throwable[]{closing}, setup.getSuppressed());
+        var invalid = new IllegalStateException("identity");
+        assertSame(invalid, assertThrows(IllegalStateException.class,
+                () -> JdbcSnapshotSource.beginChecked(db, opened -> { throw invalid; })));
+        assertArrayEquals(new Throwable[]{closing}, invalid.getSuppressed());
+    }
 }

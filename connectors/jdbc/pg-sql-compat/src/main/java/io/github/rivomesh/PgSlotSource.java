@@ -157,50 +157,31 @@ final class PgSlotSource implements JournalBoundSource,BoundCapture {
                 try(var r=q.executeQuery()){require(r.next() && r.getBoolean(1));}
             }
             require(floor(db)<=start && start<=head(db));
-            class Reader implements Stream {
-                volatile boolean stopped;
-                volatile Exception failure;
-                final Thread thread=Thread.ofPlatform().daemon().name("logical-slot").unstarted(this::run);
-                void run(){
-                    long durable=start;
-                    try(db){
-                        while(!stopped){
-                            require(floor(db)<=durable);
-                            var frames=read(db,false);
-                            if(frames.isEmpty()){Thread.sleep(500);continue;}
-                            long end=frames.getLast().lsn();
-                            var changes=protocol.decode(table,frames);
-                            require(!changes.isEmpty() && changes.size()<=limit && floor(db)<=durable);
-                            if(end>durable){
-                                verify(db);
-                                var tx=new SourceTransaction();
-                                tx.id=identity+"/"+end;
-                                tx.position=at(end);
-                                tx.streamGeneration=Objects.requireNonNull(generation);
-                                tx.changes.addAll(changes);
-                                for(int i=0;i<changes.size();i++)changes.get(i).eventId=tx.id+"/"+i;
-                                tx.validate();
-                                if(stopped)return;
-                                receiver.committed(tx);
-                                delivered=durable=end;
-                            }
-                            if(!stopped)require(read(db,true).equals(frames));
-                        }
-                    }catch(Exception e){if(!stopped)failure=e;}
+            return new PgSlotReader("logical-slot", db, receiver, "LOGICAL_SLOT_RECORD_UNSUPPORTED", stopped -> {
+                long durable=start;
+                while(!stopped.getAsBoolean()){
+                    require(floor(db)<=durable);
+                    var frames=read(db,false);
+                    if(frames.isEmpty()){Thread.sleep(500);continue;}
+                    long end=frames.getLast().lsn();
+                    var changes=protocol.decode(table,frames);
+                    require(!changes.isEmpty() && changes.size()<=limit && floor(db)<=durable);
+                    if(end>durable){
+                        verify(db);
+                        var tx=new SourceTransaction();
+                        tx.id=identity+"/"+end;
+                        tx.position=at(end);
+                        tx.streamGeneration=Objects.requireNonNull(generation);
+                        tx.changes.addAll(changes);
+                        for(int i=0;i<changes.size();i++)changes.get(i).eventId=tx.id+"/"+i;
+                        tx.validate();
+                        if(stopped.getAsBoolean())return;
+                        receiver.committed(tx);
+                        delivered=durable=end;
+                    }
+                    if(!stopped.getAsBoolean())require(read(db,true).equals(frames));
                 }
-                public void check()throws Exception{if(failure!=null)throw failure;}
-                public void close()throws Exception{
-                    stopped=true;
-                    receiver.cancelled();
-                    thread.interrupt();
-                    db.close();
-                    thread.join(10000);
-                    require(!thread.isAlive());
-                }
-            }
-            var reader=new Reader();
-            reader.thread.start();
-            return reader;
+            }).start();
         }catch(Exception e){db.close();throw e;}
     }
     public void close(){base.close();}

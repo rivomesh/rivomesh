@@ -1,0 +1,175 @@
+{
+  "specId": "RM-SDD-025",
+  "version": "0.1",
+  "requirements": [
+    {
+      "id": "CC-01",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C12",
+        "C27"
+      ],
+      "title": {
+        "zh-CN": "JDBC 失败清理",
+        "en": "JDBC failure cleanup"
+      },
+      "acceptance": {
+        "zh-CN": "合并失败释放，保留原始异常和关闭异常的顺序，成功时不关闭资源。",
+        "en": "Share failure cleanup. Preserve primary and suppressed exceptions and keep successful resources open."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-02",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C13",
+        "C26"
+      ],
+      "title": {
+        "zh-CN": "快照设置",
+        "en": "Snapshot settings"
+      },
+      "acceptance": {
+        "zh-CN": "复用上下文转换和共同前置校验，保持原生和变更表模式及各产品拒绝条件。",
+        "en": "Share context conversion and common validation while retaining native and outbox modes and product rejection rules."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-03",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C20"
+      ],
+      "title": {
+        "zh-CN": "已有基线",
+        "en": "Existing baselines"
+      },
+      "acceptance": {
+        "zh-CN": "共用列和快照准入，保留产品错误、回执及导出边界。",
+        "en": "Share column and snapshot eligibility while retaining product errors, receipts and export boundaries."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-04",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C21",
+        "C22",
+        "C24"
+      ],
+      "title": {
+        "zh-CN": "PG 工作区",
+        "en": "PG workspace"
+      },
+      "acceptance": {
+        "zh-CN": "归并元数据和目录处理，保留驱动边界、超时、写身份和独立注册。",
+        "en": "Consolidate metadata and catalog logic without changing drivers, timeouts, write identity or standalone registration."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-05",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C36",
+        "C37",
+        "C38",
+        "C39",
+        "C42",
+        "C51"
+      ],
+      "title": {
+        "zh-CN": "消息位置与空快照",
+        "en": "Message positions and empty snapshots"
+      },
+      "acceptance": {
+        "zh-CN": "共享位置判断、启动快照与队列公共步骤。保留解码、分区、代次、空值和基线错误。",
+        "en": "Share position checks, initial snapshots and queue steps. Preserve decoding, partitions, generations, nulls and baseline errors."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-06",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C41"
+      ],
+      "title": {
+        "zh-CN": "单消息事务",
+        "en": "Single-message transactions"
+      },
+      "acceptance": {
+        "zh-CN": "共享事务和事件构造，维持消息 ID、原始内容和字段顺序。",
+        "en": "Share transaction and event creation while retaining IDs, raw content and field order."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-07",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C44",
+        "C45",
+        "C46",
+        "C47"
+      ],
+      "title": {
+        "zh-CN": "消息探测",
+        "en": "Message probes"
+      },
+      "acceptance": {
+        "zh-CN": "复用探测和显式资源约定，区分鉴权、网络、配置、未知失败和可列举资源。",
+        "en": "Share probe handling and explicit resource selection. Preserve authentication, network, profile and unknown errors and discovery."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-08",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C49",
+        "C50",
+        "C53"
+      ],
+      "title": {
+        "zh-CN": "消息线程",
+        "en": "Message readers"
+      },
+      "acceptance": {
+        "zh-CN": "复用启动和关闭委托，保留先登记后启动、协议中断和确认时机。",
+        "en": "Share start and close delegation. Retain registration before start, protocol cancellation and acknowledgement timing."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    },
+    {
+      "id": "CC-09",
+      "status": "DONE",
+      "dependsOn": [],
+      "groups": [
+        "C56",
+        "C58",
+        "C60"
+      ],
+      "title": {
+        "zh-CN": "原生及逻辑源",
+        "en": "Native and logical sources"
+      },
+      "acceptance": {
+        "zh-CN": "共享单范围变更校验、固定基线和复制线程停止顺序，保持游标释放及各协议错误。",
+        "en": "Share single-scope checks, fixed baselines and replication shutdown order. Preserve cursor disposal and protocol errors."
+      },
+      "verification": "docs/sdd/025-connector-consolidation/verification.md"
+    }
+  ]
+}
