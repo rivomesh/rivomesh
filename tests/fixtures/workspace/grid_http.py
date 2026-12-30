@@ -152,7 +152,8 @@ def execute_approved(request,path,approved,read,before,after):
         request.restart(crash=True)
         assert read()==before, 'approved intent executed before initiator confirmation'
     receipt=request(path,dict(expectedVersion=approved['version'],action='EXECUTE'))
-    assert receipt['state']=='COMMITTED' and read()==after
+    assert receipt['state'] == 'COMMITTED', ('approved execution', receipt['state'], receipt.get('code'))
+    assert read() == after, 'approved execution committed but the row did not match'
     if recovery:
         request.restart(crash=True)
         assert read()==after and request(path)['state']=='COMMITTED'

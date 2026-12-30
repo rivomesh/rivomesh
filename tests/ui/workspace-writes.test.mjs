@@ -4,6 +4,9 @@ import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
 
 const script = await readFile(new URL('../../runtime/src/main/resources/console/workspace-writes.js', import.meta.url), 'utf8');
+// The SQL workspace registers the grid rules before the deferred dialog loads.
+const draftScript=(await Promise.all(['sql-workspace.js','workspace-drafts.js'].map(name=>
+  readFile(new URL('../../runtime/src/main/resources/console/'+name,import.meta.url),'utf8')))).join('\n');
 const connection = {id: 'orders', name: 'Reporting PostgreSQL', product: 'POSTGRESQL', revision: 'r1', workspaceWrites: true};
 const table = {name: {schema: 'business', name: 'stock'}, key: 'id', keyType: 'BIGINT', fields: {note: 'TEXT'}};
 
@@ -350,7 +353,7 @@ test('row drafts use stable handles, merge edits, preserve NULL, undo and drop t
  const dom=new JSDOM('',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const input={references:{result:'r',rows:['first','second']},origin:{columns:[
    {ordinal:0,jdbcType:-5,key:true,writable:false},{ordinal:1,jdbcType:12,writable:true}
   ]},rows:[['9223372036854775807','a'],['2','b']]};
@@ -394,6 +397,8 @@ test('row drafts use stable handles, merge edits, preserve NULL, undo and drop t
   assert.equal(draft.snapshot().changes.at(-1).action,'DELETE');
   draft.undo();
   assert.deepEqual(draft.snapshot().changes,full.changes);
+  for(const rows of [['first','first'],['first',null],['','second'],['first']])
+   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,references:{result:'r',rows}}));
   const limited={...input,truncated:true,moreRows:true};
   assert.doesNotThrow(()=>w.RivomeshWorkspaceDraft(limited));
   for(const unsafe of [{moreRows:false},{clipped:true},{truncatedCells:[{row:0,column:1}]},{redactedColumns:[1]}])
@@ -432,7 +437,7 @@ test('draft dialog previews parameters, invalidates a late preview and clears on
  const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const input={references:{result:'r',rows:['row','other']},origin:{columns:[
    {ordinal:0,name:'id',jdbcType:-5,key:true,writable:false},{ordinal:1,name:'note',jdbcType:12,writable:true}
   ]},columns:['id','note'],rows:[['9223372036854775807','old'],['9223372036854775806','earlier']]};
@@ -490,7 +495,7 @@ test('tabular paste validates every row before changing drafts and undo removes 
  const dom=new JSDOM('',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const model=w.RivomeshWorkspaceDraft({references:{result:'result',rows:['first']},rows:[['1','a']],
     origin:{columns:[{ordinal:0,key:true,jdbcType:-5},{ordinal:1,writable:true,jdbcType:12}]}});
   model.set('first',1,'keep');
@@ -560,7 +565,7 @@ test('plan review only sends the allowed decision and freezes unknown outcomes',
   const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
   try {
     const w=dom.window;
-    w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+    w.eval(draftScript);
     const input={references:{result:'r',rows:['row']},origin:{columns:[
       {ordinal:0,name:'id',jdbcType:-5,key:true},{ordinal:1,name:'note',jdbcType:12,writable:true}
     ]},columns:['id','note'],rows:[['1','old']]};
@@ -594,7 +599,7 @@ test('grid pages retain row identity and filter only loaded rows',async()=>{
  const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const rows=Array.from({length:101},(_,i)=>[String(i),'same']);
   const input={references:{result:'r',rows:rows.map(([key])=>'row'+key)},origin:{columns:[
    {ordinal:0,name:'id',jdbcType:-5,key:true,writable:false},{ordinal:1,name:'note',jdbcType:12,writable:true}
@@ -620,7 +625,7 @@ test('grid toolbar starts a new row on an empty result and deletion waits for re
   const dom=new JSDOM('<html lang="en"><body></body></html>',{runScripts:'outside-only'});
   try {
     const w=dom.window;
-    w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+    w.eval(draftScript);
     const origin={columns:[{ordinal:0,name:'id',jdbcType:-5,key:true},{ordinal:1,name:'note',jdbcType:12,writable:true}]};
     const options={signal:new w.AbortController().signal,show:d=>{d.open=true;},requestId:()=> 'id',
       submit:()=>assert.fail('Unexpected execution')};
@@ -647,7 +652,7 @@ test('empty grid accepts a timestamp without timezone and enforces SMALLINT rang
  const dom=new JSDOM('',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const draft=w.RivomeshWorkspaceDraft({references:{result:'r',rows:[]},rows:[],origin:{columns:[
    {ordinal:0,jdbcType:-5,key:true},{ordinal:1,jdbcType:93,writable:true},{ordinal:2,jdbcType:5,writable:true}
   ]}});
@@ -665,7 +670,7 @@ test('grid drafts validate normalized scalar types for edits and paste without r
  const dom=new JSDOM('',{runScripts:'outside-only'});
  try{
   const w=dom.window;
-  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  w.eval(draftScript);
   const cases=[
    [-6,'255','256'],[2,'9007199254740993.2100','1e5'],[16,'true','yes'],
    [91,'2024-02-29','2025-02-29'],[92,'23:59:59.123456','24:00:00'],

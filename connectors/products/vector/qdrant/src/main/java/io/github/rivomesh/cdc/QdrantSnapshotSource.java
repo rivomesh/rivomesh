@@ -48,9 +48,9 @@ final class QdrantSnapshotSource implements SourceAdapter {
             table.database = SCOPE;
             table.name = name;
             table.sourceEngine = TYPE;
-            table.columns.add(column("point_id", TableSchema.Type.STRING));
-            table.columns.add(column("vector", TableSchema.Type.JSON));
-            table.columns.add(column("payload", TableSchema.Type.JSON));
+            table.columns.add(TableSchema.Column.projected("point_id", TableSchema.Type.STRING, false));
+            table.columns.add(TableSchema.Column.projected("vector", TableSchema.Type.JSON, false));
+            table.columns.add(TableSchema.Column.projected("payload", TableSchema.Type.JSON, false));
             table.primaryKey.add("point_id");
             table.properties.put("qdrant.vectorDimensions", Integer.toString(item.getValue().size()));
             if (item.getValue().layout()!=null) table.properties.put(QdrantLayout.PROPERTY,item.getValue().layout());
@@ -58,14 +58,6 @@ final class QdrantSnapshotSource implements SourceAdapter {
             result.add(table);
         }
         return List.copyOf(result);
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.nullable = false;
-        return column;
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {

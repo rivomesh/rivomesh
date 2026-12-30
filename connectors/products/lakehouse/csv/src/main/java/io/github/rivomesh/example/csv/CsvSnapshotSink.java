@@ -93,11 +93,7 @@ final class CsvSnapshotSink implements SinkAdapter {
             throws Exception {
         verifyOwner(epoch);
         requireManifest(table, snapshot);
-        var checkpoint = store.snapshot(table.id);
-        if (checkpoint == null) {
-            store.begin(epoch, table, snapshot);
-            checkpoint = store.snapshot(table.id);
-        }
+        var checkpoint = PublicationStore.loadOrBeginSnapshot(store, epoch, table, snapshot);
         if (checkpoint == null || !snapshot.snapshotId.equals(checkpoint.snapshotId)
                 || checkpoint.nextPart < 0 || checkpoint.nextPart > snapshot.nextPart || checkpoint.rows > snapshot.rows)
             throw blocked("SNAPSHOT_FILE_TARGET_MANIFEST_CHANGED");

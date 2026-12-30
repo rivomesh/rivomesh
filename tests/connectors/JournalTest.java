@@ -683,6 +683,32 @@ class JournalTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"source_exclusion", "source_gap"})
+    void exclusionLedgerDistinguishesEmptyMissingAndOtherFailures(String name) throws Exception {
+        try (var journal = new JdbcJournal(settings())) {
+            initialize(journal);
+            journal.failPipeline(journal.claim("initial", 30000), GaussCnGapPlan.SLOT_AHEAD, PipelineFailure.Phase.SOURCE_CONNECT);
+            var plan = gaussGap(journal, gaussCsn("30"), gaussCsn("31"));
+            GaussRecoveryJournal.commitGaussGap(JdbcSourceExclusion.ledger(journal), plan, "test-startup",
+                    "b".repeat(64), "admin", "startup", () -> null);
+            try (var db = journal.connect(); var change = db.createStatement()) {
+                JdbcSourceExclusion.verify(journal, db);
+                String table = journal.table(name);
+                change.executeUpdate("DELETE FROM " + table);
+                var empty = assertThrows(IllegalStateException.class, () -> JdbcSourceExclusion.verify(journal, db));
+                assertEquals("CAPTURE_EXCLUSION_LEDGER_LOST", empty.getMessage());
+                assertNull(empty.getCause());
+                change.execute("DROP TABLE " + table);
+                var missing = assertThrows(IllegalStateException.class, () -> JdbcSourceExclusion.verify(journal, db));
+                assertEquals("CAPTURE_EXCLUSION_LEDGER_LOST", missing.getMessage());
+                assertInstanceOf(SQLException.class, missing.getCause());
+                change.execute("CREATE TABLE " + table + " (wrong_column INT)");
+                assertThrows(SQLException.class, () -> JdbcSourceExclusion.verify(journal, db));
+            }
+        }
+    }
+
     @Test void ddlBaselineRequiresAllReceiptsToBeVerifiedStartupDecisions() throws Exception {
         try (var journal = new JdbcJournal(settings())) {
             initialize(journal);

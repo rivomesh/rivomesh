@@ -75,7 +75,17 @@ class PlatformTest {
         public TaskWorker start(Path config,Path log,int heap){starts.incrementAndGet();active.incrementAndGet();return new TaskWorker(){volatile boolean alive=true;public boolean alive(){return alive;}public int exitCode(){return 1;}public void stop(){if(alive){alive=false;active.decrementAndGet();}}};}
     }
     interface Condition{boolean get()throws Exception;}
-    static void await(Condition condition)throws Exception{long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);while(System.nanoTime()<end){if(condition.get())return;Thread.sleep(30);}fail("Timed out");}
+    static void await(Condition condition) throws Exception {
+        await(8_000, condition);
+    }
+    static void await(long timeoutMillis, Condition condition) throws Exception {
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        while (System.nanoTime() < end) {
+            if (condition.get()) return;
+            Thread.sleep(30);
+        }
+        fail("Timed out after " + timeoutMillis + " ms");
+    }
     static String revision(TaskService service,String id){return(String)service.view(id).get("revision");}
     static String operations(TaskService service,String id){return service.view(id).get("operations").toString();}
 

@@ -5,14 +5,12 @@ import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.DatabaseSourceProvider;
 import io.github.rivomesh.api.NativeSnapshotProvider.JdbcAccess;
 import io.github.rivomesh.api.SourcePosition;
-import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 
 import java.sql.Connection;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -81,12 +79,13 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
         return jdbc.open(driver(), source.endpoint(), source.username(), source.credential(), driverProperties());
     }
 
-    private final class SnapshotSource implements SourceAdapter {
+    private final class SnapshotSource extends JdbcSnapshotSource {
         private final JdbcAccess jdbc;
         private final Settings settings;
         private final SourcePosition baseline;
 
         private SnapshotSource(Settings settings, JdbcAccess jdbc) throws SQLException {
+            super(settings.source().databases(), settings.source().tables());
             this.settings = settings;
             this.jdbc = jdbc;
             try (var connection = openInspection(settings, jdbc)) {
@@ -106,7 +105,7 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
                     positionFields(connection, settings));
         }
 
-        private Connection begin() throws SQLException {
+        @Override protected Connection begin() throws SQLException {
             var connection = openInspection(settings, jdbc);
             try {
                 check(connection, settings.database());
@@ -122,16 +121,9 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
 
         @Override public String type() { return product(); }
 
-        @Override public List<TableSchema> discover() throws SQLException {
-            var tables = new ArrayList<TableSchema>();
-            try (var connection = begin()) {
-                for (String schema : settings.source().databases())
-                    tables.addAll(tables(connection, schema, settings.source().tables().getOrDefault(schema, List.of())));
-            }
-            return List.copyOf(tables);
-        }
+        @Override protected SourcePosition baseline() { return baseline; }
 
-        private List<TableSchema> tables(Connection connection, String schema, List<String> selected) throws SQLException {
+        @Override protected List<TableSchema> tables(Connection connection, String schema, List<String> selected) throws SQLException {
             checkScope(connection, schema);
             var result = JdbcSnapshotRows.catalogTables(connection, tablesSql(), baseline, schema, selected,
                     (name, nativeId, id) -> JdbcSnapshotRows.describe(connection, type(), schema, name, id, false,
@@ -143,36 +135,8 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
             return result;
         }
 
-        @Override public Snapshot snapshot(TableSchema table) throws Exception {
-            var connection = begin();
-            try {
-                var current = tables(connection, table.database, List.of(table.name)).getFirst();
-                if (!Codec.encode(table).equals(Codec.encode(current)))
-                    throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
-                return JdbcSnapshotRows.open(connection, table, baseline, rowDecoder());
-            } catch (Exception failure) {
-                try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
-                try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-                throw failure;
-            }
-        }
-
-        @Override public SourcePosition position() throws SQLException {
-            try (var ignored = begin()) { return baseline; }
-        }
-
-        @Override public boolean covers(SourcePosition captured, SourcePosition required) {
-            return baseline.equals(captured) && baseline.equals(required);
-        }
-
-        @Override public void validateFailover(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
-            var observed = position();
-            if (captured != null && !observed.equals(captured) || dependencies.stream().anyMatch(p -> !observed.equals(p)))
-                throw failure("POSITION_CHANGED");
-        }
-
-        @Override public void checkTopology(SourcePosition captured, List<SourcePosition> dependencies) throws SQLException {
-            validateFailover(captured, dependencies);
+        @Override protected Snapshot rows(Connection db, TableSchema table) throws Exception {
+            return JdbcSnapshotRows.open(db, table, baseline, rowDecoder());
         }
 
         @Override public void requireSeparateDatabase(String driver, String url, String user, String password) throws SQLException {
@@ -182,12 +146,5 @@ public abstract class JdbcCatalogSnapshotProvider implements DatabaseSourceProvi
                     throw new IllegalStateException("SOURCE_JOURNAL_OR_TARGET_FEEDBACK_LOOP");
             }
         }
-
-        @Override public Stream stream(SourcePosition captured, Receiver receiver) {
-            throw new UnsupportedOperationException(type() + "_SOURCE_SNAPSHOT_ONLY");
-        }
-
-        @Override public boolean includes(SourcePosition position, String transactionId) { return false; }
-        @Override public void close() {}
     }
 }

@@ -46,6 +46,10 @@ final class PostgresBucketMaintenance implements JdbcBucketMaintenance {
         var column = PostgresqlTargetProtocol.quote(key);
         var query = connection.prepareStatement("SELECT " + column + ",to_jsonb(r)::text FROM " + qualified(relation)
                 + " r ORDER BY " + column + " LIMIT " + limit);
+        return page(query);
+    }
+
+    static PreparedStatement page(PreparedStatement query) throws SQLException {
         try {
             query.setFetchSize(64);
             return query;

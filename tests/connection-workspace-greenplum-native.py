@@ -10,8 +10,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent/"fixtures"/"workspace"))
 from controller import controller
 import cancel_live
-from nosql import docker
-from mpp_fixture import cluster
+from mpp_fixture import cluster, create_business_schema
 from workspace_batch import digest, RECOVERY_MARKER
 
 
@@ -109,11 +108,7 @@ def main():
         subprocess.run(["java","-cp",str(args.jar),str(conflict),product,str(port)],
                        env=os.environ|dict(FIXTURE_PASSWORD=password),check=True,timeout=90)
         if args.outbox:
-            create="psql -v ON_ERROR_STOP=1 -d postgres -c 'CREATE SCHEMA business'"
-            if cloud:
-                docker("exec",cid,"bash","-ec","source /usr/cloudberry-db/cloudberry-env.sh; source ./gpdemo-env.sh; "+create)
-            else:
-                docker("exec",cid,"su","-","gpadmin","-c",create)
+            create_business_schema(product, cid)
             probe=Path(__file__).parent/"fixtures/workspace/OutboxProbe.java"
             output=subprocess.check_output(["java","-cp",str(args.jar),str(probe),product,
                             f"jdbc:postgresql://127.0.0.1:{port}/postgres","gpadmin"],

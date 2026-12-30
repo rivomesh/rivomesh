@@ -21,7 +21,7 @@ class LocalJournalLifecycleTest {
         public Map<String,Object> pause(TaskDefinition task){return Collections.singletonMap("pipelineState","PAUSED");}
         public Map<String,Object> check(TaskDefinition c){return Collections.emptyMap();}
     }
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     void create(TaskService tasks)throws Exception{ObjectNode document=Model.JSON.valueToTree(PlatformTest.pipeline("job"));((ObjectNode)document.get("journal")).removeAll().put("mode","LOCAL");tasks.create(Model.JSON.writeValueAsString(document),"create_local_journal");}
     void await(PlatformTest.Condition condition)throws Exception{
         long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(60);

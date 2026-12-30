@@ -147,7 +147,7 @@ final class PostgresCrossDatabaseRoutes implements JdbcCrossDatabaseRoutes, Jdbc
                 .collect(Collectors.joining(","));
         var query = c.prepareStatement("SELECT " + columns + " FROM " + qualified(relation)
                 + " ORDER BY " + order + " LIMIT " + limit);
-        return page(query);
+        return PostgresBucketMaintenance.page(query);
     }
 
     @Override
@@ -158,16 +158,6 @@ final class PostgresCrossDatabaseRoutes implements JdbcCrossDatabaseRoutes, Jdbc
     @Override
     public void replaceBucketRows(Connection connection, Relation relation, List<String> rows) throws SQLException {
         PostgresBucketMaintenance.INSTANCE.replaceRows(connection, relation, rows);
-    }
-
-    private static PreparedStatement page(PreparedStatement query) throws SQLException {
-        try {
-            query.setFetchSize(64);
-            return query;
-        } catch (SQLException failure) {
-            try { query.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-            throw failure;
-        }
     }
 
     @Override

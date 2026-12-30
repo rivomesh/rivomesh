@@ -37,16 +37,30 @@ Product modules live in `connectors/products/<category>/<product>/`. Redis share
 
 | Category | Products |
 | --- | --- |
-| `relational/` | PostgreSQL |
-| `analytical/` | ClickHouse, Doris, StarRocks |
+| `relational/` | Dameng, GaussDB, GBase 8c, GBase 8s, H2, IBM Db2, KingbaseES, MariaDB, MySQL, OceanBase, openGauss, Oracle, Oscar, Percona Server for MySQL, PolarDB MySQL, PostgreSQL, SAP HANA, SQL Server, TiDB |
+| `analytical/` | ClickHouse, Cloudberry, Doris, GBase 8a, Greenplum, Hive, StarRocks |
 | `messaging/` | ActiveMQ Classic, Artemis, EMQX, IBM MQ, Kafka, NATS JetStream, Pulsar, RabbitMQ, RocketMQ |
 | `nosql/` | HBase, MongoDB, Redis |
-| `graph/` | Apache AGE |
-| `search/` | OpenSearch |
+| `graph/` | Apache AGE, NebulaGraph |
+| `search/` | Elasticsearch, OpenSearch |
 | `vector/` | Qdrant |
 | `lakehouse/` | CSV, Parquet |
 
+Products can share a module. MySQL-compatible products may use the same driver module, and Elasticsearch and OpenSearch share `search/opensearch/`. Check installed providers and verification evidence for available roles and verification levels.
+
 `./build/maven` discovers product modules and assembles the reactor and default distribution. The root POM contains the shared modules and build settings. Select a connector by Maven artifact ID, for example `./build/maven -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`. Each module writes generated outputs under its own `target/`. Build and deploy CSV separately. Parquet is bundled by default and can be assembled as a standalone Provider. [Root POM](../../pom.xml) · [CSV build guide](../../connectors/products/lakehouse/csv/README.md) · [Parquet build guide](../../connectors/products/lakehouse/parquet/README.md) The bundled StarRocks module owns its JDBC profile, catalog and native snapshot publication. The runtime provides shared full-snapshot scheduling and journal storage. [StarRocks module](../../connectors/products/analytical/starrocks/README.md)
+
+### Check the minimal core
+
+Use this combination only when all products, local storage, message recovery and the control driver are external. Verification checks compatibility metadata and rejects unexpected product implementations, drivers, Kafka receipt registration and messaging SDKs. Use `python3 tests/verify-artifact.py` for the default distribution.
+
+```sh
+./build/maven -s build/settings.xml -pl :rivomesh-app -am -Dmaven.test.skip=true \
+  -Drivomesh.products.include=none -Drivomesh.localStorage.external=true \
+  -Drivomesh.messageRecovery.external=true -Drivomesh.control.pgjdbc.external=true package
+python3 tests/verify-artifact.py runtime/target/rivomesh-app-*-selected-products.jar \
+  --product-profile minimal --jdbc-profile external-vendor-jdbc
+```
 
 ## Independent product installation
 
@@ -54,10 +68,13 @@ MongoDB, Redis and HBase keep their V1 declarations and console compatibility re
 
 The default assembly includes the JAR declared by each product POM. A product with several Maven modules or standalone delivery can set `modules`, `bundled` or `omitWith` in its own `connector-build.properties`. CSV is built and installed separately. Build the external-product runtime without those implementations, then build only the required product modules.
 
+The standard external build keeps platform message recovery and its Kafka 3.9.2 client. The isolated Kafka Topic ID client and RabbitMQ SDKs ship with their products.
+
 ```sh
 ./build/maven -B -s build/settings.xml -Drivomesh.products.external=true -pl :rivomesh-app -am -Dmaven.test.skip=true package
 ./build/maven -B -s build/settings.xml -pl :rivomesh-postgresql-connector,:rivomesh-starrocks-connector -am -DskipTests package
 core=$(python3 build/runtime_artifact.py --profile external-products)
+python3 tests/verify-artifact.py "$core" --product-profile external
 products="connectors/products/relational/postgresql/target/rivomesh-postgresql-connector-0.1.0-SNAPSHOT.jar:connectors/products/analytical/starrocks/target/rivomesh-starrocks-connector-0.1.0-SNAPSHOT.jar"
 java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
 ```

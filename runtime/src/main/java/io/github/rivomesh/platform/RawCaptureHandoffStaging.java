@@ -71,8 +71,8 @@ final class RawCaptureHandoffStaging {
     static synchronized Receipt stage(Path candidateData,Path shared,Binding binding,ControlCipher cipher)throws Exception{
         Path root=root(candidateData,binding);
         if(Files.notExists(root,LinkOption.NOFOLLOW_LINKS)){
-            createDirectory(root);
-            force(root.getParent());
+            HandoffStaging.createDirectory(root);
+            HandoffStaging.force(root.getParent());
         }
         requirePrivate(root,true);
         Path lockFile=root.resolve(LOCK);
@@ -86,14 +86,14 @@ final class RawCaptureHandoffStaging {
                 try(var entries=Files.list(root)){
                     if(entries.limit(MAX_STAGES+1L).count()>MAX_STAGES)throw refused("HANDOFF_RAW_STAGING_CAPACITY");
                 }
-                createDirectory(pending);
+                HandoffStaging.createDirectory(pending);
             }
             requirePrivate(pending,true);
             if(Files.notExists(pending.resolve(SEAL),LinkOption.NOFOLLOW_LINKS))
                 completePending(pending,shared,binding,cipher);
             Receipt receipt=verify(pending,binding,cipher);
             Files.move(pending,complete,StandardCopyOption.ATOMIC_MOVE);
-            force(root);
+            HandoffStaging.force(root);
             return receipt;
         }catch(OverlappingFileLockException busy){throw refused("HANDOFF_RAW_STAGING_BUSY");}
     }
@@ -153,7 +153,7 @@ final class RawCaptureHandoffStaging {
             channel.force(true);
         }
         Files.move(sealPart,pending.resolve(SEAL),StandardCopyOption.ATOMIC_MOVE);
-        force(pending);
+        HandoffStaging.force(pending);
     }
 
     private static Receipt verify(Path directory,Binding expected,ControlCipher cipher)throws Exception{
@@ -213,10 +213,6 @@ final class RawCaptureHandoffStaging {
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
     }
 
-    private static void createDirectory(Path path)throws IOException{
-        Files.createDirectory(path,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-    }
-
     private static void requirePrivate(Path path,boolean directory)throws IOException{
         boolean type=directory?Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS):Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS);
         if(!type||Files.getPosixFilePermissions(path,LinkOption.NOFOLLOW_LINKS).stream()
@@ -232,10 +228,6 @@ final class RawCaptureHandoffStaging {
             }
         }
         if(complete&&checked!=allowed.size())throw refused("HANDOFF_RAW_STAGING_ENTRY_INVALID");
-    }
-
-    private static void force(Path directory)throws IOException{
-        try(FileChannel channel=FileChannel.open(directory,StandardOpenOption.READ)){channel.force(true);}
     }
 
     private static TaskService.Conflict refused(String code){return new TaskService.Conflict(code);}

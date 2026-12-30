@@ -33,7 +33,7 @@ public final class RedisReviewProbe {
                 var approved=plans.approve(preview,target,scope,paths,"reviewer","auth",true);
                 var revoked=new WorkspaceExtensions.Scope(actions,actions,actions,actions,actions,Set.of(),actions);
                 try {
-                    plans.claimReviewed(ledger,"request-"+i,approved,target,revoked,paths,"actor","auth",true);
+                    plans.checkExecution(approved,target,revoked,paths,"actor","auth",true);
                     throw new AssertionError("revoked object accepted");
                 } catch (IllegalArgumentException denied) {
                     check("WORKSPACE_MUTATION_INVALID".equals(denied.getMessage()));
@@ -42,7 +42,8 @@ public final class RedisReviewProbe {
                 if (i==1) db.set(key,"concurrent");
                 if (i==2) db.pexpireAt(key,expiry+5000);
                 String id="request-"+i;
-                var claim=plans.claimReviewed(ledger,id,approved,target,scope,paths,"actor","auth",true);
+                plans.checkExecution(approved,target,scope,paths,"actor","auth",true);
+                var claim=ledger.claim(approved.preview().plan(),id,Path.SUBMIT);
                 check(claim.dispatch());
                 try {
                     provider.execute(db,"other",target,preview.plan(),id,"node");
@@ -71,7 +72,8 @@ public final class RedisReviewProbe {
                         check("WORKSPACE_MUTATION_INVALID".equals(denied.getMessage()));
                     }
                 }
-                var retry=plans.claimReviewed(restarted,id,approved,target,scope,paths,"actor","auth",true);
+                plans.checkExecution(approved,target,scope,paths,"actor","auth",true);
+                var retry=restarted.claim(approved.preview().plan(),id,Path.SUBMIT);
                 check(!retry.dispatch() && retry.claim().results().equals(receipt.results()));
                 check(receipt.results().getFirst().state()==(i==0 ? State.APPLIED : i==3 ? State.UNKNOWN : State.REJECTED));
                 check(db.get(key).equals(List.of("新值","concurrent","原值","新值").get(i)));

@@ -97,9 +97,9 @@ public final class RedisKeyValueSource implements SourceAdapter {
         table.name = TABLE;
         table.sourceEngine = TYPE;
         table.id = TableSchema.identity(settings.clusterId(), database, TABLE);
-        table.columns.add(column("redis_key", TableSchema.Type.BYTES, false));
-        table.columns.add(column("redis_value", TableSchema.Type.BYTES, false));
-        table.columns.add(column("expires_at_ms", TableSchema.Type.INT64, true));
+        table.columns.add(TableSchema.Column.projected("redis_key", TableSchema.Type.BYTES, false));
+        table.columns.add(TableSchema.Column.projected("redis_value", TableSchema.Type.BYTES, false));
+        table.columns.add(TableSchema.Column.projected("expires_at_ms", TableSchema.Type.INT64, true));
         table.primaryKey.add("redis_key");
         if(original) table.properties.put("redis.encoding","DUMP");
         table.validate();
@@ -111,14 +111,6 @@ public final class RedisKeyValueSource implements SourceAdapter {
             client.close();
             throw failure;
         }
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type, boolean nullable) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.nullable = nullable;
-        return column;
     }
 
     synchronized String replicationId() throws SyncFailure {

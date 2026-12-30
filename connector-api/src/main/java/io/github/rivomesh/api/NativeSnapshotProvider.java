@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Native snapshots with product-specific identities and a host-owned journal. */
 public interface NativeSnapshotProvider extends CaptureProvider {
@@ -19,7 +20,15 @@ public interface NativeSnapshotProvider extends CaptureProvider {
 
     enum Workspace { QUERY, SELECT, JDBC }
 
-    record Profile(String product, String id, String errorPrefix, String objectKind, Workspace workspace) {}
+    record Profile(String product, String id, String errorPrefix, String objectKind, Workspace workspace) {
+        public Optional<FidelityProvider.Description> describeJsonPair(FidelityProvider.Scope scope, String logicalType) {
+            if (!scope.product().equals(product) || !scope.version().equals(id) || !scope.stableResourceId().equals(id)
+                    || !"PAIR".equals(scope.dialect()) || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision()))
+                return Optional.empty();
+            var root = new FidelityProvider.Descriptor("PAIR", product, id, logicalType, Map.of("peer", product), List.of(), "JSON");
+            return Optional.of(new FidelityProvider.Description(1, scope, root));
+        }
+    }
 
     /** Optional release evidence for a source or destination role. */
     record CatalogEvidence(ConnectorCapability.Status status, String note, String noteZh,
@@ -74,6 +83,12 @@ public interface NativeSnapshotProvider extends CaptureProvider {
             var selected = new LinkedHashMap<String, List<String>>();
             sourceTables.forEach((namespace, tables) -> selected.put(namespace, List.copyOf(tables)));
             sourceTables = Map.copyOf(selected);
+        }
+
+        /** The provider may infer a table from the namespace when no table is selected. */
+        public void requireSingleChangeScope() {
+            if (namespaces.size() != 1 || sourceTables.values().stream().mapToInt(List::size).sum() > 1)
+                throw new IllegalArgumentException("CATALOG_CHANGE_TABLE_REQUIRED");
         }
     }
 

@@ -857,11 +857,19 @@ class RatisRoutedCommandsTest {
                     PlatformTest.TOKEN, null, null).status);
 
             selected.close();
-            PlatformTest.await(() -> {
-                var unavailable = PlatformTest.http(incoming, route, PlatformTest.TOKEN, null, null);
-                return unavailable.status == 503 && "WORKSPACE_METRICS_NODE_UNAVAILABLE".equals(
-                        Model.JSON.readTree(unavailable.text).path("code").asText());
+            // Routing to a still-live lease can outlast the HTTP client's read timeout.
+            PlatformTest.await(a.cluster.leaseMillis + 8_000, () -> {
+                for (var node : get(incoming, "/api/nodes").path("nodes")) {
+                    if ("a".equals(node.path("id").asText())) {
+                        String state = node.path("state").asText();
+                        return "STOPPED".equals(state) || "STALE".equals(state);
+                    }
+                }
+                return false;
             });
+            var unavailable = PlatformTest.http(incoming, route, PlatformTest.TOKEN, null, null);
+            assertEquals(503, unavailable.status, unavailable.text);
+            assertEquals("WORKSPACE_METRICS_NODE_UNAVAILABLE", Model.JSON.readTree(unavailable.text).path("code").asText());
             assertEquals("b", get(incoming, route.replace("/a/", "/b/")).path("nodeId").asText());
         }
     }

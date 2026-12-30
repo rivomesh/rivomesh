@@ -56,22 +56,14 @@ final class OpenSearchSnapshotSource implements SourceAdapter {
             table.database = SCOPE;
             table.name = name;
             table.sourceEngine = product;
-            table.columns.add(column("doc_id", TableSchema.Type.STRING));
-            table.columns.add(column("document", TableSchema.Type.JSON));
+            table.columns.add(TableSchema.Column.projected("doc_id", TableSchema.Type.STRING, false));
+            table.columns.add(TableSchema.Column.projected("document", TableSchema.Type.JSON, false));
             table.primaryKey.add("doc_id");
             if (original) table.properties.put(SearchDefinition.KEY,Codec.encode(definitions.get(name)));
             table.validate();
             result.add(table);
         });
         return List.copyOf(result);
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.nullable = false;
-        return column;
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {

@@ -1,7 +1,6 @@
 package io.github.rivomesh;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Transport;
 import io.github.rivomesh.api.WorkspaceExtension.Action;
@@ -9,15 +8,8 @@ import java.sql.*;
 import java.util.*;
 
 /** Result edits only. Legacy credentials and unstructured SQL are not supported. */
-public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
+public class MysqlGridWriter extends JdbcGridTransaction<MysqlGrid.Source> {
     @Override public String product(){return "MYSQL";}
-    @Override public boolean supportsDelete(){return true;}
-    @Override public boolean supportsDdl(){return false;}
-    @Override public boolean gridOnly(){return true;}
-    @Override public Identity inspect(Endpoint e,Table t,boolean ddl){throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");}
-    @Override public Outcome execute(Endpoint e,Table t,Identity i,Column col,Change c,BeforeCommit guard){
-        throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
-    }
 
     MysqlGrid grid() { return new MysqlGrid(); }
     MysqlRestrictedQuery connector() { return new MysqlRestrictedQuery(); }
@@ -26,7 +18,7 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
         statement.execute("SET SESSION innodb_lock_wait_timeout=2, lock_wait_timeout=2");
     }
 
-    private MysqlGrid.Source verify(Connection db,Table table,Identity expected) throws SQLException {
+    @Override protected final MysqlGrid.Source verify(Connection db,Table table,Identity expected) throws SQLException {
         var source=grid().describe(db,table.schema(),table.name());
         var fields=new HashMap<>(table.fields());
         fields.put(table.key(),table.keyType());
@@ -37,13 +29,10 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
         return source;
     }
 
-    @Override public Outcome executeGrid(Endpoint endpoint,Table table,Identity identity,List<Change> changes,BeforeCommit guard,boolean allowPublicKeyRetrieval){
-        if(!table.schema().equals(endpoint.database()) || changes.isEmpty() || changes.size()>16 ||
-                endpoint.rootCertificatePath()!=null) throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
-        var evidence=new ArrayList<StatementEvidence>();
-        Connection db=null;
-        boolean committing=false;
-        try {
+    @Override public Outcome executeGrid(Endpoint endpoint, Table table, Identity identity, List<Change> changes,
+                                         BeforeCommit guard, boolean allowPublicKeyRetrieval) {
+        if (!table.schema().equals(endpoint.database())) throw new Rejection("WORKSPACE_WRITE_PRODUCT_UNAVAILABLE");
+        return runGrid(endpoint, table, identity, changes, guard, () -> {
             var transport=new Transport(null,null,false,(driver,url,user,password,options)->{
                 var props=new Properties();
                 props.putAll(options);
@@ -53,36 +42,19 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
                 props.setProperty("password",password);
                 return new com.mysql.cj.jdbc.Driver().connect(url,props);
             },allowPublicKeyRetrieval);
-            db=connector().open(endpoint,transport);
-            db.setAutoCommit(false);
-            try(var lock=db.createStatement()){
-                prepareTransaction(lock);
-                lock.executeQuery("SELECT * FROM "+MysqlGrid.quote(table.schema())+"."+MysqlGrid.quote(table.name())+" LIMIT 0").close();
-            }
-            var source=verify(db,table,identity);
-            for(var change:changes)apply(db,table,source,change,evidence);
-            verify(db,table,identity);
-            guard.verify();
-            committing=true;
-            db.commit();
-            return new Outcome(State.COMMITTED,"WORKSPACE_WRITE_COMMITTED",null,evidence);
-        } catch(Exception failure) {
-            if(committing)return new Outcome(State.OUTCOME_UNKNOWN,"WORKSPACE_WRITE_OUTCOME_UNKNOWN",null,evidence);
-            String code=failure instanceof SQLException?"WORKSPACE_WRITE_DATABASE_ERROR":"WORKSPACE_WRITE_REAUTHORIZATION_FAILED";
-            if(failure instanceof Rejection && Set.of("WORKSPACE_WRITE_DESTINATION_CHANGED","WORKSPACE_WRITE_ROW_CHANGED")
-                    .contains(failure.getMessage()))code=failure.getMessage();
-            return new Outcome(State.ROLLED_BACK,code,null,evidence);
-        } finally {
-            if(db!=null){
-                if(!committing)try{db.rollback();}catch(SQLException ignored){}
-                try{db.close();}catch(SQLException ignored){}
-            }
+            return connector().open(endpoint, transport);
+        });
+    }
+
+    @Override protected final void begin(Connection db, Endpoint endpoint, Table table, Identity identity) throws SQLException {
+        db.setAutoCommit(false);
+        try (var lock = db.createStatement()) {
+            prepareTransaction(lock);
+            lock.executeQuery("SELECT * FROM "+MysqlGrid.quote(table.schema())+"."+MysqlGrid.quote(table.name())+" LIMIT 0").close();
         }
     }
 
-    boolean rejectsWarning(SQLWarning warning) { return warning!=null; }
-
-    private void apply(Connection db,Table table,MysqlGrid.Source source,Change change,List<StatementEvidence> evidence) throws SQLException {
+    @Override protected final void apply(Connection db,Table table,MysqlGrid.Source source,Change change,List<StatementEvidence> evidence) throws SQLException {
         var before=new HashMap<>(change.expected());
         var after=new HashMap<>(change.values());
         var action=Action.valueOf(change.operation().name());
@@ -106,14 +78,7 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
                 else if(value.isIntegralNumber() && value.canConvertToLong())command.setLong(++n,value.longValue());
                 else throw new IllegalArgumentException("INVALID_CHANGE");
             }
-            try {
-                int count=command.executeUpdate();
-                evidence.add(new StatementEvidence(mutation.sql(),parameters,count,null));
-                if(count!=1 || rejectsWarning(command.getWarnings()))throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-            } catch(SQLException failure){
-                evidence.add(new StatementEvidence(mutation.sql(),parameters,null,failure.getSQLState()));
-                throw failure;
-            }
+            executeMutation(command, mutation.sql(), parameters, evidence);
         }
         var expected=new HashMap<>(before);
         expected.putAll(after);

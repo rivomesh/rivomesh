@@ -20,6 +20,7 @@ const projection=app.slice(app.indexOf('function renderFidelity('),app.indexOf('
 let browser;
 try {
  browser=await launchChrome(process.argv[2],profile);
+ await browser.evaluate(sql);
  for(const script of ['workspace-document','workspace-search','workspace-drafts','workspace-json'])
   await browser.evaluate(await code(script));
  const checks=await browser.evaluate(`(async()=>{

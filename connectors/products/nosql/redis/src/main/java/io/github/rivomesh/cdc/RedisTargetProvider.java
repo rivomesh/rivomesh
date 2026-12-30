@@ -11,13 +11,7 @@ public final class RedisTargetProvider implements StatefulTargetProvider, Replic
     }
 
     @Override public void validateTask(io.github.rivomesh.api.TaskScope.Target scope) {
-        if (!profile().product().equals(scope.sourceProduct())) {
-            StatefulTargetProvider.super.validateTask(scope);
-            return;
-        }
-        if (scope.mode()==io.github.rivomesh.api.TaskScope.Mode.INCREMENTAL_ONLY || !scope.downgradeBusinessUnique()
-                || scope.reuseBusinessStructure() || scope.hasCustomRoutes() || scope.managedJournal())
-            throw new IllegalArgumentException("REDIS_TARGET_PROFILE_UNSUPPORTED");
+        StatefulTargetProvider.validateSnapshotTask(this, scope, true);
     }
 
     @Override public void validateEndpoint(String endpoint) { RedisKeyValueSink.address(endpoint); }

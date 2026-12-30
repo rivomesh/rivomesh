@@ -20,6 +20,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConnectionRegistryTest {
     @TempDir Path directory;
 
+    @Test void nativeLoginUsesResolvedCredentialsWithoutAddingStoredProperties() {
+        var definition = new ConnectionRegistry.Definition("id", "revision", "name", "REDIS",
+                "endpoint", "role", "fixture", "created", "updated", null);
+        var login = definition.nativeLogin();
+        assertEquals("endpoint", login.endpoint());
+        assertEquals("role", login.username());
+        assertEquals("fixture", login.credential());
+        assertNotNull(login.jdbc());
+        assertFalse(login.toString().contains("fixture"));
+        assertFalse(Model.JSON.valueToTree(definition).has("nativeLogin"));
+    }
+
     @Test void referenceOnlyTaskApiExportsAndReimportsPinnedConnectionsWithoutCredentials() throws Exception {
         var config = new PlatformConfig();
         config.port = 0;

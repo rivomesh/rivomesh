@@ -23,7 +23,7 @@ class ManagedFailureReviewTest {
         }
         public Map<String,Object> failureEvidence(Path root,FailureEvidence.Scope scope,String id,String view,int from,int limit){reads.incrementAndGet();Map<String,Object> result=new LinkedHashMap<>();result.put("id",id);result.put("hash",Codec.sha256("evidence"));if(view!=null)result.put("events",Collections.singletonList(Collections.singletonMap("value","authorized-raw-value")));return result;}
     }
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.pollMillis=100;c.authToken=PlatformTest.TOKEN;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     static JsonNode op(TaskService service,String request){for(JsonNode item:Model.JSON.valueToTree(service.view("job")).path("operations"))if(request.equals(item.path("id").asText()))return item;throw new AssertionError("Missing operation");}
     @Test void reviewIdIsPersistedBeforeCaptureAndDuplicateRequestKeepsTheSameObservation()throws Exception{
         Backend backend=new Backend();backend.blocked=true;

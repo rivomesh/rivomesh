@@ -50,6 +50,12 @@ public final class MysqlVariantProfile {
         }, rules.readOnlySnapshotTransaction(), java.util.Set.of("InnoDB"));
     }
 
+    static String verifyWritable(Connection db, String product) throws SQLException {
+        String version = verify(db, product);
+        requireWritableEndpoint(db, product);
+        return version;
+    }
+
     public static String verify(Connection db, String product) throws SQLException {
         return verify(db, require(product));
     }

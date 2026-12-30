@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from mpp_fixture import create_business_schema
 from nosql import docker, instance
 from workspace_batch import digest
 
@@ -38,11 +39,7 @@ def run(jar, product, version, source, port, password, output):
             raise TimeoutError('PostgreSQL startup')
         env=os.environ|dict(OUTBOX_PASSWORD=password,RIVOMESH_TEST_OUTBOX_STORE=home,
                             RIVOMESH_FIXTURE_PG_PORT=tp,RIVOMESH_FIXTURE_PG_PASSWORD=secret)
-        create="psql -v ON_ERROR_STOP=1 -d postgres -c 'CREATE SCHEMA business'"
-        if product=='CLOUDBERRY':
-            docker("exec",source,"bash","-ec","source /usr/cloudberry-db/cloudberry-env.sh; source ./gpdemo-env.sh; "+create)
-        else:
-            docker("exec",source,"su","-","gpadmin","-c",create)
+        create_business_schema(product, source)
         checks=[]
         for command in (['java','-cp',jar,HERE/'OutboxProbe.java',product,
                          f'jdbc:postgresql://127.0.0.1:{port}/postgres','gpadmin'],

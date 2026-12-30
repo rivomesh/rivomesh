@@ -161,12 +161,7 @@ final class TiCdcSource implements JournalBoundSource, io.github.rivomesh.api.Re
         if(!schema.equals(Codec.sha256(Codec.encode(t))))throw gap();
         var rows=new ArrayList<List<Cell>>();
         var start=read(rows);
-        return new Snapshot(){
-            int index;
-            public SourcePosition baseline(){return start;}
-            public List<List<Cell>> next(int count){int i=index;index=Math.min(rows.size(),i+count);return rows.subList(i,index);}
-            public void close(){}
-        };
+        return Snapshot.materialized(start, rows);
     }
     public void close(){base.close();}
     public Stream stream(SourcePosition p,Receiver receiver)throws Exception{

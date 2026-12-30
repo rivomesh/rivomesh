@@ -1,6 +1,9 @@
 package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.SyncFailure;
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.AnalyticalTargetProvider.Login;
 import java.sql.SQLException;
@@ -235,13 +238,5 @@ public final class DorisCatalog {
             case "json", "variant" -> review("jsonb", "CHECK_JSON_REPRESENTATION");
             default -> new AnalyticalCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
-    }
-
-    private static AnalyticalCatalog.Projection mapped(String type) {
-        return new AnalyticalCatalog.Projection(type, "MAPPED", null);
-    }
-
-    private static AnalyticalCatalog.Projection review(String type, String reason) {
-        return new AnalyticalCatalog.Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

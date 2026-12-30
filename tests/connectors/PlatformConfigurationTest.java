@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlatformConfigurationTest {
     @TempDir Path directory;
     final AccessControl.Principal admin=new AccessControl.Principal("editor",PlatformConfig.Role.ADMIN);
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     static ObjectNode document(TaskService service,String id)throws Exception{return ((ObjectNode)Model.JSON.valueToTree(service.configuration(id)).get("config")).deepCopy();}
     static Map<String,Object> edit(TaskService service,String id,ObjectNode document,String revision,String request,AccessControl.Principal actor)throws Exception{long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);while(true)try{return service.updateConfiguration(id,document,revision,request,actor);}catch(TaskService.Conflict busy){if(!busy.getMessage().equals("TASK_BUSY")||System.nanoTime()>=end)throw busy;Thread.sleep(20);}}
     static Map<String,Object> restore(TaskService service,String id,String reference,String revision,String request,AccessControl.Principal actor)throws Exception{long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);while(true)try{return service.restoreConfiguration(id,reference,revision,request,actor);}catch(TaskService.Conflict busy){if(!busy.getMessage().equals("TASK_BUSY")||System.nanoTime()>=end)throw busy;Thread.sleep(20);}}

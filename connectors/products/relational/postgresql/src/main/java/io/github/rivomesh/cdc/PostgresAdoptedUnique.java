@@ -76,8 +76,7 @@ final class PostgresAdoptedUnique implements JdbcAdoptedUnique {
         String ordinaryHash = ordinaryHash(c, target.schema(), table, proposal, false);
         String relation = relation(target);
         try (Statement sql = c.createStatement()) {
-            sql.execute("CREATE TABLE " + relation + " (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,"
-                    + "receipt_sha256 VARCHAR(64) NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(pipeline_id,subscription_id))");
+            sql.execute("CREATE TABLE " + relation + PostgresAdoptionReceipts.RECEIPT_COLUMNS);
         }
         PostgresTargetMaintenance.INSTANCE.installUniqueConstraint(c, target.schema(), table.name,
                 proposal.constraint(), proposal.columns());

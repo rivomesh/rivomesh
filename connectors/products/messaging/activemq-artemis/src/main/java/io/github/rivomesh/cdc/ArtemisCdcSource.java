@@ -76,21 +76,13 @@ public final class ArtemisCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "ACTIVEMQ_ARTEMIS";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("queue_name", TableSchema.Type.STRING, false),
-                messageField("queue_identity", TableSchema.Type.STRING, false),
-                messageField("native_id", TableSchema.Type.INT64, false),
-                messageField("message_value", TableSchema.Type.BYTES, false));
-        table.primaryKey = List.of("source_id", "queue_identity", "native_id");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "ACTIVEMQ_ARTEMIS",
+                List.of("source_id", "queue_identity", "native_id"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("queue_name", TableSchema.Type.STRING, false),
+                    messageField("queue_identity", TableSchema.Type.STRING, false),
+                    messageField("native_id", TableSchema.Type.INT64, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {

@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Collections;
@@ -60,12 +61,7 @@ record KafkaSourcePosition(String sourceId, String group, KafkaIngressTransport.
     }
 
     private static long offset(String value) {
-        if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException invalid) {
-            throw invalid();
-        }
+        return MessageSourceProvider.parseSequence(value, KafkaSourcePosition::invalid);
     }
 
     private static IllegalArgumentException invalid() {

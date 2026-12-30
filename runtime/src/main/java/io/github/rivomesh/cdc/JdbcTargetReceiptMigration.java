@@ -91,11 +91,7 @@ public final class JdbcTargetReceiptMigration {
             return new Result(config.pipelineId, targetId, schema, (String) cut.task().get("generation"),
                     cut.subscriber().acknowledged, to, proof, cuts.size());
         } catch (SQLException failure) {
-            if ("55P03".equals(failure.getSQLState()))
-                throw new IllegalStateException(errorPrefix + "_LOCK_UNAVAILABLE", failure);
-            if ("42P07".equals(failure.getSQLState()) || "42710".equals(failure.getSQLState()))
-                throw new IllegalStateException(errorPrefix + "_NAME_COLLISION", failure);
-            throw failure;
+            throw migrationFailure(errorPrefix, failure);
         }
     }
 
@@ -144,12 +140,16 @@ public final class JdbcTargetReceiptMigration {
             db.commit();
             return new OwnershipResult(schema, to, oid, cuts.size(), proof);
         } catch (SQLException failure) {
-            if ("55P03".equals(failure.getSQLState()))
-                throw new IllegalStateException(errorPrefix + "_LOCK_UNAVAILABLE", failure);
-            if ("42P07".equals(failure.getSQLState()) || "42710".equals(failure.getSQLState()))
-                throw new IllegalStateException(errorPrefix + "_NAME_COLLISION", failure);
-            throw failure;
+            throw migrationFailure(errorPrefix, failure);
         }
+    }
+
+    private static SQLException migrationFailure(String errorPrefix, SQLException failure) {
+        if ("55P03".equals(failure.getSQLState()))
+            throw new IllegalStateException(errorPrefix + "_LOCK_UNAVAILABLE", failure);
+        if ("42P07".equals(failure.getSQLState()) || "42710".equals(failure.getSQLState()))
+            throw new IllegalStateException(errorPrefix + "_NAME_COLLISION", failure);
+        return failure;
     }
 
     private static String ownershipProof(String errorPrefix, String ownershipErrorPrefix, Connection db, String schema, String table, long oid, Map<MemberKey,Member> members,

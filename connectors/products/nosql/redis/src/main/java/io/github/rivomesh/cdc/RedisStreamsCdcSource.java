@@ -209,12 +209,7 @@ public final class RedisStreamsCdcSource implements SourceAdapter {
         }
 
         @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) {
-                receiver.cancelled();
-                thread.interrupt();
-            }
-            thread.join(5_000);
-            if (thread.isAlive()) throw new IllegalStateException("REDIS_SOURCE_CLOSE_TIMEOUT");
+            Stream.stopReader(closed, receiver, thread, 5_000, "REDIS_SOURCE_CLOSE_TIMEOUT");
         }
     }
 }

@@ -1,5 +1,8 @@
 package io.github.rivomesh.platform;
 
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.JdbcCatalogQuery;
 import io.github.rivomesh.api.JdbcWorkspaceProvider.RelationDetail;
@@ -229,13 +232,5 @@ final class OpenGaussCatalog {
 
     private static AnalyticalCatalog.Projection unsupported() {
         return new AnalyticalCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
-    }
-
-    private static AnalyticalCatalog.Projection mapped(String type) {
-        return new AnalyticalCatalog.Projection(type, "MAPPED", null);
-    }
-
-    private static AnalyticalCatalog.Projection review(String type, String reason) {
-        return new AnalyticalCatalog.Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

@@ -1,0 +1,714 @@
+{
+  "specId": "RM-SDD-023",
+  "version": "0.4",
+  "requirements": [
+    {
+      "id": "CG-01",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "检查版本和扩展入口",
+        "en": "Trace versions and extension points"
+      },
+      "acceptance": {
+        "zh-CN": "列明各模块扫描范围，追踪连接格式、消息恢复、JDBC 兼容、SPI 与懒加载的读写方，区分仓库证据和现场未知项。",
+        "en": "Inventory modules and trace saved connections, message recovery, JDBC compatibility, SPI and lazy loading. Separate repository evidence from unknown live state."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-02",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-01"
+      ],
+      "title": {
+        "zh-CN": "统一 JDBC 快照开启",
+        "en": "Unify JDBC snapshot opening"
+      },
+      "acceptance": {
+        "zh-CN": "四个事务快照入口共用结构复核和失败清理。覆盖成功移交、结构变化、目录异常、游标失败及回滚和关闭同时失败。",
+        "en": "Share schema checks and failure cleanup for four transactional snapshots. Test ownership transfer, drift, catalog failure, cursor failure and simultaneous rollback and close failures."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-03",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-01"
+      ],
+      "title": {
+        "zh-CN": "统一服务端表格凭据校验",
+        "en": "Consolidate server grid checks"
+      },
+      "acceptance": {
+        "zh-CN": "普通与受限查询共用签发前检查。限行可签发，缺列、错序、脱敏、字段截断和未知截断拒绝签发。",
+        "en": "Use one issuance check for native and restricted queries. Allow row limits and reject missing, reordered, masked, clipped or ambiguously truncated projections."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-04",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-01"
+      ],
+      "title": {
+        "zh-CN": "统一浏览器编辑入口",
+        "en": "Consolidate browser edit eligibility"
+      },
+      "acceptance": {
+        "zh-CN": "结果工具栏和延迟加载的草稿使用同一判定，缺凭据、错误来源、脱敏、字段截断均禁止编辑，限行和空表保留编辑能力。",
+        "en": "Share one eligibility check between the result toolbar and deferred drafts. Reject missing references, denied origins, masking and clipped values. Preserve row limits and empty tables."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-05",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-01"
+      ],
+      "title": {
+        "zh-CN": "核查消息源共用边界",
+        "en": "Review common queue boundaries"
+      },
+      "acceptance": {
+        "zh-CN": "比较 Artemis、Classic、RabbitMQ Stream 的位点、初始基线、确认和关闭逻辑。用现有测试核对共用部分，记录不合并的具体理由。",
+        "en": "Compare position, baseline, acknowledgement and shutdown for Artemis, Classic and RabbitMQ Stream. Test the shared behavior and justify any distinct paths."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-06",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-01",
+        "CG-02",
+        "CG-03",
+        "CG-04",
+        "CG-05"
+      ],
+      "title": {
+        "zh-CN": "验证候选制品",
+        "en": "Validate candidate artifact"
+      },
+      "acceptance": {
+        "zh-CN": "核对双语 SDD、前端回归、相关 Java 测试与打包制品，记录摘要、命令、跳过项和未验证范围。",
+        "en": "Check both SDD languages, UI regression, relevant Java tests and packaged artifact. Record digest, commands, exclusions and unverified scope."
+      },
+      "verification": "docs/sdd/023-code-governance/verification.md"
+    },
+    {
+      "id": "CG-07",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-06"
+      ],
+      "title": {
+        "zh-CN": "合并表格写入事务",
+        "en": "Share grid transactions"
+      },
+      "acceptance": {
+        "zh-CN": "JDBC 与 MySQL 系列共用事务前置检查、两次身份核对、提交前复核、回滚和关闭。提交异常返回结果未知。保持 SPI 重载和批量能力差异。",
+        "en": "Share JDBC and MySQL preconditions, identity checks before and after changes, commit guard, rollback and close. Report unknown commit outcomes. Preserve SPI overloads and batch flags."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-02.md"
+    },
+    {
+      "id": "CG-08",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-07"
+      ],
+      "title": {
+        "zh-CN": "合并单行执行和证据记录",
+        "en": "Share single-row execution and evidence"
+      },
+      "acceptance": {
+        "zh-CN": "只接受单行影响，保留 SQLState、参数顺序和产品警告规则。保留各自的锁、绑定、超时和回读逻辑。",
+        "en": "Require one affected row. Preserve SQLState, bind order, dialect warnings, locking, binding, timeouts and read-back."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-02.md"
+    },
+    {
+      "id": "CG-09",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-03"
+      ],
+      "title": {
+        "zh-CN": "收拢查询结果的编辑操作判断",
+        "en": "Centralize result edit actions"
+      },
+      "acceptance": {
+        "zh-CN": "普通 SQL 结果仅计算一次操作权限。验证无凭据、多结果、空表、无可写列和普通行，保留估算查询、账本不可用及只读用户的限制。",
+        "en": "Evaluate native SQL edit permissions once. Cover unsigned, multiple, empty, non-writable and writable results. Preserve restrictions on estimates, unavailable ledgers and read-only users."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-02.md"
+    },
+    {
+      "id": "CG-10",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-07",
+        "CG-08",
+        "CG-09"
+      ],
+      "title": {
+        "zh-CN": "验证第二批制品",
+        "en": "Verify the second candidate"
+      },
+      "acceptance": {
+        "zh-CN": "执行相关 Java 测试、制品检查、离线计划、隔离 JDBC 写入及双语 SDD 检查。记录证据及排除范围。",
+        "en": "Run relevant Java tests, artifact checks, offline plans, isolated JDBC edits and bilingual SDD checks. Record evidence and exclusions."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-02.md"
+    },
+    {
+      "id": "CG-11",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-02"
+      ],
+      "title": {
+        "zh-CN": "统一逐表快照生命周期",
+        "en": "Share per-table snapshot lifecycle"
+      },
+      "acceptance": {
+        "zh-CN": "通用 JDBC、PG 兼容、MPP 和 HANA 复用目录遍历、结构复核和游标移交。保持指定顺序、过滤、返回值不可变及失败清理。",
+        "en": "Share discovery, schema checks and cursor transfer across JDBC catalog, PG-compatible, MPP and HANA sources. Preserve ordering, selection, immutable results and failure cleanup."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-03.md"
+    },
+    {
+      "id": "CG-12",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-11"
+      ],
+      "title": {
+        "zh-CN": "统一快照位点复核",
+        "en": "Share snapshot position checks"
+      },
+      "acceptance": {
+        "zh-CN": "每次位置和恢复检查重新核验源身份。覆盖空断点、依赖不符、拓扑变化及只做全量时拒绝流式读取。不得改变位点格式或采集机制。",
+        "en": "Recheck source identity for each position and recovery check. Cover null checkpoints, dependency drift, topology changes and snapshot-only stream refusal. Keep position formats and capture mechanisms."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-03.md"
+    },
+    {
+      "id": "CG-13",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-11"
+      ],
+      "title": {
+        "zh-CN": "清理 MPP 目录重复实现",
+        "en": "Remove duplicate MPP catalog loop"
+      },
+      "acceptance": {
+        "zh-CN": "MPP 复用 JdbcSnapshotRows.catalogTables，保留产品过滤 SQL、标识输入顺序、主键约束和原有错误码，验证过滤和缺表拒绝。",
+        "en": "Use JdbcSnapshotRows.catalogTables for MPP while retaining dialect filters, identity inputs in order, key constraints and diagnostics. Check selection and missing table rejection."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-03.md"
+    },
+    {
+      "id": "CG-14",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-11",
+        "CG-13"
+      ],
+      "title": {
+        "zh-CN": "复用变更表读取事务",
+        "en": "Reuse the outbox read transaction"
+      },
+      "acceptance": {
+        "zh-CN": "上述目录在变更表路径上用同一连接核对头部、结构及行。验证快照、失败恢复、增量读取不另开目录连接，结构变化拒绝继续。保留独立适配器原入口。",
+        "en": "Read head, schema and rows in the same outbox transaction for these catalogs. Check snapshot, failover and incremental reads without extra catalog connections. Reject schema drift and retain separate adapter entry points."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-03.md"
+    },
+    {
+      "id": "CG-15",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-11",
+        "CG-12",
+        "CG-13",
+        "CG-14"
+      ],
+      "title": {
+        "zh-CN": "验证第三批候选包",
+        "en": "Verify the third candidate"
+      },
+      "acceptance": {
+        "zh-CN": "运行位点和目录回归、隔离 H2 全量和变更表测试、MPP 兼容夹具、制品及双语 SDD 检查，记录未测边界。",
+        "en": "Run position and catalog regression, isolated H2 full-load and outbox tests, MPP compatibility fixture, artifact and bilingual SDD checks. Record untested boundaries."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-03.md"
+    },
+    {
+      "id": "CG-16",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-15"
+      ],
+      "title": {
+        "zh-CN": "冻结审查基线与动态入口",
+        "en": "Freeze scope and dynamic entry points"
+      },
+      "acceptance": {
+        "zh-CN": "对基线和前三批增量逐路径归类，列出启动、反射、注解注入、SPI、监听器、调度、配置类名、序列化、外部接口和懒加载入口。每个模块标记静态扫描、已读实现、已验证或未核实，记录已有失败和制品摘要。",
+        "en": "Classify every baseline path and prior change. Map startup, reflection, injection, SPI, listeners, schedules, configured classes, serialization, public clients and lazy modules. Record scan, inspection, test or unknown coverage per module, existing failures and artifact hashes."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-17",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "确认多版本读写与迁移范围",
+        "en": "Identify concurrent implementations and migration scope"
+      },
+      "acceptance": {
+        "zh-CN": "按业务语义列出代码、格式、节点、外部读者、存量、归档与回滚窗口。区分单一现行格式、等价分支、旧读写并存和未知。仅命名带版本号不得触发迁移。未核实且影响退役的对象必须保留并列阻塞。",
+        "en": "Map code, formats, nodes, external readers, stored data, archives and rollback windows by business meaning. Distinguish current formats, equivalent branches, mixed writers and unknowns. A version suffix alone never triggers migration. Preserve and report unresolved retirement dependencies."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-18",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16",
+        "CG-17"
+      ],
+      "title": {
+        "zh-CN": "删除无效声明与不可达逻辑",
+        "en": "Remove unused declarations and unreachable logic"
+      },
+      "acceptance": {
+        "zh-CN": "对类、接口、方法、字段、常量、枚举、重复模型、占位和空实现逐候选给出入口排除证据。用前置条件证明死分支，覆盖空值、异常链、资源释放与重试后删除多余转换、判断、校验和兜底，保留外部契约。",
+        "en": "Exclude dynamic use per candidate class, interface, method, field, constant, enum, duplicate model, stub and no-op. Prove dead branches by preconditions. Remove redundant conversions, checks and fallbacks after null, exception, cleanup and retry tests. Preserve external contracts."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-19",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "收拢任务生命周期与路由",
+        "en": "Consolidate task lifecycle and routing"
+      },
+      "acceptance": {
+        "zh-CN": "核对 CLI、Controller、Agent、Worker 的启动、认领、取消、恢复和定时补偿。合并等价状态转换，验证重复命令、旧租约、切主和关停不会重复启动、丢失终态或越权路由。",
+        "en": "Trace startup, claims, cancellation, recovery and scheduled compensation across CLI, controller, agent and worker. Merge equivalent transitions. Test repeated commands, stale leases, leader changes and shutdown for single ownership, durable terminal state and correct routing."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-20",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "统一租户授权与审计判定",
+        "en": "Align tenant, authorization and audit rules"
+      },
+      "acceptance": {
+        "zh-CN": "核对会话、角色、资源范围、连接绑定、托管文件和审批。合并同层重复判定，保留服务端执行前复核。验证跨租户、撤权、过期会话、自审限制和拒绝审计，日志不得泄露凭据。",
+        "en": "Trace sessions, roles, resource scope, connection binding, managed files and approvals. Merge checks within each layer while rechecking on execution. Test cross-tenant access, revocation, expiry, self-review rules and denial audit without exposing credentials."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-21",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "统一复制进度与恢复判断",
+        "en": "Consolidate replication progress and recovery decisions"
+      },
+      "acceptance": {
+        "zh-CN": "核对全量切增量、Journal、位点、在途事务、目标所有权和回执。合并同语义判断。故障注入覆盖提交前后、确认丢失、断点缺口与重放，验证不跳事务、不重复应用，未知提交先核对。",
+        "en": "Trace snapshot handoff, journal, positions, in-flight work, target ownership and receipts. Merge equivalent checks. Inject failures around commit, lost acknowledgements, gaps and replay. Require no skipped or double-applied changes and reconcile unknown commits."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-22",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-21"
+      ],
+      "title": {
+        "zh-CN": "精简关系及分析型适配器",
+        "en": "Simplify relational and analytical adapters"
+      },
+      "acceptance": {
+        "zh-CN": "逐产品核对 JDBC 公共层、目录、捕获策略、目标绑定和错误映射。仅合并协议相同的代码。按已声明路径验证全量、增删改或追加、结构变化、重连和目标回读，保留原生、日志及变更表边界。",
+        "en": "Compare shared JDBC code, catalogs, capture, binding and error mapping per product. Share only equivalent protocols. Test declared snapshots, mutations or append, schema changes, reconnect and target reads. Keep native, log and outbox semantics distinct."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-23",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-21"
+      ],
+      "title": {
+        "zh-CN": "清理消息收发与恢复重复路径",
+        "en": "Clean up message delivery and recovery paths"
+      },
+      "acceptance": {
+        "zh-CN": "在 CG-05 的协议边界内清理重复配置、资源发现、投递和恢复分派。验证订阅身份、分区顺序、未确认重投、重复确认防护、失败重试以及下游集群和广播消费，保留各产品确认时机。",
+        "en": "Respect CG-05 protocol boundaries when removing duplicate setup, discovery, delivery and recovery dispatch. Test subscriptions, partition order, redelivery, duplicate acknowledgement guards, retries and downstream clustering and broadcast. Keep broker-specific acknowledgement timing."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-24",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-21"
+      ],
+      "title": {
+        "zh-CN": "梳理非 SQL 与文件适配器",
+        "en": "Review non-SQL and file adapters"
+      },
+      "acceptance": {
+        "zh-CN": "逐项追踪文档、键值、宽表、图、搜索、向量、CSV 和 Parquet 的分页、标识、增量及投递。合并同协议处理，验证游标失效、空值、文件边界、重放和支持的删除，未声明路径应明确拒绝。",
+        "en": "Trace paging, identity, capture and delivery for document, key-value, wide-column, graph, search, vector, CSV and Parquet adapters. Merge matching protocols. Test expired cursors, nulls, file boundaries, replay and supported deletes. Reject undeclared paths."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-25",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-22",
+        "CG-23",
+        "CG-24"
+      ],
+      "title": {
+        "zh-CN": "合并类型与保真规则",
+        "en": "Consolidate type and fidelity rules"
+      },
+      "acceptance": {
+        "zh-CN": "核对源解码、传输、目标绑定与保真声明。对受影响组合回读空值与空串、高精度数、时区、二进制、复杂值和消息头。禁止静默降级、改变既有保真等级或拿模拟结果替代实测。",
+        "en": "Compare decoding, transport, target binding and fidelity claims. Round-trip null and empty, precise numbers, time zones, bytes, complex values and message headers on affected pairs. Forbid silent conversion, changed fidelity grades or substituting simulations for native evidence."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-26",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-20"
+      ],
+      "title": {
+        "zh-CN": "合并工作区服务端公共流程",
+        "en": "Consolidate workspace server workflows"
+      },
+      "acceptance": {
+        "zh-CN": "对照 SQL、原生与消息的资源目录、查询、指标、预览、申请、审批、直接执行及账本。去除重复编排，保留产品限制。测试默认库和显式库、越权、权限撤销、版本冲突、超时重试和只读路径不改变消费位点。",
+        "en": "Compare SQL, native and broker catalogs, queries, metrics, preview, request, review, direct execution and ledger. Remove duplicate orchestration while preserving product limits. Test default and selected databases, denial, revocation, conflicts, timeout retries and unchanged offsets on reads."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-27",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "清理页面、路由和请求入口",
+        "en": "Clean up pages, routes and API clients"
+      },
+      "acceptance": {
+        "zh-CN": "从 HTML、延迟模块、事件及外部客户端双向追踪页面、组件、路由和 API。删除已证实无入口的代码，验证冷启动、深链、刷新、前进后退、切租户和重复挂载，保留外部调用及权限错误。",
+        "en": "Trace pages, components, routes and APIs from HTML, deferred modules, events and external clients in both directions. Remove proven orphans. Test cold load, deep links, refresh, navigation, tenant changes and remounts. Preserve external calls and access errors."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-28",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-26",
+        "CG-27"
+      ],
+      "title": {
+        "zh-CN": "合并前端状态与公共组件",
+        "en": "Consolidate UI state and shared components"
+      },
+      "acceptance": {
+        "zh-CN": "核对标签页、草稿、存储键、请求取消、轮询与弹窗。复用相同组件与清理逻辑，验证空表、限行、截断、脱敏、粘贴、预览和提交。切连接或数据库后旧响应不覆盖新状态，关闭后无重复监听或轮询。",
+        "en": "Compare tabs, drafts, storage keys, cancellation, polling and dialogs. Share equivalent widgets and teardown. Test empty tables, limits, clipping, masking, paste, preview and submit. Reject stale responses after scope changes and remove listeners and timers on close."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-29",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-27"
+      ],
+      "title": {
+        "zh-CN": "清理样式、图标与翻译资源",
+        "en": "Prune styles, icons and translations"
+      },
+      "acceptance": {
+        "zh-CN": "核对动态样式、主题、产品资源、国际化拼接键及打包路径。删除失效资源并验证中英文、亮暗主题、窄屏、键盘操作、缺省图标及产品切换，无原始翻译键或资源加载失败。",
+        "en": "Trace dynamic styles, themes, product assets, computed translation keys and packaged paths. Remove unused assets. Check both languages, themes, narrow screens, keyboard use, fallback icons and product changes for missing resources or raw keys."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-30",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-22",
+        "CG-23",
+        "CG-24",
+        "CG-26"
+      ],
+      "title": {
+        "zh-CN": "统一连接器能力与描述来源",
+        "en": "Align connector capability and description sources"
+      },
+      "acceptance": {
+        "zh-CN": "按产品、安装组合和角色对照运行入口、连接表单、能力页与双语手册。逐项列全量、增量机制和前提、两端操作、工作区及证据等级。消除同事实的重复维护，验证缺插件及不支持组合不会显示可执行。",
+        "en": "Compare runtime entry points, connection forms, capability pages and both manuals by product, installation and role. Record snapshots, mechanisms, prerequisites, source and sink operations, workspace and evidence grades. Remove duplicate facts and reject execution claims for absent or unsupported combinations."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-31",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16",
+        "CG-17"
+      ],
+      "title": {
+        "zh-CN": "清理配置、别名与默认值",
+        "en": "Remove unused configuration, aliases and defaults"
+      },
+      "acceptance": {
+        "zh-CN": "从示例、环境、命令行、部署清单到最终读取方逐键记录覆盖顺序，区分未设置、空值、零和禁用。清理无消费者项，验证冲突、错误配置、CA 文件引用和脱敏。旧别名满足迁移条件后再删。",
+        "en": "Trace samples, environment, CLI and deployment keys to consumers and precedence. Distinguish absent, empty, zero and disabled values. Remove orphan settings. Test conflicts, invalid input, CA file references and redaction. Retire legacy aliases only after migration gates."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-32",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16",
+        "CG-17"
+      ],
+      "title": {
+        "zh-CN": "合并 SQL 脚本与内嵌结构定义",
+        "en": "Consolidate SQL scripts and embedded schema definitions"
+      },
+      "acceptance": {
+        "zh-CN": "将独立夹具 SQL 与生产 DDL 分开追踪。核对方言、初始化、升级及修复路径的表、列、索引、约束与默认值。去除等价定义，保留有序历史迁移。空库、旧库、重复启动、中断重试的结构和数据均须符合预期。",
+        "en": "Separate standalone fixture SQL from production DDL. Compare dialects, initialization, upgrades and repair for tables, columns, indexes, constraints and defaults. Remove equivalent definitions while retaining ordered migrations. Verify fresh and upgraded stores, repeat startup and interrupted retries."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-33",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "清理依赖与构建装配",
+        "en": "Clean dependencies and artifact assembly"
+      },
+      "acceptance": {
+        "zh-CN": "逐模块核对有效 POM、依赖树、反射驱动、私有 SDK、测试作用域、构建插件、资源合并与许可。删除无用途依赖及重复装配，验证完整、裁剪、外部 Provider 三种组合的发现、启动、缺驱动诊断和打包清单。",
+        "en": "Check effective POMs, dependency trees, reflective drivers, private SDKs, test scopes, plugins, resource merges and licenses per module. Remove unused dependencies and duplicate assembly. Test discovery, startup, missing drivers and inventories for full, reduced and external provider packages."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-34",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-31",
+        "CG-33"
+      ],
+      "title": {
+        "zh-CN": "统一部署与运维配置",
+        "en": "Align deployment and operational configuration"
+      },
+      "acceptance": {
+        "zh-CN": "对照 Dockerfile、Compose、Helm、Kubernetes、Linux 服务、开发脚本与工具的参数和挂载。清理无消费者设置与重复模板。离线渲染并隔离启动，验证健康、权限、证书、持久卷、停止重启和回退，禁止修改现有部署。",
+        "en": "Compare arguments and mounts across Dockerfile, Compose, Helm, Kubernetes, Linux services, development scripts and tools. Remove unused settings and duplicate templates. Render offline and smoke-test health, permissions, certificates, volumes, restarts and rollback in isolation. Leave existing deployments unchanged."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-35",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "合并冗余测试与无效 Mock",
+        "en": "Consolidate redundant tests and invalid mocks"
+      },
+      "acceptance": {
+        "zh-CN": "为每个拟删用例对照输入、断言、失败注入、运行层次和手工发布入口。保留独有覆盖，合并重复夹具，替换无断言或恒成功的 Mock，以负例证明保留测试能检出同类回归。记录前后测试数和跳过原因。",
+        "en": "Compare inputs, assertions, fault injection, execution level and manual release entry points for each removal. Keep unique coverage, merge fixtures and replace assertion-free or always-passing mocks. Show a failing counterexample caught by retained tests and record counts and skip reasons."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-36",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-17",
+        "CG-20",
+        "CG-21",
+        "CG-32"
+      ],
+      "title": {
+        "zh-CN": "演练并按条件迁移旧数据",
+        "en": "Rehearse and conditionally migrate legacy data"
+      },
+      "acceptance": {
+        "zh-CN": "存在旧数据或写者时先在隔离副本演练备份恢复、停写排空、锁、幂等迁移、中断续跑和回退。获授权后才迁移现场并核对计数、关联、密文引用、权限、位点、回执与未确认消息。无迁移对象须附逐项排除证据。",
+        "en": "When legacy data or writers exist, rehearse backup restoration, draining, locks, idempotent migration, interruption and rollback on copies. Require authorization for live migration. Reconcile counts, links, encrypted references, grants, positions, receipts and pending messages. Justify each non-applicable object."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-37",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-31",
+        "CG-33",
+        "CG-36"
+      ],
+      "title": {
+        "zh-CN": "退役重复版本与旧分派",
+        "en": "Retire duplicate versions and dispatch"
+      },
+      "acceptance": {
+        "zh-CN": "同一语义只留一条业务执行路径。对持久化版本须证实所有节点已切换、旧存量与新增量为零、归档可恢复且回滚窗口满足，才删除旧实现、写者、开关、注册与制品残留。必要历史导入器须记录边界与退出条件。",
+        "en": "Keep one execution path per meaning. For persisted versions require switched nodes, no existing or new legacy data, restorable archives and a satisfied rollback window before removing old code, writers, flags, registrations and packaging remnants. Document boundaries and exit criteria for required importers."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-38",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16"
+      ],
+      "title": {
+        "zh-CN": "同步双语文档和运维说明",
+        "en": "Reconcile bilingual documentation and runbooks"
+      },
+      "acceptance": {
+        "zh-CN": "对照当前入口、参数、样例、版本条件与手工验收步骤，删除无效说明，修正双语差异和链接。保留历史验收、审计、许可证与归属。以最终差异复核所有受影响章节及 SDD 索引。",
+        "en": "Compare current entry points, arguments, samples, version constraints and manual checks. Remove stale guidance and fix language or link differences. Preserve historical evidence, audit records, licenses and attribution. Recheck affected sections and SDD index against the final diff."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    },
+    {
+      "id": "CG-39",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CG-16",
+        "CG-17",
+        "CG-18",
+        "CG-19",
+        "CG-20",
+        "CG-21",
+        "CG-22",
+        "CG-23",
+        "CG-24",
+        "CG-25",
+        "CG-26",
+        "CG-27",
+        "CG-28",
+        "CG-29",
+        "CG-30",
+        "CG-31",
+        "CG-32",
+        "CG-33",
+        "CG-34",
+        "CG-35",
+        "CG-36",
+        "CG-37",
+        "CG-38"
+      ],
+      "title": {
+        "zh-CN": "验收第四批并核对残留",
+        "en": "Accept the final batch and check for remnants"
+      },
+      "acceptance": {
+        "zh-CN": "对同一候选代码执行完整构建、UI、SDD、制品、部署检查及受影响的隔离回归。核对引用、注册、旧写者、候选处置和敏感信息。逐项附实测证据、未测边界与回退结果，所有前置项完成后一次关闭。",
+        "en": "Run the full build, UI, SDD, packaging, deployment checks and affected isolated regressions on one candidate revision. Audit remaining references, registrations, old writers, dispositions and sensitive data. Attach test evidence, gaps and rollback outcomes per item. Close only after all prerequisites pass."
+      },
+      "verification": "docs/sdd/023-code-governance/verification-04.md"
+    }
+  ]
+}

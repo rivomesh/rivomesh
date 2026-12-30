@@ -16,6 +16,7 @@ test('runtime metrics expose role choices, lifecycle counts and stale or missing
  window.HTMLDialogElement.prototype.showModal = function(){this.open=true;};
  window.HTMLDialogElement.prototype.close = function(){this.open=false;};
  window.RivomeshConfiguration = {
+  text:(tag,value='',className='')=>Object.assign(document.createElement(tag),{textContent:value,className}),
   t,register:(_zh,en)=>Object.assign(messages,en),
   showManagedDialog:dialog=>dialog.showModal(),
   layoutDialog:(dialog,title,exit,children)=>dialog.append(title,exit,...children),

@@ -26,7 +26,7 @@ class ManagedValidationTest {
         public Map<String,Object> validationDifferences(TaskDefinition config,Path reports,String reportId,String target,String table,String after,int limit,String identity){details.incrementAndGet();return Collections.singletonMap("value","private-detail-value");}
         static Map<String,Object> summary(String id){Map<String,Object> result=new LinkedHashMap<>();result.put("id",id);result.put("state","COMPLETE");result.put("code","VALIDATION_MATCH");result.put("results",Collections.emptyMap());return result;}
     }
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.pollMillis=100;c.authToken=PlatformTest.TOKEN;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     static AccessControl.Principal admin(){return new AccessControl.Principal("legacy-admin",PlatformConfig.Role.ADMIN);}
     static ValidationRequest request(){ValidationRequest request=new ValidationRequest();request.targets.add("pg");return request;}
     @Test void ownerReceiptUsesTheSameNormalizationForRetryWithNullTargetScope()throws Exception{

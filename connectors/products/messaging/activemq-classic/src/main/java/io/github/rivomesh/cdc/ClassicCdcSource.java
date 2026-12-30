@@ -85,22 +85,14 @@ public final class ClassicCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "ACTIVEMQ_CLASSIC";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("queue_name", TableSchema.Type.STRING, false),
-                messageField("queue_marker", TableSchema.Type.STRING, false),
-                messageField("queue_sequence", TableSchema.Type.INT64, false),
-                messageField("native_message_id", TableSchema.Type.STRING, false),
-                messageField("message_value", TableSchema.Type.BYTES, false));
-        table.primaryKey = List.of("source_id", "queue_marker", "queue_sequence");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "ACTIVEMQ_CLASSIC",
+                List.of("source_id", "queue_marker", "queue_sequence"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("queue_name", TableSchema.Type.STRING, false),
+                    messageField("queue_marker", TableSchema.Type.STRING, false),
+                    messageField("queue_sequence", TableSchema.Type.INT64, false),
+                    messageField("native_message_id", TableSchema.Type.STRING, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {

@@ -48,14 +48,6 @@ final class PostgresqlPermissionReview {
 
     private static final String POSTGRES_DESTINATION_TABLE = DESTINATION_TABLE.formatted("c.relkind IN ('r', 'p')",
             "c.relrowsecurity");
-    private static final String DESTINATION_SCHEMA = """
-            SELECT n.oid IS NOT NULL, pg_catalog.has_schema_privilege(n.oid, 'USAGE'),
-                   pg_catalog.has_schema_privilege(n.oid, 'CREATE'),
-                   pg_catalog.has_database_privilege(pg_catalog.current_database(), 'CREATE')
-              FROM (VALUES (CAST(? AS text))) requested(name)
-              LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = requested.name
-            """;
-
     static void source(Connection db, List<TableSchema> tables, String publication, PostgresqlCapture.HistoricalSlot slot,
                        JdbcPermissionReview review) {
         review.record(new Check(null, null, "CDC", State.NOT_ATTEMPTED, "IDENTIFY_SYSTEM_OBSERVED", "VERIFY_SLOT_AND_RESUME"));
@@ -122,7 +114,7 @@ final class PostgresqlPermissionReview {
     }
 
     private static void schema(Connection db, JdbcPermissionReview review, String target, String schema) {
-        review.query(db, target, schema, "TARGET_DDL", DESTINATION_SCHEMA,
+        review.query(db, target, schema, "TARGET_DDL", PgColumnWritePermissions.DESTINATION_SCHEMA,
                 row -> JdbcPermissionReview.schemaOutcome(target, schema, row), schema);
     }
 

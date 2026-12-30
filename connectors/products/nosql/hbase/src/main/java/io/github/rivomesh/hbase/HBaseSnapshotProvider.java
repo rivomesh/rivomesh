@@ -23,12 +23,7 @@ import static io.github.rivomesh.api.DataWorkspaceProvider.requiredText;
 
 public final class HBaseSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
-        var profile=profile();
-        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
-                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
-                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
-        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
-                profile.id(),"cells",Map.of("peer",profile.product()),List.of(),"JSON")));
+        return profile().describeJsonPair(scope, "cells");
     }
 
     private static final int RESPONSE_LIMIT = 262_144;

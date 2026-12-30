@@ -19,25 +19,17 @@ public final class JdbcSourceExclusion {
     private JdbcSourceExclusion() {}
 
     static void verify(JdbcJournal journal, Connection c) throws SQLException {
-        try (PreparedStatement p = c.prepareStatement("SELECT operation_id FROM " + journal.table("source_exclusion")
-                + " WHERE pipeline_id=?"+journal.limit("1"))) {
-            p.setString(1, journal.settings.pipelineId);
-            try (ResultSet rows = p.executeQuery()) {
-                if (!rows.next()) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST");
+        for (String ledger : List.of("source_exclusion", "source_gap")) {
+            try (PreparedStatement p = c.prepareStatement("SELECT operation_id FROM " + journal.table(ledger)
+                    + " WHERE pipeline_id=?"+journal.limit("1"))) {
+                p.setString(1, journal.settings.pipelineId);
+                try (ResultSet rows = p.executeQuery()) {
+                    if (!rows.next()) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST");
+                }
+            } catch (SQLException failure) {
+                if (missingTable(failure)) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST", failure);
+                throw failure;
             }
-        } catch (SQLException failure) {
-            if (missingTable(failure)) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST", failure);
-            throw failure;
-        }
-        try (PreparedStatement p = c.prepareStatement("SELECT operation_id FROM " + journal.table("source_gap")
-                + " WHERE pipeline_id=?"+journal.limit("1"))) {
-            p.setString(1, journal.settings.pipelineId);
-            try (ResultSet rows = p.executeQuery()) {
-                if (!rows.next()) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST");
-            }
-        } catch (SQLException failure) {
-            if (missingTable(failure)) throw new IllegalStateException("CAPTURE_EXCLUSION_LEDGER_LOST", failure);
-            throw failure;
         }
         verifyTransactional(journal, c);
     }

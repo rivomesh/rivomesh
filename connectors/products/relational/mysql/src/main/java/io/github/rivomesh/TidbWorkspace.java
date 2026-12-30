@@ -88,7 +88,7 @@ public final class TidbWorkspace {
         @Override public String product() { return PRODUCT; }
         @Override MysqlGrid grid() { return new Grid(); }
         @Override MysqlRestrictedQuery connector() { return new Queries(); }
-        @Override boolean rejectsWarning(java.sql.SQLWarning warning) {
+        @Override protected boolean rejectsWarning(java.sql.SQLWarning warning) {
             // Disabling the cache reports a planning notice on every prepared statement.
             for(var w=warning;w!=null;w=w.getNextWarning()){
                 if(w.getErrorCode()!=1105 || !"skip prepared plan-cache: plan cache is disabled".equals(w.getMessage()))

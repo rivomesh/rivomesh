@@ -46,10 +46,16 @@ public interface StatefulTargetProvider {
     void validateEndpoint(String endpoint);
 
     default void validateTask(TaskScope.Target scope) {
-        if (!"POSTGRESQL".equals(scope.sourceProduct()) || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
+        validateSnapshotTask(this, scope, false);
+    }
+
+    /** Same-product replication is opt-in. External providers keep the PostgreSQL-only default. */
+    static void validateSnapshotTask(StatefulTargetProvider target, TaskScope.Target scope, boolean allowSameProduct) {
+        if (!("POSTGRESQL".equals(scope.sourceProduct()) || allowSameProduct && target.profile().product().equals(scope.sourceProduct()))
+                || scope.mode() == TaskScope.Mode.INCREMENTAL_ONLY
                 || !scope.downgradeBusinessUnique() || scope.reuseBusinessStructure()
                 || scope.hasCustomRoutes() || scope.managedJournal())
-            throw new IllegalArgumentException(profile().product() + "_TARGET_PROFILE_UNSUPPORTED");
+            throw new IllegalArgumentException(target.profile().product() + "_TARGET_PROFILE_UNSUPPORTED");
     }
     void validateSettings(Settings settings, int snapshotRows);
     void validateTable(Settings settings, TableSchema table);

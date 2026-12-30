@@ -13,12 +13,7 @@ import static java.util.Map.entry;
 /** Qdrant's native dense-vector snapshot and alias publication profile. */
 public final class QdrantSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
-        var profile=profile();
-        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
-                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
-                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
-        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
-                profile.id(),"point",Map.of("peer",profile.product()),List.of(),"JSON")));
+        return profile().describeJsonPair(scope, "point");
     }
 
     private static final Profile PROFILE = new Profile("QDRANT", "qdrant-snapshot-v1", "QDRANT", "QDRANT COLLECTION", Workspace.QUERY);
@@ -141,8 +136,7 @@ public final class QdrantSnapshotProvider implements NativeSnapshotProvider, io.
 
     @Override public void validateChanges(SourceSettings settings){
         validateSource(settings);
-        if(settings.namespaces().size()!=1 || settings.sourceTables().values().stream().mapToInt(List::size).sum()>1)
-            throw new IllegalArgumentException("CATALOG_CHANGE_TABLE_REQUIRED");
+        settings.requireSingleChangeScope();
     }
 
     @Override public SourceAdapter openChanges(SourceSettings settings)throws Exception{

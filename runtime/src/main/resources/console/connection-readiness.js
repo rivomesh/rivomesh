@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const bridge=window.RivomeshConfiguration,t=bridge.t;
+const bridge=window.RivomeshConfiguration,{t,text}=bridge;
 const productProfiles=Object.values(window.RivomeshLegacyJdbcProfiles||{});
 const profileMap=key=>Object.assign({},...productProfiles.map(profile=>profile[key]));
 const profileValues=key=>new Set(productProfiles.flatMap(profile=>profile[key]||[]));
@@ -116,9 +116,6 @@ const verifiedNotes=profileMap('readinessVerifiedNotes');
 const alwaysHint=profileValues('readinessAlwaysHint');
 const verdictClasses={VERIFIED:'good',FAILED:'bad',UNKNOWN:'warn'};
 let current=null;
-function text(tag,value='',className=''){
- const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;
-}
 function close(){
  if(!current)return;
  const {dialog}=current;current=null;dialog.close();dialog.remove();

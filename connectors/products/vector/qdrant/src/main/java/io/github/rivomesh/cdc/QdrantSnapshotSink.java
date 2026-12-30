@@ -104,11 +104,7 @@ final class QdrantSnapshotSink implements SinkAdapter {
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema schema, Journal.SnapshotState snapshot) throws Exception {
         store.check(epoch);
         requireManifest(schema, snapshot);
-        var cp = store.snapshot(schema.id);
-        if (cp == null) {
-            store.begin(epoch, schema, snapshot);
-            cp = store.snapshot(schema.id);
-        }
+        var cp = PublicationStore.loadOrBeginSnapshot(store, epoch, schema, snapshot);
         if (!snapshot.snapshotId.equals(cp.snapshotId)) throw blocked("QDRANT_TARGET_MANIFEST_CHANGED");
         if (cp.nextPart > 0 && receipt(hash("part", snapshot.snapshotId, cp.nextPart - 1)) == null)
             throw blocked("QDRANT_TARGET_RECEIPT_MISSING");

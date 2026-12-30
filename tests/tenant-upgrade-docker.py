@@ -90,6 +90,10 @@ def exercise(root, old, current):
         before = request(cid, member, 'query-connections')
         verify([c['id'] for c in before['connections']] == ['allowed'], 'Unexpected original scope')
 
+    # The pre-tenant response predates explicit capabilities. Keep every original field.
+    read_only = dict(query=True, change=False, submit=False, approve=False, direct=False,
+                     metrics=False, exportReturnedRows=True, recovery=False)
+    expected = dict(before, connections=[dict(before['connections'][0], workspaceCapabilities=read_only)])
     backup = shutil.copytree(data, root / 'backup')
     package = 'io.github.rivomesh.platform.'
     preview = json.loads(run(root, current, '-cp', '/app.jar', package+'TenantPreflight',
@@ -114,7 +118,7 @@ def exercise(root, old, current):
             path = 'tenants/default/query-connections'
             request(cid, member, path, expected=409)
             after = request(cid, member, path, revision=choice['revision'])
-            verify(before == after, 'Selected connections or revisions changed')
+            verify(expected == after, 'Selected connections, revisions or read-only capabilities changed')
     verify(len(revisions) == 1, 'Grant revision changed after restart')
     data.rename(root / 'upgraded')
     shutil.copytree(backup, data)

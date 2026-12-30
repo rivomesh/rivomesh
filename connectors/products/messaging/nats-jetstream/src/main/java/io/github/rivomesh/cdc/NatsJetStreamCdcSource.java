@@ -82,24 +82,16 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
     private NatsIngressStream open() throws Exception { return new NatsIngressStream(login, stream, consumer, owner); }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "NATS_JETSTREAM";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("stream_name", TableSchema.Type.STRING, false),
-                messageField("stream_instance", TableSchema.Type.STRING, false),
-                messageField("stream_sequence", TableSchema.Type.INT64, false),
-                messageField("message_subject", TableSchema.Type.STRING, false),
-                messageField("message_timestamp_ms", TableSchema.Type.INT64, false),
-                messageField("message_value", TableSchema.Type.BYTES, false),
-                messageField("message_headers", TableSchema.Type.JSON, false));
-        table.primaryKey = List.of("source_id", "stream_name", "stream_instance", "stream_sequence");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "NATS_JETSTREAM",
+                List.of("source_id", "stream_name", "stream_instance", "stream_sequence"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("stream_name", TableSchema.Type.STRING, false),
+                    messageField("stream_instance", TableSchema.Type.STRING, false),
+                    messageField("stream_sequence", TableSchema.Type.INT64, false),
+                    messageField("message_subject", TableSchema.Type.STRING, false),
+                    messageField("message_timestamp_ms", TableSchema.Type.INT64, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false),
+                    messageField("message_headers", TableSchema.Type.JSON, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {
@@ -260,12 +252,7 @@ final class NatsJetStreamCdcSource implements SourceAdapter {
         }
 
         @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) {
-                receiver.cancelled();
-                thread.interrupt();
-            }
-            thread.join(10_000);
-            if (thread.isAlive()) throw new IllegalStateException("NATS_SOURCE_CLOSE_TIMEOUT");
+            Stream.stopReader(closed, receiver, thread, 10_000, "NATS_SOURCE_CLOSE_TIMEOUT");
         }
     }
 }

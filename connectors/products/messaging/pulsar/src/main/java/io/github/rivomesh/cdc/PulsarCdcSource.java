@@ -92,26 +92,18 @@ public final class PulsarCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "PULSAR";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("topic_name", TableSchema.Type.STRING, false),
-                messageField("topic_instance", TableSchema.Type.STRING, false),
-                messageField("ledger_id", TableSchema.Type.INT64, false),
-                messageField("entry_id", TableSchema.Type.INT64, false),
-                messageField("publish_time_ms", TableSchema.Type.INT64, false),
-                messageField("event_time_ms", TableSchema.Type.INT64, true),
-                messageField("message_key", TableSchema.Type.BYTES, true),
-                messageField("message_value", TableSchema.Type.BYTES, false),
-                messageField("message_properties", TableSchema.Type.JSON, false));
-        table.primaryKey = List.of("source_id", "topic_instance", "ledger_id", "entry_id");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "PULSAR",
+                List.of("source_id", "topic_instance", "ledger_id", "entry_id"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("topic_name", TableSchema.Type.STRING, false),
+                    messageField("topic_instance", TableSchema.Type.STRING, false),
+                    messageField("ledger_id", TableSchema.Type.INT64, false),
+                    messageField("entry_id", TableSchema.Type.INT64, false),
+                    messageField("publish_time_ms", TableSchema.Type.INT64, false),
+                    messageField("event_time_ms", TableSchema.Type.INT64, true),
+                    messageField("message_key", TableSchema.Type.BYTES, true),
+                    messageField("message_value", TableSchema.Type.BYTES, false),
+                    messageField("message_properties", TableSchema.Type.JSON, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {
@@ -291,12 +283,7 @@ public final class PulsarCdcSource implements SourceAdapter {
         }
 
         @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) {
-                receiver.cancelled();
-                thread.interrupt();
-            }
-            thread.join(15_000);
-            if (thread.isAlive()) throw new IllegalStateException("PULSAR_SOURCE_CLOSE_TIMEOUT");
+            Stream.stopReader(closed, receiver, thread, 15_000, "PULSAR_SOURCE_CLOSE_TIMEOUT");
         }
     }
 }

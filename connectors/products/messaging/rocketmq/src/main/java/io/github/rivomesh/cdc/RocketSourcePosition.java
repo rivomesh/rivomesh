@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.transport.rocketmq.RocketIngressTransport.Record;
 
@@ -69,12 +70,7 @@ record RocketSourcePosition(String sourceId, String topic, String broker, String
     }
 
     private static long number(String value) {
-        if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException malformed) {
-            throw invalid();
-        }
+        return MessageSourceProvider.parseSequence(value, RocketSourcePosition::invalid);
     }
 
     private static boolean hash(String value) { return value != null && value.matches("[a-f0-9]{64}"); }

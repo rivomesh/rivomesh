@@ -12,16 +12,38 @@ public final class TableSchema {
         public long length;
         public int precision,scale;
 
-        /** Column projected from a message record, with a RivoMesh type as its source type. */
-        public static Column messageField(String name, Type type, boolean nullable) {
+        /** Synthetic snapshot columns have no vendor source type in the schema fingerprint. */
+        public static Column projected(String name, Type type, boolean nullable) {
             var column = new Column();
             column.name = name;
             column.type = type;
-            column.sourceType = type.name();
             column.nullable = nullable;
             return column;
         }
+
+        /** Column projected from a message record, with a RivoMesh type as its source type. */
+        public static Column messageField(String name, Type type, boolean nullable) {
+            var column = projected(name, type, nullable);
+            column.sourceType = type.name();
+            return column;
+        }
     }
+
+    /** Each broker owns its field order and the native cursor used as the row identity. */
+    public static TableSchema messageTable(String id, String database, String engine,
+                                           List<String> primaryKey, List<Column> columns) {
+        var table = new TableSchema();
+        table.id = id;
+        table.database = database;
+        table.name = "messages";
+        table.sourceEngine = engine;
+        table.columns = columns;
+        table.primaryKey = primaryKey;
+        table.identityKey = primaryKey;
+        table.validate();
+        return table;
+    }
+
     public static final class Index {
         public String name,method;
         public boolean unique,primary;

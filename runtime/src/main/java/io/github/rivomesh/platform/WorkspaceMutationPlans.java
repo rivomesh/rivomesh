@@ -95,20 +95,6 @@ final class WorkspaceMutationPlans {
         if (!stored.frozen().accepts(fresh.frozen(),path,clock.instant())) throw denied();
     }
 
-    WorkspaceMutationLedger.Admission claimReviewed(WorkspaceMutationLedger ledger, String requestId,
-            Approval approval, Target current, WorkspaceExtensions.Scope scope, Set<Path> authorized,
-            String executor, String reviewerRevision, boolean mayApprove) throws java.io.IOException {
-        checkExecution(approval,current,scope,authorized,executor,reviewerRevision,mayApprove);
-        return ledger.claim(approval.preview().plan(),requestId,Path.SUBMIT);
-    }
-
-    WorkspaceMutationLedger.Admission claimDirect(WorkspaceMutationLedger ledger, String requestId,
-            Preview preview, Target current, WorkspaceExtensions.Scope scope, Set<Path> authorized,
-            String executor) throws java.io.IOException {
-        checkDirect(preview,current,scope,authorized,executor);
-        return ledger.claim(preview.plan(),requestId,Path.DIRECT);
-    }
-
     /** Only the first successful claim can reach a product. A replay reads the stored result. */
     WorkspaceMutationLedger.Admission execute(WorkspaceMutationLedger ledger, String requestId,
             Preview preview, Approval approval, Binding binding, WorkspaceExtensions.Scope scope,

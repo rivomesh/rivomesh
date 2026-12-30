@@ -67,24 +67,16 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "RABBITMQ_QUEUE";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("queue_name", TableSchema.Type.STRING, false),
-                messageField("queue_instance", TableSchema.Type.STRING, false),
-                messageField("message_id", TableSchema.Type.STRING, false),
-                messageField("message_exchange", TableSchema.Type.STRING, false),
-                messageField("routing_key", TableSchema.Type.STRING, false),
-                messageField("message_value", TableSchema.Type.BYTES, false),
-                messageField("message_properties", TableSchema.Type.JSON, false));
-        table.primaryKey = List.of("source_id", "queue_instance", "message_id");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "RABBITMQ_QUEUE",
+                List.of("source_id", "queue_instance", "message_id"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("queue_name", TableSchema.Type.STRING, false),
+                    messageField("queue_instance", TableSchema.Type.STRING, false),
+                    messageField("message_id", TableSchema.Type.STRING, false),
+                    messageField("message_exchange", TableSchema.Type.STRING, false),
+                    messageField("routing_key", TableSchema.Type.STRING, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false),
+                    messageField("message_properties", TableSchema.Type.JSON, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {
@@ -220,12 +212,7 @@ public final class RabbitMqQueueCdcSource implements SourceAdapter {
         }
 
         @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) {
-                receiver.cancelled();
-                thread.interrupt();
-            }
-            thread.join(12_000);
-            if (thread.isAlive()) throw new IllegalStateException("RABBIT_QUEUE_SOURCE_CLOSE_TIMEOUT");
+            Stream.stopReader(closed, receiver, thread, 12_000, "RABBIT_QUEUE_SOURCE_CLOSE_TIMEOUT");
         }
     }
 }

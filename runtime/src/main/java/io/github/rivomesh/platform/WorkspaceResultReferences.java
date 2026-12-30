@@ -49,14 +49,23 @@ final class WorkspaceResultReferences {
 
     interface Issuer { Ticket issue(WorkspaceGridProtocol.Rows rows) throws Exception; }
 
+    // Only a known row limit can truncate a result without invalidating its before-images.
+    static boolean incomplete(boolean truncated, boolean moreRows, boolean clipped) {
+        return clipped || (truncated && !moreRows);
+    }
+
+    private static boolean matchesProjection(Origin origin, List<String> names) {
+        if (origin == null || origin.denial() != null || names.size() != origin.columns().size()) return false;
+        for (int i = 0; i < names.size(); i++)
+            if (!names.get(i).equals(origin.columns().get(i).name())) return false;
+        return true;
+    }
+
     NativeSqlWorkspace.Execution bind(NativeSqlWorkspace.Execution execution, Issuer issuer) throws Exception {
         if (execution.moreResults() || execution.results().size()!=1) return execution;
         var result = execution.results().getFirst();
         var origin = result.origin();
-        if (origin == null || origin.denial()!=null || result.incomplete()
-                || result.columns().size()!=origin.columns().size()) return execution;
-        for (int i=0; i<result.columns().size(); i++)
-            if (!result.columns().get(i).equals(origin.columns().get(i).name())) return execution;
+        if (result.incomplete() || !matchesProjection(origin, result.columns())) return execution;
         try {
             var bound = result.describe(origin,issueRows(issuer,origin,result.rows()));
             return new NativeSqlWorkspace.Execution(List.of(bound),execution.elapsedMillis(),false,
@@ -67,11 +76,10 @@ final class WorkspaceResultReferences {
     }
 
     Ticket bind(ConnectionQuery.Result result, Issuer issuer) throws Exception {
-        if (result.origin()==null || result.origin().denial()!=null || result.clipped()
-                || (result.truncated() && !result.moreRows()) || result.columns().size()!=result.origin().columns().size()
+        if (incomplete(result.truncated(), result.moreRows(), result.clipped())
                 || result.columns().stream().anyMatch(ConnectionQuery.OutputColumn::redacted)) return null;
-        for (int i=0; i<result.columns().size(); i++)
-            if (!result.columns().get(i).name().equals(result.origin().columns().get(i).name())) return null;
+        var names = result.columns().stream().map(ConnectionQuery.OutputColumn::name).toList();
+        if (!matchesProjection(result.origin(), names)) return null;
         return issueRows(issuer,result.origin(),result.rows());
     }
 

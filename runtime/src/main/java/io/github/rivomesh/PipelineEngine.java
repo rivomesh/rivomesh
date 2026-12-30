@@ -884,20 +884,12 @@ public final class PipelineEngine implements AutoCloseable {
         }else checks.add(permissionDraftCheck(type,"SOURCE_PRIVILEGES",permissions.draftSummary(null)));
         for(PipelineConfig.Target target:config.targets){
             String scope=draftTargetScope(target);
-            if (target.providedAnalytical()) {
+            boolean analytical = target.providedAnalytical();
+            if (analytical || CatalogSnapshots.hasCatalogTargetProfile(target.productId())
+                    || StatefulTargets.supports(target.productId()) || target.providedNative() || target.providedFile()) {
                 try {
-                    AnalyticalTargets.probe(target.productId(),config.analyticalSettings(target,"connection-check"));
-                    checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
-                } catch (InterruptedException interrupted) {
-                    throw interrupted;
-                } catch (Exception failure) {
-                    checks.add(new DraftCheck(target.id,scope,"BLOCKED",sourceErrorCode(failure),null,null));
-                }
-                continue;
-            }
-            if (CatalogSnapshots.hasCatalogTargetProfile(target.productId()) || StatefulTargets.supports(target.productId()) || target.providedNative() || target.providedFile()) {
-                try {
-                    if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
+                    if (analytical) AnalyticalTargets.probe(target.productId(), config.analyticalSettings(target, "connection-check"));
+                    else if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.providedNative()) PipelineNativeSnapshots.checkTarget(target, tables);
                     else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
                     else CatalogSnapshots.target(target.productId())

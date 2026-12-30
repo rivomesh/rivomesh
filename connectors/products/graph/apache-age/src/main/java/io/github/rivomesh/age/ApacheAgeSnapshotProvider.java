@@ -18,12 +18,7 @@ import static java.util.Map.entry;
 /** Reads and publishes complete Apache AGE graphs with the original graph entity shape. */
 public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, io.github.rivomesh.api.ReplicationProfile.KeyedTarget, io.github.rivomesh.api.FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
-        var profile=profile();
-        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
-                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
-                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
-        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
-                profile.id(),"graph",Map.of("peer",profile.product()),List.of(),"JSON")));
+        return profile().describeJsonPair(scope, "graph");
     }
     private static final String PROFILE = "AGE_GRAPH_SNAPSHOT_V1";
     private static final String TABLE = ApacheAgeSnapshotSource.TABLE;
@@ -205,8 +200,7 @@ public final class ApacheAgeSnapshotProvider implements NativeSnapshotProvider, 
 
     @Override public void validateChanges(SourceSettings settings){
         validateSource(settings);
-        if(settings.namespaces().size()!=1 || settings.sourceTables().values().stream().mapToInt(List::size).sum()>1)
-            throw new IllegalArgumentException("CATALOG_CHANGE_TABLE_REQUIRED");
+        settings.requireSingleChangeScope();
     }
 
     @Override public Map<String, Factory> captureFactories() {

@@ -84,7 +84,16 @@ public interface JdbcWorkspaceProvider {
 
     /** Localized operational guidance supplied by the installed product. */
     record ConsoleText(Map<String, List<String>> checks, Map<String, List<String>> repairs,
-                       Map<String, List<String>> labels) {}
+                       Map<String, List<String>> labels) {
+        public static ConsoleText load(Class<?> provider) {
+            try (var resource = provider.getResourceAsStream("connection-readiness.json")) {
+                if (resource == null) throw new IllegalStateException("JDBC_CONSOLE_TEXT_MISSING");
+                return io.github.rivomesh.cdc.Codec.JSON.readValue(resource, ConsoleText.class);
+            } catch (java.io.IOException failure) {
+                throw new IllegalStateException("JDBC_CONSOLE_TEXT_INVALID", failure);
+            }
+        }
+    }
 
     default ConsoleText jdbcConsoleText() { return null; }
 

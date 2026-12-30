@@ -16,7 +16,7 @@ import java.util.function.Predicate;
 
 /** Grant observation for PostgreSQL-protocol products with projected relation catalogs. */
 public final class PgColumnWritePermissions implements JdbcWritePermissions {
-    private static final String DESTINATION_SCHEMA = """
+    static final String DESTINATION_SCHEMA = """
             SELECT n.oid IS NOT NULL, pg_catalog.has_schema_privilege(n.oid, 'USAGE'),
                    pg_catalog.has_schema_privilege(n.oid, 'CREATE'),
                    pg_catalog.has_database_privilege(pg_catalog.current_database(), 'CREATE')

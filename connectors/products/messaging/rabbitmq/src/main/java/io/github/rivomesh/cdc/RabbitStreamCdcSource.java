@@ -44,21 +44,13 @@ public final class RabbitStreamCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "RABBITMQ_STREAM";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("stream_name", TableSchema.Type.STRING, false),
-                messageField("native_offset", TableSchema.Type.INT64, false),
-                messageField("chunk_time_ms", TableSchema.Type.INT64, false),
-                messageField("message_value", TableSchema.Type.BYTES, false));
-        table.primaryKey = List.of("source_id", "stream_name", "native_offset");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "RABBITMQ_STREAM",
+                List.of("source_id", "stream_name", "native_offset"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("stream_name", TableSchema.Type.STRING, false),
+                    messageField("native_offset", TableSchema.Type.INT64, false),
+                    messageField("chunk_time_ms", TableSchema.Type.INT64, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {

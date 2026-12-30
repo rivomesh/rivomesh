@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.time.Instant;
@@ -54,12 +55,7 @@ record NatsSourcePosition(String sourceId, String stream, String consumer, Strin
     boolean covers(NatsSourcePosition required) { return initial().equals(required.initial()) && last >= required.last; }
 
     private static long number(String value) {
-        if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException malformed) {
-            throw invalid();
-        }
+        return MessageSourceProvider.parseSequence(value, NatsSourcePosition::invalid);
     }
 
     private static IllegalArgumentException invalid() {

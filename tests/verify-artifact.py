@@ -13,9 +13,13 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("artifact", nargs="?", type=Path, default=root / "runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar")
 parser.add_argument("--jdbc-profile", choices=("bundled", "external-mysql-jdbc", "external-vendor-jdbc"), default="bundled")
-parser.add_argument("--product-profile", choices=("bundled", "external"), default="bundled")
+parser.add_argument("--product-profile", choices=("bundled", "external", "minimal"), default="bundled")
 args = parser.parse_args()
 embedded_products = args.product_profile == "bundled"
+# products.include=none with local storage, Kafka recovery and the control driver external.
+minimal = args.product_profile == "minimal"
+if minimal and args.jdbc_profile != "external-vendor-jdbc":
+    parser.error("minimal requires --jdbc-profile external-vendor-jdbc")
 artifact = args.artifact
 class_major = 65  # Java 21
 embedded_mysql = args.jdbc_profile == "bundled"
@@ -169,26 +173,32 @@ with zipfile.ZipFile(artifact) as jar:
         "io/github/rivomesh/cdc/RepairConnectionGuard.class",
         "io/github/rivomesh/cdc/TargetRead.class",
         "io/github/rivomesh/cdc/JdbcTargetRead.class",
-        "io/github/rivomesh/MysqlConsistentRead.class",
         "io/github/rivomesh/PipelineValidationBarrier.class",
         "io/github/rivomesh/cdc/SourceAdapter$ConsistentRead.class",
-        "io/github/rivomesh/cdc/JdbcKafkaNoticeLedger.class",
-        "io/github/rivomesh/cdc/JdbcPublicationEvidence.class",
-        "io/github/rivomesh/cdc/JdbcPublicationHistoryOrigin.class",
-        "io/github/rivomesh/cdc/KafkaPublicationReceiptProtocol.class",
         "io/github/rivomesh/cdc/PublicationReceiptProtocol.class",
-        "io/github/rivomesh/h2/H2JdbcTargetProvider.class",
-        "io/github/rivomesh/h2/H2JournalProvider.class",
-        "io/github/rivomesh/h2/H2SnapshotProvider.class",
-        "io/github/rivomesh/h2/H2WorkspaceProvider.class",
-        "META-INF/rivomesh/h2/logo.png",
         "io/github/rivomesh/platform/AccountDirectory.class",
         "io/github/rivomesh/cdc/MessageSink.class",
         "io/github/rivomesh/cdc/MessageSourceTasks.class",
     ):
         assert name in names, "Missing runtime class: " + name
+    for name in (
+        "io/github/rivomesh/MysqlConsistentRead.class",
+        "io/github/rivomesh/cdc/JdbcKafkaNoticeLedger.class",
+        "io/github/rivomesh/cdc/JdbcPublicationEvidence.class",
+        "io/github/rivomesh/cdc/JdbcPublicationHistoryOrigin.class",
+        "io/github/rivomesh/cdc/KafkaPublicationReceiptProtocol.class",
+        "io/github/rivomesh/h2/H2JdbcTargetProvider.class",
+        "io/github/rivomesh/h2/H2JournalProvider.class",
+        "io/github/rivomesh/h2/H2SnapshotProvider.class",
+        "io/github/rivomesh/h2/H2WorkspaceProvider.class",
+        "META-INF/rivomesh/h2/logo.png",
+    ):
+        assert (name in names) == (not minimal), "Wrong platform support placement: " + name
     receipt_spi = "META-INF/services/io.github.rivomesh.cdc.PublicationReceiptProtocol"
-    assert jar.read(receipt_spi).decode().split() == ["io.github.rivomesh.cdc.KafkaPublicationReceiptProtocol"]
+    if minimal:
+        assert receipt_spi not in names, "External receipt provider must not be registered"
+    else:
+        assert jar.read(receipt_spi).decode().split() == ["io.github.rivomesh.cdc.KafkaPublicationReceiptProtocol"]
     for predecessor in ("LegacyAnalyticalSink", "LegacyMessageSources", "ProvidedMessageSources"):
         assert f"io/github/rivomesh/cdc/{predecessor}.class" not in names
     assert "io/github/rivomesh/platform/OpenAiAdviceProvider.class" not in names
@@ -215,8 +225,8 @@ with zipfile.ZipFile(artifact) as jar:
     mysql_driver = "com.mysql.cj.jdbc.Driver"
     vendor_drivers = ("io.github.rivomesh.gaussdb.jdbc.Driver",)
     for driver in ("org.postgresql.Driver", "org.h2.Driver"):
-        assert driver.replace(".", "/") + ".class" in names, "Missing core JDBC runtime: " + driver
-    assert "com/github/shyiko/mysql/binlog/BinaryLogClient.class" in names, "Missing binlog reader"
+        assert (driver.replace(".", "/") + ".class" in names) == (not minimal), "Wrong core JDBC runtime: " + driver
+    assert ("com/github/shyiko/mysql/binlog/BinaryLogClient.class" in names) == (not minimal), "Wrong binlog reader placement"
     assert (mysql_driver.replace(".", "/") + ".class" in names) == embedded_mysql
     for driver in vendor_drivers:
         assert (driver.replace(".", "/") + ".class" in names) == embedded_vendor, "Wrong vendor JDBC runtime: " + driver
@@ -236,7 +246,7 @@ with zipfile.ZipFile(artifact) as jar:
         assert (namespace + name + ".class" in names) == embedded_products, "Wrong product class: " + name
     for name in ("MysqlSourceProvider", "MysqlTableRows", "MysqlEventDeserializer", "GaussDbSourceProvider",
                  "GaussDbSnapshotSource", "GaussDbCnSlots", "GaussDbCdcSlot", "cdc/H2JournalObjects"):
-        assert namespace + name + ".class" in names, "Missing built-in product implementation: " + name
+        assert (namespace + name + ".class" in names) == (not minimal), "Wrong built-in product placement: " + name
     for name in ("KingbaseSourceProvider", "KingbaseJournalProvider", "KingbaseWorkspaceProvider",
                  "KingbaseJdbcProfile", "cdc/KingbaseProfile"):
         assert ("io/github/rivomesh/" + name + ".class" in names) == embedded_products, "Wrong product class: " + name
@@ -267,28 +277,35 @@ with zipfile.ZipFile(artifact) as jar:
         with zipfile.ZipFile(io.BytesIO(sdk)) as private:
             assert struct.unpack(">H", private.read("org/apache/hive/jdbc/HiveDriver.class")[6:8])[0]<=class_major, "Hive driver exceeds Java 21"
     notice_source = "connectors/products/messaging/kafka/src/main/java/io/github/rivomesh/kafka/notice/TopicIdTransactions.java"
-    if embedded_products and (snapshot_sources is None or any(
-            path.endswith(notice_source) or path.endswith("kafka-notice-transport/src/main/java/io/github/rivomesh/kafka/notice/TopicIdTransactions.java")
-            for path in snapshot_sources)):
-        kafka_clients = {
-            "org/apache/kafka/": ("kafka/kafka-version.properties", "3.9.2"),
-            namespace + "kafka/notice/internal/": ("rivomesh-kafka-notice/kafka-version.properties", "4.1.2"),
-        }
-        for prefix, (version_resource, version) in kafka_clients.items():
-            assert prefix + "clients/producer/KafkaProducer.class" in names, "Missing Kafka SDK: " + version
-            assert "version=" + version in jar.read(version_resource).decode().splitlines(), "Kafka version resource collision"
+    # External products keep the recovery module and its wire client. Only the
+    # bundled Kafka connector also carries the isolated Topic ID client.
+    bundled_notice = embedded_products and (snapshot_sources is None or any(
+        path.endswith(notice_source) or path.endswith("kafka-notice-transport/src/main/java/io/github/rivomesh/kafka/notice/TopicIdTransactions.java")
+        for path in snapshot_sources))
+    kafka_clients = {}
+    if bundled_notice or (args.product_profile == "external" and snapshot_sources is None):
+        kafka_clients["org/apache/kafka/"] = ("kafka/kafka-version.properties", "3.9.2")
+    if bundled_notice:
+        kafka_clients[namespace + "kafka/notice/internal/"] = ("rivomesh-kafka-notice/kafka-version.properties", "4.1.2")
         for filename in ("LICENSE", "NOTICE"):
             assert "META-INF/rivomesh-licenses/kafka-clients-4.1.2-" + filename in names, "Missing Kafka " + filename
+    for prefix, (version_resource, version) in kafka_clients.items():
+        assert prefix + "clients/producer/KafkaProducer.class" in names, "Missing Kafka SDK: " + version
+        assert "version=" + version in jar.read(version_resource).decode().splitlines(), "Kafka version resource collision"
     if not embedded_products and snapshot_sources is None:
         for prefix in ("org/apache/kafka/", namespace + "kafka/notice/internal/", "com/rabbitmq/client/",
                        namespace + "rabbitstream/internal/"):
-            assert not any(name.startswith(prefix) for name in names), "Unexpected bundled message SDK: " + prefix
+            if prefix not in kafka_clients:
+                assert not any(name.startswith(prefix) for name in names), "Unexpected bundled message SDK: " + prefix
 
     assert b"atDebug" not in jar.read("org/slf4j/Logger.class"), "Core SLF4J 1.7 API replaced"
     assert "Main-Class: io.github.rivomesh.Main" in jar.read("META-INF/MANIFEST.MF").decode(), "Wrong executable entry point"
-    drivers = jar.read("META-INF/services/java.sql.Driver").decode().splitlines()
+    driver_spi = "META-INF/services/java.sql.Driver"
+    if minimal:
+        assert driver_spi not in names, "Minimal core unexpectedly registers a JDBC driver"
+    drivers = [] if minimal else jar.read(driver_spi).decode().splitlines()
     for driver in ("org.postgresql.Driver", "org.h2.Driver"):
-        assert driver in drivers, "Missing core JDBC service: " + driver
+        assert (driver in drivers) == (not minimal), "Wrong core JDBC service: " + driver
     assert (mysql_driver in drivers) == embedded_mysql, "Wrong Connector/J service provider"
     for driver in vendor_drivers:
         assert (driver in drivers) == embedded_vendor, "Wrong vendor JDBC service provider: " + driver

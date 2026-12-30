@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.JdbcConnections;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.api.JdbcDatabasePath;
+import io.github.rivomesh.api.WorkspaceExtension.Action;
 import io.github.rivomesh.api.WorkspaceExtension.Origin;
 import io.github.rivomesh.api.NativeSnapshotProvider;
 import io.github.rivomesh.cdc.AnalyticalTargets;
@@ -96,9 +97,8 @@ final class NativeSqlWorkspace {
                    @JsonInclude(JsonInclude.Include.NON_NULL) Origin origin,
                    @JsonInclude(JsonInclude.Include.NON_NULL) WorkspaceResultReferences.Ticket references,
                    @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean moreRows) {
-        // A result limit can omit whole rows without losing any returned before-image.
         boolean incomplete() {
-            return (truncated && !moreRows) || !truncatedCells.isEmpty();
+            return WorkspaceResultReferences.incomplete(truncated, moreRows, !truncatedCells.isEmpty());
         }
         Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated,
                 List<Integer> detailColumns, List<CellIndex> truncatedCells) {
@@ -128,6 +128,17 @@ final class NativeSqlWorkspace {
             if (moreResults || results.size() != 1) return null;
             var origin = results.getFirst().origin();
             return origin == null || origin.denial() != null ? null : origin.database();
+        }
+
+        // Describes verified rows only. Product support and actor grants are checked separately.
+        Set<Action> verifiedActions() {
+            if (moreResults || results.size() != 1) return Set.of();
+            var table = results.getFirst();
+            if (table.references() == null || table.origin() == null) return Set.of();
+            if (table.rows().isEmpty()) return Set.of(Action.INSERT);
+            return table.origin().columns().stream().anyMatch(column -> column.writable())
+                    ? Set.of(Action.INSERT, Action.UPDATE, Action.DELETE)
+                    : Set.of(Action.INSERT, Action.DELETE);
         }
 
         Execution publicResult(List<WorkspaceExtensions.Decision> actions) {
@@ -402,7 +413,7 @@ final class NativeSqlWorkspace {
         var catalog = AnalyticalTargets.catalog(definition.product());
         if (catalog == null) throw new IllegalArgumentException("ANALYTICAL_TARGET_PROVIDER_NOT_INSTALLED");
         try {
-            catalog.validateWorkspaceScope(ConnectionExplorer.catalogLogin(definition), database);
+            catalog.validateWorkspaceScope(definition.nativeLogin(), database);
         } catch (io.github.rivomesh.api.AnalyticalCatalog.Conflict rejected) {
             throw new TaskService.Conflict(rejected.getMessage());
         }

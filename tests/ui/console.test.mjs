@@ -8906,6 +8906,15 @@ test('tenant directory keeps tab URLs distinct, guards drafts and clears a revok
     assert.match(el('tenant-tasks').textContent,new RegExp(target+'-task'));
    }
   }
+  north.w.history.pushState(null,'','/t/north/tasks');
+  north.w.dispatchEvent(new north.w.PopStateEvent('popstate'));await flush();
+  for (const [direction,target] of [['back','south'],['forward','north'],['back','south']]) {
+   const moved=new Promise(resolve=>north.w.addEventListener('popstate',resolve,{once:true}));
+   north.w.history[direction]();
+   await moved;await flush();
+   assert.equal(el('tenant-select').value,target);
+   assert.match(el('tenant-tasks').textContent,new RegExp(target+'-task'));
+  }
   north.choices=north.choices.slice(0,1);
   Object.defineProperty(north.d,"hidden",{value:false,configurable:true});
   north.d.dispatchEvent(new north.w.Event('visibilitychange'));await flush();
@@ -12962,7 +12971,11 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
    return reply({});
   }
   if(path.endsWith('/sql')){
-   if(denial==='EDIT'||denial==='EMPTY'){
+   if(denial==='EDIT'||denial==='EMPTY'||denial==='CLIPPED'||denial==='MISSING_REF'){
+    if(denial==='CLIPPED'||denial==='MISSING_REF')return reply({elapsedMillis:1,results:[{
+     columns:['note'],rows:[['one']],truncated:true,moreRows:true,clipped:denial==='CLIPPED',
+     references:{result:'ticket',rows:denial==='CLIPPED'?['r']:[]},
+     origin:{database:'postgres',schema:'public',table:'orders',columns:[{writable:true}]}}]});
     const rows=Array.from({length:denial==='EDIT'?53:0},(_,i)=>[String(i+1)]);
     return reply({elapsedMillis:1,results:[{columns:['note'],rows,truncated:denial==='EDIT',moreRows:denial==='EDIT',
      references:{result:'ticket',rows:rows.map(r=>'row-'+r[0]),routeHints:['SUBMIT']},
@@ -12989,6 +13002,12 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
    await flush();
    assert.ok(byId('sql-results').querySelector('[data-sql-i18n='+key+']'),code);
    assert.equal(byId('sql-results').textContent.includes('note (bytea)'),code==='UNSUPPORTED_COLUMN');
+  }
+  for(denial of ['CLIPPED','MISSING_REF']){
+   byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true}));
+   await flush();
+   assert.equal(byId('sql-results').querySelector('.sql-draft-toolbar'),null);
+   assert.equal(byId('sql-results').querySelector('tbody td').textContent,'one');
   }
   denial='PAGE';
   byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true}));

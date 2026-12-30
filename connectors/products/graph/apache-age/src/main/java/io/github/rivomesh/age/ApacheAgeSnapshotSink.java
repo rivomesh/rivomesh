@@ -149,11 +149,7 @@ final class ApacheAgeSnapshotSink implements SinkAdapter {
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema schema, Journal.SnapshotState snapshot) throws Exception {
         store.check(epoch);
         manifest(schema, snapshot);
-        var cp = store.snapshot(schema.id);
-        if (cp == null) {
-            store.begin(epoch, schema, snapshot);
-            cp = store.snapshot(schema.id);
-        }
+        var cp = PublicationStore.loadOrBeginSnapshot(store, epoch, schema, snapshot);
         if (!snapshot.snapshotId.equals(cp.snapshotId)) throw blocked("AGE_TARGET_MANIFEST_CHANGED");
         if (cp.nextPart > 0) {
             try (var db = transaction()) {

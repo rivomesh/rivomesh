@@ -49,22 +49,14 @@ final class ApacheAgeSnapshotSource implements SourceAdapter {
             table.database = graph;
             table.name = TABLE;
             table.sourceEngine = TYPE;
-            table.columns = List.of(column("entity_id", TableSchema.Type.STRING, false), column("kind", TableSchema.Type.STRING, false),
-                    column("label", TableSchema.Type.STRING, false), column("start_id", TableSchema.Type.STRING, true),
-                    column("end_id", TableSchema.Type.STRING, true), column("properties", TableSchema.Type.JSON, false));
+            table.columns = List.of(TableSchema.Column.projected("entity_id", TableSchema.Type.STRING, false), TableSchema.Column.projected("kind", TableSchema.Type.STRING, false),
+                    TableSchema.Column.projected("label", TableSchema.Type.STRING, false), TableSchema.Column.projected("start_id", TableSchema.Type.STRING, true),
+                    TableSchema.Column.projected("end_id", TableSchema.Type.STRING, true), TableSchema.Column.projected("properties", TableSchema.Type.JSON, false));
             table.primaryKey.add("entity_id");
             table.validate();
             schemas.add(table);
         }
         return List.copyOf(schemas);
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type, boolean nullable) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.nullable = nullable;
-        return column;
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {

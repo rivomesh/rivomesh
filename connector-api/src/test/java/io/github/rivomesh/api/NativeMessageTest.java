@@ -2,6 +2,7 @@ package io.github.rivomesh.api;
 
 import io.github.rivomesh.api.NativeMessage.*;
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.TableSchema;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -10,6 +11,29 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NativeMessageTest {
+    @Test void canonicalSequencesRetainTheProductErrorOnMalformedInputAndOverflow() {
+        var error = new IllegalArgumentException("broker");
+        assertEquals(0, MessageSourceProvider.parseSequence("0", () -> error));
+        assertEquals(Long.MAX_VALUE, MessageSourceProvider.parseSequence("9223372036854775807", () -> error));
+        for (String value : new String[]{null, "", "00", "01", "-1", "+1", " 1", "1 ", "１", "9223372036854775808"})
+            assertSame(error, assertThrows(IllegalArgumentException.class,
+                    () -> MessageSourceProvider.parseSequence(value, () -> error)));
+    }
+
+    @Test void messageAndProjectedColumnsKeepDistinctSourceTypesOnTheWire() {
+        for (boolean nullable : List.of(true, false)) {
+            for (var type : TableSchema.Type.values()) {
+                var expected = new TableSchema.Column();
+                expected.name = "payload";
+                expected.type = type;
+                expected.nullable = nullable;
+                assertEquals(Codec.encode(expected), Codec.encode(TableSchema.Column.projected("payload", type, nullable)));
+                expected.sourceType = type.name();
+                assertEquals(Codec.encode(expected), Codec.encode(TableSchema.Column.messageField("payload", type, nullable)));
+            }
+        }
+    }
+
     private final Octets binary = Octets.of(new byte[]{-1, 0});
     private final Instant deadline = Instant.parse("2030-01-01T00:00:00.000000001Z");
 

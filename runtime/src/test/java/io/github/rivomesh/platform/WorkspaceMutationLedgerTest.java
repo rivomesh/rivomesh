@@ -44,18 +44,35 @@ class WorkspaceMutationLedgerTest {
     }
 
     @Test void authorizationFailureNeverConsumesARequest() throws Exception {
-        var fixture=new Fixture();
+        class Writer extends Fixture implements io.github.rivomesh.api.WorkspaceMutation.Executor {
+            int calls;
+            public void validateBinding(Binding binding, Plan plan) { assertEquals(plan.target(),binding.target()); }
+            public Receipt dispatch(Binding binding, Plan plan, String requestId, String node) {
+                calls++;
+                var rows=plan.items().stream().map(item->new Result(item.handle(),State.APPLIED,1L,"ok")).toList();
+                return new Receipt(requestId,plan.id(),node,null,rows,NOW);
+            }
+        }
+        var fixture=new Writer();
+        var login=new io.github.rivomesh.api.NativeSnapshotProvider.Login("fixture","actor","secret",null);
+        var binding=new Binding(TARGET,login,"approved");
         var plans=new WorkspaceMutationPlans(WorkspaceExtensions.index(List.of(fixture)),Clock.fixed(NOW,ZoneOffset.UTC));
         var paths=java.util.Set.of(Path.SUBMIT,Path.DIRECT);
         var preview=plans.preview(TARGET,ITEMS,ALL,paths,END);
         var approval=plans.approve(preview,TARGET,ALL,paths,"reviewer","v1",true);
         var ledger=reopen(NOW);
         fixture.governed=true;
-        assertThrows(IllegalArgumentException.class,()->plans.claimDirect(ledger,"request",preview,TARGET,ALL,paths,"actor"));
-        assertThrows(IllegalArgumentException.class,()->plans.claimReviewed(ledger,"request",approval,TARGET,ALL,
-                paths,"actor","v1",false));
-        assertTrue(plans.claimReviewed(ledger,"request",approval,TARGET,ALL,paths,"actor","v1",true).dispatch());
-        assertFalse(plans.claimReviewed(ledger,"request",approval,TARGET,ALL,paths,"actor","v1",true).dispatch());
+        assertThrows(IllegalArgumentException.class,()->plans.execute(ledger,"request",preview,null,
+                binding,ALL,paths,"actor","v1",true));
+        assertThrows(IllegalArgumentException.class,()->plans.execute(ledger,"request",preview,approval,
+                binding,ALL,paths,"actor","v1",false));
+        assertEquals(0,fixture.calls);
+        var first=plans.execute(ledger,"request",preview,approval,binding,ALL,paths,"actor","v1",true);
+        assertEquals(Status.APPLIED,first.status());
+        var replay=plans.execute(ledger,"request",preview,approval,binding,ALL,paths,"actor","v1",true);
+        assertFalse(replay.dispatch());
+        assertEquals(first.claim().results(),replay.claim().results());
+        assertEquals(1,fixture.calls);
     }
 
     @Test void onlyOneDispatchEvenIfAcknowledgementIsLost() throws Exception {

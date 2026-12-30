@@ -31,7 +31,20 @@ public class GridScalarProbe {
         }
         return before;
     }
+    static void writerContracts() {
+        var mysql = Set.of("MYSQL", "MARIADB", "PERCONA_SERVER", "TIDB", "POLARDB", "OCEANBASE");
+        var expected = new TreeSet<>(mysql);
+        expected.addAll(List.of("SQLSERVER", "H2_DATABASE"));
+        for (var writer : ServiceLoader.load(JdbcWorkspaceWriteProvider.class)) {
+            String name = writer.product();
+            if (!expected.remove(name)) continue;
+            check(writer.gridOnly() && writer.supportsDelete() && !writer.supportsDdl(), name+" grid capabilities");
+            check(writer.supportsBatch() == !mysql.contains(name), name+" batch flag");
+        }
+        check(expected.isEmpty(), "missing grid writers "+expected);
+    }
     static void plans(){
+        writerContracts();
         var products=new TreeSet<String>();
         var sample=List.of(new WorkspaceExtension.Column(0,"id",Types.INTEGER,true,false),
                 new WorkspaceExtension.Column(1,"amount",Types.NUMERIC,false,true),

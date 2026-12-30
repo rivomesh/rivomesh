@@ -119,11 +119,7 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema table, Journal.SnapshotState manifest) throws Exception {
         store.check(epoch);
         requireManifest(table, manifest);
-        var checkpoint = store.snapshot(table.id);
-        if (checkpoint == null) {
-            store.begin(epoch, table, manifest);
-            checkpoint = store.snapshot(table.id);
-        }
+        var checkpoint = PublicationStore.loadOrBeginSnapshot(store, epoch, table, manifest);
         if (!manifest.snapshotId.equals(checkpoint.snapshotId))
             throw blocked("OPENSEARCH_TARGET_SNAPSHOT_CHANGED");
         if (checkpoint.nextPart > 0 && receipt(hash("part", manifest.snapshotId, checkpoint.nextPart - 1)) == null)

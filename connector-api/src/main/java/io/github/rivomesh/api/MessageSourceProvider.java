@@ -4,10 +4,21 @@ import io.github.rivomesh.cdc.SourceAdapter;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** A message source owns its resource identity, native position and broker acknowledgments. */
 public interface MessageSourceProvider {
     String KIND = "MESSAGE_SOURCE";
+
+    /** Canonical decimal sequence shared by brokers. Each adapter owns its error and ordering rules. */
+    static long parseSequence(String value, Supplier<IllegalArgumentException> invalid) {
+        if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) throw invalid.get();
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException overflow) {
+            throw invalid.get();
+        }
+    }
 
     /** Declares a product's stable configuration profile and the namespace of captured events. */
     record Profile(String name, String id, String namespace, String logoResource, List<ConnectorProvider.Option> options) {

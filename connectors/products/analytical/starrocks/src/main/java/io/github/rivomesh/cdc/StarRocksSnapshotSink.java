@@ -205,11 +205,7 @@ public final class StarRocksSnapshotSink implements SinkAdapter {
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema table, Journal.SnapshotState snapshot) throws Exception {
         store.check(epoch);
         requireManifest(table, snapshot);
-        SnapshotCheckpoint checkpoint = store.snapshot(table.id);
-        if (checkpoint == null) {
-            store.begin(epoch, table, snapshot);
-            checkpoint = store.snapshot(table.id);
-        }
+        var checkpoint = PublicationStore.loadOrBeginSnapshot(store, epoch, table, snapshot);
         if (!snapshot.snapshotId.equals(checkpoint.snapshotId)) throw new IllegalStateException("STARROCKS_SNAPSHOT_CHANGED");
         if (checkpoint.nextPart > 0 && receipt(key("part", snapshot.snapshotId, checkpoint.nextPart - 1)) == null)
             throw new IllegalStateException("STARROCKS_PART_RECEIPT_MISSING");

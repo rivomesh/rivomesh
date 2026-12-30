@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TaskAuthorizationTest {
     @TempDir Path directory;
     static final String OPERATOR="scoped-operator-private-token-at-least24",VIEWER="scoped-viewer-private-token-at-least24",EMPTY="empty-grants-private-token-at-least24";
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     static PlatformConfig.User scoped(String id,PlatformConfig.Role role,String token,List<String> tasks){PlatformConfig.User user=PlatformTest.user(id,role,token);user.taskIds=tasks;return user;}
     static PipelineConfig task(String id,long serverId){PipelineConfig c=PlatformTest.task(id);c.targets.getFirst().metadataSchema="meta_"+id;c.source.serverId=serverId;return c;}
     @Test void listsAndAllTaskRoutesEnforceExactGrantsBeforeReadingBodies()throws Exception{

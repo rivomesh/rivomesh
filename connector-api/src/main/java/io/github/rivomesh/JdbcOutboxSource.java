@@ -92,8 +92,11 @@ public final class JdbcOutboxSource implements JournalBoundSource, io.github.riv
                                      UnaryOperator<String> controlColumn) throws Exception {
         if (!source.streaming()) return catalog;
         validate(source);
-        return new JdbcOutboxSource(catalog,source.clusterId(),maxRows,begin,
-                (db,t)->catalog.discover().getFirst(),JdbcSnapshotRows::quote,null,decoder,qualify,controlColumn);
+        // Use the same transaction as the head when the catalog can read an existing session.
+        Describe describe = catalog instanceof JdbcSnapshotSource snapshot
+                ? snapshot::describe : (db, table) -> catalog.discover().getFirst();
+        return new JdbcOutboxSource(catalog, source.clusterId(), maxRows, begin, describe,
+                JdbcSnapshotRows::quote, null, decoder, qualify, controlColumn);
     }
 
     public JdbcOutboxSource(SourceAdapter catalog,String cluster,int maxRows,Begin begin,Describe describe,

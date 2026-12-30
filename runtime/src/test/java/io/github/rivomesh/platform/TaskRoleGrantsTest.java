@@ -6,6 +6,7 @@ import io.github.rivomesh.cdc.PipelineFailure.Phase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,11 +72,22 @@ final class TaskRoleGrantsTest {
             call(server, "PUT", tuning, READER, patch, 404);
             call(server, "PUT", tuning, OPERATOR, Map.of("expectedRevision", patch.get("expectedRevision"),
                     "tuning", Map.of("source", Map.of("username", "forbidden"))), 400);
-            var tuned = call(server, "PUT", tuning, OPERATOR, patch, 200, "orders_tuning_fixture");
-            assertEquals(320, tuned.path("tuning").path("chunkSize").asInt());
-            assertEquals(2147483648L, tuned.path("tuning").path("journalMaxBytes").asLong());
-            assertEquals(tuned.path("revision"),
-                    call(server, "PUT", tuning, OPERATOR, patch, 200, "orders_tuning_fixture").path("revision"));
+            // The scheduler briefly owns even a stopped task. Retry only that conflict with the same request.
+            String tuningRequest = "orders_tuning_fixture";
+            var firstRevision = new java.util.concurrent.atomic.AtomicReference<JsonNode>();
+            PlatformTest.await(() -> {
+                var response = BrowserSessionsTest.requestJson(server, "PUT", tuning, patch,
+                        "Authorization", "Bearer " + OPERATOR, "X-Request-ID", tuningRequest);
+                var result = Model.JSON.readTree(response.text);
+                if (response.status == 409 && "TASK_BUSY".equals(result.path("code").asText())) return false;
+                assertEquals(200, response.status, response.text);
+                assertEquals(320, result.path("tuning").path("chunkSize").asInt());
+                assertEquals(2147483648L, result.path("tuning").path("journalMaxBytes").asLong());
+                firstRevision.set(result.required("revision"));
+                return true;
+            });
+            assertEquals(firstRevision.get(),
+                    call(server, "PUT", tuning, OPERATOR, patch, 200, tuningRequest).required("revision"));
             call(server, "PUT", tuning, OPERATOR, patch, 409);
             assertEquals(0, workers.starts.get());
             call(server, "POST", "/api/tasks/orders/actions", OPERATOR, start(tasks, "orders"), 202);
@@ -403,6 +415,31 @@ final class TaskRoleGrantsTest {
             assertFalse(visible.has("canRename"));
             call(server, "GET", "/api/connections/roles-db", OPERATOR, null, 403);
             call(server, "PUT", "/api/connections/other-db/credentials", OPERATOR, patch, 404);
+            // A damaged encrypted record must fail closed and remain untouched on both routes.
+            try (var files = Files.walk(directory)) {
+                var record = files.filter(file -> file.endsWith("roles-db.connection")).findFirst().orElseThrow();
+                var originalBytes = Files.readAllBytes(record);
+                Files.writeString(record, "damaged");
+                try {
+                    for (String operation : List.of("credentials", "role-settings")) {
+                        var failure = call(server, "PUT", "/api/connections/roles-db/" + operation, ADMIN, patch, 409);
+                        assertEquals("CONTROL_PAYLOAD_INVALID", failure.path("code").asText());
+                        assertFalse(failure.toString().contains(replacement));
+                        assertEquals("damaged", Files.readString(record));
+                        Files.delete(record);
+                        Files.createDirectory(record);
+                        try {
+                            var unavailable = call(server, "PUT", "/api/connections/roles-db/" + operation, ADMIN, patch, 503);
+                            assertEquals("CONTROL_STORE_UNAVAILABLE", unavailable.path("code").asText());
+                        } finally {
+                            Files.delete(record);
+                            Files.writeString(record, "damaged");
+                        }
+                    }
+                } finally {
+                    Files.write(record, originalBytes);
+                }
+            }
             var updated = call(server, "PUT", path, OPERATOR, patch, 200);
             assertNotEquals(revision, updated.path("credentialRevision").asText());
             assertFalse(updated.toString().contains(replacement));

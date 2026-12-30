@@ -37,16 +37,30 @@ java -jar "$(python3 build/runtime_artifact.py)" serve config/platform.yml
 
 | 分类目录 | 产品 |
 | --- | --- |
-| `relational/` | PostgreSQL |
-| `analytical/` | ClickHouse、Doris、StarRocks |
+| `relational/` | Dameng、GaussDB、GBase 8c、GBase 8s、H2、IBM Db2、KingbaseES、MariaDB、MySQL、OceanBase、openGauss、Oracle、Oscar、Percona Server for MySQL、PolarDB MySQL、PostgreSQL、SAP HANA、SQL Server、TiDB |
+| `analytical/` | ClickHouse、Cloudberry、Doris、GBase 8a、Greenplum、Hive、StarRocks |
 | `messaging/` | ActiveMQ Classic、Artemis、EMQX、IBM MQ、Kafka、NATS JetStream、Pulsar、RabbitMQ、RocketMQ |
 | `nosql/` | HBase、MongoDB、Redis |
-| `graph/` | Apache AGE |
-| `search/` | OpenSearch |
+| `graph/` | Apache AGE、NebulaGraph |
+| `search/` | Elasticsearch、OpenSearch |
 | `vector/` | Qdrant |
 | `lakehouse/` | CSV、Parquet |
 
+表格按产品归类。MySQL 兼容产品可以共用驱动模块，Elasticsearch 与 OpenSearch 共用 `search/opensearch/`。运行时可用角色和验证等级以实际安装的 Provider 和验证证据为准。
+
 `./build/maven` 从产品目录发现模块并生成 Maven reactor 和默认包装配清单。根 POM 保存共享模块和构建设置。可用 Maven artifact ID 选择连接器，例如 `./build/maven -s build/settings.xml -pl :rivomesh-pulsar-transport -am verify`。各模块将构建产物写入自己的 `target/`。CSV 单独构建和部署。Parquet 随默认包交付，也可装配独立 Provider。[根 POM](../../pom.xml) · [CSV 构建说明](../../connectors/products/lakehouse/csv/README.md) · [Parquet 构建说明](../../connectors/products/lakehouse/parquet/README.md) 内置 StarRocks 模块包含 JDBC 档案、连接目录和原生快照发布。运行时提供通用的全量调度和日志存储。[StarRocks 模块](../../connectors/products/analytical/starrocks/README.md)
+
+### 检查最小核心包
+
+仅在全产品外置且同时外置本地存储、消息恢复和控制库驱动时使用以下组合。检查器要求保留兼容元数据，拒绝意外打入产品实现、驱动、Kafka 回执注册或消息 SDK。普通完整包继续使用 `python3 tests/verify-artifact.py`。
+
+```sh
+./build/maven -s build/settings.xml -pl :rivomesh-app -am -Dmaven.test.skip=true \
+  -Drivomesh.products.include=none -Drivomesh.localStorage.external=true \
+  -Drivomesh.messageRecovery.external=true -Drivomesh.control.pgjdbc.external=true package
+python3 tests/verify-artifact.py runtime/target/rivomesh-app-*-selected-products.jar \
+  --product-profile minimal --jdbc-profile external-vendor-jdbc
+```
 
 ## 独立安装产品模块
 
@@ -54,10 +68,13 @@ MongoDB、Redis 和 HBase 各自在产品目录的 `compatibility/` 中维护旧
 
 默认发行包选入各产品 POM 声明的 JAR。多模块、独立交付和特殊发行档案可在产品自己的 `connector-build.properties` 中设置 `modules`、`bundled` 或 `omitWith`。CSV 单独安装。下面以 PostgreSQL 和 StarRocks 为例。
 
+普通外置产品包仍保留平台消息恢复模块和 Kafka 3.9.2 客户端。Kafka 的独立 Topic ID 客户端与 RabbitMQ SDK 随产品安装。
+
 ```sh
 ./build/maven -B -s build/settings.xml -Drivomesh.products.external=true -pl :rivomesh-app -am -Dmaven.test.skip=true package
 ./build/maven -B -s build/settings.xml -pl :rivomesh-postgresql-connector,:rivomesh-starrocks-connector -am -DskipTests package
 core=$(python3 build/runtime_artifact.py --profile external-products)
+python3 tests/verify-artifact.py "$core" --product-profile external
 products="connectors/products/relational/postgresql/target/rivomesh-postgresql-connector-0.1.0-SNAPSHOT.jar:connectors/products/analytical/starrocks/target/rivomesh-starrocks-connector-0.1.0-SNAPSHOT.jar"
 java -cp "$core:$products" io.github.rivomesh.Main serve config/platform.yml
 ```

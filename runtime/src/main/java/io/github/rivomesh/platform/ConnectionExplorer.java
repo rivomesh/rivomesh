@@ -280,7 +280,7 @@ final class ConnectionExplorer implements AutoCloseable {
             var scope = new NativeSnapshotProvider.CatalogSelection(catalog, schema, table, after, limit);
             return execute(() -> {
                 try {
-                    var items = provider.catalog(NativeSnapshotWorkspace.login(definition), scope).stream()
+                    var items = provider.catalog(definition.nativeLogin(), scope).stream()
                             .map(item -> new Item(item.name(), item.kind(), item.ordinal())).toList();
                     return page(definition, executor, kind, items, limit);
                 } catch (IllegalArgumentException invalid) {
@@ -318,7 +318,7 @@ final class ConnectionExplorer implements AutoCloseable {
             selection.validate();
             Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
             return execute(() -> {
-                var page = analyticalProvider.browseCatalog(catalogLogin(definition),
+                var page = analyticalProvider.browseCatalog(definition.nativeLogin(),
                         new NativeSnapshotProvider.CatalogSelection(catalog, schema, table, after, limit));
                 return new Page(definition.revision(), executor, Instant.now().toString(), kind,
                         analyticalItems(page.items()), page.next());
@@ -330,7 +330,7 @@ final class ConnectionExplorer implements AutoCloseable {
             if (schema != null || table != null && catalog == null) throw invalid();
             Kind kind = catalog == null ? Kind.CATALOG : table == null ? Kind.TABLE : Kind.COLUMN;
             return execute(() -> page(definition, executor, kind, analyticalItems(CatalogSnapshots.require(definition.product()).browse(
-                    catalogLogin(definition),
+                    definition.nativeLogin(),
                     new NativeSnapshotProvider.CatalogSelection(catalog, schema, table, after, limit),
                     AnalyticalCatalog.Kind.valueOf(kind.name()), timeoutProperties(definition.product()))), limit));
         }
@@ -428,14 +428,14 @@ final class ConnectionExplorer implements AutoCloseable {
         var analyticalProvider = AnalyticalTargets.catalog(definition.product());
         if (analyticalProvider != null) {
             return execute(() -> relationPage(definition, executor, analyticalRelation(analyticalProvider.describeCatalog(
-                    catalogLogin(definition), new NativeSnapshotProvider.CatalogSelection(selection.catalog(), selection.schema(),
+                    definition.nativeLogin(), new NativeSnapshotProvider.CatalogSelection(selection.catalog(), selection.schema(),
                             selection.table(), selection.after(), selection.limit()),
                     selection.format() == ConnectionCatalog.Format.PORTABLE), selection.format())));
         }
         if (CatalogSnapshots.relationMetadata(definition.product())) {
             if (selection.schema() != null) throw invalid();
             return execute(() -> relationPage(definition, executor, analyticalRelation(
-                    CatalogSnapshots.require(definition.product()).relation(catalogLogin(definition),
+                    CatalogSnapshots.require(definition.product()).relation(definition.nativeLogin(),
                             new NativeSnapshotProvider.CatalogSelection(selection.catalog(), selection.schema(), selection.table(),
                                     selection.after(), selection.limit()), selection.format() == ConnectionCatalog.Format.PORTABLE),
                     selection.format())));
@@ -615,10 +615,6 @@ final class ConnectionExplorer implements AutoCloseable {
                 throw new TaskService.Conflict(errorCode(definition.product(), failure));
             }
         });
-    }
-
-    static NativeSnapshotProvider.Login catalogLogin(ConnectionRegistry.Definition definition) {
-        return NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential());
     }
 
     static AnalyticalTargetProvider.Login analyticalLogin(ConnectionRegistry.Definition definition) {

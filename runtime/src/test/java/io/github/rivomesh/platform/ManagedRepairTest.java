@@ -23,7 +23,7 @@ class ManagedRepairTest {
         }
         public Map<String,Object> repairPlan(TaskDefinition t,Path r,String report,String plan){reads.incrementAndGet();Map<String,Object> result=new LinkedHashMap<>();result.put("id",plan);result.put("hash",HASH);return result;}
     }
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.pollMillis=100;c.authToken=PlatformTest.TOKEN;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     static RepairRequest plan(){RepairRequest request=new RepairRequest();request.reportId=UUID.randomUUID().toString();request.scope.add("pg/"+Codec.sha256("table"));return request;}
     static void create(TaskService service,String id)throws Exception{
         PipelineConfig pipeline=PlatformTest.pipeline(id);pipeline.source.serverId=id.equals("other")?920002:920001;ObjectNode node=Model.JSON.valueToTree(pipeline);((ObjectNode)node.get("journal")).remove("path");service.create(Model.JSON.writeValueAsString(node),"create_"+id);

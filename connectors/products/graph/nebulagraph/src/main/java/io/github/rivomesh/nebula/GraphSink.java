@@ -106,8 +106,7 @@ final class GraphSink implements SinkAdapter {
 
     @Override public SnapshotCheckpoint beginSnapshot(long epoch,TableSchema t,Journal.SnapshotState snap) throws Exception {
         store.check(epoch);
-        var cp=store.snapshot(t.id);
-        if(cp==null){store.begin(epoch,t,snap);cp=store.snapshot(t.id);}
+        var cp = PublicationStore.loadOrBeginSnapshot(store, epoch, t, snap);
         if(cp==null || !snap.snapshotId.equals(cp.snapshotId)) throw new IllegalStateException("NEBULA_TARGET_CHANGED");
         return cp;
     }

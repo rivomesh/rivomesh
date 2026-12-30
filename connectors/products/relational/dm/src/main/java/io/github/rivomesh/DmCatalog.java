@@ -1,5 +1,8 @@
 package io.github.rivomesh;
 
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.AnalyticalCatalog.Column;
 import io.github.rivomesh.api.AnalyticalCatalog.Projection;
@@ -48,8 +51,6 @@ public final class DmCatalog implements JdbcWorkspaceProvider {
               AND c.TABLE_OWNER=i.TABLE_OWNER AND c.TABLE_NAME=i.TABLE_NAME
             WHERE i.TABLE_OWNER=? AND i.TABLE_NAME=? ORDER BY i.INDEX_NAME,c.COLUMN_POSITION
             """;
-
-
 
     @Override public String product() { return "DM"; }
     @Override public String driver() { return "dm.jdbc.driver.DmDriver"; }
@@ -239,13 +240,5 @@ public final class DmCatalog implements JdbcWorkspaceProvider {
             case "JSON", "JSONB" -> review("jsonb", "CHECK_JSON_REPRESENTATION");
             default -> new Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
-    }
-
-    private static Projection mapped(String type) {
-        return new Projection(type, "MAPPED", null);
-    }
-
-    private static Projection review(String type, String reason) {
-        return new Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

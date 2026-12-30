@@ -50,7 +50,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
                             && cut.snapshotId().equals(snapshot.snapshotId)
                             && cut.sourcePositionSha256().equals(Codec.sha256((String) job.get("captured"))),
                     "Original journal checkpoint changed");
-            try (var sink = JdbcSink.reviewedMysqlDdl(original.targetSettings(old, cut.generation()), a)) {
+            try (var sink = JdbcSink.openSchemaReview(original.targetSettings(old, cut.generation()), a)) {
                 sink.requireRouteCut(a, table, snapshot, cut.sequence(), cut.journalEpoch());
             }
             pinRelation(a, proof.original());
@@ -70,7 +70,7 @@ public final class PostgresCrossDatabaseRoutePreparedNative {
             begin(b);
             pinRelation(b, proof.candidate());
             checkRows(b, "copied.ledger", table, proof);
-            try (var sink = JdbcSink.reviewedMysqlDdl(candidate.targetSettings(next, cut.generation()), b)) {
+            try (var sink = JdbcSink.openSchemaReview(candidate.targetSettings(next, cut.generation()), b)) {
                 sink.createMetadata(b);
                 sink.createUnclaimedOwnership(b, "copied");
             }

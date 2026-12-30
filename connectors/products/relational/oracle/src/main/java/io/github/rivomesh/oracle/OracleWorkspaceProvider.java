@@ -1,6 +1,9 @@
 package io.github.rivomesh.oracle;
 
 import io.github.rivomesh.api.JdbcWorkspaceProvider;
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 
 import java.sql.SQLException;
@@ -22,17 +25,7 @@ public final class OracleWorkspaceProvider implements JdbcWorkspaceProvider, Jdb
                   GROUP BY owner, object_name)
                 """.formatted(ORACLE_OBJECTS);
 
-
-    private static final ConsoleText CONSOLE_TEXT = loadConsoleText();
-
-    private static ConsoleText loadConsoleText() {
-        try (var resource = OracleWorkspaceProvider.class.getResourceAsStream("connection-readiness.json")) {
-            if (resource == null) throw new IllegalStateException("JDBC_CONSOLE_TEXT_MISSING");
-            return io.github.rivomesh.cdc.Codec.JSON.readValue(resource, ConsoleText.class);
-        } catch (java.io.IOException failure) {
-            throw new IllegalStateException("JDBC_CONSOLE_TEXT_INVALID", failure);
-        }
-    }
+    private static final ConsoleText CONSOLE_TEXT = ConsoleText.load(OracleWorkspaceProvider.class);
 
     @Override public ConsoleText jdbcConsoleText() { return CONSOLE_TEXT; }
 
@@ -228,14 +221,5 @@ public final class OracleWorkspaceProvider implements JdbcWorkspaceProvider, Jdb
             case "xmltype" -> review("xml", "CHECK_XML_REPRESENTATION");
             default -> new AnalyticalCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
-    }
-
-
-    private static AnalyticalCatalog.Projection mapped(String type) {
-        return new AnalyticalCatalog.Projection(type, "MAPPED", null);
-    }
-
-    private static AnalyticalCatalog.Projection review(String type, String reason) {
-        return new AnalyticalCatalog.Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

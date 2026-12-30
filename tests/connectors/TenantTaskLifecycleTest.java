@@ -23,7 +23,17 @@ class TenantTaskLifecycleTest {
         if (body != null) builder.header("X-Request-ID",request).header("Content-Type","application/json")
                 .method(path.endsWith("/tuning") || path.endsWith("/configuration") || path.endsWith("/configuration/connections") ? "PUT" : "POST",
                         HttpRequest.BodyPublishers.ofString(Model.JSON.writeValueAsString(body)));
-        var response = client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+        var operation = builder.build();
+        var response = client.send(operation,HttpResponse.BodyHandlers.ofString());
+        // Reconciliation can briefly own the task between a successful preview and a PUT.
+        // Replay only the identical request and revision. Never retry authorization or stale writes.
+        for (int attempt = 0; status == 200 && operation.method().equals("PUT") && attempt < 10
+                && response.statusCode() == 409
+                && "TASK_BUSY".equals(Model.JSON.readTree(response.body()).path("code").asText()); attempt++) {
+            assertFalse(response.body().contains("example.test"));
+            Thread.sleep(50);
+            response = client.send(operation,HttpResponse.BodyHandlers.ofString());
+        }
         assertEquals(status,response.statusCode(),path+" "+response.body());
         assertFalse(response.body().contains("example.test"));
         return Model.JSON.readTree(response.body());

@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.NativeSnapshotProvider.CatalogSelection;
-import io.github.rivomesh.api.NativeSnapshotProvider.Login;
-import io.github.rivomesh.cdc.NativeSnapshots;
 import io.github.rivomesh.cdc.DataWorkspaces;
 import io.github.rivomesh.cdc.DatabaseSources;
 import io.github.rivomesh.cdc.StatefulTargets;
@@ -37,7 +35,7 @@ final class NativeDataWorkspace {
 
     static String probe(ConnectionRegistry.Definition definition) {
         try {
-            return DataWorkspaces.require(definition.product()).probe(login(definition));
+            return DataWorkspaces.require(definition.product()).probe(definition.nativeLogin());
         } catch (Exception failure) {
             return connectionCode(definition.product(), failure);
         }
@@ -51,7 +49,7 @@ final class NativeDataWorkspace {
             JsonNode request = Model.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readTree(input);
             if (request == null || !request.isObject()) throw invalid();
-            var preview = DataWorkspaces.require(definition.product()).queryScoped(login(definition), request, limit, WorkspaceReadAccess.surfaces(definition));
+            var preview = DataWorkspaces.require(definition.product()).queryScoped(definition.nativeLogin(), request, limit, WorkspaceReadAccess.surfaces(definition));
             return new NativeSqlWorkspace.Tabular(preview.columns(), preview.rows(), null, preview.truncated());
         } catch (SecurityException denied) {
             throw denied;
@@ -70,16 +68,12 @@ final class NativeDataWorkspace {
             ConnectionExplorer.BrowseSelection scope) {
         try {
             var selection = new CatalogSelection(scope.catalog(), scope.schema(), scope.table(), scope.after(), scope.limit());
-            return DataWorkspaces.require(definition.product()).catalog(login(definition), selection).stream()
+            return DataWorkspaces.require(definition.product()).catalog(definition.nativeLogin(), selection).stream()
                     .map(item -> new ConnectionExplorer.Item(item.name(), item.type(), item.position())).toList();
         } catch (Exception failure) {
             String code = connectionCode(definition.product(), failure);
             throw new TaskService.Conflict("CONNECTION_PROBE_FAILED".equals(code) ? "CONNECTION_EXPLORER_QUERY_FAILED" : code);
         }
-    }
-
-    private static Login login(ConnectionRegistry.Definition definition) {
-        return NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential());
     }
 
     private static String connectionCode(String product, Throwable failure) {

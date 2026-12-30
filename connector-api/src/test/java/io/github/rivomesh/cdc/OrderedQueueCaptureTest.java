@@ -10,6 +10,34 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class OrderedQueueCaptureTest {
+    @Test void interruptibleReaderCancelsOnceAndWaitsAgainAfterTimeout() throws Exception {
+        var events = new LinkedBlockingQueue<String>();
+        var release = new CountDownLatch(1);
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        var receiver = new SourceAdapter.Receiver() {
+            public void committed(SourceTransaction tx) { fail("unexpected delivery"); }
+            public void cancelled() { events.add("cancel"); }
+        };
+        var thread = Thread.ofPlatform().daemon().start(() -> {
+            while (true) {
+                try { release.await(); return; }
+                catch (InterruptedException e) { events.add("interrupt"); }
+            }
+        });
+        try {
+            var error = assertThrows(IllegalStateException.class,
+                    () -> SourceAdapter.Stream.stopReader(closed,receiver,thread,5,"CLOSE_TIMEOUT"));
+            assertEquals("CLOSE_TIMEOUT",error.getMessage());
+            assertEquals("cancel",next(events));
+            assertEquals("interrupt",next(events));
+        } finally {
+            release.countDown();
+            SourceAdapter.Stream.stopReader(closed,receiver,thread,5000,"CLOSE_TIMEOUT");
+        }
+        assertFalse(thread.isAlive());
+        assertTrue(events.isEmpty());
+    }
+
     @Test void acknowledgesOnlyAfterCommitAndDoesNotCommitValidatedRedeliveryAgain() throws Exception {
         var events = new LinkedBlockingQueue<String>();
         var release = new CountDownLatch(1);

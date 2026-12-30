@@ -54,22 +54,14 @@ final class HBaseSnapshotSource implements SourceAdapter {
                 table.name = name;
                 table.sourceEngine = TYPE;
                 table.id = TableSchema.identity(settings.clusterId(), namespace, name);
-                table.columns.add(column("row_key", TableSchema.Type.BYTES));
-                table.columns.add(column(settings.sameProduct()?"cells_"+HBaseCellDelivery.region(rest,tableName):"cells", TableSchema.Type.JSON));
+                table.columns.add(TableSchema.Column.projected("row_key", TableSchema.Type.BYTES, false));
+                table.columns.add(TableSchema.Column.projected(settings.sameProduct()?"cells_"+HBaseCellDelivery.region(rest,tableName):"cells", TableSchema.Type.JSON, false));
                 table.primaryKey.add("row_key");
                 table.validate();
                 tables.add(table);
             }
         }
         return List.copyOf(tables);
-    }
-
-    private static TableSchema.Column column(String name, TableSchema.Type type) {
-        var column = new TableSchema.Column();
-        column.name = name;
-        column.type = type;
-        column.nullable = false;
-        return column;
     }
 
     @Override public Snapshot snapshot(TableSchema table) throws Exception {

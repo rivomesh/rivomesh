@@ -8,12 +8,7 @@ import static io.github.rivomesh.nebula.GraphSession.*;
 
 public final class NebulaProvider implements NativeSnapshotProvider, ReplicationProfile.KeyedTarget, FidelityProvider {
     @Override public java.util.Optional<Description> describe(Scope scope) {
-        var profile=profile();
-        if (!scope.product().equals(profile.product()) || !scope.version().equals(profile.id())
-                || !scope.stableResourceId().equals(profile.id()) || !"PAIR".equals(scope.dialect())
-                || !"SINGLE".equals(scope.topology()) || !"1".equals(scope.revision())) return java.util.Optional.empty();
-        return java.util.Optional.of(new Description(1,scope,new Descriptor("PAIR",profile.product(),
-                profile.id(),"graph",Map.of("peer",profile.product()),List.of(),"JSON")));
+        return profile().describeJsonPair(scope, "graph");
     }
 
     private static final String SPACES = "{\"operation\":\"spaces\"}";

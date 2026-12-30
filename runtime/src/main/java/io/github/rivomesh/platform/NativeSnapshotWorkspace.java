@@ -42,10 +42,6 @@ final class NativeSnapshotWorkspace {
         return available(product) && NativeSnapshots.require(product).profile().workspace() != NativeSnapshotProvider.Workspace.JDBC;
     }
 
-    static NativeSnapshotProvider.Login login(ConnectionRegistry.Definition definition) {
-        return NativeSnapshots.login(definition.endpoint(), definition.username(), definition.credential());
-    }
-
     static NativeSqlWorkspace.Tabular execute(ConnectionRegistry.Definition definition, String input, int limit) {
         var provider = NativeSnapshots.require(definition.product());
         try {
@@ -53,11 +49,11 @@ final class NativeSnapshotWorkspace {
             if (provider.profile().workspace() == NativeSnapshotProvider.Workspace.SELECT
                     && !input.stripLeading().startsWith("{")) {
                 var statement = WorkspaceSelectLimit.nativeSnapshotSelect(input, limit, provider.profile().errorPrefix(), provider::validObject);
-                result = provider.select(login(definition), statement.sql(), limit);
+                result = provider.select(definition.nativeLogin(), statement.sql(), limit);
             } else {
                 var body = Model.JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(input);
                 if (body == null || !body.isObject()) throw new IllegalArgumentException(INVALID_QUERY);
-                result = provider.query(login(definition), body, limit);
+                result = provider.query(definition.nativeLogin(), body, limit);
             }
             return bounded(result, limit);
         } catch (JsonProcessingException invalid) {

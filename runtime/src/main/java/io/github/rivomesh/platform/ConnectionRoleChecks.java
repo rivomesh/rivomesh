@@ -13,7 +13,6 @@ import io.github.rivomesh.cdc.CatalogSnapshots;
 import io.github.rivomesh.cdc.JournalStores;
 
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.util.ArrayList;
@@ -99,7 +98,7 @@ final class ConnectionRoleChecks {
                 var workspace = JdbcWorkspaces.find(product);
                 var databaseCheck = workspace == null ? null : workspace.sourceDatabaseCheck();
                 if (databaseCheck != null)
-                    checks.add(observed(databaseCheck.id(), database, equal(databaseCheck.database(), database.value()),
+                    checks.add(observed(databaseCheck.id(), database, JdbcSourceRoleReview.equalIgnoringCase(databaseCheck.database(), database.value()),
                             databaseCheck.observed(), databaseCheck.rejected(), databaseCheck.remedy()));
                 readiness.forEach(probe -> inspectSourceReadiness(read, checks, probe));
             }
@@ -302,7 +301,7 @@ final class ConnectionRoleChecks {
         String sql = profile.schema();
         boolean schemaReturnsUsage = profile.schemaReturnsUsage();
         if (schemaReturnsUsage) {
-            var usage = read.query(sql, row -> bool(row, 1), name);
+            var usage = read.query(sql, row -> Row.nullableBoolean(row, 1), name);
             return observed(id, usage, usage.value(), "DESTINATION_SCHEMA_USAGE_OBSERVED",
                     "DESTINATION_SCHEMA_USAGE_DENIED", "REVIEW_DESTINATION_SCHEMA_USAGE");
         }
@@ -324,16 +323,6 @@ final class ConnectionRoleChecks {
         if (expected == null) return check(DATABASE, true, "CONNECTED_DATABASE_OBSERVED", "DATABASE_SCOPE_UNAVAILABLE", CHECK_DATABASE);
         return check(DATABASE, expected.equals(actual), "DATABASE_MATCHED", "DATABASE_MISMATCHED", CHECK_DATABASE);
     }
-
-    private static Boolean bool(ResultSet row, int index) throws SQLException {
-        boolean value = row.getBoolean(index);
-        return row.wasNull() ? null : value;
-    }
-
-    private static Boolean equal(String expected, String actual) {
-        return actual == null ? null : expected.equalsIgnoreCase(actual);
-    }
-
 
     private static void validateScope(String scope) {
         if (scope != null && (scope.isBlank() || scope.length() > 256

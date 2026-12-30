@@ -273,8 +273,20 @@ public final class PlatformConfig {
         if (tasksDirectory == null || dataDirectory == null || Paths.get(tasksDirectory).toAbsolutePath().normalize().equals(Paths.get(dataDirectory).toAbsolutePath().normalize()))
             throw new IllegalArgumentException("PLATFORM_DIRECTORIES_INVALID");
     }
-    private void protectReference(String value){if(value!=null){Matcher m=Pattern.compile("^\\$\\{([A-Za-z_][A-Za-z0-9_]*)}$").matcher(value);if(m.matches())protectedEnvironment.add(m.group(1));}}
-    private static String resolveToken(String value){if(value==null)return null;Matcher m=Pattern.compile("^\\$\\{([A-Za-z_][A-Za-z0-9_]*)}$").matcher(value);return m.matches()?System.getenv(m.group(1)):value;}
+    private static final Pattern ENV_REFERENCE = Pattern.compile("^\\$\\{([A-Za-z_][A-Za-z0-9_]*)}$");
+    private static String environmentName(String value) {
+        if (value == null) return null;
+        var match = ENV_REFERENCE.matcher(value);
+        return match.matches() ? match.group(1) : null;
+    }
+    private void protectReference(String value) {
+        String name = environmentName(value);
+        if (name != null) protectedEnvironment.add(name);
+    }
+    private static String resolveToken(String value) {
+        String name = environmentName(value);
+        return name == null ? value : System.getenv(name);
+    }
     private static void validateToken(String value){if(value==null||value.getBytes(StandardCharsets.UTF_8).length<24||value.length()>4096||value.contains("${")||!value.chars().allMatch(ch->ch>=33&&ch<=126))throw new IllegalArgumentException("RIVOMESH_TOKEN_REQUIRED_MIN_24_BYTES");}
     void validateAccess(){
         if(accessMode==null||users==null||users.size()>32)throw new IllegalArgumentException("PLATFORM_USERS_INVALID");Set<String> ids=new HashSet<>(),tokens=new HashSet<>();boolean administrator=false;

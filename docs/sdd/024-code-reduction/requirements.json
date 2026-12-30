@@ -1,0 +1,300 @@
+{
+  "specId": "RM-SDD-024",
+  "version": "0.1",
+  "requirements": [
+    {
+      "id": "CR-01",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [],
+      "title": {
+        "zh-CN": "固定工作树与验收口径",
+        "en": "Pin inputs and verification rules"
+      },
+      "acceptance": {
+        "zh-CN": "重现 baseline.json 的四类文件摘要和 61 组位置，保存可恢复的独立副本与既有失败。将 024 接入 SDD 检查，反例须拦截缺项、重复归属、依赖环及无证据的完成状态。",
+        "en": "Reproduce all four file digests and 61 groups, preserve a restorable copy and record prior failures. Register 024 in the SDD checker. Reject missing IDs, duplicate ownership, cycles and completion without evidence."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification.md"
+    },
+    {
+      "id": "CR-02",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "查明新旧版本实际读写方",
+        "en": "Trace versioned readers and writers"
+      },
+      "acceptance": {
+        "zh-CN": "按版本表追到每个读写入口、注册、外部消费者和恢复路径。区分现行格式、纯重复、并存版本和未知，分别列出所需迁移和禁止删除的原因。只读调查不足时保留阻塞记录。",
+        "en": "Trace every family in the version table through writers, readers, registrations, external consumers and restore paths. Distinguish current formats, stateless duplicates, coexisting versions and unknowns. Record migration needs and blockers when read-only evidence is insufficient."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-03",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-02"
+      ],
+      "title": {
+        "zh-CN": "先迁移并验证旧数据",
+        "en": "Migrate and verify legacy state first"
+      },
+      "acceptance": {
+        "zh-CN": "对确需替换的存量先在隔离副本完成恢复、排空、写入隔离、幂等转换、中断续跑及回退。现场切换须获授权并核对迁移前后数据和新增量。无迁移对象须提交逐对象排除证据。",
+        "en": "For each replacement, rehearse restore, drain, writer fencing, idempotent conversion, interruption and rollback on a copy. Require authorization and before, after and delta checks for a live cutover. Document exclusions per object if no migration applies."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-04",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-03"
+      ],
+      "title": {
+        "zh-CN": "移除旧实现及分派",
+        "en": "Retire obsolete execution paths"
+      },
+      "acceptance": {
+        "zh-CN": "每项退役须有旧写者退出、在线旧数据及新增量为零、归档可恢复、回退窗口已过的证明。删除旧分支、开关、注册和装配，验证制品无残留。保留的历史导入器不得执行日常业务。",
+        "en": "Require retired writers, zero old live records and new old-format writes, restorable archives and an expired rollback window. Delete branches, switches, registrations and packaging and inspect the artifact. Retained importers must stay off normal execution paths."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-05",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "收敛连接授权与凭据维护",
+        "en": "Consolidate connection administration"
+      },
+      "acceptance": {
+        "zh-CN": "C01–C02。合并连接角色配置与凭据轮换的重复请求处理，分别保留权限、创建者范围和版本审计。验证越权、撤权、过期版本、密文脱敏和控制存储故障，拒绝不得写入。",
+        "en": "C01–C02. Remove duplicated request handling for role configuration and credential rotation. Preserve distinct grants, creator scope and revision audits. Test denial, revocation, stale revisions, secret redaction and store failure with no rejected writes."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification.md"
+    },
+    {
+      "id": "CR-06",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "清理任务配置和路由分支",
+        "en": "Simplify task configuration and routing"
+      },
+      "acceptance": {
+        "zh-CN": "逐步对比调参、整份配置更新和本地及 Ratis 分派。删除重复判定或证明其保护不同状态。验证相同请求重放、旧版本、TASK_BUSY、切主和取消，避免多次启动或丢失终态。",
+        "en": "Compare tuning, full updates and local and Ratis dispatch step by step. Remove duplicate checks or prove distinct protected states. Test replay, stale revisions, TASK_BUSY, leadership changes and cancellation without duplicate starts or lost terminal states."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification.md"
+    },
+    {
+      "id": "CR-07",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "合并账本校验和目标预检",
+        "en": "Consolidate ledger checks and target probes"
+      },
+      "acceptance": {
+        "zh-CN": "C03–C07。缺口及排除账本共用校验实现，保留两次查询。统一目标预检成功与失败处理。分别模拟两表缺失、空结果、其他 SQL 异常、中断、提交未知与重复恢复，核对错误链、位点和回执。",
+        "en": "C03–C07. Share validation for gap and exclusion ledgers while preserving both queries. Consolidate target probe outcomes. Test each missing table, empty results, other SQL errors, interruption, ambiguous commit and repeat recovery. Compare causes, checkpoints and receipts."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification.md"
+    },
+    {
+      "id": "CR-08",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "精简关系与分析型适配器",
+        "en": "Reduce relational and analytical adapter duplication"
+      },
+      "acceptance": {
+        "zh-CN": "C08–C35。按方言和加载边界核对目录、读写、快照及目标处理。删除等价主体，逐产品证明保留差异。受影响路径验证全量、已声明增量、回读、精度、锁、回滚和重启，未支持的操作继续拒绝。",
+        "en": "C08–C35. Compare catalogs, queries, writes, snapshots and apply by dialect and loading boundary. Delete equivalent bodies and prove retained differences per product. Check snapshots, declared increments, readback, precision, locks, rollback, restart and rejection of unsupported operations."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-09",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "精简消息采集与投递",
+        "en": "Reduce messaging duplication"
+      },
+      "acceptance": {
+        "zh-CN": "C36–C54。按 023 已保留的协议差异复查消息表结构、空快照、生命周期和发布准备。验证代次、分区、重投、确认丢失、重启及下游集群和广播消费。不得为消除相似代码改变确认时机。",
+        "en": "C36–C54. Revisit message schemas, empty snapshots, lifecycle and publish preparation against the protocol differences retained in 023. Verify generations, partitions, redelivery, lost acknowledgements, restart, competing consumers and broadcast. Keep acknowledgement timing intact."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-10",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "精简非 SQL 和文件路径",
+        "en": "Reduce non-SQL and file paths"
+      },
+      "acceptance": {
+        "zh-CN": "C55–C61。逐对核对投影、分页与关闭逻辑，另查 MongoDB、Redis、HBase、CSV 和共享搜索模块的调用者。验证空值、二进制、过期游标、删除、错位重放和文件边界，禁止静默降级。",
+        "en": "C55–C61. Compare projection, pagination and close behavior per pair. Trace MongoDB, Redis, HBase, CSV and the shared search module. Test nulls, binary data, expired cursors, deletes, incorrect replay positions and file boundaries without silent degradation."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-02.md"
+    },
+    {
+      "id": "CR-11",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "清理控制台状态与资源",
+        "en": "Remove stale console state and assets"
+      },
+      "acceptance": {
+        "zh-CN": "从页面、深链及延迟入口核对请求、轮询、弹窗、草稿和资源。删除孤立入口及重复生命周期，保留外部 API。验证前进后退、重复挂载、切换租户和连接、迟到响应、键盘、主题及双语。",
+        "en": "Trace requests, polling, dialogs, drafts and assets from pages, deep links and lazy entry points. Remove orphaned paths and redundant lifecycle handling. Keep public APIs. Check navigation, remounts, tenant and connection changes, late responses, keyboard, themes and both locales."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-02.md"
+    },
+    {
+      "id": "CR-12",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-02"
+      ],
+      "title": {
+        "zh-CN": "删除死代码和无效抽象",
+        "en": "Delete dead code and ineffective abstractions"
+      },
+      "acceptance": {
+        "zh-CN": "按声明类型列出无调用候选、不可达分支、空实现和无效包装。排查动态入口，对每个已证实无用项连同注册直接删除。保留项提供调用链或反例，验证异常链、资源释放及外部扩展。",
+        "en": "List unused declarations by kind, unreachable branches, empty implementations and pass-through wrappers. Check dynamic entry points and delete confirmed dead code with registrations. Supply a caller or counterexample for each retention. Verify causes, cleanup and extensions."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-13",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-02"
+      ],
+      "title": {
+        "zh-CN": "清理配置、SQL 和存储默认值",
+        "en": "Clean configuration, SQL and storage defaults"
+      },
+      "acceptance": {
+        "zh-CN": "对照配置读取优先级和各方言最终结构，删除无消费者项及重复定义。区分缺省、空、零与禁用。验证空库、升级、重复启动、中断恢复、证书文件与密文引用。历史迁移仅按版本规则处理。",
+        "en": "Compare configuration precedence and final schema per dialect. Delete unconsumed settings and redundant definitions. Distinguish unset, empty, zero and disabled. Test new stores, upgrades, restart, interrupted recovery, certificate files and secret references. Apply version rules to historic migrations."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-14",
+      "priority": "P1",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01"
+      ],
+      "title": {
+        "zh-CN": "清理依赖、构建与部署",
+        "en": "Clean dependencies, builds and deployment"
+      },
+      "acceptance": {
+        "zh-CN": "追踪有效 POM、传递依赖、私有 SDK、资源、容器参数和挂载至消费者。仅删已证实冗余项。验证完整、普通外置和最小制品、缺插件诊断、许可清单、模板渲染、隔离启动与卷重启。",
+        "en": "Trace effective POMs, transitive dependencies, private SDKs, assets, container parameters and mounts to consumers. Delete confirmed redundancies only. Verify bundled, external and minimal artifacts, missing-provider diagnostics, notices, rendered templates, isolated startup and volume restart."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-02.md"
+    },
+    {
+      "id": "CR-15",
+      "priority": "P2",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-04",
+        "CR-05",
+        "CR-06",
+        "CR-07",
+        "CR-08",
+        "CR-09",
+        "CR-10",
+        "CR-11",
+        "CR-12",
+        "CR-13",
+        "CR-14"
+      ],
+      "title": {
+        "zh-CN": "精简测试并同步手册",
+        "en": "Consolidate tests and align manuals"
+      },
+      "acceptance": {
+        "zh-CN": "逐项映射拟删测试的输入、断言、故障和执行层次，列出替代测试并以同类负例证明可检出。删除恒成功替身和失效步骤，核对双语命令和链接。独有回归、历史凭证和许可证不得丢失。",
+        "en": "Map each proposed test deletion to inputs, assertions, faults, layer and replacement. Prove detection with a negative case. Remove always-passing doubles and obsolete steps. Check commands and links in both languages. Retain unique regressions, historical evidence and licenses."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    },
+    {
+      "id": "CR-16",
+      "priority": "P0",
+      "status": "DONE",
+      "dependsOn": [
+        "CR-01",
+        "CR-02",
+        "CR-03",
+        "CR-04",
+        "CR-05",
+        "CR-06",
+        "CR-07",
+        "CR-08",
+        "CR-09",
+        "CR-10",
+        "CR-11",
+        "CR-12",
+        "CR-13",
+        "CR-14",
+        "CR-15"
+      ],
+      "title": {
+        "zh-CN": "验收实际删减与兼容性",
+        "en": "Verify net reduction and compatibility"
+      },
+      "acceptance": {
+        "zh-CN": "61 组逐项销账，三处指定重复主体消除，生产源码两项行数均净减少。核对旧符号、制品、产品能力及回退结果。所有前置项通过、无未解阻塞且证据指向同一候选版本后才可关闭。",
+        "en": "Resolve all 61 groups, eliminate the three specified duplicate bodies and reduce both production line counts. Check obsolete symbols, artifacts, capabilities and rollback. Close only with all prerequisites passed, no unresolved blockers and evidence for the same candidate."
+      },
+      "verification": "docs/sdd/024-code-reduction/verification-03.md"
+    }
+  ]
+}

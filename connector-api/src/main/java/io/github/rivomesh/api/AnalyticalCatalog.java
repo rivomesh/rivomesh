@@ -110,9 +110,9 @@ public final class AnalyticalCatalog {
         };
     }
 
-    private static Projection mapped(String type) { return new Projection(type, "MAPPED", null); }
+    public static Projection mapped(String type) { return new Projection(type, "MAPPED", null); }
 
-    private static Projection review(String type, String reason) {
+    public static Projection review(String type, String reason) {
         return new Projection(type, "REVIEW_REQUIRED", reason);
     }
 

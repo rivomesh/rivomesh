@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.sql.Types;
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -33,12 +34,35 @@ class WorkspaceResultReferencesTest {
         assertNull(new NativeSqlWorkspace.Execution(List.of(table,table),1,false).editDatabase(null));
         assertNull(new NativeSqlWorkspace.Execution(List.of(table),1,true).editDatabase(null));
         var bound = references.bind(execution,owner);
+        assertEquals(Set.of(Action.INSERT), bound.verifiedActions());
         assertEquals(identity,bound.results().getFirst().origin().identity());
         var output = bound.publicResult(List.of()).results().getFirst();
         assertNull(output.origin().identity());
         assertNotNull(output.references());
         assertTrue(output.references().rows().isEmpty());
         assertNull(execution.publicResult(List.of()).results().getFirst().origin().identity());
+    }
+
+    @Test void editActionsRequireOneSignedResultAndRemainSubjectToGrants() {
+        var table = new NativeSqlWorkspace.Tabular(List.of("id","value"),List.of(List.of("1","text")),null,false)
+                .describe(origin,null);
+        var execution = new NativeSqlWorkspace.Execution(List.of(table),1,false);
+        assertTrue(execution.verifiedActions().isEmpty());
+        var signed = references.bind(execution,owner);
+        assertEquals(Set.of(Action.INSERT,Action.UPDATE,Action.DELETE),signed.verifiedActions());
+        var result = signed.results().getFirst();
+        assertTrue(new NativeSqlWorkspace.Execution(List.of(result,result),1,false).verifiedActions().isEmpty());
+        assertTrue(new NativeSqlWorkspace.Execution(List.of(result),1,true).verifiedActions().isEmpty());
+        var keyOnly = new Origin("db","schema","items",List.of(origin.columns().getFirst()),null);
+        var keys = new NativeSqlWorkspace.Tabular(List.of("id"),List.of(List.of("1")),null,false).describe(keyOnly,null);
+        var bound = references.bind(new NativeSqlWorkspace.Execution(List.of(keys),1,false),owner);
+        assertEquals(Set.of(Action.INSERT,Action.DELETE),bound.verifiedActions());
+
+        var extensions = WorkspaceExtensions.index(List.of(new WorkspaceExtensionsTest.Fixture()));
+        assertTrue(extensions.editing("unknown",true,signed.verifiedActions()).isEmpty());
+        assertTrue(extensions.editing("new-db",false,signed.verifiedActions()).stream().noneMatch(WorkspaceExtensions.Decision::allowed));
+        assertEquals(List.of(Action.UPDATE),extensions.editing("new-db",true,signed.verifiedActions()).stream()
+                .filter(WorkspaceExtensions.Decision::allowed).map(WorkspaceExtensions.Decision::action).toList());
     }
 
     @Test void rowLimitPreservesCompleteRowsOnly() {
@@ -75,6 +99,25 @@ class WorkspaceResultReferencesTest {
                 }
                 assertEquals("",references.resolve(owner,origin,ticket.result(),ticket.rows().getFirst()).getLast().value());
                 assertNull(references.resolve(owner,origin,ticket.result(),ticket.rows().getLast()).getLast().value());
+            }
+        }
+    }
+
+    @Test void bothQueryPathsRejectUntrustedProjectionBeforeCallingTheIssuer() throws Exception {
+        WorkspaceResultReferences.Issuer reject = rows -> fail("must not issue references");
+        var denied = new Origin(null,null,null,List.of(),"UNSUPPORTED_SELECT");
+        var rows = List.of(List.of("1","note"));
+        for (var names : List.of(List.of("id"), List.of("value","id"), List.of("id","other"), List.of("id","value"))) {
+            for (var source : List.of(origin, denied)) {
+                // With a valid origin and exact projection, only an unexplained truncation disqualifies this result.
+                boolean unknownTruncation = names.equals(List.of("id","value")) && source == origin;
+                var data = new NativeSqlWorkspace.Tabular(names,rows,null,unknownTruncation).describe(source,null);
+                var nativeResult = references.bind(new NativeSqlWorkspace.Execution(List.of(data),1,false), reject);
+                assertNull(nativeResult.results().getFirst().references());
+                var columns = names.stream().map(name -> new ConnectionQuery.OutputColumn(name,false)).toList();
+                var restricted = new ConnectionQuery.Result(java.util.UUID.randomUUID(),"rev","node",Instant.EPOCH,
+                        columns,rows,unknownTruncation,source,false,false);
+                assertNull(references.bind(restricted, reject));
             }
         }
     }

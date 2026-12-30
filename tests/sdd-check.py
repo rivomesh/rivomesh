@@ -156,6 +156,25 @@ verify_extension('018-multi-tenancy')
 verify_extension('020-ratis-tenants')
 verify_extension('021-interactive-workspace')
 verify_extension('022-connector-fidelity')
+verify_extension('023-code-governance')
+verify_extension('024-code-reduction')
+reduction = ROOT / 'docs/sdd/024-code-reduction'
+scope = json.loads((reduction / 'requirements.json').read_text())['requirements']
+for number, item in enumerate(scope, 1):
+    key = item['id']
+    assert key == f'CR-{number:02}' and all(dep < key for dep in item['dependsOn']), key
+    status = item.pop('status')
+    for suffix, locale in (('', 'zh-CN'), ('.en', 'en')):
+        tasks = (reduction / ('tasks' + suffix + '.md')).read_text().splitlines()
+        rows = [line for line in tasks if f'] T-{key} ' in line]
+        assert len(rows) == 1 and item['title'][locale] in rows[0] and rows[0].endswith(' · ' + status), key
+    if status == 'DONE':
+        evidence = (ROOT / item.pop('verification')).resolve()
+        assert reduction in evidence.parents and f'## {key} ' in evidence.read_text(), key
+# Pin IDs, prerequisites, acceptance text, baseline digests and all candidate owners together.
+frozen = [scope, json.loads((reduction / 'baseline.json').read_text())]
+assert sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest() == (
+    'f1f3c27be6365b6a05bb8d82fc63f3a0d8f68b45aa619c18262da2df9809c7e0'), 'RM-SDD-024 scope or baseline changed'
 fidelity = ROOT / 'docs/sdd/022-connector-fidelity'
 assert fidelity_scope(fidelity) == (fidelity / 'scope.sha256').read_text().strip(), \
     'RM-SDD-022 frozen scope changed. Review the scope diff separately from implementation.'

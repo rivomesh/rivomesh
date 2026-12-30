@@ -92,6 +92,31 @@ public final class JdbcSnapshotRows {
                 .forEach(column -> column.nullable = false);
     }
 
+    @FunctionalInterface
+    public interface TableLookup {
+        List<TableSchema> read(Connection db, String schema, List<String> selected) throws SQLException;
+    }
+
+    @FunctionalInterface
+    public interface CursorOpener {
+        SourceAdapter.Snapshot open(Connection db) throws Exception;
+    }
+
+    /** Takes ownership of a dedicated transaction. A successful cursor assumes responsibility for closing it. */
+    public static SourceAdapter.Snapshot openVerified(Connection db, TableSchema table, TableLookup catalog,
+                                                      CursorOpener cursor) throws Exception {
+        try {
+            var current = catalog.read(db, table.database, List.of(table.name)).getFirst();
+            if (!Codec.encode(table).equals(Codec.encode(current)))
+                throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
+            return cursor.open(db);
+        } catch (Exception failure) {
+            try { db.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
+            try { db.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+    }
+
     public static SourceAdapter.Snapshot open(Connection db, TableSchema table, SourcePosition baseline) throws SQLException {
         return open(db, table, baseline, null);
     }

@@ -1,5 +1,6 @@
 package io.github.rivomesh.cdc;
 
+import io.github.rivomesh.api.MessageSourceProvider;
 import io.github.rivomesh.api.SourcePosition;
 
 import java.util.Map;
@@ -50,9 +51,7 @@ record ClassicQueuePosition(String sourceId, String queue, String marker, long l
     }
 
     private static long number(String value) {
-        if (value == null || !value.matches("0|[1-9][0-9]{0,18}")) throw invalid();
-        try { return Long.parseLong(value); }
-        catch (NumberFormatException invalid) { throw invalid(); }
+        return MessageSourceProvider.parseSequence(value, ClassicQueuePosition::invalid);
     }
 
     private static IllegalArgumentException invalid() { return new IllegalArgumentException("CLASSIC_SOURCE_POSITION_INVALID"); }

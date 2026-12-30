@@ -3,8 +3,6 @@ package io.github.rivomesh.platform;
 import io.github.rivomesh.api.JdbcSourceRoleReview;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,7 +53,7 @@ public final class GaussDbRoleReadiness implements JdbcSourceRoleReview {
             case "CENTRALIZED" -> {
                 var snapshot = read.one(GaussTargetProfile.CENTRALIZED_SNAPSHOT_SQL,
                         row -> GaussTargetProfile.supportsCentralizedSnapshot(profile, row.getString(1),
-                                row.getString(2), bool(row, 3)));
+                                row.getString(2), Row.nullableBoolean(row, 3)));
                 checks.add(observed("GAUSSDB_SOURCE_MODE", snapshot, snapshot.value(),
                         "GAUSSDB_CENTRALIZED_SNAPSHOT_SUPPORTED", GaussTargetProfile.CENTRALIZED_SOURCE_UNQUALIFIED,
                         "REVIEW_GAUSSDB_CENTRALIZED_SOURCE_SUPPORT")
@@ -121,13 +119,13 @@ public final class GaussDbRoleReadiness implements JdbcSourceRoleReview {
             if (walValues.senders() != null) settings.put("senders", walValues.senders());
         }
         checks.add(observed(prefix + "_WAL",
-                wal, walValues == null ? null : equal("logical", walValues.level()),
+                wal, walValues == null ? null : JdbcSourceRoleReview.equalIgnoringCase("logical", walValues.level()),
                 coordinator ? "GAUSSDB_COORDINATOR_LOGICAL_WAL_OBSERVED" : "GAUSSDB_LOGICAL_WAL_OBSERVED",
                 coordinator ? "GAUSSDB_COORDINATOR_WAL_LEVEL_MISMATCH" : "GAUSSDB_WAL_LEVEL_MISMATCH",
                 "REVIEW_GAUSSDB_LOGICAL_WAL").withVerification(settings, walSql));
 
         String replicationSql = GaussDbSlotProvision.REPLICATION_PRIVILEGE_SQL;
-        var replication = read.one(replicationSql, row -> bool(row, 1));
+        var replication = read.one(replicationSql, row -> Row.nullableBoolean(row, 1));
         var privilege = replication.value();
         checks.add(observed("GAUSSDB_CAPTURE_ROLE", replication, privilege,
                 "GAUSSDB_REPLICATION_ATTRIBUTE_OBSERVED", "GAUSSDB_REPLICATION_ATTRIBUTE_MISSING",
@@ -145,14 +143,5 @@ public final class GaussDbRoleReadiness implements JdbcSourceRoleReview {
                 coordinator ? "GAUSSDB_COORDINATOR_SLOT_CATALOG_OBSERVED" : "GAUSSDB_SLOT_CATALOG_OBSERVED",
                 null, "REVIEW_GAUSSDB_SLOT_CATALOG")
                 .withVerification(count == null ? Map.of() : Map.of("logicalSlots", count), slotSql));
-    }
-
-    private static Boolean bool(ResultSet row, int index) throws SQLException {
-        boolean value = row.getBoolean(index);
-        return row.wasNull() ? null : value;
-    }
-
-    private static Boolean equal(String expected, String actual) {
-        return actual == null ? null : expected.equalsIgnoreCase(actual);
     }
 }

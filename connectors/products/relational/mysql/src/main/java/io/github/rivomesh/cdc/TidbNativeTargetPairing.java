@@ -7,8 +7,6 @@ public final class TidbNativeTargetPairing extends MysqlVariantPairing {
     @Override public String sourceProduct() { return "TIDB"; }
 
     @Override public String checkConnection(Connection db) throws SQLException {
-        String version = MysqlVariantProfile.verify(db, sourceProduct());
-        MysqlVariantProfile.requireWritableEndpoint(db, sourceProduct());
-        return version;
+        return MysqlVariantProfile.verifyWritable(db, sourceProduct());
     }
 }

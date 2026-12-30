@@ -46,6 +46,15 @@ public interface JdbcSourceRoleReview {
 
     @FunctionalInterface interface Row<T> {
         T read(ResultSet row) throws SQLException;
+
+        static Boolean nullableBoolean(ResultSet row, int index) throws SQLException {
+            boolean value = row.getBoolean(index);
+            return row.wasNull() ? null : value;
+        }
+    }
+
+    static Boolean equalIgnoringCase(String expected, String actual) {
+        return actual == null ? null : expected.equalsIgnoreCase(actual);
     }
 
     interface Reader {

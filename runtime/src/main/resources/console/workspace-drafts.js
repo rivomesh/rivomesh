@@ -41,22 +41,11 @@
     }
   }
 
-  function incomplete(result) {
-    return !!((result.truncated && result.moreRows!==true) || result.clipped
-      || result.truncatedCells?.length || result.redactedColumns?.length);
-  }
-
   // Missing insert fields mean DEFAULT. SQL NULL and an empty string remain distinct.
   function draft(result) {
     const {references,origin,rows}=result;
     const invalid=()=>{throw new Error('WORKSPACE_DRAFT_INVALID');};
-    if (!references?.result || !origin || origin.denial || incomplete(result)
-        || references.rows.length!==rows.length || new Set(references.rows).size!==rows.length) invalid();
-    if (!origin.columns?.length) invalid();
-    for (const row of rows) {
-      if (!Array.isArray(row) || row.length!==origin.columns.length) invalid();
-      for (const value of row) if (value!==null && typeof value!=='string') invalid();
-    }
+    if (!window.RivomeshCanEditGrid?.(result)) invalid();
     const originals=new Map(rows.map((row,i)=>[references.rows[i],row.slice()]));
     const changes=new Map(), history=[];
     let version=0, next=0;

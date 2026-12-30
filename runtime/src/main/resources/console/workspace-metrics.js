@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const bridge=window.RivomeshConfiguration,t=bridge.t;
+const bridge=window.RivomeshConfiguration,{t,text}=bridge;
 bridge.register({
  workspaceMetrics:'查看指标',workspaceMetricsScope:'按小时保留 30 天的采样记录。',
  workspaceMetricsCollector:'采集节点',workspaceMetricsOwnerScope:'此处显示当前任务所属节点的记录。任务迁移前的记录可能位于原节点。',
@@ -83,9 +83,6 @@ const ownerCoverage=new Map([
  ['LOCAL_DELIVERY','workspaceMetricsDeliveryScope']
 ]);
 let current=null;
-function text(tag,value='',className=''){
- const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;
-}
 function chooser(labelKey,options){
  const label=text('label','','workspace-metrics-field'),caption=text('span',t(labelKey)),select=text('select');
  label.append(caption,select);

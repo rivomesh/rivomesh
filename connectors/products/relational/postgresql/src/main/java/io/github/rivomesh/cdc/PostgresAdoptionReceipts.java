@@ -12,6 +12,9 @@ import java.sql.Statement;
 
 /** PostgreSQL adoption ledger kept within the atomic target and journal bootstrap. */
 final class PostgresAdoptionReceipts implements JdbcAdoptionReceipts {
+    static final String RECEIPT_COLUMNS =
+            " (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,"
+            + "receipt_sha256 VARCHAR(64) NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(pipeline_id,subscription_id))";
     static final PostgresAdoptionReceipts INSTANCE = new PostgresAdoptionReceipts();
     private static final String RECEIPT = "rm_sink_adoption";
 
@@ -23,8 +26,7 @@ final class PostgresAdoptionReceipts implements JdbcAdoptionReceipts {
             sql.execute("CREATE SCHEMA " + PostgresqlTargetProtocol.quote(journalNamespace));
             sql.execute("CREATE SCHEMA " + PostgresqlTargetProtocol.quote(scope.metadata()));
             sql.execute("CREATE TABLE " + qualify(scope.metadata(), RECEIPT)
-                    + " (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,"
-                    + "receipt_sha256 VARCHAR(64) NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(pipeline_id,subscription_id))");
+                    + RECEIPT_COLUMNS);
         }
     }
 

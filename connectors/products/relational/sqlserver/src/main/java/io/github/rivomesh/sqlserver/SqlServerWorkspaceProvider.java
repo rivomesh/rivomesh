@@ -1,6 +1,9 @@
 package io.github.rivomesh.sqlserver;
 
 import io.github.rivomesh.api.JdbcWorkspaceProvider;
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 
 import java.sql.ResultSet;
@@ -25,16 +28,7 @@ public final class SqlServerWorkspaceProvider implements JdbcWorkspaceProvider, 
                 + " OR CHARINDEX(N']', c.name) > 0 OR CHARINDEX(N'\"', c.name) > 0 OR CHARINDEX(N'.', c.name) > 0"
                 + " OR DATALENGTH(c.name) <> DATALENGTH(LTRIM(RTRIM(c.name))) THEN QUOTENAME(c.name) ELSE c.name END";
 
-    private static final ConsoleText CONSOLE_TEXT = loadConsoleText();
-
-    private static ConsoleText loadConsoleText() {
-        try (var resource = SqlServerWorkspaceProvider.class.getResourceAsStream("connection-readiness.json")) {
-            if (resource == null) throw new IllegalStateException("JDBC_CONSOLE_TEXT_MISSING");
-            return io.github.rivomesh.cdc.Codec.JSON.readValue(resource, ConsoleText.class);
-        } catch (java.io.IOException failure) {
-            throw new IllegalStateException("JDBC_CONSOLE_TEXT_INVALID", failure);
-        }
-    }
+    private static final ConsoleText CONSOLE_TEXT = ConsoleText.load(SqlServerWorkspaceProvider.class);
 
     @Override public ConsoleText jdbcConsoleText() { return CONSOLE_TEXT; }
 
@@ -220,14 +214,5 @@ public final class SqlServerWorkspaceProvider implements JdbcWorkspaceProvider, 
             case "uniqueidentifier" -> mapped("uuid");
             default -> new AnalyticalCatalog.Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
-    }
-
-
-    private static AnalyticalCatalog.Projection mapped(String type) {
-        return new AnalyticalCatalog.Projection(type, "MAPPED", null);
-    }
-
-    private static AnalyticalCatalog.Projection review(String type, String reason) {
-        return new AnalyticalCatalog.Projection(type, "REVIEW_REQUIRED", reason);
     }
 }

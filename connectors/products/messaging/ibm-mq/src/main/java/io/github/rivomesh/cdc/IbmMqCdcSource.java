@@ -43,23 +43,15 @@ public final class IbmMqCdcSource implements SourceAdapter {
                 throw translated(failure, "SOURCE_CONNECT");
             }
         }
-        var table = new TableSchema();
-        table.id = TABLE;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = TYPE;
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("queue_name", TableSchema.Type.STRING, false),
-                messageField("queue_identity", TableSchema.Type.STRING, false),
-                messageField("message_id", TableSchema.Type.STRING, false),
-                messageField("message_format", TableSchema.Type.STRING, false),
-                messageField("message_ccsid", TableSchema.Type.INT64, false),
-                messageField("message_value", TableSchema.Type.BYTES, false));
-        table.primaryKey = List.of("source_id", "queue_identity", "message_id");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return List.of(table);
+        return List.of(TableSchema.messageTable(TABLE, DATABASE, TYPE,
+                List.of("source_id", "queue_identity", "message_id"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("queue_name", TableSchema.Type.STRING, false),
+                    messageField("queue_identity", TableSchema.Type.STRING, false),
+                    messageField("message_id", TableSchema.Type.STRING, false),
+                    messageField("message_format", TableSchema.Type.STRING, false),
+                    messageField("message_ccsid", TableSchema.Type.INT64, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false))));
     }
 
     static void requireDriver() throws SyncFailure {

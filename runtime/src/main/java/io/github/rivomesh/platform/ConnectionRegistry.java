@@ -234,6 +234,10 @@ final class ConnectionRegistry implements AutoCloseable {
                       CreatorAccess creatorAccess,
                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                       WorkspaceReadAccess workspaceAccess) {
+        io.github.rivomesh.api.NativeSnapshotProvider.Login nativeLogin() {
+            return NativeSnapshots.login(endpoint, username, credential);
+        }
+
         Definition(String id, String revision, String name, String product, String endpoint, String username,
                    String credential, String createdAt, String updatedAt, ProbeObservation lastTest, Map<Role, RoleSettings> roles,
                    String archivedAt, CreatorAccess creatorAccess) {
@@ -1371,7 +1375,7 @@ final class ConnectionRegistry implements AutoCloseable {
             if (nativeSnapshot) {
                 try {
                     var provider = NativeSnapshots.require(login.product);
-                    return new ProbeResult("CONNECTION_REACHABLE", provider.probe(NativeSnapshotWorkspace.login(login)));
+                    return new ProbeResult("CONNECTION_REACHABLE", provider.probe(login.nativeLogin()));
                 } catch (Exception failure) {
                     return new ProbeResult(NativeSnapshotWorkspace.error(failure, "CONNECTION_PROBE_FAILED"));
                 }
@@ -1626,7 +1630,7 @@ final class ConnectionRegistry implements AutoCloseable {
     private static ProbeResult catalogObservation(Definition definition) {
         var provider = CatalogSnapshots.require(definition.product());
         try {
-            String version = provider.inspect(ConnectionExplorer.catalogLogin(definition));
+            String version = provider.inspect(definition.nativeLogin());
             return version != null ? new ProbeResult("CONNECTION_REACHABLE", version)
                     : new ProbeResult("CONNECTION_PROFILE_MISMATCH");
         } catch (Exception rejected) {

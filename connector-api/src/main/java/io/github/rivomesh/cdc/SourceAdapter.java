@@ -4,6 +4,7 @@ import io.github.rivomesh.api.SourcePosition;
 import io.github.rivomesh.api.JdbcPermissionReview;
 import io.github.rivomesh.api.TaskScope;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Captures complete source commits with stable identities, including after reconnect or primary promotion.
@@ -24,6 +25,20 @@ public interface SourceAdapter extends AutoCloseable {
         SourcePosition baseline();
         List<List<Cell>> next(int maximumRows)throws Exception;
 
+        /** Rows already materialized at one captured position, with no open source resources. */
+        static Snapshot materialized(SourcePosition position, List<List<Cell>> rows) {
+            return new Snapshot() {
+                private int index;
+                @Override public SourcePosition baseline() { return position; }
+                @Override public List<List<Cell>> next(int count) {
+                    int start = index;
+                    index = Math.min(rows.size(), start + count);
+                    return rows.subList(start, index);
+                }
+                @Override public void close() {}
+            };
+        }
+
         /** An incremental source can establish a baseline without reading historical rows. */
         static Snapshot positionOnly(SourcePosition position) {
             return new Snapshot() {
@@ -33,7 +48,20 @@ public interface SourceAdapter extends AutoCloseable {
             };
         }
     }
-    interface Stream extends AutoCloseable { void check()throws Exception; }
+    interface Stream extends AutoCloseable {
+        void check() throws Exception;
+
+        /** For interruptible readers only. Every close waits, but only the first cancels delivery. */
+        static void stopReader(AtomicBoolean closed, Receiver receiver, Thread thread,
+                               long timeoutMillis, String timeoutCode) throws InterruptedException {
+            if (closed.compareAndSet(false, true)) {
+                receiver.cancelled();
+                thread.interrupt();
+            }
+            thread.join(timeoutMillis);
+            if (thread.isAlive()) throw new IllegalStateException(timeoutCode);
+        }
+    }
     /** One source-consistent view across tables; the write gate is bounded and explicitly released. */
     interface ConsistentRead extends AutoCloseable {
         SourcePosition baseline();

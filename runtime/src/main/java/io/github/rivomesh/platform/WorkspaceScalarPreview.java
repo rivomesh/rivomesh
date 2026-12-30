@@ -1,6 +1,5 @@
 package io.github.rivomesh.platform;
 
-import io.github.rivomesh.cdc.NativeSnapshots;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.WorkspaceExtension.Action;
 import io.github.rivomesh.api.WorkspaceMutation.*;
@@ -51,7 +50,7 @@ final class WorkspaceScalarPreview {
     static Binding bind(Target target, ConnectionRegistry.Definition row, String resource) {
         boolean message=target.action()==Action.PUBLISH || target.action()==Action.OPERATE;
         var ca=message ? row.brokerTrust(ConnectionRegistry.Role.SOURCE) : null;
-        return new Binding(target,NativeSnapshots.login(row.endpoint(),row.username(),row.credential()),resource,ca,
+        return new Binding(target,row.nativeLogin(),resource,ca,
                 target.action()==Action.OPERATE || message && WorkspaceExtensions.local().publisher(row.product()).usesSourceSettings()
                         ? MessageWorkspace.publicationSettings(row) : null);
     }

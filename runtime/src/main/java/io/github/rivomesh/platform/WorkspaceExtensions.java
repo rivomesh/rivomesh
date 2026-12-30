@@ -193,12 +193,12 @@ final class WorkspaceExtensions {
     List<String> errors() { return errors; }
 
     // Until a result has a verified mapping, never advertise row editing.
-    List<Decision> editing(String product, boolean maySubmit, Set<Action> verifiedColumns) {
+    List<Decision> editing(String product, boolean maySubmit, Set<Action> verifiedActions) {
         var key = new Key(product, "change.plan");
         if (!entries.containsKey(key)) return List.of();
         var changes = Set.of(Action.INSERT, Action.UPDATE, Action.DELETE);
         var scope = new Scope(changes, changes, changes, maySubmit ? changes : Set.of(),
-                changes, verifiedColumns, changes);
+                changes, verifiedActions, changes);
         return changes.stream().sorted().map(action -> decide(key, 1, action, scope)).toList();
     }
 

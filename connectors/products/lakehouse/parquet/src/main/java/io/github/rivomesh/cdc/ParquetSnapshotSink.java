@@ -83,11 +83,7 @@ public final class ParquetSnapshotSink implements SinkAdapter {
     @Override public SnapshotCheckpoint beginSnapshot(long epoch, TableSchema schema, Journal.SnapshotState snapshot) throws Exception {
         store.check(epoch);
         requireManifest(schema, snapshot);
-        var cp = store.snapshot(schema.id);
-        if (cp == null) {
-            store.begin(epoch, schema, snapshot);
-            cp = store.snapshot(schema.id);
-        }
+        var cp = PublicationStore.loadOrBeginSnapshot(store, epoch, schema, snapshot);
         if (!snapshot.snapshotId.equals(cp.snapshotId)) throw blocked("PARQUET_TARGET_MANIFEST_CHANGED");
         if (cp.nextPart > 0 && !Files.isRegularFile(part(schema, snapshot.snapshotId, cp.nextPart - 1), LinkOption.NOFOLLOW_LINKS))
             throw blocked("PARQUET_TARGET_PART_MISSING");

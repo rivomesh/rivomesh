@@ -33,7 +33,36 @@ class OutboxProbe {
         if (Set.of("GREENPLUM","CLOUDBERRY").contains(product)) {
             var settings=new io.github.rivomesh.CoordinatedJdbcSnapshot.Settings(product,"org.postgresql.Driver",
                     url,user,password,"postgres","fixture",source.databases(),source.tables());
-            return ()->new io.github.rivomesh.CoordinatedJdbcSnapshot(settings,AnalyticalJdbcProfile.mpp(product),
+            var coordinator = AnalyticalJdbcProfile.mpp(product);
+            try (var full = new io.github.rivomesh.CoordinatedJdbcSnapshot(settings, coordinator,
+                    io.github.rivomesh.JdbcConnections::open);
+                 var db = connect(product, url, user, password); var sql = db.createStatement();
+                 var oid = sql.executeQuery("SELECT 'business.outbox_orders'::regclass::oid::text")) {
+                var tables = full.discover();
+                check(oid.next() && tables.size() == 1);
+                var table = tables.getFirst();
+                var position = full.position();
+                String expected = Codec.sha256(String.join("\n", "fixture", position.getPayload().get("system"),
+                        schema, "outbox_orders", oid.getString(1)));
+                check(expected.equals(table.id) && table.primaryKey.equals(List.of("id")) && !table.columns.getFirst().nullable);
+                try (var cursor = full.snapshot(table)) {
+                    check(position.equals(cursor.baseline()) && cursor.next(2).getFirst().get(1).value.equals("10"));
+                }
+            }
+            var missing = new io.github.rivomesh.CoordinatedJdbcSnapshot.Settings(product, settings.driver(), url,
+                    user, password, settings.database(), settings.cluster(), settings.schemas(),
+                    Map.of(schema, List.of("outbox_orders", "missing_orders")));
+            try (var full = new io.github.rivomesh.CoordinatedJdbcSnapshot(missing, coordinator,
+                    io.github.rivomesh.JdbcConnections::open)) {
+                try {
+                    full.discover();
+                    throw new AssertionError("Accepted incomplete catalog");
+                } catch (IllegalStateException denied) {
+                    check((product + "_SOURCE_TABLE_SCOPE_UNAVAILABLE").equals(denied.getMessage()));
+                }
+            }
+            System.out.println("PASS " + product + " snapshot identity, primary key and missing table rejection");
+            return ()->new io.github.rivomesh.CoordinatedJdbcSnapshot(settings,coordinator,
                     io.github.rivomesh.JdbcConnections::open).withTransactionalOutbox(16);
         }
         if (sqli) {
@@ -83,8 +112,18 @@ class OutboxProbe {
         var source=new io.github.rivomesh.api.DatabaseSourceProvider.NativeSettings("fixture",url,user,password,
                 null,true,true,List.of(schema),Map.of(schema,List.of("ORDERS")),true);
         var settings=new io.github.rivomesh.JdbcCatalogSnapshotProvider.Settings(source,database);
+        // Polling and position checks can run concurrently. A single read must never
+        // open an independent catalog session while its snapshot transaction is live.
+        var previous = new ThreadLocal<java.sql.Connection>();
         var context=new io.github.rivomesh.api.DatabaseSourceProvider.Context("probe","one",16,source.databases(),
-                source.tables(),(driver,endpoint,login,secret,options)->DriverManager.getConnection(endpoint,login,secret));
+                source.tables(),(driver,endpoint,login,secret,options)->{
+                    if (!product.equals("H2_DATABASE")) return DriverManager.getConnection(endpoint,login,secret);
+                    var last = previous.get();
+                    if (last != null && !last.isClosed()) throw new java.sql.SQLException("Nested snapshot connection");
+                    var connection = DriverManager.getConnection(endpoint,login,secret);
+                    previous.set(connection);
+                    return connection;
+                });
         try(var db=DriverManager.getConnection(url,user,password);var sql=db.createStatement()){
             if(product.equals("SAP_HANA")) {
                 try(var tenant=sql.executeQuery("SELECT DATABASE_NAME FROM SYS.M_DATABASE")){
@@ -315,6 +354,18 @@ class OutboxProbe {
                                 } catch (IllegalStateException mismatch) {
                                     check("SOURCE_LOG_GAP".equals(mismatch.getMessage()));
                                     System.out.println("PASS rejected previous outbox epoch");
+                                }
+                                if (product.equals("H2_DATABASE")) {
+                                    var headPosition = replacement.position();
+                                    sql.execute("ALTER TABLE ORDERS ADD COLUMN ADDED BIGINT");
+                                    db.commit();
+                                    try {
+                                        replacement.validateFailover(headPosition, List.of());
+                                        throw new AssertionError("Accepted schema drift");
+                                    } catch (IllegalStateException drift) {
+                                        check("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN".equals(drift.getMessage()));
+                                    }
+                                    System.out.println("PASS H2 schema drift rejected in the head transaction");
                                 }
                             }
                         }

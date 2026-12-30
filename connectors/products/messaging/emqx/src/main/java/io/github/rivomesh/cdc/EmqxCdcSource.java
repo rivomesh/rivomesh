@@ -59,21 +59,13 @@ public final class EmqxCdcSource implements SourceAdapter {
         if (client == null) {
             EmqxMessagePublisher.probe(settings.url(), settings.username(), settings.password(), TIMEOUT_MILLIS, settings.ca());
         }
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = TYPE;
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("client_id", TableSchema.Type.STRING, false),
-                messageField("topic_name", TableSchema.Type.STRING, false),
-                messageField("event_id", TableSchema.Type.STRING, false),
-                messageField("message_value", TableSchema.Type.BYTES, false));
-        table.primaryKey = List.of("source_id", "client_id", "event_id");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return List.of(table);
+        return List.of(TableSchema.messageTable(TABLE_ID, DATABASE, TYPE,
+                List.of("source_id", "client_id", "event_id"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("client_id", TableSchema.Type.STRING, false),
+                    messageField("topic_name", TableSchema.Type.STRING, false),
+                    messageField("event_id", TableSchema.Type.STRING, false),
+                    messageField("message_value", TableSchema.Type.BYTES, false))));
     }
 
     @Override public SourcePosition position() throws Exception {

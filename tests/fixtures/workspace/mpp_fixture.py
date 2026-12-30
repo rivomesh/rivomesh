@@ -20,6 +20,15 @@ def initialize_cloudberry(cid, password):
     """, timeout=180, data=f"ALTER ROLE gpadmin PASSWORD '{password}';\n")
 
 
+def create_business_schema(product, cid):
+    create = "psql -v ON_ERROR_STOP=1 -d postgres -c 'CREATE SCHEMA business'"
+    if product == "CLOUDBERRY":
+        docker("exec", cid, "bash", "-ec",
+               "source /usr/cloudberry-db/cloudberry-env.sh; source ./gpdemo-env.sh; " + create)
+    else:
+        docker("exec", cid, "su", "-", "gpadmin", "-c", create)
+
+
 @contextmanager
 def cluster(product,password):
     tag, release = MPP[product]

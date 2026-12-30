@@ -195,19 +195,17 @@ public final class MysqlSchemaChangeReview {
         if(live.indexes.size()!=definitions.size())
             throw new IllegalStateException("MYSQL_DDL_LAYOUT_REQUIRES_PLAN");
         expected.indexes=live.indexes.stream().map(index->definitions.get(index.name)).toList();
-        TableSchema candidate=Codec.decode(Codec.encode(live),TableSchema.class);
-        candidate.version=before.version;
-        if(!Codec.encode(expected).equals(Codec.encode(candidate)))
-            throw new IllegalStateException("MYSQL_DDL_LAYOUT_REQUIRES_PLAN");
-        candidate.version=Math.addExact(before.version,1);
-        candidate.validate();
-        return candidate;
+        return verifyIndexChange(before, expected, live);
     }
 
     private static TableSchema approvedRemoval(IndexRemoval removal,TableSchema before,TableSchema live){
         removedIndex(before,removal);
         TableSchema expected=Codec.decode(Codec.encode(before),TableSchema.class);
         expected.indexes.removeIf(index->removal.indexName().equals(index.name));
+        return verifyIndexChange(before, expected, live);
+    }
+
+    private static TableSchema verifyIndexChange(TableSchema before, TableSchema expected, TableSchema live) {
         TableSchema candidate=Codec.decode(Codec.encode(live),TableSchema.class);
         candidate.version=before.version;
         if(!Codec.encode(expected).equals(Codec.encode(candidate)))

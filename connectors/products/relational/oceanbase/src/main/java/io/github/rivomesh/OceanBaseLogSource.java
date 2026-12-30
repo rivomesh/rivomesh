@@ -137,12 +137,7 @@ public final class OceanBaseLogSource implements JournalBoundSource, Replication
         if(!schema.equals(Codec.sha256(Codec.encode(t))))throw gap();
         var rows=new ArrayList<List<Cell>>();
         var baseline=read(rows);
-        return new Snapshot(){
-            int index;
-            public SourcePosition baseline(){return baseline;}
-            public List<List<Cell>> next(int count){int i=index;index=Math.min(rows.size(),i+count);return rows.subList(i,index);}
-            public void close(){}
-        };
+        return Snapshot.materialized(baseline, rows);
     }
     public void validateFailover(SourcePosition p,List<SourcePosition> deps)throws Exception{checkTopology(p,deps);}
     public void checkTopology(SourcePosition p,List<SourcePosition> deps)throws Exception{

@@ -25,8 +25,7 @@ final class PostgresWriterReadiness {
         String relation = relation(target);
         if (!ledger(c, target.metadata())) {
             try (Statement sql = c.createStatement()) {
-                sql.execute("CREATE TABLE " + relation + " (pipeline_id VARCHAR(128) NOT NULL,subscription_id VARCHAR(128) NOT NULL,"
-                        + "receipt_sha256 VARCHAR(64) NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(pipeline_id,subscription_id))");
+                sql.execute("CREATE TABLE " + relation + PostgresAdoptionReceipts.RECEIPT_COLUMNS);
             }
         }
         lockLedger(c, target);

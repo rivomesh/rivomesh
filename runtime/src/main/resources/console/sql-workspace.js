@@ -1,5 +1,25 @@
 (() => {
   'use strict';
+  function incompleteGrid(result) {
+    return (result.truncated && result.moreRows!==true) || result.clipped
+      || result.truncatedCells?.length || result.redactedColumns?.length;
+  }
+
+  // Used here and by the deferred draft dialog. The server rechecks the ticket independently.
+  function canEditGrid(result) {
+    const {references,origin,rows}=result;
+    if (!references?.result || !Array.isArray(references.rows) || !Array.isArray(rows)
+        || !Array.isArray(origin?.columns) || !origin.columns.length || origin.denial || incompleteGrid(result)
+        || references.rows.length!==rows.length || new Set(references.rows).size!==rows.length) return false;
+    for (const handle of references.rows) if (typeof handle!=='string' || !handle) return false;
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length!==origin.columns.length) return false;
+      for (const value of row) if (value!==null && typeof value!=='string') return false;
+    }
+    return true;
+  }
+  window.RivomeshCanEditGrid=canEditGrid;
+
   const bridge = window.RivomeshConfiguration;
   if (!bridge) return;
   const {can, t} = bridge;
@@ -464,9 +484,12 @@
     else drafts.delete(draftKey);
   }
 
+  function draftScope(database,executor) {
+    return JSON.stringify([selected.id,selected.revision,workspaceRole(),selected.nativeRead?.version,database,executor]);
+  }
+
   function bindDraft() {
-    const key = selected ? JSON.stringify([selected.id,selected.revision,workspaceRole(),selected.nativeRead?.version,
-      controls.database.value,controls.fileExecutor.value]) : null;
+    const key = selected ? draftScope(controls.database.value,controls.fileExecutor.value) : null;
     if (key===draftKey) return;
     rememberDraft();
     draftKey=key;
@@ -1542,11 +1565,6 @@
     return panel;
   }
 
-  function incompleteGrid(result) {
-    return (result.truncated && result.moreRows!==true) || result.clipped
-      || result.truncatedCells?.length || result.redactedColumns?.length;
-  }
-
   function attachDraft(host,result,signal,offset) {
     const base=restricted()?'query':'sql';
     const endpoint=route(base+'/preview'),submission=route(base+'/submit');
@@ -1681,7 +1699,7 @@
         if (render) {
           host.replaceChildren(render(visibleRows,lifetime.signal));
           bindRows?.(host,offset);
-          if (key==='TABLE' && model.references && model.origin && !model.origin.denial && !incompleteGrid(model))
+          if (key==='TABLE' && canEditGrid(model))
             attachDraft(host,model,lifetime.signal,offset);
         }
         else {
@@ -1902,7 +1920,7 @@
         const draft = refreshDraft;
         refreshDraft = null;
         if (selected?.id === draft.connection && selected.revision === draft.revision && (selected.query || mayWrite(selected))) {
-          const key=JSON.stringify([selected.id,selected.revision,workspaceRole(),selected.nativeRead?.version,draft.database??'',draft.executor??'']);
+          const key=draftScope(draft.database??'',draft.executor??'');
           drafts.set(key,{...draft,parameters:''});
           if (draftKey===key) { draftKey=null;bindDraft(); }
         }
@@ -2266,6 +2284,19 @@
     }
   }
 
+  function clearReadProfile() {
+    queryProfile = null;
+    readCatalogs.clear();
+    columnHints.clear();
+    restrictedDefault = null;
+  }
+
+  function clearBrowser() {
+    closeBrowser?.();closeBrowser=null;
+    browserTools.replaceChildren();publishHost.replaceChildren();publishHost.hidden=true;
+    controls.tree.replaceChildren();
+  }
+
   async function refreshCatalog() {
     completion.hide();
     rememberDraft();
@@ -2274,10 +2305,7 @@
     const ticket = ++catalogGeneration;
     nativeDefaultDatabase = '';
     fileCatalogReady = false;
-    queryProfile = null;
-    readCatalogs.clear();
-    columnHints.clear();
-    restrictedDefault = null;
+    clearReadProfile();
     $('sql-parameters').value = '';
     clearRelation();
     clearResult();
@@ -2286,9 +2314,7 @@
       ? refreshDraft.database : pin === databasePin ? controls.database.value : '';
     databasePin = pin;
     controls.database.replaceChildren(option('', t('sqlDefaultDatabase')));
-    closeBrowser?.();closeBrowser=null;
-    browserTools.replaceChildren();publishHost.replaceChildren();publishHost.hidden=true;
-    controls.tree.replaceChildren();
+    clearBrowser();
     const productId=selected?.product;
     const loader=window.RivomeshWorkspaceViews?.get(productId);
     if(loader && !nativeEditor()){
@@ -2632,7 +2658,6 @@
     const dialog=node('dialog',null,'sql-cell-dialog');
     const title=node('h2',t('cursorForm')+' · '+selected.name);
     dialog.setAttribute('aria-label',title.textContent);
-    const close=action(t('sqlCellClose'),()=>dialog.close());
     const form=node('form'),footer=node('div');
     function field(name,labelKey,maxLength){
       const label=node('label',t(labelKey)),input=node('input');
@@ -2669,11 +2694,7 @@
       dialog.close();
       void execute(false,false,null,JSON.stringify(cursor),sample.checked);
     };
-    bridge.layoutDialog(dialog,title,close,[node('p',t('messageCursorHelp'),'subtle'),form],footer);
-    cellDialog=dialog;
-    dialog.addEventListener('close',()=>{if(cellDialog===dialog)cellDialog=null;dialog.remove();},{once:true});
-    document.body.append(dialog);
-    bridge.showManagedDialog(dialog);
+    showCellDialog(dialog,title,[node('p',t('messageCursorHelp'),'subtle'),form],footer);
   }
 
   async function openDatabaseGrants(){
@@ -2682,15 +2703,10 @@
     const dialog=node('dialog',null,'sql-cell-dialog');
     const title=node('h2',t('dbGrantTitle')+' · '+selected.name+' / '+database);
     dialog.setAttribute('aria-label',title.textContent);
-    const close=action(t('sqlCellClose'),()=>dialog.close());
     const form=node('div'),footer=node('div'),notice=node('p',t('dbGrantHelp'),'subtle');
     form.dataset.databaseGrants='';
     notice.setAttribute('role','status');
-    bridge.layoutDialog(dialog,title,close,[notice,form],footer);
-    cellDialog=dialog;
-    dialog.addEventListener('close',()=>{if(cellDialog===dialog)cellDialog=null;dialog.remove();},{once:true});
-    document.body.append(dialog);
-    bridge.showManagedDialog(dialog);
+    showCellDialog(dialog,title,[notice,form],footer);
     const current=()=>dialog.open && visible && selected?.revision===revision && controls.database.value===database
       && path===route('write-database');
     try{
@@ -2737,7 +2753,6 @@
     const heading = node('h2', t('sqlCellDetails') + ' · ' + column);
     heading.id = 'sql-cell-dialog-title';
     dialog.setAttribute('aria-labelledby', heading.id);
-    const close = action(t('sqlCellClose'), () => dialog.close());
     const formatted = clipped ? null : formatJson(value);
     const valueView = node('pre', null, 'sql-cell-full');
     valueView.tabIndex = 0;
@@ -2752,6 +2767,11 @@
     if (clipped) content.unshift(label('p', 'sqlCellTruncated', 'subtle'));
     const footer = node('div');
     footer.append(action(t(formatted === null ? 'sqlCellCopy' : 'sqlCellCopyRaw'), () => void copy(value)));
+    showCellDialog(dialog, heading, content, footer);
+  }
+
+  function showCellDialog(dialog, heading, content, footer) {
+    const close = action(t('sqlCellClose'), () => dialog.close());
     bridge.layoutDialog(dialog, heading, close, content, footer);
     dialog.addEventListener('close', () => {
       if (cellDialog === dialog) cellDialog = null;
@@ -3193,7 +3213,7 @@
         }
       }
       const tables=output.results.filter(r=>r.affectedRows==null && r.columns?.length);
-      if(!nativeEditor() && tables.length && !tables.some(r=>r.references) && !filePreview && !messages){
+      if(!nativeEditor() && tables.length && !tables.some(canEditGrid) && !filePreview && !messages){
         const reasons=new Set((output.editActions??[]).map(item=>item.denial));
         const partial=tables.some(incompleteGrid);
         const origin=tables[0].origin;
@@ -3206,6 +3226,7 @@
           : origin?.denial==='INCOMPLETE_ROW' ? 'sqlGridIncomplete'
           : origin?.denial==='UNSUPPORTED_SELECT' ? 'sqlGridShape'
           : origin?.denial ? 'sqlGridOrigin'
+          : tables[0].references ? 'sqlGridIncomplete'
           : origin && !readOnly && !payload.database ? 'sqlGridDatabase'
           : reasons.has('OBJECT') ? 'sqlResultNoKey'
           : readOnly && !selected.write ? 'sqlResultNoGrant'
@@ -3260,18 +3281,23 @@
   function setVisible(value) {
     if (visible === value) return;
     visible = value;
-    if (!visible) {browserTools.replaceChildren();publishHost.replaceChildren();publishHost.hidden=true;scalarInbox.replaceChildren();scalarInbox.hidden=true;}
     if (value) void refreshDirectory();
     else {
+      browserTools.replaceChildren();publishHost.replaceChildren();publishHost.hidden=true;
+      scalarInbox.replaceChildren();scalarInbox.hidden=true;
       stopObservation();
       ++generation;
       ++catalogGeneration;
       directoryLoading = false;
       catalogLoading = false;
-      clearRelation();
-      clearResult();
-      renderExecutionHistory();
+      clearWorkspaceResults();
     }
+  }
+
+  function clearWorkspaceResults() {
+    clearRelation();
+    clearResult();
+    renderExecutionHistory();
   }
 
   function open(entry) {
@@ -3285,14 +3311,12 @@
   }
 
   function clear() {
-    setVisible(false);
+    if (visible) setVisible(false);
+    else clearWorkspaceResults();
     requests.abort();
     requests=new AbortController();
     execution = null;
     running = false;
-    clearRelation();
-    clearResult();
-    renderExecutionHistory();
     directory.clear();
     products.clear();
     selected = null;
@@ -3306,18 +3330,13 @@
     controls.input.value = '';
     showChangeReceipt();
     $('sql-parameters').value = '';
-    queryProfile = null;
-    readCatalogs.clear();
-    columnHints.clear();
-    restrictedDefault = null;
+    clearReadProfile();
     completion.hide();
     $('sql-format').hidden=true;
     $('sql-estimate').hidden=true;
     renderFavorites();
     renderHighlight();
-    closeBrowser?.();closeBrowser=null;
-    browserTools.replaceChildren();publishHost.replaceChildren();publishHost.hidden=true;
-    controls.tree.replaceChildren();
+    clearBrowser();
     controls.connection.replaceChildren();
     controls.database.replaceChildren();
     controls.filter.value = '';

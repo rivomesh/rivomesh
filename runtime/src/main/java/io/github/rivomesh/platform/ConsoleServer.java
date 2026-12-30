@@ -1166,11 +1166,11 @@ public final class ConsoleServer implements AutoCloseable {
                 return;
             }
             if (connectionRoleConfigurationRoute(path, method)) {
-                configureSavedConnectionRole(exchange, path.split("/")[3], principal);
+                changeConnectionAccess(exchange, path.split("/")[3], principal, AccountGrants.Permission.CONNECTION_CONFIGURE);
                 return;
             }
             if (connectionCredentialRoute(path, method)) {
-                rotateConnectionCredential(exchange, path.split("/")[3], principal);
+                changeConnectionAccess(exchange, path.split("/")[3], principal, AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE);
                 return;
             }
             if (path.equals("/api/managed-files") || path.startsWith("/api/managed-files/")) {
@@ -2929,8 +2929,7 @@ public final class ConsoleServer implements AutoCloseable {
         connections.requireTenantAccess(access,id,permission);
         switch (action) {
             case "test" -> testSavedConnection(exchange,id,actor,tenant);
-            case "credentials" -> rotateConnectionCredential(exchange,id,actor);
-            case "role-settings" -> configureSavedConnectionRole(exchange,id,actor);
+            case "credentials", "role-settings" -> changeConnectionAccess(exchange, id, actor, permission);
             default -> delegatedConnection(exchange,"/api/connections/"+id+"/"+action,method,actor);
         }
     }
@@ -3271,48 +3270,40 @@ public final class ConsoleServer implements AutoCloseable {
         json(exchange, 200, observed);
     }
 
-    private void configureSavedConnectionRole(HttpExchange exchange, String id,
-                                               AccessControl.Principal supplied) throws IOException {
+    private void changeConnectionAccess(HttpExchange exchange, String id, AccessControl.Principal supplied,
+                                        AccountGrants.Permission permission) throws IOException {
         if (!supportsConnectionDelegation() || connections == null) throw new SecurityException("FORBIDDEN");
         JsonNode input = body(exchange);
         Map<String, Object> saved;
+        String revision;
         try {
             synchronized (tasks) {
                 var actor = tasks.currentPrincipal(supplied);
                 if (!actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
                 var scope = actor.administers() ? AccountGrants.ResourceScope.ALL
-                        : actor.grants.scope(AccountGrants.Permission.CONNECTION_CONFIGURE);
-                String creatorAccountKey = scope.contains(id) ? null : tasks.queryReaderKey(actor);
-                saved = connections.configureDelegatedRole(id, input, creatorAccountKey, scope, tasks.guardManagedAccess(actor));
+                        : actor.grants.scope(permission);
+                switch (permission) {
+                    case CONNECTION_CONFIGURE -> {
+                        String creator = scope.contains(id) ? null : tasks.queryReaderKey(actor);
+                        saved = connections.configureDelegatedRole(id, input, creator, scope, tasks.guardManagedAccess(actor));
+                        revision = "configurationRevision";
+                    }
+                    case CONNECTION_CREDENTIAL_ROTATE -> {
+                        saved = connections.rotateDelegatedCredential(id, input, scope, tasks.guardManagedAccess(actor));
+                        revision = "credentialRevision";
+                    }
+                    default -> throw new SecurityException("FORBIDDEN");
+                }
             }
         } catch (IOException unavailable) {
             throw new ControlStore.Unavailable(unavailable);
         }
-        auditConnectionVersion(id, (String) saved.get("configurationRevision"));
+        auditConnectionVersion(id, (String) saved.get(revision));
         json(exchange, 200, saved);
     }
 
     private static boolean connectionCredentialRoute(String path, String method) {
         return method.equals("PUT") && path.matches("/api/connections/[a-z0-9][a-z0-9._-]{0,63}/credentials");
-    }
-
-    private void rotateConnectionCredential(HttpExchange exchange, String id, AccessControl.Principal supplied) throws IOException {
-        if (!supportsConnectionDelegation() || connections == null) throw new SecurityException("FORBIDDEN");
-        JsonNode input = body(exchange);
-        Map<String, Object> saved;
-        try {
-            synchronized (tasks) {
-                var actor = tasks.currentPrincipal(supplied);
-                if (!actor.node(tasks.workspaceMetricsNodeId())) throw new SecurityException("FORBIDDEN");
-                var scope = actor.administers() ? AccountGrants.ResourceScope.ALL
-                        : actor.grants.scope(AccountGrants.Permission.CONNECTION_CREDENTIAL_ROTATE);
-                saved = connections.rotateDelegatedCredential(id, input, scope, tasks.guardManagedAccess(actor));
-            }
-        } catch (IOException unavailable) {
-            throw new ControlStore.Unavailable(unavailable);
-        }
-        auditConnectionVersion(id, (String) saved.get("credentialRevision"));
-        json(exchange, 200, saved);
     }
 
     private void delegatedConnection(HttpExchange exchange, String path, String method,
@@ -4370,10 +4361,10 @@ public final class ConsoleServer implements AutoCloseable {
                 if (originalSql != null) audited.sqlDetail = WorkspaceSqlDetail.completed(originalSql, result);
             }
             var current = tasks.currentPrincipal(actor);
-            var actions = input.has("estimate") ? List.<WorkspaceExtensions.Decision>of() : WorkspaceExtensions.local().editing(selected.product(),
-                    current.administers() || current.workspaceWriterReadScope().contains(id), Set.of());
+            boolean showActions = !input.has("estimate");
             String editDatabase = result.editDatabase(database);
-            if (!actions.isEmpty() && editDatabase != null && !editDatabase.isBlank()) {
+            if (showActions && editDatabase != null && !editDatabase.isBlank()
+                    && WorkspaceExtensions.local().planner(selected.product()) != null) {
                 var owner = workspaceOwner(exchange,current,id,editDatabase,revision,role.name());
                 if (owner != null) {
                     try {
@@ -4382,21 +4373,13 @@ public final class ConsoleServer implements AutoCloseable {
                         } else result = workspaceResults.bind(result,owner);
                     } catch (TaskService.Conflict unavailable) {
                         // An unavailable ledger must not invalidate an otherwise successful read.
-                        actions = List.of();
+                        showActions = false;
                     }
                 }
             }
-            if (result.results().size()==1 && result.results().getFirst().references()!=null) {
-                var table = result.results().getFirst();
-                var verified = java.util.EnumSet.of(io.github.rivomesh.api.WorkspaceExtension.Action.INSERT);
-                if (!table.rows().isEmpty()) {
-                    verified.add(io.github.rivomesh.api.WorkspaceExtension.Action.DELETE);
-                    if (table.origin().columns().stream().anyMatch(column -> column.writable()))
-                        verified.add(io.github.rivomesh.api.WorkspaceExtension.Action.UPDATE);
-                }
-                actions = WorkspaceExtensions.local().editing(selected.product(),
-                        current.administers() || current.workspaceWriterReadScope().contains(id),verified);
-            }
+            var actions = showActions ? WorkspaceExtensions.local().editing(selected.product(),
+                    current.administers() || current.workspaceWriterReadScope().contains(id), result.verifiedActions())
+                    : List.<WorkspaceExtensions.Decision>of();
             var response = result.publicResult(actions);
             checkSqlDelivery(actor,selected);
             json(exchange, 200, response);

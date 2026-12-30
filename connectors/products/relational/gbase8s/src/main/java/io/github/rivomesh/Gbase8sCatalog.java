@@ -1,5 +1,8 @@
 package io.github.rivomesh;
 
+import static io.github.rivomesh.api.AnalyticalCatalog.mapped;
+import static io.github.rivomesh.api.AnalyticalCatalog.review;
+
 import io.github.rivomesh.api.AnalyticalCatalog;
 import io.github.rivomesh.api.AnalyticalCatalog.Column;
 import io.github.rivomesh.api.AnalyticalCatalog.Item;
@@ -83,7 +86,6 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
 
     @Override public boolean validateSqlConnection() { return true; }
     @Override public boolean nextResultWithoutCloseFlag() { return true; }
-
 
     @Override public String inspect(Connection connection) throws SQLException {
         String version = connection.getMetaData().getDatabaseProductVersion();
@@ -555,14 +557,6 @@ public final class Gbase8sCatalog implements JdbcWorkspaceProvider {
             case 45 -> mapped("boolean");
             default -> new Projection(null, "UNMAPPED", "NO_SAFE_NATIVE_MAPPING");
         };
-    }
-
-    private static Projection mapped(String type) {
-        return new Projection(type, "MAPPED", null);
-    }
-
-    private static Projection review(String type, String reason) {
-        return new Projection(type, "REVIEW_REQUIRED", reason);
     }
 
     private static String kind(boolean view) { return view ? "VIEW" : "TABLE"; }

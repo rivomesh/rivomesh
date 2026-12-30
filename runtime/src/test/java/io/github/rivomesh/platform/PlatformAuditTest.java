@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlatformAuditTest {
     @TempDir Path directory;
-    PlatformConfig config(){PlatformConfig c=new PlatformConfig();c.port=0;c.authToken=PlatformTest.TOKEN;c.pollMillis=100;c.tasksDirectory=directory.resolve("tasks").toString();c.dataDirectory=directory.resolve("data").toString();return c;}
+    PlatformConfig config() { return PlatformTest.config(directory); }
     @Test void platformTimelineSurvivesRetentionAndReopen() throws Exception {
         var scope = new AuditProjection(null,null,"admin",null,null);
         try (var store = new AuditStore(directory, 3)) {

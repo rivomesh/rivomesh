@@ -92,29 +92,21 @@ public final class RocketMqCdcSource implements SourceAdapter {
     @Override public boolean hasRelationalSnapshot() { return false; }
 
     private static TableSchema table() {
-        var table = new TableSchema();
-        table.id = TABLE_ID;
-        table.database = DATABASE;
-        table.name = "messages";
-        table.sourceEngine = "ROCKETMQ";
-        table.columns = List.of(
-                messageField("source_id", TableSchema.Type.STRING, false),
-                messageField("broker_name", TableSchema.Type.STRING, false),
-                messageField("topic_name", TableSchema.Type.STRING, false),
-                messageField("anchor_hash", TableSchema.Type.STRING, false),
-                messageField("queue_offset", TableSchema.Type.INT64, false),
-                messageField("commitlog_offset", TableSchema.Type.INT64, false),
-                messageField("message_id", TableSchema.Type.STRING, false),
-                messageField("born_time_ms", TableSchema.Type.INT64, false),
-                messageField("store_time_ms", TableSchema.Type.INT64, false),
-                messageField("message_keys", TableSchema.Type.STRING, true),
-                messageField("message_tags", TableSchema.Type.STRING, true),
-                messageField("message_value", TableSchema.Type.BYTES, false),
-                messageField("message_properties", TableSchema.Type.JSON, false));
-        table.primaryKey = List.of("source_id", "broker_name", "topic_name", "anchor_hash", "queue_offset");
-        table.identityKey = table.primaryKey;
-        table.validate();
-        return table;
+        return TableSchema.messageTable(TABLE_ID, DATABASE, "ROCKETMQ",
+                List.of("source_id", "broker_name", "topic_name", "anchor_hash", "queue_offset"), List.of(
+                    messageField("source_id", TableSchema.Type.STRING, false),
+                    messageField("broker_name", TableSchema.Type.STRING, false),
+                    messageField("topic_name", TableSchema.Type.STRING, false),
+                    messageField("anchor_hash", TableSchema.Type.STRING, false),
+                    messageField("queue_offset", TableSchema.Type.INT64, false),
+                    messageField("commitlog_offset", TableSchema.Type.INT64, false),
+                    messageField("message_id", TableSchema.Type.STRING, false),
+                    messageField("born_time_ms", TableSchema.Type.INT64, false),
+                    messageField("store_time_ms", TableSchema.Type.INT64, false),
+                    messageField("message_keys", TableSchema.Type.STRING, true),
+                    messageField("message_tags", TableSchema.Type.STRING, true),
+                    messageField("message_value", TableSchema.Type.BYTES, false),
+                    messageField("message_properties", TableSchema.Type.JSON, false)));
     }
 
     @Override public List<TableSchema> discover() throws Exception {
@@ -300,12 +292,7 @@ public final class RocketMqCdcSource implements SourceAdapter {
         }
 
         @Override public void close() throws InterruptedException {
-            if (closed.compareAndSet(false, true)) {
-                receiver.cancelled();
-                thread.interrupt();
-            }
-            thread.join(12_000);
-            if (thread.isAlive()) throw new IllegalStateException("ROCKETMQ_SOURCE_CLOSE_TIMEOUT");
+            Stream.stopReader(closed, receiver, thread, 12_000, "ROCKETMQ_SOURCE_CLOSE_TIMEOUT");
         }
     }
 }
