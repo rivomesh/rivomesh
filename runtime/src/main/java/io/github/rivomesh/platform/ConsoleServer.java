@@ -3655,12 +3655,12 @@ public final class ConsoleServer implements AutoCloseable {
                     }
                 }
                 var response = new LinkedHashMap<>(ConnectionQueryApi.response(result));
+                if (page!=null || result.moreRows()) response.put("moreRows",result.moreRows());
+                if (page!=null || result.clipped()) response.put("clipped",result.clipped());
                 if (page!=null) {
                     recheck.run();
                     response.put("start",page.start());
                     response.put("totalLoaded",page.total());
-                    response.put("moreRows",result.moreRows());
-                    response.put("clipped",result.clipped());
                     if (page.token()!=null) response.put("pageToken",page.token());
                 }
                 if (result.origin()!=null) {

@@ -14,6 +14,15 @@ class WorkspacePlanAdmissionTest {
                 new AccountGrants.Effective(List.of(grant)),"user");
     }
 
+    @Test void gridDocumentsDoNotExpandRestrictedQueryParameters() {
+        var text = BoundedSelect.Type.TEXT;
+        String document = "字".repeat(182);
+        assertThrows(ConnectionQuery.Failure.class, () -> text.validate(document));
+        assertDoesNotThrow(() -> text.validate(document, WorkspaceWrites.MAX_BATCH_BYTES));
+        for (var invalid : List.of("x".repeat(WorkspaceWrites.MAX_BATCH_BYTES + 1), "x\0", "\uD800"))
+            assertThrows(ConnectionQuery.Failure.class, () -> text.validate(invalid, WorkspaceWrites.MAX_BATCH_BYTES));
+    }
+
     @Test void pathsRequireCompatibleOwnerAndExactGrant() {
         assertEquals(Set.of(Path.SUBMIT),paths(member(WORKSPACE_WRITE_SUBMIT),"orders",true));
         assertEquals(Set.of(Path.DIRECT),paths(member(WORKSPACE_WRITE_DIRECT),"orders",true));

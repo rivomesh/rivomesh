@@ -53,7 +53,7 @@ final class WorkspaceResultReferences {
         if (execution.moreResults() || execution.results().size()!=1) return execution;
         var result = execution.results().getFirst();
         var origin = result.origin();
-        if (origin == null || origin.denial()!=null || result.truncated() || !result.truncatedCells().isEmpty()
+        if (origin == null || origin.denial()!=null || result.incomplete()
                 || result.columns().size()!=origin.columns().size()) return execution;
         for (int i=0; i<result.columns().size(); i++)
             if (!result.columns().get(i).equals(origin.columns().get(i).name())) return execution;
@@ -67,8 +67,8 @@ final class WorkspaceResultReferences {
     }
 
     Ticket bind(ConnectionQuery.Result result, Issuer issuer) throws Exception {
-        if (result.origin()==null || result.origin().denial()!=null || result.truncated()
-                || result.clipped() || result.moreRows() || result.columns().size()!=result.origin().columns().size()
+        if (result.origin()==null || result.origin().denial()!=null || result.clipped()
+                || (result.truncated() && !result.moreRows()) || result.columns().size()!=result.origin().columns().size()
                 || result.columns().stream().anyMatch(ConnectionQuery.OutputColumn::redacted)) return null;
         for (int i=0; i<result.columns().size(); i++)
             if (!result.columns().get(i).name().equals(result.origin().columns().get(i).name())) return null;

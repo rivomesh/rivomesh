@@ -11,6 +11,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -113,11 +114,13 @@ final class PgWorkspaceStatements {
         return mutation(spec,change,Map.of());
     }
 
+    private static final Set<String> COMPARE_AS_TEXT = Set.of("text[]","jsonb","json","nvarchar2","clob","numeric");
+
     private static String placeholder(String name, Type type, Map<String,String> casts) {
         String cast=casts.get(name);
         if (cast==null) return parameter(type);
-        if (!(Set.of("timestamp","nvarchar2","jsonb","text[]").contains(cast) && type==Type.TEXT || "int2".equals(cast) && type==Type.INTEGER))
-            throw rejected();
+        var nativeType=PgGridType.byCast(cast);
+        if (nativeType==null || nativeType.bindingOid()!=oid(type)) throw rejected();
         return "?::pg_catalog."+cast;
     }
 
@@ -152,7 +155,7 @@ final class PgWorkspaceStatements {
             for (String column : change.expected().keySet().stream().sorted().toList()) {
                 Type type = spec.fields().get(column);
                 // Compare the complete original textual representation, including JSON numeric scale.
-                predicates.add(("text[]".equals(casts.get(column)) || "jsonb".equals(casts.get(column)) || "nvarchar2".equals(casts.get(column)))
+                predicates.add(casts.containsKey(column) && COMPARE_AS_TEXT.contains(casts.get(column))
                         ? "q."+quote(column)+"::pg_catalog.text COLLATE pg_catalog.\"C\" IS NOT DISTINCT FROM ?::pg_catalog.text"
                         : casts.containsKey(column)
                         ? "q."+quote(column)+" IS NOT DISTINCT FROM "+placeholder(column,type,casts)
@@ -186,6 +189,61 @@ final class PgWorkspaceStatements {
         }
     }
 
+    // Compatibility modes may coerce values without reporting a JDBC failure.
+    // Compare the final row with the approved values before releasing the lock.
+    static void verifyStoredRow(Connection db, Table table, Change change, Map<String,String> casts) throws SQLException {
+        var names=new ArrayList<String>();
+        names.add(table.key());
+        names.addAll(table.fields().keySet().stream().sorted().toList());
+        var projection=String.join(",",names.stream().map(PgWorkspaceStatements::quote).toList());
+        // Compare normalized JSON and array literals using the same type and session as the write.
+        var normalizedFields=names.stream().filter(n->change.values().containsKey(n)
+                && ("jsonb".equals(casts.get(n)) || "text[]".equals(casts.get(n)))).toList();
+        for(String name:normalizedFields)projection+=",?::pg_catalog."+casts.get(name)+"::pg_catalog.text";
+        var sql="SELECT "+projection+" FROM ONLY "+qualified(table)+" WHERE "+quote(table.key())
+                +" OPERATOR(pg_catalog.=) ?::pg_catalog."+nativeType(table.keyType())+" LIMIT 2";
+        try (var statement=prepare(db,sql)) {
+            int parameter=1;
+            for (String name:normalizedFields) {
+                var approved=change.values().get(name);
+                statement.setString(parameter++,approved.isNull()?null:approved.asText());
+            }
+            if (table.keyType()==Type.INTEGER) statement.setInt(parameter,change.key().intValue());
+            else statement.setLong(parameter,change.key().longValue());
+            try (var rows=statement.executeQuery()) {
+                if (change.operation()==Operation.DELETE) {
+                    if (rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+                    return;
+                }
+                if (!rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+                for (int i=0;i<names.size();i++) {
+                    String name=names.get(i);
+                    var value=i==0 ? change.key() : change.values().getOrDefault(name,change.expected().get(name));
+                    int normalized=normalizedFields.indexOf(name);
+                    String expected=normalized>=0 ? rows.getString(names.size()+normalized+1)
+                            : value==null || value.isNull()?null:value.asText();
+                    if (!sameValue(casts.get(name),expected,rows.getString(i+1)))
+                        throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+                }
+                if (rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+            }
+        }
+    }
+
+    static boolean sameValue(String cast, String expected, String stored) {
+        if (Objects.equals(expected, stored)) return true;
+        if (expected == null || stored == null) return false;
+        if ("uuid".equals(cast)) return expected.equalsIgnoreCase(stored);
+        if ("timestamptz".equals(cast)) {
+            try {
+                return java.time.OffsetDateTime.parse(expected.replace(' ', 'T'))
+                        .isEqual(java.time.OffsetDateTime.parse(stored.replace(' ', 'T')));
+            } catch (java.time.DateTimeException invalid) { return false; }
+        }
+        var type=PgGridType.byCast(cast);
+        return type!=null && GridScalar.same(type.jdbc,expected,stored);
+    }
+
     static final class Execution {
         Mutation mutation;
         Integer affectedRows;
@@ -196,6 +254,13 @@ final class PgWorkspaceStatements {
 
         void apply(Connection connection, Table table, Change change) throws SQLException {
             apply(connection,mutation(table,change));
+        }
+
+        void applyGrid(Connection connection, Table table, Change change, Map<String,String> casts) throws SQLException {
+            if (change.operation()!=Operation.INSERT && !change.expected().keySet().equals(table.fields().keySet()))
+                throw rejected();
+            apply(connection,mutation(table,change,casts));
+            if (!casts.isEmpty()) verifyStoredRow(connection,table,change,casts);
         }
 
         void apply(Connection connection, Mutation next) throws SQLException {

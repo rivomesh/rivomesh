@@ -7,7 +7,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** MySQL 8.4 InnoDB. Require complete metadata visibility and a signed BIGINT primary key. */
+/** MySQL 8.4 InnoDB. Require complete metadata visibility and a signed integer primary key. */
 public class MysqlGrid implements WorkspaceExtension.Lineage {
     private static final String NAME = "(?:[a-z_][a-z0-9_]{0,62}|`[a-z_][a-z0-9_]{0,62}`)";
     private static final Pattern SELECT = Pattern.compile("\\s*(?i:select)\\s+(\\*|"+NAME+"(?:\\s*,\\s*"+NAME+
@@ -44,12 +44,17 @@ public class MysqlGrid implements WorkspaceExtension.Lineage {
         if (!schema.equals(db.getCatalog()) || meta.getColumnCount()>64) return denied();
         var columns=new ArrayList<Column>();
         var source=describe(db,schema,table);
-        if (source==null || source.columns.size()!=meta.getColumnCount()) return denied();
+        if (source==null) return GridScalar.explain(meta,t -> switch(t) {
+            case Types.INTEGER, Types.BIGINT, Types.SMALLINT, Types.TINYINT, Types.BIT, Types.NUMERIC,
+                 Types.DECIMAL, Types.VARCHAR, Types.LONGVARCHAR, Types.TIME, Types.DATE, Types.TIMESTAMP -> true;
+            default -> false;
+        });
+        if (source.columns.size()!=meta.getColumnCount()) return denied();
         var remaining=new HashSet<>(source.columns.keySet());
         for(int i=1;i<=meta.getColumnCount();i++) {
             String name=meta.getColumnName(i);
             if (!remaining.remove(name) || !table.equals(meta.getTableName(i)) || !schema.equals(meta.getCatalogName(i))
-                    || !name.equals(meta.getColumnLabel(i)) || meta.getColumnType(i)!=source.columns.get(name)
+                    || !name.equals(meta.getColumnLabel(i)) || !matches(meta.getColumnType(i),source.columns.get(name))
                     || !names.getFirst().equals("*") && (names.size()!=meta.getColumnCount() || !name.equals(names.get(i-1))))
                 return denied();
             boolean key=name.equals(source.key);
@@ -59,6 +64,29 @@ public class MysqlGrid implements WorkspaceExtension.Lineage {
     }
 
     record Source(String key, Map<String,Integer> columns, JdbcWorkspaceWriteProvider.Identity identity) {}
+
+    private static boolean matches(int actual,int expected) {
+        return actual==expected || switch(expected) {
+            case Types.VARCHAR -> actual==Types.LONGVARCHAR;
+            case Types.LONGVARCHAR -> actual==Types.VARCHAR;
+            case Types.INTEGER -> actual==Types.TINYINT || actual==Types.SMALLINT || actual==Types.BIT;
+            case Types.NUMERIC -> actual==Types.DECIMAL;
+            default -> false;
+        };
+    }
+
+    private int fieldType(String type,String charset) {
+        if(signedLong(type))return Types.BIGINT;
+        if(type.matches("(tinyint|smallint|mediumint|int)(\\([0-9]+\\))?"))return Types.INTEGER;
+        if(type.matches("decimal\\([0-9]+,[0-9]+\\)"))return Types.NUMERIC;
+        if(type.matches("(datetime|timestamp)(\\([0-6]\\))?"))return Types.TIMESTAMP;
+        if(type.matches("time(\\([0-6]\\))?"))return Types.TIME;
+        if("date".equals(type))return Types.DATE;
+        if("json".equals(type))return Types.LONGVARCHAR;
+        if("utf8mb4".equals(charset) && (type.startsWith("varchar(")
+                || Set.of("text","tinytext","mediumtext","longtext").contains(type)))return Types.VARCHAR;
+        return Types.OTHER;
+    }
 
     String serverIdentity() { return "@@server_uuid"; }
     String tablesView() { return "innodb_tables"; }
@@ -140,16 +168,15 @@ public class MysqlGrid implements WorkspaceExtension.Lineage {
                 String name=rs.getString(3);
                 quote(name);
                 String type=rs.getString(4);
-                boolean text=type.startsWith("varchar(") && "utf8mb4".equals(rs.getString(9))
-                        && rs.getLong(11)<=8192;
-                if(!text && !signedLong(type) || names.put(name,text?Types.VARCHAR:Types.BIGINT)!=null
+                int jdbc=fieldType(type,rs.getString(9));
+                if(jdbc==Types.OTHER || names.put(name,jdbc)!=null
                         || !rs.getString(7).isEmpty()
                         || !noDefault(rs.getString(8)) || names.size()>64) return null;
                 if("PRIMARY".equals(rs.getString(12))){
-                    if(key!=null || text || !"NO".equals(rs.getString(6))) return null;
+                    if(key!=null || !GridScalar.key(jdbc) || !"NO".equals(rs.getString(6))) return null;
                     key=name;
                 }
-                if(text)shape.append(type).append(':').append(rs.getString(10)).append(':');
+                if(jdbc!=Types.BIGINT)shape.append(type).append(':').append(rs.getString(10)).append(':');
                 shape.append(name).append(':').append(rs.getString(5)).append(':').append(rs.getString(6)).append(';');
             }
         }

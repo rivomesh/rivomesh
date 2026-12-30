@@ -26,13 +26,15 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
         statement.execute("SET SESSION innodb_lock_wait_timeout=2, lock_wait_timeout=2");
     }
 
-    private void verify(Connection db,Table table,Identity expected) throws SQLException {
+    private MysqlGrid.Source verify(Connection db,Table table,Identity expected) throws SQLException {
         var source=grid().describe(db,table.schema(),table.name());
-        var names=new HashMap<String,Integer>();
-        table.fields().forEach((name,type)->names.put(name,type==Type.TEXT?Types.VARCHAR:type==Type.BIGINT?Types.BIGINT:Types.OTHER));
-        names.put(table.key(),Types.BIGINT);
-        if(source==null || source.identity()==null || !source.identity().equals(expected) || table.keyType()!=Type.BIGINT || !source.key().equals(table.key())
-                || !source.columns().equals(names)) throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
+        var fields=new HashMap<>(table.fields());
+        fields.put(table.key(),table.keyType());
+        if(source==null || source.identity()==null || !source.identity().equals(expected) || !source.key().equals(table.key())
+                || !source.columns().keySet().equals(fields.keySet()) || source.columns().entrySet().stream()
+                .anyMatch(e->io.github.rivomesh.api.WorkspaceExtension.Column.bindingType(e.getValue())!=fields.get(e.getKey())))
+            throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
+        return source;
     }
 
     @Override public Outcome executeGrid(Endpoint endpoint,Table table,Identity identity,List<Change> changes,BeforeCommit guard,boolean allowPublicKeyRetrieval){
@@ -57,8 +59,8 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
                 prepareTransaction(lock);
                 lock.executeQuery("SELECT * FROM "+MysqlGrid.quote(table.schema())+"."+MysqlGrid.quote(table.name())+" LIMIT 0").close();
             }
-            verify(db,table,identity);
-            for(var change:changes)apply(db,table,change,evidence);
+            var source=verify(db,table,identity);
+            for(var change:changes)apply(db,table,source,change,evidence);
             verify(db,table,identity);
             guard.verify();
             committing=true;
@@ -80,7 +82,7 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
 
     boolean rejectsWarning(SQLWarning warning) { return warning!=null; }
 
-    private void apply(Connection db,Table table,Change change,List<StatementEvidence> evidence) throws SQLException {
+    private void apply(Connection db,Table table,MysqlGrid.Source source,Change change,List<StatementEvidence> evidence) throws SQLException {
         var before=new HashMap<>(change.expected());
         var after=new HashMap<>(change.values());
         var action=Action.valueOf(change.operation().name());
@@ -97,9 +99,9 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
             int n=0;
             for(var name:mutation.columns()){
                 JsonNode value=(n<after.size()?after:before).get(name);
-                Type type=name.equals(table.key())?Type.BIGINT:table.fields().get(name);
+                Type type=name.equals(table.key())?table.keyType():table.fields().get(name);
                 parameters.add(new Parameter(type,value.isNull()?null:value.asText()));
-                if(value.isNull())command.setNull(++n,type==Type.TEXT?Types.VARCHAR:Types.BIGINT);
+                if(value.isNull())command.setNull(++n,type==Type.TEXT?Types.VARCHAR:type==Type.INTEGER?Types.INTEGER:Types.BIGINT);
                 else if(type==Type.TEXT && value.isTextual())command.setString(++n,value.textValue());
                 else if(value.isIntegralNumber() && value.canConvertToLong())command.setLong(++n,value.longValue());
                 else throw new IllegalArgumentException("INVALID_CHANGE");
@@ -115,17 +117,23 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
         }
         var expected=new HashMap<>(before);
         expected.putAll(after);
-        verifyRow(db,table,change.key(),action,expected);
+        verifyRow(db,table,source,change.key(),action,expected);
     }
 
     // A matched row alone does not prove that the server stored the submitted values.
-    private static void verifyRow(Connection db, Table table, JsonNode key, Action action,
+    private static void verifyRow(Connection db, Table table, MysqlGrid.Source source, JsonNode key, Action action,
                                   Map<String,JsonNode> expected) throws SQLException {
-        String sql="SELECT * FROM "+MysqlGrid.quote(table.schema())+"."+MysqlGrid.quote(table.name())
+        var documents=table.fields().keySet().stream().filter(n->source.columns().get(n)==Types.LONGVARCHAR).toList();
+        String sql="SELECT *"+", JSON_EXTRACT(?, '$')".repeat(documents.size())+" FROM "+MysqlGrid.quote(table.schema())+"."+MysqlGrid.quote(table.name())
                 +" WHERE "+MysqlGrid.quote(table.key())+"=? FOR UPDATE";
         try(var read=db.prepareStatement(sql)){
             read.setQueryTimeout(3);
-            read.setLong(1,key.longValue());
+            int index=1;
+            for(String name:documents) {
+                var value=expected.get(name);
+                read.setString(index++,value==null || value.isNull()?null:value.asText());
+            }
+            read.setLong(index,key.longValue());
             try(var rows=read.executeQuery()){
                 if(action==Action.DELETE){
                     if(rows.next())throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
@@ -135,7 +143,9 @@ public class MysqlGridWriter implements JdbcWorkspaceWriteProvider {
                 for(var name:table.fields().keySet()){
                     var value=expected.get(name);
                     String text=value==null || value.isNull()?null:value.asText();
-                    if(!Objects.equals(text,rows.getString(name)))throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
+                    int doc=documents.indexOf(name);
+                    if(doc>=0)text=rows.getString(source.columns().size()+doc+1);
+                    if(!GridScalar.same(source.columns().get(name),text,rows.getString(name)))throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
                 }
                 if(rows.next())throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
             }

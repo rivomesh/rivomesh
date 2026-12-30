@@ -3,13 +3,56 @@
 
   const maxChanges=16;
 
+  // JDBC codes here are the normalized grid types supplied by the write provider.
+  const integerBits=new Map([[-6,8],[5,16],[4,32],[-5,64]]);
+  const date=/^\d{4}-\d\d-\d\d$/;
+  const time=/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?$/;
+  function calendarDay(text) {
+    if (!date.test(text) || text.startsWith('0000')) return false;
+    const d=new Date(text+'T00:00:00Z');
+    return Number.isFinite(d.getTime()) && d.toISOString().startsWith(text);
+  }
+  function validScalar(type,value) {
+    if (integerBits.has(type)) {
+      if (!/^(0|-?[1-9][0-9]{0,18})$/.test(value)) return false;
+      const n=BigInt(value);
+      return type===-6 ? BigInt.asUintN(8,n)===n : BigInt.asIntN(integerBits.get(type),n)===n;
+    }
+    switch(type) {
+      case 1: case 12: case -9: case 2005: case 2003: return true; // text and native text[] literals
+      case -1: case -16:
+        // Validate only. Re-encoding JSON would round large integers.
+        try { JSON.parse(value); return true; } catch { return false; }
+      case 2: return /^-?\d+(\.\d+)?$/.test(value);
+      case 7: case 8:
+        return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)
+          && Number.isFinite(type===7?Math.fround(Number(value)):Number(value));
+      case 16: return /^(true|false|t|f)$/.test(value);
+      case 91: return calendarDay(value);
+      case 92: return time.test(value);
+      case 93: return calendarDay(value.slice(0,10)) && value[10]===' ' && time.test(value.slice(11));
+      case 2014: {
+        const zone=/(?:Z|[+-](?:(?:0\d|1[0-7]):[0-5]\d|18:00))$/.exec(value);
+        return !!zone && calendarDay(value.slice(0,10)) && /[ T]/.test(value[10])
+          && time.test(value.slice(11,zone.index));
+      }
+      case 1111: return /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+      default: return false;
+    }
+  }
+
+  function incomplete(result) {
+    return !!((result.truncated && result.moreRows!==true) || result.clipped
+      || result.truncatedCells?.length || result.redactedColumns?.length);
+  }
+
   // Missing insert fields mean DEFAULT. SQL NULL and an empty string remain distinct.
   function draft(result) {
     const {references,origin,rows}=result;
     const invalid=()=>{throw new Error('WORKSPACE_DRAFT_INVALID');};
-    if (!references?.result || !origin || origin.denial || result.truncated || result.truncatedCells?.length
+    if (!references?.result || !origin || origin.denial || incomplete(result)
         || references.rows.length!==rows.length || new Set(references.rows).size!==rows.length) invalid();
-    if (result.redactedColumns?.length || !origin.columns?.length) invalid();
+    if (!origin.columns?.length) invalid();
     for (const row of rows) {
       if (!Array.isArray(row) || row.length!==origin.columns.length) invalid();
       for (const value of row) if (value!==null && typeof value!=='string') invalid();
@@ -50,13 +93,7 @@
     function validate(col,value) {
       if (value!=null) {
         if (typeof value!=='string' || value.length>8192 || value.includes('\0')) invalid();
-        if ([4,-5,5].includes(col.jdbcType)) {
-          if (!/^(0|-?[1-9][0-9]{0,18})$/.test(value)) invalid();
-          const n=BigInt(value);
-          if (BigInt.asIntN(col.jdbcType===5?16:col.jdbcType===4?32:64,n)!==n) invalid();
-        } else if (col.jdbcType===93) {
-          if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/.test(value)) invalid();
-        } else if (col.jdbcType===-1) {          try { JSON.parse(value); } catch { invalid(); }        } else if (![12,-9].includes(col.jdbcType)) invalid();
+        if (!validScalar(col.jdbcType,value)) invalid();
       }
     }
     function paste(text) {
@@ -296,7 +333,7 @@
       count.textContent=ids.length+' / '+all.length+msg(' 行 · 全部变更 ',' rows · all changes ')+changes.length;
       if(sortColumn!==null){
         const column=origin.columns[sortColumn];
-        const numeric=[4,-5,5].includes(column.jdbcType);
+        const numeric=[-6,4,-5,5].includes(column.jdbcType);
         const order=value=>value===undefined?0:value===null?1:2;
         ids.sort((a,b)=>{
           const x=model.read(a,sortColumn),y=model.read(b,sortColumn);
@@ -363,10 +400,11 @@
             editLocks=[...dialog.querySelectorAll('button,input')].filter(control=>control!==close&&!control.disabled);
             for(const control of editLocks)control.disabled=true;
             output.replaceChildren();
-            const multiline=col.jdbcType===-1 || [12,-9].includes(col.jdbcType) && /[\r\n]/.test(v??'');
+            const multiline=[-1,-16,2005,2003].includes(col.jdbcType) || [1,12,-9].includes(col.jdbcType) && /[\r\n]/.test(v??'');
             const field=element(multiline?'textarea':'input');
             field.dataset.gridEditor='';
-            if(col.jdbcType===93)field.placeholder='YYYY-MM-DD HH:mm:ss';
+            field.placeholder=({16:'true / false',91:'YYYY-MM-DD',92:'HH:mm:ss',
+              93:'YYYY-MM-DD HH:mm:ss',2014:'YYYY-MM-DD HH:mm:ss+08:00',2003:'{"a","b"}'})[col.jdbcType]??'';
             field.value=v??'';
             field.setAttribute('aria-label',col.name);
             const target={id,ordinal:col.ordinal};

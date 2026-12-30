@@ -5,7 +5,6 @@ import io.github.rivomesh.Model;
 import io.github.rivomesh.api.WorkspaceExtension.*;
 import io.github.rivomesh.platform.WorkspaceWrites.Profile;
 import io.github.rivomesh.platform.WorkspaceResultReferences.Plan;
-import java.sql.Types;
 import java.io.IOException;
 import io.github.rivomesh.cdc.Codec;
 import java.util.*;
@@ -122,12 +121,7 @@ final class WorkspacePlanAdmission {
     }
 
     private static BoundedSelect.Type type(Column col) {
-        return switch (col.jdbcType()) {
-            case Types.INTEGER, Types.SMALLINT -> BoundedSelect.Type.INTEGER;
-            case Types.BIGINT -> BoundedSelect.Type.BIGINT;
-            case Types.VARCHAR, Types.NVARCHAR, Types.LONGVARCHAR, Types.ARRAY, Types.TIMESTAMP -> BoundedSelect.Type.TEXT;
-            default -> throw invalid();
-        };
+        return BoundedSelect.Type.valueOf(col.bindingType().name());
     }
 
     private static Map<String,JsonNode> convert(Origin origin,List<Value> fields) {
@@ -141,7 +135,9 @@ final class WorkspacePlanAdmission {
                 case TEXT -> field.value();
                 default -> throw invalid();
             };
-            if (value!=null) type.validate(value);
+            // Grid before-images may contain whole documents. The complete serialized batch
+            // is byte-limited in bind(), independently of restricted query parameters.
+            if (value!=null) type.validate(value, WorkspaceWrites.MAX_BATCH_BYTES);
             // JSON reload uses IntNode for small integral values, including BIGINT keys.
             if (value instanceof Long n && n>=Integer.MIN_VALUE && n<=Integer.MAX_VALUE) value=n.intValue();
             if (data.put(column.name(),Model.JSON.valueToTree(value))!=null) throw invalid();

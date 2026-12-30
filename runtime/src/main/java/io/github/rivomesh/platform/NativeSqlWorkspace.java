@@ -94,13 +94,18 @@ final class NativeSqlWorkspace {
     record Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated,
                    List<Integer> detailColumns, List<CellIndex> truncatedCells,
                    @JsonInclude(JsonInclude.Include.NON_NULL) Origin origin,
-                   @JsonInclude(JsonInclude.Include.NON_NULL) WorkspaceResultReferences.Ticket references) {
+                   @JsonInclude(JsonInclude.Include.NON_NULL) WorkspaceResultReferences.Ticket references,
+                   @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean moreRows) {
+        // A result limit can omit whole rows without losing any returned before-image.
+        boolean incomplete() {
+            return (truncated && !moreRows) || !truncatedCells.isEmpty();
+        }
         Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated,
                 List<Integer> detailColumns, List<CellIndex> truncatedCells) {
-            this(columns, rows, affectedRows, truncated, detailColumns, truncatedCells, null, null);
+            this(columns, rows, affectedRows, truncated, detailColumns, truncatedCells, null, null, false);
         }
         Tabular describe(Origin source, WorkspaceResultReferences.Ticket ticket) {
-            return new Tabular(columns,rows,affectedRows,truncated,detailColumns,truncatedCells,source,ticket);
+            return new Tabular(columns,rows,affectedRows,truncated,detailColumns,truncatedCells,source,ticket,moreRows);
         }
         Tabular(List<String> columns, List<List<String>> rows, Integer affectedRows, boolean truncated) {
             this(columns, rows, affectedRows, truncated, List.of(), List.of());
@@ -375,7 +380,7 @@ final class NativeSqlWorkspace {
                         if (provider != null && results.isEmpty()) {
                             Origin origin;
                             try {
-                                origin = data.truncated() ? new Origin(null,null,null,List.of(),"TRUNCATED")
+                                origin = data.incomplete() ? new Origin(null,null,null,List.of(),"TRUNCATED")
                                         : provider.inspect(connection, rows.getMetaData(), sql);
                             } catch (SQLException | RuntimeException | LinkageError unavailable) {
                                 origin = new Origin(null,null,null,List.of(),"UNVERIFIED_RESULT");
@@ -465,7 +470,7 @@ final class NativeSqlWorkspace {
             }
             rows.add(row);
         }
-        return rows.result(columns, details, count < metadata.size() || rows.size() < data.size());
+        return rows.result(columns, details, count < metadata.size() || rows.size() < data.size(), false);
     }
 
     private static String shorten(String value, int length) {
@@ -492,9 +497,9 @@ final class NativeSqlWorkspace {
             return kept;
         }
 
-        Tabular result(List<String> columns, List<Integer> detailColumns, boolean truncated) {
+        Tabular result(List<String> columns, List<Integer> detailColumns, boolean truncated, boolean moreRows) {
             return new Tabular(List.copyOf(columns), List.copyOf(rows), null, truncated || !clipped.isEmpty(),
-                    List.copyOf(detailColumns), List.copyOf(clipped));
+                    List.copyOf(detailColumns), List.copyOf(clipped), null, null, moreRows);
         }
     }
 
@@ -519,7 +524,9 @@ final class NativeSqlWorkspace {
             rows.add(row);
         }
         boolean more = (rows.size() == limit || !rows.hasCapacity()) && result.next();
-        return rows.result(columns, details, count < metadata.getColumnCount() || more);
+        boolean missingColumns = count < metadata.getColumnCount();
+        return rows.result(columns, details, missingColumns || more,
+                more && rows.size() == limit && rows.hasCapacity() && !missingColumns);
     }
 
     private static boolean textType(int type) {

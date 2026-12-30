@@ -107,7 +107,7 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
             verifySession(connection, endpoint);
             var identity = verifyTable(connection, table);
             lock(connection, table);
-            verifyIdentity(connection, table, identity, false);
+            verifyIdentity(connection, table, identity, false, null);
             connection.rollback();
             return identity;
         } catch (SQLException failure) {
@@ -149,13 +149,15 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
             beginRestricted(connection);
             if (grid) verifyServer(connection);
             else verifySession(connection, endpoint);
-            verifyIdentity(connection, table, identity, grid);
+            verifyIdentity(connection, table, identity, grid, null);
             lock(connection, table);
-            verifyIdentity(connection, table, identity, grid);
+            var casts = new java.util.HashMap<String,String>();
+            verifyIdentity(connection, table, identity, grid, casts);
             for (var change : changes) {
-                execution.apply(connection, table, change);
+                if (grid) execution.applyGrid(connection, table, change, casts);
+                else execution.apply(connection, table, change);
             }
-            verifyIdentity(connection, table, identity, grid);
+            verifyIdentity(connection, table, identity, grid, null);
             if (grid) verifyServer(connection);
             else verifySession(connection, endpoint);
             beforeCommit.verify();
@@ -211,6 +213,10 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
     }
 
     private static Identity verifyTable(Connection connection, Table table, boolean grid) throws SQLException {
+        return verifyTable(connection, table, grid, null);
+    }
+
+    private static Identity verifyTable(Connection connection, Table table, boolean grid, java.util.Map<String,String> casts) throws SQLException {
         try (var statement = prepare(connection, CHECK_TABLE.formatted(grid ? "" : ISOLATED_LOGIN))) {
             statement.setString(1, table.schema());
             statement.setString(2, table.name());
@@ -228,15 +234,15 @@ public final class OpenGaussWorkspaceWriteProvider implements JdbcWorkspaceWrite
                     for (int index = 4; index <= 16; index++) fingerprint.append(result.getString(index)).append('\t');
                     fingerprint.append('\n');
                 }
-                if (grid) columns.replaceAll((name, oid) -> oid == 1043 ? 25 : oid);
+                if (grid) columns.replaceAll((name, oid) -> PgGridType.binding(name,oid,casts));
                 if (relation == null || !oids(table).equals(columns)) throw rejected();
                 return new Identity(relation.database(), relation.table(), relation.storage(), Codec.sha256(fingerprint.toString()));
             }
         }
     }
 
-    private static void verifyIdentity(Connection connection, Table table, Identity identity, boolean grid) throws SQLException {
-        if (!verifyTable(connection, table, grid).equals(identity)) throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
+    private static void verifyIdentity(Connection connection, Table table, Identity identity, boolean grid, java.util.Map<String,String> casts) throws SQLException {
+        if (!verifyTable(connection, table, grid, casts).equals(identity)) throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
     }
 
     private static void lock(Connection connection, Table table) throws SQLException {

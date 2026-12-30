@@ -3,6 +3,7 @@ package io.github.rivomesh.api;
 import java.sql.Connection;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.List;
 import java.util.Set;
 
@@ -33,13 +34,35 @@ public interface WorkspaceExtension {
         public Column(int ordinal, String name, int jdbcType, boolean key, boolean writable) {
             this(ordinal,name,jdbcType,key,writable,false);
         }
+        /** Value representation shared by the grid preview, approval ledger and parameter binder.
+         * Decimal and temporal values travel as strings to avoid rounding or timezone conversion. */
+        public JdbcWorkspaceWriteProvider.Type bindingType() {
+            return bindingType(jdbcType);
+        }
+        public static JdbcWorkspaceWriteProvider.Type bindingType(int jdbcType) {
+            return switch (jdbcType) {
+                case Types.TINYINT, Types.SMALLINT, Types.INTEGER -> JdbcWorkspaceWriteProvider.Type.INTEGER;
+                case Types.BIGINT -> JdbcWorkspaceWriteProvider.Type.BIGINT;
+                case Types.VARCHAR, Types.NVARCHAR, Types.LONGVARCHAR, Types.LONGNVARCHAR,
+                     Types.ARRAY, Types.TIMESTAMP, Types.DATE, Types.TIME, Types.CHAR, Types.CLOB,
+                     Types.NUMERIC, Types.BOOLEAN, Types.DOUBLE, Types.REAL, Types.OTHER, Types.TIMESTAMP_WITH_TIMEZONE -> JdbcWorkspaceWriteProvider.Type.TEXT;
+                default -> throw new IllegalArgumentException("INVALID_CHANGE");
+            };
+        }
+
         public Column {
             if (insertOnly && (key || writable)) throw new IllegalArgumentException("INVALID_COLUMN");
         }
     }
     record Origin(String database, String schema, String table, List<Column> columns, String denial,
                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                  JdbcWorkspaceWriteProvider.Identity identity) {
+                  JdbcWorkspaceWriteProvider.Identity identity,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                  String unsupportedColumn) {
+        public Origin(String database, String schema, String table, List<Column> columns, String denial,
+                      JdbcWorkspaceWriteProvider.Identity identity) {
+            this(database,schema,table,columns,denial,identity,null);
+        }
         public Origin(String database, String schema, String table, List<Column> columns, String denial) {
             this(database, schema, table, columns, denial, null);
         }

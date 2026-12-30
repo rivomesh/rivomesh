@@ -9,7 +9,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Only ordinary persistent tables with a single BIGINT key and complete JDBC provenance. */
+/** Only ordinary persistent tables with a single integer key and complete JDBC provenance. */
 public final class H2Grid implements WorkspaceExtension.Lineage {
     private static final String ID="(?:[a-zA-Z_][a-zA-Z0-9_]{0,62}|\"[A-Z_][A-Z0-9_]{0,62}\")";
     private static final Pattern QUERY=Pattern.compile("\\s*(?i:select)\\s+(\\*|"+ID+"(?:\\s*,\\s*"+ID+
@@ -28,8 +28,8 @@ public final class H2Grid implements WorkspaceExtension.Lineage {
             return new Descriptor(H2Connection.PRODUCT,"change.plan",1,View.TABLE,Set.of(Action.INSERT,Action.UPDATE,Action.DELETE),16);
         }
         @Override protected String quote(String name){return quoted(name);}
-        @Override protected String predicate(String name,boolean key){
-            return key?quote(name)+" = ?":"STRINGTOUTF8(CAST("+quote(name)+" AS VARCHAR)) = STRINGTOUTF8(CAST(? AS VARCHAR))";
+        @Override protected String predicate(String name,int type) {
+            return !character(type)?quote(name)+" = ?":"STRINGTOUTF8(CAST("+quote(name)+" AS VARCHAR)) = STRINGTOUTF8(CAST(? AS VARCHAR))";
         }
     }
 
@@ -73,6 +73,16 @@ public final class H2Grid implements WorkspaceExtension.Lineage {
                     String name=rows.getString(1);
                     int type=switch(rows.getString(2)){
                         case "BIGINT" -> Types.BIGINT;
+                        case "INTEGER" -> Types.INTEGER;
+                        case "SMALLINT" -> Types.SMALLINT;
+                        case "NUMERIC" -> Types.NUMERIC;
+                        case "BOOLEAN" -> Types.BOOLEAN;
+                        case "CHARACTER" -> Types.CHAR;
+                        case "DATE" -> Types.DATE;
+                        case "TIME" -> Types.TIME;
+                        case "TIMESTAMP" -> Types.TIMESTAMP;
+                        case "REAL" -> Types.REAL;
+                        case "DOUBLE PRECISION" -> Types.DOUBLE;
                         case "CHARACTER VARYING" -> Types.VARCHAR;
                         default -> Types.OTHER;
                     };
@@ -87,7 +97,7 @@ public final class H2Grid implements WorkspaceExtension.Lineage {
                 }
             }
         }
-        return Objects.equals(fields.get(key),Types.BIGINT)?new Source(key,fields,identity):null;
+        return key!=null && io.github.rivomesh.GridScalar.key(fields.get(key))?new Source(key,fields,identity):null;
     }
 
     private static Origin denied(){return new Origin(null,null,null,List.of(),"UNVERIFIED_RESULT");}
@@ -111,7 +121,9 @@ public final class H2Grid implements WorkspaceExtension.Lineage {
         String schema=m.group(2).replace("\"","").toUpperCase(Locale.ROOT);
         String table=m.group(3).replace("\"","").toUpperCase(Locale.ROOT);
         var source=describe(db,schema,table);
-        if(source==null || source.fields.size()!=meta.getColumnCount())return denied();
+        if(source==null)return io.github.rivomesh.GridScalar.explain(meta,
+                t->t==Types.DECIMAL||io.github.rivomesh.GridScalar.supported(t));
+        if(source.fields.size()!=meta.getColumnCount())return denied();
         var names=m.group(1).equals("*")?List.copyOf(source.fields.keySet()):
                 List.of(m.group(1).replace("\"","").toUpperCase(Locale.ROOT).split("\\s*,\\s*"));
         if(names.size()!=meta.getColumnCount() || !new HashSet<>(names).equals(source.fields.keySet()))return denied();
@@ -120,9 +132,9 @@ public final class H2Grid implements WorkspaceExtension.Lineage {
             String name=names.get(i-1);
             if(!schema.equals(meta.getSchemaName(i)) || !table.equals(meta.getTableName(i))
                     || !name.equals(meta.getColumnLabel(i)) || !name.equals(meta.getColumnName(i))
-                    || meta.getColumnType(i)!=source.fields.get(name))return denied();
+                    || (meta.getColumnType(i)==Types.DECIMAL?Types.NUMERIC:meta.getColumnType(i))!=source.fields.get(name))return denied();
             boolean key=name.equals(source.key);
-            columns.add(new Column(i-1,name,meta.getColumnType(i),key,!key));
+            columns.add(new Column(i-1,name,source.fields.get(name),key,!key));
         }
         return new Origin(db.getCatalog(),schema.toLowerCase(Locale.ROOT),table.toLowerCase(Locale.ROOT),columns,null,source.identity);
     }

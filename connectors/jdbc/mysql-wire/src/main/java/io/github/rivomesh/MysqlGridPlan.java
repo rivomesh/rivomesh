@@ -37,7 +37,7 @@ public class MysqlGridPlan implements WorkspaceExtension.Planner {
         if(origin.denial()!=null || change.action()!=Action.INSERT && before.size()!=origin.columns().size())
             throw new IllegalArgumentException("INVALID_CHANGE");
         var mutation=build(origin.schema(),origin.table(),key.name(),change.action(),before.keySet(),after.keySet(),
-                origin.columns().stream().filter(c->c.jdbcType()==java.sql.Types.VARCHAR).map(Column::name)
+                origin.columns().stream().filter(c->c.bindingType()==io.github.rivomesh.api.JdbcWorkspaceWriteProvider.Type.TEXT).map(Column::name)
                         .collect(java.util.stream.Collectors.toSet()));
         var params=new ArrayList<Value>();
         for(var name:mutation.columns())params.add((params.size()<after.size()?after:before).get(name));
@@ -49,12 +49,8 @@ public class MysqlGridPlan implements WorkspaceExtension.Planner {
         for(var value:values){
             var col=origin.columns().get(value.ordinal());
             String raw=value.value();
-            boolean valid=switch(col.jdbcType()){
-                case java.sql.Types.BIGINT -> raw==null ? !col.key() : Long.toString(Long.parseLong(raw)).equals(raw);
-                case java.sql.Types.VARCHAR -> !col.key() && (raw==null || raw.length()<=8192 && raw.indexOf(0)<0);
-                default -> false;
-            };
-            if(!valid || fields.put(col.name(),value)!=null)
+            GridScalar.validate(col.jdbcType()==java.sql.Types.LONGVARCHAR?java.sql.Types.VARCHAR:col.jdbcType(),raw);
+            if(col.key() && (raw==null || !GridScalar.key(col.jdbcType())) || fields.put(col.name(),value)!=null)
                 throw new IllegalArgumentException("INVALID_CHANGE");
         }
         return fields;

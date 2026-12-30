@@ -188,6 +188,11 @@ def matrix(jar, product):
             CREATE ROLE grid_reader LOGIN PASSWORD '{reader}';
             GRANT USAGE ON SCHEMA business TO grid_editor,grid_reader;
             CREATE TABLE business.grid_rows(id bigint PRIMARY KEY,n bigint){storage};
+            CREATE TABLE business.scalar_rows(id integer PRIMARY KEY, title varchar(80), amount numeric(22,2),
+                enabled boolean, created timestamp, payload jsonb){storage};
+            INSERT INTO business.scalar_rows VALUES(1,'before',9007199254740993.23,true,'2026-12-30 12:00:00','{{"a":1}}');
+            INSERT INTO business.scalar_rows(id,title) VALUES(2,'untouched');
+            GRANT SELECT,INSERT,UPDATE,DELETE ON business.scalar_rows TO grid_editor;
             CREATE TABLE business.empty_rows(id bigint PRIMARY KEY,n bigint){storage};
             INSERT INTO business.grid_rows VALUES (1,2),(2,3);
             GRANT SELECT,INSERT,UPDATE,DELETE ON business.grid_rows,business.empty_rows TO grid_editor;
@@ -205,6 +210,21 @@ def matrix(jar, product):
             if cancel_live.selected(product):
                 return cancel_live.exercise(request,product,saved["revision"])
             if not og: pressure(request,api,saved["revision"],sql,cid)
+            from urllib.parse import urlencode
+            scope=dict(role="SOURCE",revision=saved["revision"],database="grid")
+            result=request(api+"/sql",scope|dict(sql="SELECT * FROM business.scalar_rows ORDER BY id",limit=1))["results"][0]
+            assert result["truncated"] and result["moreRows"] and len(result["rows"])==1
+            assert "references" in result,result.get("origin")
+            refs=result["references"]
+            plan=request(api+"/sql/preview",scope|dict(result=refs["result"],changes=[dict(
+                action="UPDATE",row=refs["rows"][0],fields=[dict(ordinal=1,value="updated"),
+                dict(ordinal=2,value="9007199254740993.21"),dict(ordinal=5,value='{"a":2}')])]))
+            receipt=request(api+"/sql/submit?"+urlencode(scope),dict(planId=plan["planId"],version=plan["version"],
+                action="DIRECT",reason="isolated mixed scalar test"))
+            assert receipt["state"]=="COMMITTED",receipt.get("code")
+            assert sql("SELECT amount FROM business.scalar_rows WHERE title='updated' AND payload->>'a'='2'")==["9007199254740993.21"]
+            assert sql("SELECT title FROM business.scalar_rows WHERE id=2")==["untouched"]
+            print("PASS",product,"row-limited typed grid query, preview and submission")
             exercise(request,api,saved["revision"],"grid","business",sql)
             empty_grid(request,api,saved["revision"],"grid","business.empty_rows")
             stale_structure(request, api, saved["revision"], sql)

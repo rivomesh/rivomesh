@@ -327,7 +327,7 @@ final class ConnectionQuery implements AutoCloseable {
                     }
                     rows.add(Collections.unmodifiableList(row));
                 }
-                if (!truncated && inspection != null)
+                if (!clipped && inspection != null)
                     origin = inspection.inspect(connection,result,profile,query,columns);
             }
         }

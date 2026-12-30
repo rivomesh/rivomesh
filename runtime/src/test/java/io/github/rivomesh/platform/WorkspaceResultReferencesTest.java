@@ -41,15 +41,33 @@ class WorkspaceResultReferencesTest {
         assertNull(execution.publicResult(List.of()).results().getFirst().origin().identity());
     }
 
+    @Test void rowLimitPreservesCompleteRowsOnly() {
+        var columns = List.of("id","value");
+        var rows = List.of(List.of("1","value"));
+        var limited = new NativeSqlWorkspace.Tabular(columns,rows,null,true,List.of(),List.of(),origin,null,true);
+        var result = references.bind(new NativeSqlWorkspace.Execution(List.of(limited),1,false),owner)
+                .publicResult(List.of()).results().getFirst();
+        assertTrue(result.truncated());
+        assertTrue(result.moreRows());
+        assertEquals(1,result.references().rows().size());
+        for (var unsafe : List.of(
+                new NativeSqlWorkspace.Tabular(columns,rows,null,true).describe(origin,null),
+                new NativeSqlWorkspace.Tabular(columns,rows,null,true,List.of(),
+                        List.of(new NativeSqlWorkspace.CellIndex(0,1)),origin,null,true))) {
+            assertNull(references.bind(new NativeSqlWorkspace.Execution(List.of(unsafe),1,false),owner)
+                    .results().getFirst().references());
+        }
+    }
+
     @Test void restrictedSnapshotsRequireExactCompleteProjection() throws Exception {
         var id=new ConnectionQuery.OutputColumn("id",false);
         var text=new ConnectionQuery.OutputColumn("value",false);
         var masked=new ConnectionQuery.OutputColumn("value",true);
         WorkspaceResultReferences.Issuer issuer=rows->references.issue(owner,rows.origin(),rows.originals());
         for (var columns:List.of(List.of(id),List.of(text,id),List.of(id,masked),List.of(id,text))) {
-            for (boolean clipped:List.of(false,true)) {
+            for (boolean more:List.of(false,true)) for (boolean clipped:List.of(false,true)) {
                 var result=new ConnectionQuery.Result(java.util.UUID.randomUUID(),"rev","node",Instant.EPOCH,
-                        columns,List.of(List.of("1",""),java.util.Arrays.asList("2",null)),false,origin,false,clipped);
+                        columns,List.of(List.of("1",""),java.util.Arrays.asList("2",null)),more||clipped,origin,more,clipped);
                 var ticket=references.bind(result,issuer);
                 if (clipped || !columns.equals(List.of(id,text))) {
                     assertNull(ticket);

@@ -8,11 +8,9 @@ import org.postgresql.util.PSQLException;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static io.github.rivomesh.PgWorkspaceStatements.*;
@@ -174,17 +172,19 @@ public abstract class PgWorkspaceWriter implements JdbcWorkspaceWriteProvider {
             boolean ddl = changes.getFirst().operation().ddl();
             if (ddl != (column != null)) throw rejected();
             if (!grid) verifyLogin(connection, endpoint);
-            verifyIdentity(connection, table, identity, ddl, grid);
+            verifyIdentity(connection, table, identity, ddl, grid, null);
             if (grid) statement(connection, "LOCK TABLE ONLY " + qualified(table) + " IN ROW EXCLUSIVE MODE NOWAIT");
             else lock(connection, table, ddl);
-            verifyIdentity(connection, table, identity, ddl, grid);
+            var casts = new java.util.HashMap<String,String>();
+            verifyIdentity(connection, table, identity, ddl, grid, casts);
             if (ddl) {
                 addColumn(connection, table, identity, column, changes.getFirst(), execution);
             } else {
                 for (Change change : changes) {
-                    execution.apply(connection, table, change);
+                    if (grid) execution.applyGrid(connection, table, change, casts);
+                    else execution.apply(connection, table, change);
                 }
-                verifyIdentity(connection, table, identity, false, grid);
+                verifyIdentity(connection, table, identity, false, grid, null);
             }
             if (!grid) verifyLogin(connection, endpoint);
             beforeCommit.verify();
@@ -242,6 +242,11 @@ public abstract class PgWorkspaceWriter implements JdbcWorkspaceWriteProvider {
 
     private Identity verifyTable(Connection connection, Table spec, boolean ddl,
                                         String mustBeNullable, boolean grid) throws SQLException {
+        return verifyTable(connection, spec, ddl, mustBeNullable, grid, null);
+    }
+
+    private Identity verifyTable(Connection connection, Table spec, boolean ddl,
+                                        String mustBeNullable, boolean grid, java.util.Map<String,String> casts) throws SQLException {
         String policy = grid ? (gridOnly() ? gridPolicy : "") : ddl ? OWNER_POLICY : WRITER_POLICY;
         try (var check = prepare(connection, CHECK_TABLE.formatted(policy, grid ? GRID_INDEX : "", grid ? "" : ISOLATED_ACCOUNT))) {
             check.setString(1, spec.schema());
@@ -262,7 +267,7 @@ public abstract class PgWorkspaceWriter implements JdbcWorkspaceWriteProvider {
                     fingerprint.append('\n');
                 }
             }
-            if (grid) columns.replaceAll((name, oid) -> oid == 1043 ? 25 : oid);
+            if (grid) columns.replaceAll((name, oid) -> PgGridType.binding(name,oid,casts));
             if (relation == null || !oids(spec).equals(columns)) throw rejected();
             String hash = Codec.sha256(fingerprint.toString());
             return new Identity(relation.database(), relation.table(), relation.storage(), hash);
@@ -274,8 +279,8 @@ public abstract class PgWorkspaceWriter implements JdbcWorkspaceWriteProvider {
         statement(connection, "LOCK TABLE ONLY " + qualified(spec) + " IN " + mode + " MODE NOWAIT");
     }
 
-    private void verifyIdentity(Connection connection, Table table, Identity identity, boolean ddl, boolean grid) throws SQLException {
-        if (!verifyTable(connection, table, ddl, null, grid).equals(identity)) {
+    private void verifyIdentity(Connection connection, Table table, Identity identity, boolean ddl, boolean grid, java.util.Map<String,String> casts) throws SQLException {
+        if (!verifyTable(connection, table, ddl, null, grid, casts).equals(identity)) {
             throw conflict("WORKSPACE_WRITE_DESTINATION_CHANGED");
         }
     }

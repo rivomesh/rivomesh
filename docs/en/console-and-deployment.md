@@ -280,15 +280,29 @@ The object tree and database picker hide each product's known system databases, 
 
 ClickHouse uses the HTTP endpoint from the saved connection and runs unqualified names in the selected database. The result grid uses `JSONCompact`. If a response exceeds 2 MiB, narrow the query or add `LIMIT`. Hive uses the default database from the saved binary HiveServer2 JDBC URL. For either engine, a write can succeed without a result set or an affected row count. Each engine enforces its configured authorization.
 
+### Column types in editable query results
+
+The grid requires a verified full single-table result and a single integer primary key. Table structure, permissions and complete values are checked separately. Reaching the row limit still allows edits to complete rows in the result. Missing columns, clipped fields, binary placeholders and redaction prevent submission. The results panel identifies the unsupported column and driver type where available.
+
+* PostgreSQL, ordinary Apache AGE tables, openGauss, KingbaseES, GBase 8c and GaussDB verify native type IDs for decimal, boolean, date/time, UUID, JSON, JSONB and text arrays.
+* MySQL, MariaDB, Percona Server, PolarDB MySQL, TiDB and OceanBase accept signed integers, decimals, date/time, utf8mb4 text and recognized JSON within their version, collation, default and storage restrictions.
+* H2, SQL Server, Oracle, Dameng, Db2, GBase 8s, Oscar, SAP HANA, Cloudberry and Greenplum use driver and product metadata for numeric, boolean, text and date/time bindings. Decimals travel as strings. A lossy conversion detected during read-back rolls the transaction back.
+
+### Editing GaussDB query results
+
+Select all columns of one ordinary table with a single integer primary key, for example `SELECT * FROM "business"."orders"`. An eligible empty result allows inserts. Existing rows allow updates and deletes. The preview binds the actual database. Approval and direct execution depend on account permissions. Execution rechecks the table definition and original row values.
+
+Eligible layouts include distributed tables hashed on the primary key and centralized UStore row tables in B compatibility mode. Supported column types include `int1`, `int2`, `int4`, `int8`, `numeric`, `float8`, `bool`, `varchar`, `nvarchar2`, `bpchar`, `text`, `clob`, `date`, `time`, `timestamp`, `json`, `jsonb` and `text[]`. Results containing `bytea` remain read-only because a binary placeholder cannot verify the original bytes. Truncated values also prevent submission. Each batch allows up to 16 rows and 8 KiB of serialized changes, including original values.
+
 ### Read-only workspace queries
 
 Grant Workspace read access on the selected connection to run restricted queries with its saved database login. No connection management or write grant, sync role or business schema is required. This applies to supported PostgreSQL, GaussDB, openGauss, MySQL and SQL Server connections with valid credentials, trust settings and database privileges.
 
-MariaDB 11.4 and Percona Server 8.4 use connection permissions for queries and edits. Select all columns from one ordinary InnoDB table in the configured database. Use a single signed BIGINT primary key and signed BIGINT or utf8mb4 VARCHAR fields of at most 8192 characters. Submission requires visibility into physical table and trigger metadata.
+MariaDB 11.4 and Percona Server 8.4 use connection permissions for queries and edits. Select all columns from one ordinary InnoDB table in the configured database. Use a single signed integer primary key. Other columns may include decimals, dates, times and utf8mb4 text. Submission requires visibility into physical table and trigger metadata.
 
 On KingbaseES V9 in PG mode and GBase 8c V6, members with read access can query ordinary tables accessible to the saved login in the configured database. Use a single-host JDBC URL without extra parameters. This read path does not support TLS and will not downgrade configured TLS connections. It supports lowercase identifiers and boolean, integer, bigint and text columns. Try SELECT note FROM business.report WHERE id = ? with a bound parameter. Views, inheritance, tables with triggers and grid changes are excluded.
 
-TiDB 8.5 follows the same connection permissions. Restricted reads use a transaction timestamp snapshot. Grid changes require a single clustered BIGINT primary key and exclude partitions, secondary indexes, foreign keys, generated columns and auto-increment columns. Verification requires the creation job and cross-database foreign key visibility. Only existing global SELECT grants are recognized. Avoid expanding database privileges to enable editing. Query and preview again after a SQL node or schema change.
+TiDB 8.5 follows the same connection permissions. Restricted reads use a transaction timestamp snapshot. Grid changes require a single clustered integer primary key and exclude partitions, secondary indexes, foreign keys, generated columns and auto-increment columns. Verification requires the creation job and cross-database foreign key visibility. Only existing global SELECT grants are recognized. Avoid expanding database privileges to enable editing. Query and preview again after a SQL node or schema change.
 
 PostgreSQL, GaussDB and openGauss open the configured database by default. Members can switch to other non-template databases where the saved login has CONNECT privileges. The object browser and read-only SQL use the selected database. Restricted reads on MySQL and SQL Server continue to use the configured database.
 

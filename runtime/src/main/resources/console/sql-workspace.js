@@ -1544,10 +1544,15 @@
     return panel;
   }
 
+  function incompleteGrid(result) {
+    return (result.truncated && result.moreRows!==true) || result.clipped
+      || result.truncatedCells?.length || result.redactedColumns?.length;
+  }
+
   function attachDraft(host,result,signal,offset) {
     const base=restricted()?'query':'sql';
     const endpoint=route(base+'/preview'),submission=route(base+'/submit');
-    const context={role:workspaceRole(),revision:selected.revision,database:restricted()?result.origin.database:controls.database.value};
+    const context={role:workspaceRole(),revision:selected.revision,database:restricted()?result.origin.database:(controls.database.value||result.origin.database)};
     let loading=false,dialog;
     const open=async(row,column,initialAction)=>{
       if(loading||dialog?.open||signal.aborted)return;
@@ -1678,8 +1683,8 @@
         if (render) {
           host.replaceChildren(render(visibleRows,lifetime.signal));
           bindRows?.(host,offset);
-          if (key==='TABLE' && model.references && model.origin && !model.origin.denial && !model.truncated
-              && !model.redactedColumns?.length) attachDraft(host,model,lifetime.signal,offset);
+          if (key==='TABLE' && model.references && model.origin && !model.origin.denial && !incompleteGrid(model))
+            attachDraft(host,model,lifetime.signal,offset);
         }
         else {
           host.replaceChildren(label('p', 'sqlViewFallback', 'subtle'), grid(model.columns, visibleRows.rows, visibleRows));
@@ -3192,7 +3197,7 @@
       const tables=output.results.filter(r=>r.affectedRows==null && r.columns?.length);
       if(!nativeEditor() && tables.length && !tables.some(r=>r.references) && !filePreview && !messages){
         const reasons=new Set((output.editActions??[]).map(item=>item.denial));
-        const partial=tables.some(r=>r.truncated || r.truncatedCells?.length || r.redactedColumns?.length);
+        const partial=tables.some(incompleteGrid);
         const origin=tables[0].origin;
         const message=reasons.has('RESOURCE') || reasons.has('IDENTITY') ? 'sqlResultNoGrant'
           : partial ? 'sqlGridPartial'
@@ -3207,7 +3212,10 @@
           : reasons.has('OBJECT') ? 'sqlResultNoKey'
           : readOnly && !selected.write ? 'sqlResultNoGrant'
           : !output.editActions?.length && !origin ? 'sqlGridUnsupported' : 'sqlResultUnavailable';
-        controls.results.append(label('p',message,'subtle'));
+        const notice=label('p',message,'subtle');
+        controls.results.append(notice);
+        if(message==='sqlGridColumn' && origin.unsupportedColumn)
+          controls.results.append(node('code',origin.unsupportedColumn));
       }
       const renders = [];
       for (const result of output.results) {
@@ -3229,7 +3237,7 @@
           }
         }
         if (result.truncatedCells?.length) controls.results.append(label('p','sqlPageClipped','subtle'));
-        if (!browse && result.truncated) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
+        if (!browse && result.truncated) controls.results.append(label('p', result.moreRows?'sqlBeyondPage':'sqlTruncated', 'subtle'));
       }
       if (output.moreResults) controls.results.append(label('p', 'sqlTruncated', 'subtle'));
       await Promise.all(renders);

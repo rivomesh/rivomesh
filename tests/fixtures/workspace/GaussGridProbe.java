@@ -24,6 +24,7 @@ public final class GaussGridProbe {
             new Change(Operation.DELETE,IntNode.valueOf(3),Map.of(),Map.of("n",IntNode.valueOf(1))));
     int mutations,commits,rollbacks,checks;
     boolean conflict,disconnect,changed,revoke,coerced,insertOnly,selectOnly;
+    boolean central;
     int reads;
     String fieldOid="23";
     static void check(boolean ok) { if (!ok) throw new AssertionError(); }
@@ -58,13 +59,15 @@ public final class GaussGridProbe {
                 data[i][3]=i==0?"id":"n";
                 data[i][4]=i==0?"23":fieldOid;
                 data[i][5]="id";
+                if (central) data[i][13]=null;
                 data[i][15]=changed && checks>=3?"8 9":"1 2";
                 data[i][17]="demo";
                 data[i][18]="tester";
                 data[i][21]=Boolean.toString(insertOnly && i==1);
             }
-        } else if (sql.contains("a.attnum = k.indkey[0]")) data=new String[][]{{"id","23","true",Boolean.toString(!selectOnly)},{"n","23","false",Boolean.toString(!selectOnly)}};
-        else if (sql.contains("pgxc_node")) data=new String[][]{{"3","3","1"}};
+        } else if (sql.contains("a.attnum = k.indkey[0]")) data=new String[][]{{"id","23","true",Boolean.toString(!selectOnly)},{"n",fieldOid,"false",Boolean.toString(!selectOnly)}};
+        else if (sql.contains("pg_settings")) data=new String[][]{{"true"}};
+        else if (sql.contains("pgxc_node")) data=central?new String[][]{{"0","0","0"}}:new String[][]{{"3","3","1"}};
         else if (sql.contains("version()")) data=new String[][]{{"gaussdb (GaussDB Kernel 505.2.1.SPC0800 build test)"}};
         else throw new AssertionError(sql);
         int[] pos={-1};
@@ -119,7 +122,62 @@ public final class GaussGridProbe {
         check(receipt.state()==(mismatch?State.ROLLED_BACK:State.COMMITTED));
         check(mutations==1 && commits==(mismatch?0:1));
     }
+    static void fieldCoverage() throws Exception {
+        var samples=Map.of("json","{\"amount\": 1.00}", "int1","255", "numeric","9007199254740993.20",
+                "bool","t", "date","2024-02-29", "time","18:30:45.123456", "float8","1.25",
+                "bpchar","a ", "clob","长文本");
+        var reader=new GaussDbGridOrigin();
+        var planner=new GaussDbGridPlan();
+        for (var entry:samples.entrySet()) {
+            var probe=new GaussGridProbe();
+            var type=Arrays.stream(PgGridType.values()).filter(t->t.cast.equals(entry.getKey())).findFirst().orElseThrow();
+            probe.fieldOid=Integer.toString(type.oid);
+            probe.central=type==PgGridType.INT1 || type==PgGridType.JSON;
+            var md=proxy(Metadata.class,(p,m,a)->switch(m.getName()){
+                case "getColumnCount" -> 2;
+                case "getBaseSchemaName" -> "business";
+                case "getBaseTableName" -> "stock";
+                case "getBaseColumnName","getColumnLabel" -> (int)a[0]==1?"id":"n";
+                case "getColumnType" -> (int)a[0]==1?Types.INTEGER:Types.OTHER;
+                case "getColumnTypeName" -> entry.getKey();
+                default -> throw new AssertionError(m);
+            });
+            var origin=reader.inspect(probe.session(),md,"SELECT * FROM business.stock");
+            check(origin.denial()==null && origin.identity()!=null);
+            var row=List.of(new Value(0,"1"),new Value(1,entry.getValue()));
+            var add=planner.compile(origin,new WorkspaceExtension.Change(Action.INSERT,List.of(),row));
+            check(add.template().contains("?::pg_catalog."+type.cast));
+            var edit=planner.compile(origin,new WorkspaceExtension.Change(Action.UPDATE,row,List.of(row.getLast())));
+            check(edit.template().contains("?::pg_catalog."+type.cast));
+            var delete=planner.compile(origin,new WorkspaceExtension.Change(Action.DELETE,row,List.of()));
+            check(delete.template().contains("IS NOT DISTINCT FROM"));
+            if (type==PgGridType.JSON || type==PgGridType.NUMERIC)
+                check(delete.template().contains("::pg_catalog.text COLLATE"));
+            for (String invalid:switch(type) {
+                case INT1 -> List.of("-1","256");
+                case NUMERIC -> List.of("1e3","NaN");
+                case BOOL -> List.of("maybe");
+                case DATE -> List.of("2023-02-29");
+                case TIME -> List.of("25:00:00");
+                case FLOAT8 -> List.of("NaN","1e999");
+                default -> List.<String>of();
+            }) {
+                try {
+                    planner.compile(origin,new WorkspaceExtension.Change(Action.UPDATE,row,List.of(new Value(1,invalid))));
+                    throw new AssertionError("invalid "+type);
+                } catch (IllegalArgumentException expected) {}
+            }
+            probe.fieldOid="17";
+            check("UNSUPPORTED_COLUMN".equals(reader.inspect(probe.session(),md,"SELECT * FROM business.stock").denial()));
+        }
+        check(PgWorkspaceStatements.sameValue("numeric","1","1.00"));
+        check(!PgWorkspaceStatements.sameValue("numeric","1.005","1.01"));
+        check(!PgWorkspaceStatements.sameValue("numeric","9007199254740993","9007199254740992"));
+        check(!PgWorkspaceStatements.sameValue("json","null",null));
+    }
+
     public static void main(String[] args) throws Exception {
+        fieldCoverage();
         check(ServiceLoader.load(JdbcWorkspaceWriteProvider.class).stream()
               .anyMatch(p->p.type()==GaussDbGridWriter.class && p.get().gridOnly()));
         check(ServiceLoader.load(WorkspaceExtension.class).stream()

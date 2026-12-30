@@ -282,15 +282,29 @@ Kafka 主题浏览使用已保存的目标角色，支持无凭据的 PLAINTEXT 
 
 ClickHouse 使用已保存的 HTTP 端点，未限定库名的对象在所选数据库中解析。结果表使用 `JSONCompact`。响应超过 2 MiB 时，请缩小查询范围或添加 `LIMIT`。Hive 使用已保存的 HiveServer2 二进制 JDBC URL 中的默认数据库。两个引擎的写入成功后都可能没有结果集或受影响行数。权限由引擎配置决定。
 
+### 查询结果编辑的类型限制
+
+编辑器要求能识别的完整单表结果和单列整数主键。列类型通过校验后，还会核对表结构、账号权限和数据是否完整。仅达到查询行数上限时，仍可编辑已返回的完整行。缺列、字段被截断、包含二进制占位符或脱敏值的结果不能提交变更。无法识别的字段在结果区显示列名和驱动报告的类型（如可用）。
+
+* PostgreSQL、Apache AGE 普通表、openGauss、KingbaseES、GBase 8c 和 GaussDB 使用原生类型标识，支持核验通过的定点数、布尔、日期时间、UUID、JSON、JSONB 和文本数组等字段。
+* MySQL、MariaDB、Percona Server、PolarDB MySQL、TiDB 和 OceanBase 支持有符号整数、定点数、日期时间、utf8mb4 文本及可识别的 JSON。受产品版本、字符集、默认值和表引擎限制。
+* H2、SQL Server、Oracle、Dameng、Db2、GBase 8s、Oscar、SAP HANA、Cloudberry 和 Greenplum 根据驱动和产品元数据绑定数值、布尔、字符与日期时间。定点数以十进制字符串传递。提交前回读核对，精度损失会导致事务回滚。
+
+### GaussDB 查询结果编辑
+
+查询带单列整数主键的普通表时，请使用包含所有字段的单表查询，例如 `SELECT * FROM "business"."orders"`。通过检查后，空表可以新增，已有行可以修改或删除。预览会绑定实际数据库。提交审批和直接执行沿用当前账号权限，执行前会再次核对表结构和原始行。
+
+支持通过检查的分布式哈希表（主键为分布键）和集中式 B 兼容 UStore 行表。支持的字段包括 `int1`、`int2`、`int4`、`int8`、`numeric`、`float8`、`bool`、`varchar`、`nvarchar2`、`bpchar`、`text`、`clob`、`date`、`time`、`timestamp`、`json`、`jsonb` 和 `text[]`。含 `bytea` 的结果只读，二进制占位符无法用于核对原值。截断内容也不能提交。每批最多 16 行，序列化变更总量上限 8 KiB，包含原值。
+
 ### 数据工作区只读查询
 
 仅授予成员指定连接的「数据工作区 · 只读」，即可使用该连接保存的数据库账号执行受限查询。无需额外授权连接管理、写入或配置源端、目标端及业务 Schema。适用于支持受限查询的 PostgreSQL、GaussDB、openGauss、MySQL 和 SQL Server 连接。连接必须包含有效凭据，证书和数据库权限仍须满足连接器要求。
 
-MariaDB 11.4 和 Percona Server 8.4 按连接授权查询和编辑。仅支持连接配置库内的普通 InnoDB 表。请用含全部字段的单表查询，主键须为单列有符号 BIGINT，其他字段限有符号 BIGINT 和最多 8192 字符的 utf8mb4 VARCHAR。缺少物理表和触发器元数据可见性时不能提交。
+MariaDB 11.4 和 Percona Server 8.4 按连接授权查询和编辑。仅支持连接配置库内的普通 InnoDB 表。请用含全部字段的单表查询，主键须为单列有符号整数，其他字段可包含定点数、日期时间和 utf8mb4 文本。缺少物理表和触发器元数据可见性时不能提交。
 
 KingbaseES V9（PG 模式）和 GBase 8c V6 的只读成员可以查询连接默认库中有 SELECT 权限的普通表。请使用单节点、无附加参数的 JDBC 地址。此读取路径暂不支持 TLS，已配置的 TLS 连接不会自动降级。支持小写标识符、布尔、整数、长整数和文本列。可使用 SELECT note FROM business.report WHERE id = ? 并绑定参数。视图、继承表、触发器表和表格变更不在此范围。
 
-TiDB 8.5 受限查询读取事务时间戳对应的快照。表格变更要求单列聚簇 BIGINT 主键，且没有分区、二级索引、外键、生成列和自增列。必须能核实建表任务以及跨库外键，当前仅识别已有全局 SELECT 的数据库账号。不建议为编辑扩大数据库授权。切换 SQL 节点或发生结构变更后，请查询并重新预览。
+TiDB 8.5 受限查询读取事务时间戳对应的快照。表格变更要求单列聚簇整数主键，且没有分区、二级索引、外键、生成列和自增列。必须能核实建表任务以及跨库外键，当前仅识别已有全局 SELECT 的数据库账号。不建议为编辑扩大数据库授权。切换 SQL 节点或发生结构变更后，请查询并重新预览。
 
 PostgreSQL、GaussDB 和 openGauss 默认打开连接配置的数据库。成员可以在工作区切换到保存账号具有 CONNECT 权限的其他非模板数据库。切换后，对象目录和只读 SQL 使用所选库。MySQL 和 SQL Server 的受限读取仍使用连接配置的数据库。
 

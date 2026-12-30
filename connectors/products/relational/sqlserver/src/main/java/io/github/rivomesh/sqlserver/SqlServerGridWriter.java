@@ -35,23 +35,17 @@ public final class SqlServerGridWriter extends JdbcGridWriter<SqlServerGrid.Sour
         return source;
     }
 
+    @Override protected int jdbcType(SqlServerGrid.Source source,String name) {
+        return source.fields().get(name).jdbc();
+    }
     @Override protected void bind(PreparedStatement st,SqlServerGrid.Source source,JdbcGridPlan.Parameter p,
-                                  JsonNode value,List<Parameter> params)throws SQLException{
+                                  JsonNode value,List<Parameter> params)throws SQLException {
         var field=source.fields().get(p.name());
-        boolean integer=field.type().equals("bigint");
-        String raw=value.isNull()?null:value.asText();
-        params.add(new Parameter(integer?Type.BIGINT:Type.TEXT,raw));
-        int i=params.size();
-        if(raw==null)st.setNull(i,integer?Types.BIGINT:Types.NVARCHAR);
-        else if(integer && value.isIntegralNumber() && value.canConvertToLong())st.setLong(i,value.longValue());
-        else if(!integer && value.isTextual()){
-            if(!p.original() && !field.type().equals("nvarchar")){
-                if(!raw.matches("-?[0-9]{1,38}(\\.[0-9]{1,38})?"))throw new SQLException("Invalid decimal","22003");
-                BigDecimal number=new BigDecimal(raw);
-                if(number.scale()>field.scale() || number.setScale(field.scale()).precision()>field.precision())
-                    throw new SQLException("Invalid scale","22003");
-                st.setBigDecimal(i,number);
-            }else st.setNString(i,raw);
-        }else throw new IllegalArgumentException();
+        if(field.jdbc()==Types.NUMERIC && !value.isNull()){
+            BigDecimal number=new BigDecimal(value.asText());
+            if(number.scale()>field.scale() || number.setScale(field.scale()).precision()>field.precision())
+                throw new SQLException("Invalid scale","22003");
+        }
+        super.bind(st,source,p,value,params);
     }
 }

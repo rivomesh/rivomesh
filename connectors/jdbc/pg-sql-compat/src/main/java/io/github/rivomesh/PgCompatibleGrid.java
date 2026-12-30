@@ -28,11 +28,11 @@ abstract class PgCompatibleGrid extends PgGridOrigin {
 
     @Override JdbcWorkspaceWriteProvider.Identity verify(Connection db, JdbcWorkspaceWriteProvider.Table table,
                                                         Set<String> insertOnly) throws SQLException {
-        return identify(db,table,provider());
+        return identify(db,table,provider(),null);
     }
 
     private static JdbcWorkspaceWriteProvider.Identity identify(Connection db,JdbcWorkspaceWriteProvider.Table table,
-                                                                PgCompatibleRestrictedQuery provider) throws SQLException {
+                                                                PgCompatibleRestrictedQuery provider,Map<String,String> casts) throws SQLException {
         String sql="SELECT d.oid,c.oid,c.relfilenode,a.attname,a.atttypid,a.attnotnull,a.attnum=k.indkey[0],a.atttypmod "
                 +provider.relations("""
                     JOIN pg_catalog.pg_database d ON d.datname=current_database()
@@ -61,7 +61,7 @@ abstract class PgCompatibleGrid extends PgGridOrigin {
                     storage=rows.getString(3);
                     String name=rows.getString(4);
                     int oid=rows.getInt(5);
-                    if(!Objects.equals(expected.remove(name),oid==1043?25:oid)
+                    if(!Objects.equals(expected.remove(name),PgGridType.binding(name,oid,casts))
                             || table.key().equals(name)!=rows.getBoolean(7)) throw PgWorkspaceStatements.rejected();
                     shape.append(name).append(':').append(oid).append(':').append(rows.getBoolean(6))
                             .append(':').append(rows.getInt(8)).append(';');
@@ -103,11 +103,12 @@ abstract class PgCompatibleGrid extends PgGridOrigin {
                 db=profile.session(endpoint,transport,false);
                 PgWorkspaceStatements.statement(db,"LOCK TABLE ONLY "+PgWorkspaceStatements.qualified(table)
                         +" IN SHARE ROW EXCLUSIVE MODE NOWAIT");
-                if(!identity.equals(identify(db,table,profile)))throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
+                var casts=new HashMap<String,String>();
+                if(!identity.equals(identify(db,table,profile,casts)))throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
                 for(var change:changes){
                     if(change.operation().ddl() || change.operation()!=Operation.INSERT &&
                             !change.expected().keySet().equals(table.fields().keySet()))throw PgWorkspaceStatements.rejected();
-                    execution.apply(db,table,change);
+                    execution.applyGrid(db,table,change,casts);
                 }
                 guard.verify();
                 committing=true;

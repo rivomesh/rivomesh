@@ -1,6 +1,5 @@
 package io.github.rivomesh.h2;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.JdbcGridWriter;
 import io.github.rivomesh.JdbcGridPlan;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.Endpoint;
@@ -30,14 +29,7 @@ public final class H2GridWriter extends JdbcGridWriter<H2Grid.Source> {
                 || !source.fields().keySet().equals(names))throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
         return source;
     }
-    @Override protected void bind(PreparedStatement st,H2Grid.Source source,JdbcGridPlan.Parameter p,
-                                  JsonNode value,List<Parameter> params)throws SQLException{
-        int type=source.fields().get(p.name().toUpperCase(Locale.ROOT));
-        params.add(new Parameter(type==Types.BIGINT?Type.BIGINT:Type.TEXT,value.isNull()?null:value.asText()));
-        int i=params.size();
-        if(value.isNull())st.setNull(i,type);
-        else if(type==Types.BIGINT && value.isIntegralNumber() && value.canConvertToLong())st.setLong(i,value.longValue());
-        else if(type==Types.VARCHAR && value.isTextual())st.setString(i,value.textValue());
-        else throw new IllegalArgumentException();
+    @Override protected int jdbcType(H2Grid.Source source,String name) {
+        return source.fields().get(name.toUpperCase(Locale.ROOT));
     }
 }

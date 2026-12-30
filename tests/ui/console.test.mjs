@@ -12934,7 +12934,7 @@ test('scalar reviewer can inspect and approve without query access',async()=>{
 
 for(const product of ['GAUSSDB','APACHE_AGE'])
 test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
- let denial;
+ let denial, previewDatabase;
  const ui=setup(),fallback=ui.w.fetch;
  const observedCatalog=[];
  const reply=value=>({ok:true,status:200,json:async()=>value});
@@ -12957,16 +12957,20 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
    observedCatalog.push([params.get('role'),params.get('catalog'),params.get('limit')]);
    return reply({kind:'SCHEMA',items:[{name:'public'}]});
   }
+  if(path.endsWith('/sql/preview')){
+   previewDatabase=JSON.parse(options.body).database;
+   return reply({});
+  }
   if(path.endsWith('/sql')){
    if(denial==='EDIT'||denial==='EMPTY'){
     const rows=Array.from({length:denial==='EDIT'?53:0},(_,i)=>[String(i+1)]);
-    return reply({elapsedMillis:1,results:[{columns:['note'],rows,
+    return reply({elapsedMillis:1,results:[{columns:['note'],rows,truncated:denial==='EDIT',moreRows:denial==='EDIT',
      references:{result:'ticket',rows:rows.map(r=>'row-'+r[0]),routeHints:['SUBMIT']},
-     origin:{schema:'public',table:'orders',columns:[{writable:true}]}}]});
+     origin:{database:'postgres',schema:'public',table:'orders',columns:[{writable:true}]}}]});
    }
    if(denial==='PAGE')return reply({elapsedMillis:1,results:[{columns:['id'],rows:Array.from({length:53},(_,i)=>[String(i+1)]),
     truncatedCells:[{row:50,column:0}],truncated:true}]});
-   return reply({elapsedMillis:1,results:[{columns:['id','note'],rows:[],origin:{denial}}]});
+   return reply({elapsedMillis:1,results:[{columns:['id','note'],rows:[],origin:{denial,unsupportedColumn:'note (bytea)'}}]});
   }
   return fallback(path,options);
  };
@@ -12984,6 +12988,7 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
    byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true}));
    await flush();
    assert.ok(byId('sql-results').querySelector('[data-sql-i18n='+key+']'),code);
+   assert.equal(byId('sql-results').textContent.includes('note (bytea)'),code==='UNSUPPORTED_COLUMN');
   }
   denial='PAGE';
   byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true}));
@@ -13004,6 +13009,7 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
   assert.equal(byId('sql-input').value,'SELECT * FROM "bdp_hub"."access_grant"');
   let dialog;
   ui.w.RivomeshDraftDialog=(result,options)=>{dialog={result,options};return {open:false};};
+  byId('sql-database').value='';
   for(denial of ['EMPTY','EDIT']){
    byId('sql-workspace-form').dispatchEvent(new ui.w.Event('submit',{bubbles:true}));
    await flush();
@@ -13014,6 +13020,8 @@ test(product+' empty keyed tables distinguish grid denial reasons',async()=>{
    if(denial==='EMPTY'){
     byId('sql-results').querySelector('.sql-draft-toolbar button').click();await flush();
     assert.equal(dialog.options.initialAction,'INSERT');
+    await dialog.options.preview({result:'ticket',changes:[]});
+    assert.equal(previewDatabase,'postgres');
    }else{
     byId('sql-results').querySelector('[data-result-pager] button:last-child').click();await flush();
     byId('sql-results').querySelector('tbody td').dispatchEvent(new ui.w.Event('dblclick'));await flush();

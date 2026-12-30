@@ -394,6 +394,10 @@ test('row drafts use stable handles, merge edits, preserve NULL, undo and drop t
   assert.equal(draft.snapshot().changes.at(-1).action,'DELETE');
   draft.undo();
   assert.deepEqual(draft.snapshot().changes,full.changes);
+  const limited={...input,truncated:true,moreRows:true};
+  assert.doesNotThrow(()=>w.RivomeshWorkspaceDraft(limited));
+  for(const unsafe of [{moreRows:false},{clipped:true},{truncatedCells:[{row:0,column:1}]},{redactedColumns:[1]}])
+   assert.throws(()=>w.RivomeshWorkspaceDraft({...limited,...unsafe}));
   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncated:true}));
   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,truncatedCells:[{row:0,column:1}]}));
   assert.throws(()=>w.RivomeshWorkspaceDraft({...input,redactedColumns:[1]}));
@@ -654,5 +658,34 @@ test('empty grid accepts a timestamp without timezone and enforces SMALLINT rang
   assert.throws(()=>draft.set(row,1,'2026-12-20T11:30:00Z'));
   assert.throws(()=>draft.set(row,2,'32768'));
   assert.equal(draft.snapshot().changes[0].fields.length,3);
+ }finally{dom.window.close();}
+});
+
+test('grid drafts validate normalized scalar types for edits and paste without rewriting values',async()=>{
+ const dom=new JSDOM('',{runScripts:'outside-only'});
+ try{
+  const w=dom.window;
+  w.eval(await readFile(new URL('../../runtime/src/main/resources/console/workspace-drafts.js',import.meta.url),'utf8'));
+  const cases=[
+   [-6,'255','256'],[2,'9007199254740993.2100','1e5'],[16,'true','yes'],
+   [91,'2024-02-29','2025-02-29'],[92,'23:59:59.123456','24:00:00'],
+   [93,'2026-12-30 11:12:13.1234567','2026-02-30 11:12:13'],
+   [2014,'2026-12-30 11:12:13+08:00','2026-12-30 11:12:13'],
+   [7,'2.1e-2','1e40'],[8,'-1E+50','Infinity'],[1111,'ddeb27fb-d9a0-4624-be4d-4615062daed4','bad'],
+   [-16,'{"n":9007199254740993}','{'],[-1,'[1,2]','oops'],[2003,'{"foo","bar"}'],[2005,'一段文字'],[1,'A ']
+  ];
+  const columns=[{ordinal:0,jdbcType:4,key:true},...cases.map(([jdbcType],i)=>({ordinal:i+1,jdbcType,writable:true}))];
+  const draft=w.RivomeshWorkspaceDraft({references:{result:'r',rows:['first']},origin:{columns},
+   rows:[['1',...cases.map(()=>null)]]});
+  const values=cases.map(([,value])=>value);
+  for(const [i,[,value,bad]] of cases.entries()){
+   draft.set('first',i+1,value);
+   if(bad)assert.throws(()=>draft.set('first',i+1,bad));
+  }
+  assert.throws(()=>draft.paste(['2',...values].join('\t')+'\n'+['3','-1',...values.slice(1)].join('\t')));
+  draft.paste(['2',...values].join('\t'));
+  const [update,insert]=draft.snapshot().changes;
+  assert.deepEqual(Array.from(update.fields,f=>f.value),values);
+  assert.deepEqual(Array.from(insert.fields,f=>f.value),['2',...values]);
  }finally{dom.window.close();}
 });

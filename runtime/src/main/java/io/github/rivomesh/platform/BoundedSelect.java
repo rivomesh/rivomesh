@@ -46,12 +46,16 @@ final class BoundedSelect {
         }
 
         void validate(Object value) {
+            validate(value, MAX_CELL_CODE_POINTS);
+        }
+
+        void validate(Object value, int maxTextCodePoints) {
             boolean valid = switch (this) {
                 case BOOLEAN -> value instanceof Boolean;
                 case INTEGER -> value instanceof Integer;
                 case BIGINT -> value instanceof Integer || value instanceof Long;
-                case TEXT -> value instanceof String text && text.length() <= 2 * MAX_CELL_CODE_POINTS
-                        && text.codePointCount(0, text.length()) <= MAX_CELL_CODE_POINTS
+                case TEXT -> value instanceof String text && text.length() <= 2 * maxTextCodePoints
+                        && text.codePointCount(0, text.length()) <= maxTextCodePoints
                         && text.codePoints().noneMatch(codePoint -> codePoint == 0
                                 || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE));
             };

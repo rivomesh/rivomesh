@@ -11,7 +11,7 @@ import java.util.*;
 
 import static io.github.rivomesh.PgWorkspaceStatements.*;
 
-/** Connection-account grid writes on verified distributed CNs. No raw SQL or DDL. */
+/** Connection-account grid writes on verified GaussDB primary endpoints. No raw SQL or DDL. */
 public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
     @FunctionalInterface interface Session { Connection open(Endpoint endpoint) throws SQLException; }
     private final Session session;
@@ -32,7 +32,7 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_database db ON db.datname=pg_catalog.current_database()
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        JOIN pg_catalog.pgxc_class x ON x.pcrelid=c.oid
+        LEFT JOIN pg_catalog.pgxc_class x ON x.pcrelid=c.oid
         JOIN pg_catalog.pg_constraint pk ON pk.conrelid=c.oid AND pk.contype='p'
         JOIN pg_catalog.pg_index i ON i.indexrelid=pk.conindid AND i.indrelid=c.oid
         JOIN pg_catalog.pg_class idx ON idx.oid=i.indexrelid
@@ -42,13 +42,17 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
         JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
         WHERE n.nspname=? AND c.relname=? AND c.oid>=16384 AND (n.oid>=16384 OR n.nspname='public')
           AND n.nspname !~ '^(pg_|dbe_)' AND n.nspname NOT IN ('information_schema','sys','blockchain','cstore','snapshot','sqladvisor')
-          AND NOT n.nspblockchain AND n.in_redistribution='n' AND x.redistributed='n'
-          AND x.pclocatortype='H' AND x.pcattnum::text=i.indkey::text
+          AND NOT n.nspblockchain AND n.in_redistribution='n'
           AND c.relkind='r' AND c.relpersistence='p' AND c.parttype='n' AND c.relfilenode<>0
           AND NOT c.relisshared AND NOT c.relhasoids AND NOT c.relhasrules AND NOT c.relhassubclass
           AND 'orientation=row'=ANY(c.reloptions)
-          AND NOT EXISTS (SELECT 1 FROM pg_catalog.unnest(c.reloptions) opt
-                          WHERE opt LIKE 'storage_type=%' AND opt<>'storage_type=astore')
+          AND ((x.pcrelid IS NOT NULL AND x.redistributed='n' AND x.pclocatortype='H'
+                AND x.pcattnum::text=i.indkey::text AND am.amname='btree'
+                AND pg_catalog.current_setting('sql_compatibility') IN ('PG','MYSQL')
+                AND NOT EXISTS (SELECT 1 FROM pg_catalog.unnest(c.reloptions) opt
+                                WHERE opt LIKE 'storage_type=%' AND opt<>'storage_type=astore'))
+            OR (x.pcrelid IS NULL AND am.amname='ubtree' AND 'storage_type=USTORE'=ANY(c.reloptions)
+                AND pg_catalog.current_setting('sql_compatibility')='B'))
           AND NOT COALESCE('enable_rowsecurity=true'=ANY(c.reloptions),false)
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rlspolicy r WHERE r.polrelid=c.oid)
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits h WHERE h.inhrelid=c.oid OR h.inhparent=c.oid)
@@ -56,7 +60,7 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attrdef f WHERE f.adrelid=c.oid
                           AND NOT (f.adnum=k.attnum AND pg_catalog.pg_get_expr(f.adbin,f.adrelid)
                                    ~ '^nextval[(]''[a-z_][a-z0-9_]*[.][a-z_][a-z0-9_]*''::regclass[)]$')
-                          AND pg_catalog.pg_get_expr(f.adbin,f.adrelid) !~ '^(-?[0-9]+|[(]-?[0-9]+[)]::(bigint|smallint|integer)|''[a-zA-Z0-9_]+''::character varying|pg_systimestamp[(][)])$')
+                          AND pg_catalog.pg_get_expr(f.adbin,f.adrelid) !~ '^(-?[0-9]+|[(]-?[0-9]+[)]::(bigint|smallint|integer)|''[a-zA-Z0-9_]+''::character varying|NULL::(character varying|timestamp without time zone)|pg_systimestamp[(][)])$')
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint u WHERE (u.conrelid=c.oid OR u.confrelid=c.oid) AND u.oid<>pk.oid
                           AND NOT (u.contype='u' AND u.conrelid=c.oid AND u.confrelid=0
                                    AND u.convalidated AND NOT u.consoft AND NOT u.condeferrable
@@ -70,11 +74,18 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
                   JOIN pg_catalog.pg_opclass o ON o.oid=j.indclass[0]
                   JOIN pg_catalog.pg_attribute z ON z.attrelid=c.oid AND z.attnum=j.indkey[0]
                   WHERE b.oid=j.indexrelid AND j.indisvalid AND j.indisready AND j.indisusable
-                    AND j.indnkeyatts=1 AND j.indpred IS NULL AND j.indexprs IS NULL
+                    AND j.indpred IS NULL AND j.indexprs IS NULL
                     AND z.attnum>0 AND NOT z.attisdropped AND o.opcnamespace=11
-                    AND ((b.relkind='i' AND m.amname='btree' AND NOT j.indisunique AND j.indnatts=1
-                          AND o.opcintype=z.atttypid AND o.opcname IN ('int4_ops','int8_ops'))
-                      OR (b.relkind='G' AND m.amname='ubtree' AND j.indisunique AND j.indimmediate
+                    AND ((b.relkind='i' AND m.amname=am.amname AND NOT j.indisunique
+                          AND j.indnatts=j.indnkeyatts AND j.indnkeyatts BETWEEN 1 AND 16
+                          AND j.indnkeyatts=(SELECT count(*) FROM pg_catalog.generate_series(0,15) p(i)
+                              JOIN pg_catalog.pg_attribute f ON f.attrelid=j.indrelid AND f.attnum=j.indkey[p.i]
+                              JOIN pg_catalog.pg_opclass oc ON oc.oid=j.indclass[p.i]
+                              WHERE p.i<j.indnkeyatts AND f.attnum>0 AND NOT f.attisdropped
+                                AND oc.opcnamespace=11 AND j.indcollation[p.i]=f.attcollation
+                                AND ((oc.opcintype=f.atttypid AND oc.opcname IN ('int2_ops','int4_ops','int8_ops','numeric_ops'))
+                                  OR (f.atttypid IN (25,1043,3969) AND oc.opcintype=25 AND oc.opcname='text_ops'))))
+                      OR (b.relkind='G' AND m.amname='ubtree' AND j.indisunique AND j.indimmediate AND j.indnkeyatts=1
                           AND j.indnatts=5 AND j.indkey::text=z.attnum::text||' -11 -1 -3 -5'
                           AND j.indcollation[0]=z.attcollation AND z.atttypid=1043
                           AND o.opcintype=25 AND o.opcname='text_ops'
@@ -83,9 +94,8 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
           AND NOT pk.consoft AND NOT pk.condeferrable AND pk.convalidated
           AND idx.relkind='i' AND i.indisprimary AND i.indisunique AND i.indimmediate
           AND i.indisvalid AND i.indisready AND i.indisusable AND i.indnatts=1 AND i.indnkeyatts=1
-          AND k.attnotnull AND k.atttypid IN (20,23) AND am.amname='btree'
+          AND k.attnotnull AND k.atttypid IN (20,23)
           AND op.opcnamespace=11 AND op.opcname IN ('int4_ops','int8_ops')
-          AND pg_catalog.current_setting('sql_compatibility') IN ('PG','MYSQL')
           AND pg_catalog.current_setting('server_encoding')='UTF8' AND NOT pg_catalog.pg_is_in_recovery()
         ORDER BY a.attnum LIMIT 65
         """;
@@ -105,9 +115,12 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
 
     static Identity identify(Connection db, Table table, Endpoint endpoint, Map<String,String> casts, Set<String> insertOnly) throws SQLException {
         Map<String,String> topology;
-        try { topology = GaussTargetProfile.requireDistributed(db); }
+        try { topology = GaussTargetProfile.observe(db,"GAUSSDB"); }
         catch (IllegalStateException invalid) { throw rejected(); }
-        if (Integer.parseInt(topology.get("dataNodes"))<2 || table.fields().containsKey(table.key())) throw rejected();
+        boolean central = "CENTRALIZED".equals(topology.get("topology"));
+        if (!central && (!"DISTRIBUTED".equals(topology.get("topology"))
+                || Integer.parseInt(topology.get("dataNodes"))<2)) throw rejected();
+        if (table.fields().containsKey(table.key())) throw rejected();
         var fingerprint = new StringBuilder(topology.get("version"));
         var columns = new HashMap<String,Integer>();
         Identity relation = null;
@@ -117,21 +130,16 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
             try (var rows=query.executeQuery()) {
                 while (rows.next()) {
                     var current=new Identity(rows.getString(1),rows.getString(2),rows.getString(3),null);
-                    if (relation!=null && !relation.equals(current) || !table.key().equals(rows.getString(6))
+                    if (central!=(rows.getString(14)==null) || relation!=null && !relation.equals(current) || !table.key().equals(rows.getString(6))
                             || endpoint!=null && (!endpoint.database().equals(rows.getString(18))
                             || !endpoint.login().equals(rows.getString(19)))) throw rejected();
                     relation=current;
                     if (rows.getBoolean(22)) insertOnly.add(rows.getString(4));
                     int oid=rows.getInt(5);
-                    if (oid==1009) {
-                        casts.put(rows.getString(4),"text[]");
-                        oid=25;
-                    } else if (oid==3969 || oid==3802) {
-                        casts.put(rows.getString(4),oid==3969?"nvarchar2":"jsonb");
-                        oid=25;
-                    } else if (oid==21 || oid==1114) {
-                        casts.put(rows.getString(4),oid==21?"int2":"timestamp");
-                        oid=oid==21?23:25;
+                    var type = PgGridType.byOid(oid);
+                    if (type != null) {
+                        casts.put(rows.getString(4), type.cast);
+                        oid = type.bindingOid();
                     }
                     if (oid!=20 && oid!=23 && oid!=25 && oid!=1043 || columns.size()>=64
                             || columns.put(rows.getString(4),oid==1043?25:oid)!=null) throw rejected();
@@ -208,47 +216,6 @@ public final class GaussDbGridWriter implements JdbcWorkspaceWriteProvider {
         } finally {
             if (!committing) rollback(db);
             if (db!=null) try { db.close(); } catch (SQLException ignored) { }
-        }
-    }
-
-    // Compatibility modes may coerce values without reporting a JDBC failure.
-    // Compare the final row with the approved values before releasing the lock.
-    private static void verifyStoredRow(Connection db, Table table, Change change, Map<String,String> casts) throws SQLException {
-        var names=new ArrayList<String>();
-        names.add(table.key());
-        names.addAll(table.fields().keySet().stream().sorted().toList());
-        var projection=String.join(",",names.stream().map(PgWorkspaceStatements::quote).toList());
-        // Compare normalized JSON and array literals using the same type and session as the write.
-        var normalizedFields=names.stream().filter(n->change.values().containsKey(n)
-                && ("jsonb".equals(casts.get(n)) || "text[]".equals(casts.get(n)))).toList();
-        for(String name:normalizedFields)projection+=",?::pg_catalog."+casts.get(name)+"::pg_catalog.text";
-        var sql="SELECT "+projection+" FROM ONLY "+qualified(table)+" WHERE "+quote(table.key())
-                +" OPERATOR(pg_catalog.=) ?::pg_catalog."+nativeType(table.keyType())+" LIMIT 2";
-        try (var statement=prepare(db,sql)) {
-            int parameter=1;
-            for (String name:normalizedFields) {
-                var approved=change.values().get(name);
-                statement.setString(parameter++,approved.isNull()?null:approved.asText());
-            }
-            if (table.keyType()==Type.INTEGER) statement.setInt(parameter,change.key().intValue());
-            else statement.setLong(parameter,change.key().longValue());
-            try (var rows=statement.executeQuery()) {
-                if (change.operation()==Operation.DELETE) {
-                    if (rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-                    return;
-                }
-                if (!rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-                for (int i=0;i<names.size();i++) {
-                    String name=names.get(i);
-                    var value=i==0 ? change.key() : change.values().getOrDefault(name,change.expected().get(name));
-                    int normalized=normalizedFields.indexOf(name);
-                    String expected=normalized>=0 ? rows.getString(names.size()+normalized+1)
-                            : value.isNull()?null:value.asText();
-                    if (!Objects.equals(expected,rows.getString(i+1)))
-                        throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-                }
-                if (rows.next()) throw new Rejection("WORKSPACE_WRITE_ROW_CHANGED");
-            }
         }
     }
 

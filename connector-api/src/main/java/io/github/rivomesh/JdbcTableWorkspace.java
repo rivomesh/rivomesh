@@ -1,6 +1,5 @@
 package io.github.rivomesh;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.JdbcWorkspaceWriteProvider.Identity;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider;
 import io.github.rivomesh.api.RestrictedJdbcQueryProvider.*;
@@ -118,8 +117,12 @@ public final class JdbcTableWorkspace {
                                 .append('/').append(meta.getScale(i)).append('/').append(meta.isNullable(i)).append('|');
                         if((type==Types.DECIMAL||type==Types.NUMERIC)&&meta.getScale(i)==0
                                 &&meta.getPrecision(i)>0&&meta.getPrecision(i)<=18)type=Types.BIGINT;
-                        if(type!=Types.BIGINT && type!=Types.INTEGER || meta.isAutoIncrement(i))editable=false;
-                        if(type==Types.BIGINT||type==Types.INTEGER||type==Types.VARCHAR||type==Types.NVARCHAR){
+                        if(type==Types.BIT && ("bool".equalsIgnoreCase(meta.getColumnTypeName(i))
+                                || "boolean".equalsIgnoreCase(meta.getColumnTypeName(i))))type=Types.BOOLEAN;
+                        if(type==Types.DECIMAL)type=Types.NUMERIC;
+                        if(type==Types.FLOAT)type=Types.DOUBLE;
+                        if(!GridScalar.supported(type) || meta.isAutoIncrement(i))editable=false;
+                        if(GridScalar.supported(type)){
                             if(fields.put(name,type)!=null)throw new SQLException("DUPLICATE_COLUMN");
                         }
                     }
@@ -143,6 +146,7 @@ public final class JdbcTableWorkspace {
                 key=r.getString("COLUMN_NAME");
                 if(!shape.fields.containsKey(key)||r.next())return null;
             }
+            if(!GridScalar.key(shape.fields.get(key)))return null;
             String database=database(db);
             var signature=Codec.sha256(product+"|"+database+"|"+shape.ref+"|"+key+"|"+shape.definition);
             return new Keyed(shape,key,new Identity(database,shape.ref.id,key,signature));
@@ -178,11 +182,14 @@ public final class JdbcTableWorkspace {
                 Shape shape;
                 try {shape=profile.describe(db,ref);}catch(SQLException denied){if(table!=null)throw denied;continue;}
                 var columns=new ArrayList<Column>();
-                shape.fields.forEach((name,type)->columns.add(new Column(lower(name),switch(type){
+                // Only expose types supported by the restricted projection compiler.
+                shape.fields.forEach((name,type)->{
+                    if(!GridScalar.key(type) && type!=Types.VARCHAR && type!=Types.NVARCHAR)return;
+                    columns.add(new Column(lower(name),switch(type){
                     case Types.INTEGER -> Type.INTEGER;
                     case Types.BIGINT -> Type.BIGINT;
                     default -> Type.TEXT;
-                },false)));
+                },false));});
                 if(!columns.isEmpty())result.add(new QueryTable(schema,ref.name,List.copyOf(columns)));
             }
             return List.copyOf(result);
@@ -240,7 +247,7 @@ public final class JdbcTableWorkspace {
             String schema=match.group(2)==null?db.getMetaData().getUserName():name(match.group(2)),table=name(match.group(3));
             if(!schema.equals(profile.physical(schema))||!table.equals(profile.physical(table)))return denied();
             var source=profile.keyed(db,lower(schema),lower(table));
-            if(source==null)return denied();
+            if(source==null)return GridScalar.explain(meta,t->t==Types.DECIMAL||t==Types.FLOAT||GridScalar.supported(t));
             var names=match.group(1).equals("*")?List.copyOf(source.shape.fields.keySet()):
                     Arrays.stream(match.group(1).split("\\s*,\\s*")).map(this::name).toList();
             if(names.size()!=meta.getColumnCount())return denied();
@@ -273,7 +280,6 @@ public final class JdbcTableWorkspace {
         }
         protected String quote(String name){return profile.quote(name);}
         protected String target(String schema,String table){return profile.qualified(schema,table);}
-        protected String predicate(String name,boolean key){return quote(name)+" = ?";}
     }
 
     public static class Writer extends JdbcGridWriter<Keyed> {
@@ -296,15 +302,8 @@ public final class JdbcTableWorkspace {
                 throw new Rejection("WORKSPACE_WRITE_DESTINATION_CHANGED");
             return source;
         }
-        protected void bind(PreparedStatement st,Keyed source,JdbcGridPlan.Parameter p,JsonNode value,
-                            List<Parameter> params)throws SQLException{
-            int type=source.shape.fields.get(profile.physical(p.name()));
-            params.add(new Parameter(type==Types.BIGINT?Type.BIGINT:Type.INTEGER,value.isNull()?null:value.asText()));
-            int i=params.size();
-            if(value.isNull())st.setNull(i,type);
-            else if(type==Types.BIGINT&&value.isIntegralNumber()&&value.canConvertToLong())st.setLong(i,value.longValue());
-            else if(type==Types.INTEGER&&value.isIntegralNumber()&&value.canConvertToInt())st.setInt(i,value.intValue());
-            else throw new IllegalArgumentException("INVALID_GRID_NUMBER");
+        @Override protected int jdbcType(Keyed source,String name) {
+            return source.shape.fields.get(profile.physical(name));
         }
     }
 }

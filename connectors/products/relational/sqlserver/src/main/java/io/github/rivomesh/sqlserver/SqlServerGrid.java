@@ -22,7 +22,24 @@ public final class SqlServerGrid implements WorkspaceExtension.Lineage {
         return "["+name+"]";
     }
     static String target(String schema,String name){return quote(schema)+"."+quote(name);}
-    record Field(String type,int precision,int scale,int bytes) {}
+    record Field(String type,int precision,int scale,int bytes) {
+        int jdbc() {
+            return switch(type) {
+                case "bigint" -> Types.BIGINT;
+                case "int","tinyint" -> Types.INTEGER;
+                case "smallint" -> Types.SMALLINT;
+                case "decimal","numeric" -> Types.NUMERIC;
+                case "nvarchar","nchar" -> Types.NVARCHAR;
+                case "varchar" -> Types.VARCHAR;
+                case "char" -> Types.CHAR;
+                case "bit" -> Types.BOOLEAN;
+                case "date" -> Types.DATE;
+                case "time" -> Types.TIME;
+                case "datetime","datetime2","smalldatetime" -> Types.TIMESTAMP;
+                default -> Types.OTHER;
+            };
+        }
+    }
     record Source(String key,Map<String,Field> fields,Identity identity) {}
 
     static Source describe(Connection db,String schema,String table) throws SQLException {
@@ -61,11 +78,11 @@ public final class SqlServerGrid implements WorkspaceExtension.Lineage {
                     quote(name);
                     Field field=new Field(rs.getString(5),rs.getInt(6),rs.getInt(7),rs.getInt(8));
                     if(fields.put(name,field)!=null || fields.size()>64 ||
-                       !Set.of("bigint","nvarchar","decimal","numeric").contains(field.type())
+                       field.jdbc()==Types.OTHER
                        || rs.getBoolean(12)||rs.getBoolean(13)||rs.getBoolean(14)||rs.getBoolean(15)
                        || rs.getObject(16)!=null || rs.getInt(17)!=0 || rs.getInt(21)!=rs.getInt(22))return null;
                     if(rs.getInt(9)>0){
-                        if(key!=null || rs.getInt(9)!=1 || !field.type().equals("bigint"))return null;
+                        if(key!=null || rs.getInt(9)!=1 || !io.github.rivomesh.GridScalar.key(field.jdbc()))return null;
                         key=name;
                     }
                     visible &= rs.getInt(18)==1 && (rs.getInt(23)==1 || rs.getInt(24)==1 || rs.getInt(25)==1);
@@ -98,7 +115,15 @@ public final class SqlServerGrid implements WorkspaceExtension.Lineage {
         String schema=m.group(2).replace("[","").replace("]","");
         String table=m.group(3).replace("[","").replace("]","");
         var source=describe(db,schema,table);
-        if(source==null || source.fields.size()!=meta.getColumnCount())return denied();
+        if(source==null){
+            for(int i=1;i<=meta.getColumnCount();i++){
+                String type=meta.getColumnTypeName(i);
+                if(type!=null && new Field(type.toLowerCase(Locale.ROOT),0,0,0).jdbc()==Types.OTHER)
+                    return io.github.rivomesh.GridScalar.unsupported(meta,i);
+            }
+            return new Origin(null,null,null,List.of(),"UNSUPPORTED_TABLE");
+        }
+        if(source.fields.size()!=meta.getColumnCount())return denied();
         var names=m.group(1).equals("*")?List.copyOf(source.fields.keySet()):
                 List.of(m.group(1).replace("[","").replace("]","").split("\\s*,\\s*"));
         if(names.size()!=meta.getColumnCount() || !new HashSet<>(names).equals(source.fields.keySet()))return denied();
@@ -110,7 +135,7 @@ public final class SqlServerGrid implements WorkspaceExtension.Lineage {
             var type=source.fields.get(name).type();
             if(!type.equalsIgnoreCase(meta.getColumnTypeName(i)))return denied();
             // Preserve exact decimals as strings across JSON, including trailing zeros.
-            columns.add(new Column(i-1,name,type.equals("bigint")?Types.BIGINT:Types.VARCHAR,key,!key));
+            columns.add(new Column(i-1,name,source.fields.get(name).jdbc(),key,!key));
         }
         return new Origin(db.getCatalog(),schema,table,columns,null,source.identity);
     }

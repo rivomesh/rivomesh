@@ -14,13 +14,21 @@ abstract class PgGridOrigin implements WorkspaceExtension.Lineage {
     abstract JdbcWorkspaceWriteProvider.Identity verify(Connection connection, JdbcWorkspaceWriteProvider.Table table, java.util.Set<String> insertOnly)
             throws SQLException;
 
-    boolean matchesType(ResultSetMetaData meta,int index,int expected) throws SQLException {
-        return meta.getColumnType(index)==expected;
+    boolean supports(PgGridType type) { return !type.vendorOnly(); }
+
+    private boolean matchesType(ResultSetMetaData meta,int index,int expected) throws SQLException {
+        var type = PgGridType.byJdbc(expected);
+        if (type == null) return meta.getColumnType(index)==expected;
+        String name = meta.getColumnTypeName(index);
+        return type.cast.equalsIgnoreCase(name) || type == PgGridType.TEXT_ARRAY && "_text".equalsIgnoreCase(name);
     }
 
     String indexWidth() { return "indnkeyatts"; }
 
-    int additionalType(int oid) { return Types.OTHER; }
+    private int additionalType(int oid) {
+        var type = PgGridType.byOid(oid);
+        return type != null && supports(type) ? type.jdbc : Types.NULL;
+    }
 
     private static Origin denied(String reason) { return new Origin(null,null,null,List.of(),reason); }
 
@@ -89,8 +97,11 @@ abstract class PgGridOrigin implements WorkspaceExtension.Lineage {
                         case 25, 1043 -> Types.VARCHAR;
                         default -> additionalType(rows.getInt(2));
                     };
-                    if (type == Types.OTHER)
-                        return denied("UNSUPPORTED_COLUMN");
+                    if (type == Types.NULL) {
+                        for (int i=1;i<=count;i++)
+                            if (name.equals(metadata.getColumnLabel(i))) return GridScalar.unsupported(metadata,i);
+                        return denied("INCOMPLETE_ROW");
+                    }
                     if (rows.getBoolean(3)) {
                         key = name;
                         writePrivilege = rows.getBoolean(4);
@@ -109,11 +120,7 @@ abstract class PgGridOrigin implements WorkspaceExtension.Lineage {
             columns.add(new Column(i-1,name,type,key.equals(name),!key.equals(name)));
         }
         var fields = new HashMap<String, JdbcWorkspaceWriteProvider.Type>();
-        types.forEach((name, type) -> fields.put(name, switch (type) {
-            case Types.INTEGER, Types.SMALLINT -> JdbcWorkspaceWriteProvider.Type.INTEGER;
-            case Types.BIGINT -> JdbcWorkspaceWriteProvider.Type.BIGINT;
-            default -> JdbcWorkspaceWriteProvider.Type.TEXT;
-        }));
+        for (var column : columns) fields.put(column.name(), column.bindingType());
         var table = new JdbcWorkspaceWriteProvider.Table(parser.schema, parser.table, key, fields.remove(key), fields, true);
         try {
             var insertOnly = new HashSet<String>();

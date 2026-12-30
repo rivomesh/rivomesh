@@ -8,8 +8,8 @@ public final class SqlServerGridPlan extends JdbcGridPlan {
         return new Descriptor("SQLSERVER","change.plan",1,View.TABLE,Set.of(Action.INSERT,Action.UPDATE,Action.DELETE),16);
     }
     @Override protected String quote(String name) { return SqlServerGrid.quote(name); }
-    @Override protected String predicate(String n,boolean key) {
-        return key?quote(n)+" = ?":"CONVERT(varbinary(max),CONVERT(nvarchar(max),"+quote(n)
+    @Override protected String predicate(String n,int type) {
+        return !character(type)?quote(n)+" = ?":"CONVERT(varbinary(max),CONVERT(nvarchar(max),"+quote(n)
                 +")) = CONVERT(varbinary(max),CONVERT(nvarchar(max),?))";
     }
 }
