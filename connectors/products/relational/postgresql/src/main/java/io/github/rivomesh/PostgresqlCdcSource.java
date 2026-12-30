@@ -5,7 +5,6 @@ import io.github.rivomesh.PostgresSourceSettings.Options;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.PipelineFailure;
 import io.github.rivomesh.cdc.PostgresTruncateProof;
-import io.github.rivomesh.cdc.PostgresTruncateEvidence;
 import io.github.rivomesh.cdc.SourceColumnFailure;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;

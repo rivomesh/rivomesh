@@ -25,10 +25,6 @@ final class OpenSearchSnapshotSink implements SinkAdapter {
     private record TableIndex(String index, String alias, String uuid, SearchDefinition definition) { }
     private record Document(String id, Map<String,String> identity, JsonNode body, String ndjson) { }
 
-    OpenSearchSnapshotSink(SinkSettings target, PublicationStore store) throws Exception {
-        this(target,store,new OpenSearchHttp(target.login().endpoint(), target.login().username(), target.login().credential()));
-    }
-
     OpenSearchSnapshotSink(SinkSettings target, PublicationStore store, OpenSearchHttp server) throws Exception {
         this.target = target;
         this.store = store;

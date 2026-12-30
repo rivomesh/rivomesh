@@ -1,7 +1,7 @@
 """Disposable Redis Stream. Confirmed actions are never sent to a shared broker."""
-import secrets
 import sys
 from controller import controller
+from message_publication import check_preview, publication_actors
 from nosql import instance, docker
 
 
@@ -10,35 +10,13 @@ def main(jar):
         def cli(*args):
             return docker("exec",cid,"redis-cli",*args)
         cli("XADD","orders","*","seed","one")
-        row=request("/api/connections",dict(id="events",name="events",product="REDIS_STREAMS",
+        request("/api/connections",dict(id="events",name="events",product="REDIS_STREAMS",
                     endpoint=f"redis://127.0.0.1:{port}/0",username="",roles={"SOURCE":{}}),status=201)
-
-        def account(suffix,method="POST",status=200,**data):
-            return request("/api/accounts"+suffix,dict(expectedRevision=request("/api/accounts")["revision"],**data),
-                           method=method,status=status)
-        account("/activate")
-        reader,writer,reviewer,direct=[secrets.token_hex(24) for _ in range(4)]
-        for name,token,permission in [("read",reader,"READ"),("writer",writer,"WRITE_SUBMIT"),
-                                      ("reviewer",reviewer,"WRITE_APPROVE"),("direct",direct,"WRITE_DIRECT")]:
-            account("",status=201,id=name,role="MEMBER",enabled=True,token=token)
-            account("/"+name+"/grants","PUT",grants=[dict(permission="WORKSPACE_"+permission,
-                    scope="SELECTED",resourceIds=["events"])])
+        reader,writer,reviewer,direct=publication_actors(request)
         for prefix in ("/api/","/api/tenants/default/"):
             if prefix!="/api/":
                 request.migrate(reader,writer,reviewer,direct)
-            def access(actor):
-                entry,=request(prefix+"query-connections",actor=actor)["connections"]
-                return entry["revision"],entry["nativeRead"]
-            revision,grant=access(writer)
-            assert grant["publishPreview"] and not access(reader)[1].get("publishPreview")
-            preview=prefix+"connections/events/query/replacement-preview"
-            actions=prefix+"v1/connections/events/write-scalar"
-            payload=dict(revision=revision,accessVersion=grant["version"],resource="orders",
-                         publish=True,original="note",replacement="隔离测试")
-            request(preview,payload,reader,403)
-            request(preview,payload|dict(member=True),writer,400)
-            request(preview,payload|dict(accessVersion="obsolete"),writer,403)
-            request(preview,payload|dict(replacement="字"*2001),writer,400)
+            _,preview,actions,payload=check_preview(request,prefix,reader,writer,"orders","note")
             request(preview,payload|dict(resource="missing"),writer,400)
             assert cli("EXISTS","missing")=="0"
             plan=request(preview,payload,writer)

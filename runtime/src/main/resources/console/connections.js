@@ -521,7 +521,6 @@ function setInputs(){
  }
  fields.endpoint.readOnly=Boolean(sourceRepairEditor);
  decorateProduct(fields.product,{protocolProfiles:true});
- const broker=brokerWizards[fields.product.value];
  const roles=availableRoles(fields.product.value);
  $('connection-roles').classList.toggle('hidden',!roles.some(isSyncRole));
  for(const group of roleForms){

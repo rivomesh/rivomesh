@@ -38,7 +38,7 @@
     details.append(element('summary', name));
     details.ontoggle = () => {
       if (details.open && details.childElementCount === 1) details.append(children());
-      if (!details.open) details.lastElementChild !== details.firstElementChild && details.lastElementChild.remove();
+      if (!details.open && details.lastElementChild !== details.firstElementChild) details.lastElementChild.remove();
     };
     return details;
   }

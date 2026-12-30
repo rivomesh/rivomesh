@@ -44,9 +44,6 @@ public final class PulsarMessagePublisher implements ConfirmedPublisher {
     @Override public void resumeProgress(String progress)throws Exception{
         try{transport.resumeProgress(progress);}catch(Exception failure){throw translated(failure);}
     }
-    void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
-        verifyRetained(progress,identityHash,event,"COMMIT");
-    }
     @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         try{
             if(!Codec.sha256(transport.verifyRetained(progress,event,kind)).equals(identityHash))

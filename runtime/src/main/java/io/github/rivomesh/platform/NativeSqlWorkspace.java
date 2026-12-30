@@ -296,11 +296,6 @@ final class NativeSqlWorkspace {
                 items, page.next(), page.relation());
     }
 
-    Execution execute(ConnectionRegistry.Definition definition, String selectedDatabase, String sql, int rowLimit)
-            throws SQLException, IOException {
-        return execute(definition,selectedDatabase,sql,rowLimit,new Cancellation());
-    }
-
     // The member route has no SQL fallback, database override or user-supplied role.
     Execution readNative(ConnectionRegistry.Definition definition, String query) throws SQLException {
         if (!ConnectionRegistry.tenantNativeData(definition.product())) throw new SecurityException("FORBIDDEN");

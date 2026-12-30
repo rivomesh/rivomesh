@@ -42,7 +42,7 @@ db.createUser({user:'reader',pwd:'%s',roles:['reader']})
         docker("exec", cid, "redis-cli", "-n", "2", "SET", "fixture:1", "second-db")
         docker("exec", cid, "redis-cli", "XADD", "events", "*", "name", "stream-test")
         docker("exec", cid, "redis-cli", "HSET", "lookup", "field", "member-value")
-        row = request("/api/connections", dict(id="cache", name="cache", product="REDIS",
+        request("/api/connections", dict(id="cache", name="cache", product="REDIS",
                       endpoint=f"redis://127.0.0.1:{port}/0", username="", roles={"SOURCE": {}}), status=201)
         reader = secrets.token_hex(24)
 

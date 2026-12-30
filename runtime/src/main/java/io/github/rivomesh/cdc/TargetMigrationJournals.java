@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** Holds one journal row lock per participating task through an offline target migration. */
@@ -38,20 +37,11 @@ public final class TargetMigrationJournals implements AutoCloseable {
     static final Comparator<MemberKey> ORDER = Comparator.comparing(MemberKey::pipelineId)
             .thenComparing(MemberKey::targetId);
 
-    static Member member(Subscription subscription, TargetProduct product, String unsupported) {
-        return member(subscription, target -> target.product == product, unsupported);
-    }
-
     static Member member(Subscription subscription, String product, String unsupported) {
-        return member(subscription, target -> product.equals(target.productId()), unsupported);
-    }
-
-    private static Member member(Subscription subscription, Predicate<PipelineConfig.Target> matches,
-                                 String unsupported) {
         var config = subscription.config;
         var target = config.targets.stream().filter(item -> item.id.equals(subscription.targetId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("SINK_ID_INVALID"));
-        if (!matches.test(target)) throw new IllegalArgumentException(unsupported);
+        if (!product.equals(target.productId())) throw new IllegalArgumentException(unsupported);
         return new Member(config, target);
     }
 

@@ -46,7 +46,12 @@ public final class NebulaLive {
             try{provider.query(login,Codec.JSON.readTree("{\"operation\":\"objects\",\"space\":\"lab;DROP SPACE dst\"}"),2);throw new AssertionError();}
             catch(IllegalArgumentException expected){}
             var t=base.discover().getFirst();
-            provider.checkTarget(target,List.of(t));
+            // Cross-product snapshots carry properties. A native graph pair requires graph_image.
+            try { provider.validateTable(target,t); throw new AssertionError("accepted incomplete graph"); }
+            catch (IllegalArgumentException e) { assert "NEBULA_SCHEMA_INVALID".equals(e.getMessage()); }
+            var projection = Codec.JSON.convertValue(t, TableSchema.class);
+            projection.sourceEngine = "POSTGRESQL";
+            provider.checkTarget(target,List.of(projection));
             g.use("lab");
             var before=List.of("c","{\"name\":\"one\"}");
             var after=List.of("c","{\"name\":\"二'$\\\"\\\\\"}");
@@ -54,16 +59,16 @@ public final class NebulaLive {
             for(int i=0;i<3;i++)publish(g,"fixture-"+(i+1),Map.of("tableId",t.id,"changes",List.of(events.get(i))));
             publish(g,"head",Map.of("tableId",t.id,"sequence",3,"epoch","fixture"));
             try(var source=provider.openChanges(s);var snap=source.snapshot(t);var sink=provider.openSink(target,journal)){
-                sink.activate(1);sink.prepare(1,t);
+                sink.activate(1);sink.prepare(1,projection);
                 var state=new Journal.SnapshotState();state.snapshotId="snapshot";
-                sink.beginSnapshot(1,t,state);
+                sink.beginSnapshot(1,projection,state);
                 for(int i=0;i<2;i++){
                     var part=new Journal.SnapshotPart();part.part=i;part.rows=snap.next(1);
                     assert part.rows.size()==1;
-                    sink.snapshotPart(1,t,state.snapshotId,part);
+                    sink.snapshotPart(1,projection,state.snapshotId,part);
                 }
                 assert snap.next(1).isEmpty();
-                sink.finishSnapshot(1,t,state);
+                sink.finishSnapshot(1,projection,state);
                 var queue=new LinkedBlockingQueue<SourceTransaction>();
                 var pos=snap.baseline();
                 try(var reader=source.stream(pos,queue::add)){

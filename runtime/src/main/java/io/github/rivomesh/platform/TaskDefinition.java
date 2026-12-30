@@ -101,7 +101,6 @@ public final class TaskDefinition {
     String fingerprint()throws Exception{return pipeline.fingerprint();}
     String stateIdentity(){JdbcJournal.Settings settings=pipeline.journalSettings();return pipeline.journal.mode+"\n"+settings.driver+"\n"+WorkerJdbcTrust.connectionIdentity(settings.url)+"\n"+settings.namespace;}
     String sourceType(){return pipeline.effectiveSourceType();}
-    List<Config.Endpoint> endpoints(){return pipeline.source.endpoints();}
     record ServerIdentity(String namespace, Config.Source source) {
         boolean conflictsWith(ServerIdentity other) {
             return other != null && namespace.equals(other.namespace) && source.serverId == other.source.serverId
@@ -123,7 +122,6 @@ public final class TaskDefinition {
     static String consistency(PipelineConfig.Target destination) {
         return destination.product==TargetProduct.PROVIDED_FILE?"ATOMIC_FILE_PUBLICATION":destination.product.messaging()?"AT_LEAST_ONCE_EVENTS":destination.product.materialized()?"VERSIONED_MATERIALIZATION":"TRANSACTIONAL";
     }
-    List<Map<String,Object>> destinations(){return destinations(null);}
     List<Map<String,Object>> destinations(String generation){
         List<Map<String,Object>> result=new ArrayList<>();
         for(PipelineConfig.Target destination:pipeline.targets){

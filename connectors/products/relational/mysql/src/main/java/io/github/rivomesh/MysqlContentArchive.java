@@ -50,10 +50,6 @@ final class MysqlContentArchive {
     }
 
     static Map<String,Object> existing(Path location,String reference,String pipelineId,String checkpointHash,
-                                       String boundaryHash,long errorGeneration)throws IOException{
-        return existing(location,reference,pipelineId,checkpointHash,boundaryHash,errorGeneration,null);
-    }
-    static Map<String,Object> existing(Path location,String reference,String pipelineId,String checkpointHash,
                                        String boundaryHash,long errorGeneration,ReceiptAuthority authority)throws IOException{
         Path path=location.resolve(reference+".json");
         if(!Files.exists(path,LinkOption.NOFOLLOW_LINKS))return null;

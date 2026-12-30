@@ -21,7 +21,6 @@ def exercise_cluster(jar, login, sql, *, schema_faults=(), database="grid", sche
 
     def scenario(check, request, create_account, stop, start, ready, wait_for):
         name = "orders-routed"
-        resource = "/api/connections/" + name
         base = "/api/v1/connections/" + name
         saved, _ = check("a", "/api/connections", login | dict(id=name, name=name,
                          roles={"SOURCE":{"database":database},"SINK":{}}), status=201)

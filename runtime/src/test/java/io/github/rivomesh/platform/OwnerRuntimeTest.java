@@ -31,17 +31,31 @@ class OwnerRuntimeTest {
     @Test void anUnregisteredLocalTaskRefusesAdmissionBeforeScheduling()throws Exception{
         new LocalTaskPlane(local).invoke(localCreate(),fixture.admin());runtime=runtime();assertEquals("OWNER_TASK_NOT_REGISTERED",assertThrows(TaskService.Conflict.class,()->runtime.start()).getMessage());assertEquals(0,fixture.workers.starts.get());
     }
+    private void reopenRunningTask() throws Exception {
+        fixture.create();
+        fixture.executor().step("request_create_job");
+        fixture.backend.initialize("job");
+        TaskRequest start = TaskRequest.of(TaskRequest.Kind.ACTION, "job");
+        start.requestId = "request_local_start";
+        start.action = "START";
+        start.revision = PlatformTest.revision(local, "job");
+        new LocalTaskPlane(local).invoke(start, fixture.admin());
+        local.beginOwnerScheduling();
+        PlatformTest.await(() -> fixture.workers.active.get() == 1);
+        local.close();
+        fixture.local = null;
+        local = TaskService.deferredOwner(fixture.config, fixture.backend, fixture.workers);
+        fixture.local = local;
+    }
+
     @Test void offlineStopWaitsForAnOlderLocalOperationWithoutRestartingTheWorker()throws Exception{
-        fixture.create();fixture.executor().step("request_create_job");fixture.backend.initialize("job");
-        TaskRequest start=TaskRequest.of(TaskRequest.Kind.ACTION,"job");start.requestId="request_local_start";start.action="START";start.revision=PlatformTest.revision(local,"job");new LocalTaskPlane(local).invoke(start,fixture.admin());local.beginOwnerScheduling();PlatformTest.await(()->fixture.workers.active.get()==1);
-        local.close();fixture.local=null;local=TaskService.deferredOwner(fixture.config,fixture.backend,fixture.workers);fixture.local=local;
+        reopenRunningTask();
         new LocalTaskPlane(local).invoke(fixture.otherCheck("request_local_older_check"),fixture.admin());fixture.action("request_offline_stop","STOP");
         runtime=runtime();runtime.start();PlatformTest.await(()->"SUCCEEDED".equals(fixture.status("request_offline_stop")));assertEquals(1,fixture.workers.starts.get());assertEquals(0,fixture.workers.active.get());assertEquals("STOPPED",local.view("job").get("desired"));
     }
     @Test void aRejectedOfflineStopDoesNotPermanentlySuppressTheOldRunningIntent()throws Exception{
-        fixture.create();fixture.executor().step("request_create_job");fixture.backend.initialize("job");
-        TaskRequest start=TaskRequest.of(TaskRequest.Kind.ACTION,"job");start.requestId="request_local_start";start.action="START";start.revision=PlatformTest.revision(local,"job");new LocalTaskPlane(local).invoke(start,fixture.admin());local.beginOwnerScheduling();PlatformTest.await(()->fixture.workers.active.get()==1);
-        local.close();fixture.local=null;local=TaskService.deferredOwner(fixture.config,fixture.backend,fixture.workers);fixture.local=local;fixture.action("request_revoked_stop","STOP");
+        reopenRunningTask();
+        fixture.action("request_revoked_stop","STOP");
         fixture.fixture.access.mutate("CREATE",null,Model.JSON.readTree("{\"expectedRevision\":\""+fixture.fixture.access.accounts().revision+"\",\"id\":\"viewer\",\"role\":\"VIEWER\",\"enabled\":true,\"taskIds\":[],\"token\":\"viewer-test-token-at-least-32-bytes\"}"),"request_change_authorization",fixture.admin());
         runtime=runtime();runtime.start();PlatformTest.await(()->"REJECTED".equals(fixture.status("request_revoked_stop"))&&fixture.workers.active.get()==1);assertEquals(2,fixture.workers.starts.get());
     }

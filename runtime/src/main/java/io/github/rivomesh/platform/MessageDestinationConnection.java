@@ -6,7 +6,6 @@ import io.github.rivomesh.cdc.MessagePublishers;
 import io.github.rivomesh.cdc.MessageConnectors;
 import io.github.rivomesh.cdc.BrokerMessageBindings;
 import io.github.rivomesh.cdc.MessageSources;
-import io.github.rivomesh.api.MessageSourceProvider;
 
 import javax.net.ssl.SSLException;
 import java.io.IOException;

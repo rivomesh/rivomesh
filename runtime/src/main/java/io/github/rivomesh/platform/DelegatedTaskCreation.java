@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.Model;
 import io.github.rivomesh.PipelineConfig;
 import io.github.rivomesh.PipelineConfig.SyncMode;
-import io.github.rivomesh.api.JdbcTargetProvider.RecoveryCapability;
 import io.github.rivomesh.api.TaskScope;
 import io.github.rivomesh.api.DatabaseSourceProvider.LegacyTaskFeature;
 import io.github.rivomesh.api.DatabaseSourceProvider.ObjectLevel;

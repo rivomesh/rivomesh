@@ -17,7 +17,6 @@ final class JdbcTargetRead implements TargetRead {
     interface Guard {void verify(Connection connection)throws Exception;}
     private final Connection connection;
     private final TableSchema table;
-    private final TargetProduct product;
     private final String productId;
     private final JdbcTargetDialect dialect;
     private final JdbcLegacyWriter legacyWriter;
@@ -32,13 +31,9 @@ final class JdbcTargetRead implements TargetRead {
     private Row buffered;
     private boolean finished;
 
-    JdbcTargetRead(Connection c,TableSchema t,TargetProduct product,String sql,int rowBytes,long millis,Guard guard)throws Exception{
-        this(c,t,product,product.wireId(),JdbcTargets.dialect(product,null),sql,rowBytes,millis,guard);
-    }
-
     JdbcTargetRead(Connection c,TableSchema t,TargetProduct product,String productId,JdbcTargetDialect dialect,String sql,int rowBytes,
                    long millis,Guard guard)throws Exception{
-        connection=c;table=t;this.product=product;this.productId=productId;this.dialect=dialect;this.rowBytes=rowBytes;this.sql=sql;
+        connection=c;table=t;this.productId=productId;this.dialect=dialect;this.rowBytes=rowBytes;this.sql=sql;
         legacyWriter=JdbcTargets.legacyWriter(product);
         deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(millis);
         timer=Executors.newSingleThreadScheduledExecutor(r->{Thread thread=new Thread(r,"rivomesh-target-read-deadline");thread.setDaemon(true);return thread;});
@@ -80,7 +75,7 @@ final class JdbcTargetRead implements TargetRead {
             for(int n;(n=stream.read(chunk))!=-1;){verify.run();if((long)value.size()+n>(long)maximum*3/4)throw new IllegalStateException("VALIDATION_ROW_TOO_LARGE");value.write(chunk,0,n);}return Base64.getEncoder().encodeToString(value.toByteArray());
         }
     }
-    private static Cell cell(ResultSet result,TargetProduct product,String productId,JdbcTargetDialect dialect,
+    private static Cell cell(ResultSet result,String productId,JdbcTargetDialect dialect,
                              JdbcLegacyWriter legacyWriter,int index,TableSchema.Column column,int maximum,Runnable verify)throws Exception{
         if(dialect!=null){
             Cell decoded=dialect.readNative(result,index,column);
@@ -120,14 +115,14 @@ final class JdbcTargetRead implements TargetRead {
 
     static Row readRow(ResultSet result,TableSchema table,TargetProduct product,String productId,JdbcTargetDialect dialect,int rowBytes,
                        Runnable verify)throws Exception{
-        return readRow(result,table,product,productId,dialect,JdbcTargets.legacyWriter(product),rowBytes,verify);
+        return readRow(result,table,productId,dialect,JdbcTargets.legacyWriter(product),rowBytes,verify);
     }
 
-    private static Row readRow(ResultSet result,TableSchema table,TargetProduct product,String productId,
+    private static Row readRow(ResultSet result,TableSchema table,String productId,
                                JdbcTargetDialect dialect,JdbcLegacyWriter legacyWriter,int rowBytes,Runnable verify)throws Exception{
         Row row=new Row();row.values=new ArrayList<>();long bytes=64L*table.columns.size();
         for(int i=0;i<table.columns.size();i++){
-            verify.run();if(bytes>rowBytes)throw new IllegalStateException("VALIDATION_ROW_TOO_LARGE");Cell cell=cell(result,product,productId,dialect,legacyWriter,i+1,table.columns.get(i),(int)(rowBytes-bytes),verify);row.values.add(cell);
+            verify.run();if(bytes>rowBytes)throw new IllegalStateException("VALIDATION_ROW_TOO_LARGE");Cell cell=cell(result,productId,dialect,legacyWriter,i+1,table.columns.get(i),(int)(rowBytes-bytes),verify);row.values.add(cell);
             if(cell.value!=null)bytes+=cell.value.getBytes(StandardCharsets.UTF_8).length;
         }
         if(bytes>rowBytes)throw new IllegalStateException("VALIDATION_ROW_TOO_LARGE");
@@ -138,7 +133,7 @@ final class JdbcTargetRead implements TargetRead {
         verify();if(maximum<1||maximum>1000)throw new IllegalArgumentException("VALIDATION_TARGET_PAGE_INVALID");List<Row> rows=new ArrayList<>();long bytes=0;
         try{
             while(rows.size()<maximum){
-                verify();Row next=buffered;buffered=null;if(next==null){if(finished)break;if(!result.next()){finished=true;break;}next=readRow(result,table,product,productId,dialect,legacyWriter,rowBytes,this::verify);}
+                verify();Row next=buffered;buffered=null;if(next==null){if(finished)break;if(!result.next()){finished=true;break;}next=readRow(result,table,productId,dialect,legacyWriter,rowBytes,this::verify);}
                 long size=Codec.encode(next).getBytes(StandardCharsets.UTF_8).length;
                 if(!rows.isEmpty()&&bytes+size>rowBytes){buffered=next;break;}rows.add(next);bytes+=size;
             }

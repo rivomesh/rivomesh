@@ -5,7 +5,6 @@ import io
 import hashlib
 import json
 import os
-import re
 import struct
 import zipfile
 from pathlib import Path

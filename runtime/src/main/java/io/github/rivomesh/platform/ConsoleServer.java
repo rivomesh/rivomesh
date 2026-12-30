@@ -1980,7 +1980,7 @@ public final class ConsoleServer implements AutoCloseable {
             }
             if(parts.length==5&&parts[1].equals("api")&&parts[2].equals("tasks")&&parts[4].equals("actions")&&method.equals("POST")) {
                 JsonNode body=body(exchange);
-                String action=body.path("action").asText(""),revision=body.path("expectedRevision").asText("");
+                String action=body.path("action").asText("");
                 if(!principal.operatesTask(parts[3])||
                         !principal.administers()&&!Arrays.asList("CHECK","START","STOP","PAUSE","RESUME","RESUME_TARGET").contains(action)){error(exchange,403,"FORBIDDEN");return;}
                 var request=taskActionRequest(exchange,parts[3],body);

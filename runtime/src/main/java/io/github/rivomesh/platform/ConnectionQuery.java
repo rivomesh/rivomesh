@@ -153,11 +153,6 @@ final class ConnectionQuery implements AutoCloseable {
     }
 
     Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
-                   String historyScope) {
-        return execute(scope, queryId, sql, parameters, limit, authorizeResult, historyScope, null);
-    }
-
-    Result execute(Scope scope, UUID queryId, String sql, List<?> parameters, int limit, Runnable authorizeResult,
                    String historyScope, String actorDisplayName) {
         return execute(scope,queryId,sql,parameters,limit,authorizeResult,historyScope,actorDisplayName,null);
     }

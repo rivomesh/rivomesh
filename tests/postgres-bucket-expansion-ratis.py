@@ -16,7 +16,6 @@ import socket
 import subprocess
 import tempfile
 import time
-import uuid
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 

@@ -4545,7 +4545,7 @@ public final class TaskService implements AutoCloseable {
     synchronized Map<String,Object> previewRestoreConfiguration(String id,String selected,String revision)throws Exception{ensureOpen();Entry entry=require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");ConfigurationVersions.Stored stored=resolveReference(id,state,selected);TaskDefinition candidate=parseTask(stored.yaml);validateTask(candidate,id);return comparison(entry,candidate);}
     synchronized Map<String,Object> restoreConfiguration(String id,String selected,String revision,String request,AccessControl.Principal actor)throws Exception{
         currentActor(actor);
-        ensureOpen();requestId(request);String signature=restoreSignature(id,revision,selected);if(replay(request,signature,actor)!=null)return view(id);Entry entry=require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");ConfigurationVersions.Stored stored=resolveReference(id,state,selected);TaskDefinition candidate=parseTask(stored.yaml);if(!id.equals(candidate.jobId))throw new Conflict("CONFIG_TASK_ID_CHANGED");validateTask(candidate,id);return commitConfiguration(id,candidate,revision,request,signature,actor,"RESTORE_CONFIG");
+        ensureOpen();requestId(request);String signature=restoreSignature(id,revision,selected);if(replay(request,signature,actor)!=null)return view(id);require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");ConfigurationVersions.Stored stored=resolveReference(id,state,selected);TaskDefinition candidate=parseTask(stored.yaml);if(!id.equals(candidate.jobId))throw new Conflict("CONFIG_TASK_ID_CHANGED");validateTask(candidate,id);return commitConfiguration(id,candidate,revision,request,signature,actor,"RESTORE_CONFIG");
     }
     private static String recoveryCancelSignature(TaskRequest request)throws Exception{
         return Codec.sha256("RECOVERY_CANCEL\n"+request.taskId+"\n"+request.revision+"\n"+request.reference);
@@ -6843,9 +6843,6 @@ public final class TaskService implements AutoCloseable {
         if(reportId==null||!UUID.fromString(reportId).toString().equals(reportId))throw new IllegalArgumentException("VALIDATION_ID_INVALID");Map<String,Object> result=backend.validationReport(entry.config,reportsForRead(id,reportId,actor,authorized),reportId);
         AuditStore.Event event=new AuditStore.Event();event.kind="VALIDATION_REPORT_READ";event.action="READ_VALIDATION_REPORT";event.taskId=id;event.subjectId=reportId;event.actor(actor);event.status="RESPONSE_PREPARED";appendAudit(event);return result;
     }
-    Map<String,Object> validationStorage(String id,String reportId,AccessControl.Principal actor)throws Exception{
-        return validationStorage(id,reportId,actor,null);
-    }
     synchronized Map<String,Object> validationStorage(String id,String reportId,AccessControl.Principal actor,
                                               HandoffEvidenceAdoption.Receipt authorized)throws Exception{
         ensureOpen();currentActor(actor);
@@ -6992,9 +6989,6 @@ public final class TaskService implements AutoCloseable {
         receipt(next,request.requestId,request.taskId,signature,actor);
         persist(next);
         return view(request.taskId);
-    }
-    Map<String,Object> validationDifferences(String id,String reportId,String target,String table,String after,int limit,String identity,AccessControl.Principal actor)throws Exception{
-        return validationDifferences(id,reportId,target,table,after,limit,identity,actor,null);
     }
     synchronized Map<String,Object> validationDifferences(String id,String reportId,String target,String table,String after,int limit,String identity,AccessControl.Principal actor,
                                               HandoffEvidenceAdoption.Receipt authorized)throws Exception{

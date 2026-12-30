@@ -38,10 +38,6 @@ final class OperationsManual {
                 || ReceiptMigrations.legacyOperatorManualPath(path));
     }
 
-    static byte[] render(String path, byte[] markdown) {
-        return render(path, markdown, "");
-    }
-
     static byte[] render(String path, byte[] markdown, String routePrefix) {
         boolean chinese = path.startsWith("/operations/zh-CN/");
         String language = chinese ? "zh-CN" : "en";

@@ -237,7 +237,6 @@ public final class MongoSnapshotSource implements SourceAdapter {
         return Codec.sha256(new BsonDocument("_id", id).toJson(BSON_JSON));
     }
 
-    static List<Cell> row(BsonDocument data) { return row(data,false); }
     static List<Cell> row(BsonDocument data,boolean original) {
         String key = documentKey(data.get("_id"));
         String encoded = data.toJson(BSON_JSON);

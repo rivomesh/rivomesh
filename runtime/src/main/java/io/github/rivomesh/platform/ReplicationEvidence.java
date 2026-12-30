@@ -46,7 +46,7 @@ final class ReplicationEvidence {
                     ? "EXPERIMENTAL" : "DECLARED";
             detail.put(route.routeId(),Map.of("maturity",maturity,"evidence",scope,"reports",reports,
                     "buildScopes",scopes,"fidelity",BuildQualification.fidelity(product,role,route.routeId()),
-                    "implementationStage",CapturePolicy.Stage.RUNTIME_INTEGRATED,
+                    "implementationStage","RUNTIME_INTEGRATED",
                     "selectionPolicy",CapturePolicy.selection(route)));
             levels.add(route.verification().name());
         }

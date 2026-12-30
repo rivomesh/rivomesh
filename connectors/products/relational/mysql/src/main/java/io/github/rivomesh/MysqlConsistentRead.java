@@ -7,7 +7,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 /** Bounded source write gate and one InnoDB MVCC view for all declared databases. */
 final class MysqlConsistentRead implements SourceAdapter.ConsistentRead {

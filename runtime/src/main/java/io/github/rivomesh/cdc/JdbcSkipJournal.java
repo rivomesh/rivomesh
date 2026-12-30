@@ -4,7 +4,6 @@ import io.github.rivomesh.recovery.*;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
-import java.time.Instant;
 import java.util.*;
 
 /** Format4 forward intent and durable gap ledger. Never fabricates an ordinary APPLY receipt. */

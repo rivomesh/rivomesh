@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.rivomesh.api.DatabaseSourceProvider;
 import io.github.rivomesh.cdc.SourceAdapter;
 
-import java.sql.SQLException;
 import java.util.Set;
 
 public final class Db2SourceProvider implements DatabaseSourceProvider.Configured<Db2SourceProvider.Settings>, io.github.rivomesh.api.CaptureProvider {

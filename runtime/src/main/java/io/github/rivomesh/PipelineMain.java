@@ -4,7 +4,6 @@ import io.github.rivomesh.cdc.*;
 import java.nio.file.Paths;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.nio.file.Files;
 import java.util.*;
 import io.github.rivomesh.validation.ValidationStore;
 

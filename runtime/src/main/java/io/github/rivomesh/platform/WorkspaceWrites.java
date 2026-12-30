@@ -1,6 +1,5 @@
 package io.github.rivomesh.platform;
 
-import io.github.rivomesh.Model;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.api.JdbcWorkspaceWriteProvider;
 import io.github.rivomesh.api.SqlTokens;
@@ -49,11 +48,7 @@ final class WorkspaceWrites {
 
     record Actor(String id, String authorizationRevision, String browserSecurityRevision,
                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                 TenantDirectory.SessionScope writeScope) {
-        Actor(String id,String authorizationRevision,String browserSecurityRevision) {
-            this(id,authorizationRevision,browserSecurityRevision,null);
-        }
-    }
+                 TenantDirectory.SessionScope writeScope) {}
     private record Operator(Actor proof, PlatformConfig.Role role, String displayName) {
         String id() { return proof.id(); }
     }

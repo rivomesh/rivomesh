@@ -52,7 +52,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.SQLTimeoutException;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -1284,10 +1283,6 @@ final class ConnectionRegistry implements AutoCloseable {
 
     private void requireDelegatedAuthority(RatisControlStore.Change authority) {
         if (ratis != null && authority == null) throw new TaskService.Conflict("CONNECTION_DELEGATION_UNAVAILABLE");
-    }
-
-    private void store(Definition changed, long expected, String conflict) throws IOException {
-        store(changed, expected, conflict, null);
     }
 
     private void store(Definition changed, long expected, String conflict, RatisControlStore.Change authority)

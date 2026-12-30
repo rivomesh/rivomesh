@@ -7,7 +7,6 @@ import io.github.rivomesh.cdc.Change;
 import io.github.rivomesh.cdc.Codec;
 import io.github.rivomesh.cdc.GaussTargetProfile;
 import io.github.rivomesh.cdc.PipelineFailure;
-import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.SourceColumnFailure;
 import io.github.rivomesh.cdc.SourceTransaction;
 import io.github.rivomesh.cdc.TableSchema;

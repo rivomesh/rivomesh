@@ -1172,10 +1172,7 @@ class OidcBrowserLoginTest {
     }
 
     @Test void ratisHttpApprovalIsVisibleAcrossNodesBeforeRestart() throws Exception {
-        Map<String,Integer> peers;
-        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
-            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
-        }
+        var peers = threePeerPorts();
         var a = ratis("a",peers);
         var b = ratis("b",peers);
         var c = ratis("c",peers);
@@ -1190,21 +1187,10 @@ class OidcBrowserLoginTest {
              var serverA = new ConsoleServer(a,first,null,provider.client);
              var serverB = new ConsoleServer(b,second,null,provider.client);
              var serverC = new ConsoleServer(c,third,null,provider.client)) {
-            serverA.start();
-            serverB.start();
-            serverC.start();
-            String left = "http://127.0.0.1:"+serverA.port();
-            String middle = "http://127.0.0.1:"+serverB.port();
-            String right = "http://127.0.0.1:"+serverC.port();
             var client = provider.client;
-            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
-            var password = "enrollment-fixture-admin-password";
-            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
-            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
-            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
-            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            var cluster = startAndSignIn(client,serverA,serverB,serverC);
+            String left = cluster.left(), middle = cluster.middle(), right = cluster.right();
+            var initial = cluster.initial();
             String initialCookie = cookie(initial,"__Host-rivomesh-session");
             var headers = Map.of("Cookie",initialCookie,"Origin",ORIGIN,"X-CSRF-Token",json(initial,200).path("csrfToken").asText(),
                     "X-Request-ID","publish_http_entry");
@@ -1224,10 +1210,7 @@ class OidcBrowserLoginTest {
     }
 
     @Test void ratisTenantClaimAndSessionReachEveryEntry() throws Exception {
-        Map<String,Integer> peers;
-        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
-            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
-        }
+        var peers = threePeerPorts();
         var a = ratis("a",peers);
         var b = ratis("b",peers);
         var c = ratis("c",peers);
@@ -1247,21 +1230,10 @@ class OidcBrowserLoginTest {
              var serverA = new ConsoleServer(a,first,null,provider.client);
              var serverB = new ConsoleServer(b,second,null,provider.client);
              var serverC = new ConsoleServer(c,third,null,provider.client)) {
-            serverA.start();
-            serverB.start();
-            serverC.start();
-            String left = "http://127.0.0.1:"+serverA.port();
-            String middle = "http://127.0.0.1:"+serverB.port();
-            String right = "http://127.0.0.1:"+serverC.port();
             var client = provider.client;
-            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
-            var password = "enrollment-fixture-admin-password";
-            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
-            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
-            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
-            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            var cluster = startAndSignIn(client,serverA,serverB,serverC);
+            String left = cluster.left(), middle = cluster.middle(), right = cluster.right();
+            var initial = cluster.initial();
             String initialCookie = cookie(initial,"__Host-rivomesh-session");
             var headers = Map.of("Cookie",initialCookie,"X-Rivomesh-Session-Refresh","1");
             for (String entry : java.util.List.of(left,middle,right)) {
@@ -1552,10 +1524,7 @@ class OidcBrowserLoginTest {
     }
 
     @Test void concurrentOrganizationCallbacksCreateOneMemberAcrossThreeRatisNodes() throws Exception {
-        Map<String,Integer> peers;
-        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
-            peers = Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
-        }
+        var peers = threePeerPorts();
         var a = ratis("a",peers);
         var b = ratis("b",peers);
         var c = ratis("c",peers);
@@ -1566,21 +1535,10 @@ class OidcBrowserLoginTest {
              var serverA = new ConsoleServer(a,first,null,provider.client);
              var serverB = new ConsoleServer(b,second,null,provider.client);
              var serverC = new ConsoleServer(c,third,null,provider.client)) {
-            serverA.start();
-            serverB.start();
-            serverC.start();
-            String left = "http://127.0.0.1:"+serverA.port();
-            String middle = "http://127.0.0.1:"+serverB.port();
-            String right = "http://127.0.0.1:"+serverC.port();
             var client = provider.client;
-            PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
-                    && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
-            var password = "enrollment-fixture-admin-password";
-            var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
-            json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
-            var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
-            var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+            var cluster = startAndSignIn(client,serverA,serverB,serverC);
+            String left = cluster.left(), middle = cluster.middle(), right = cluster.right();
+            var initial = cluster.initial();
             String initialCookie = cookie(initial,"__Host-rivomesh-session");
             var initialDirectory = json(send(client,left+"/api/accounts","GET",Map.of("Cookie",initialCookie),null),200);
             var adminAccount = Model.JSON.createObjectNode().put("id","automation").put("role","ADMIN").put("enabled",true)
@@ -1622,6 +1580,33 @@ class OidcBrowserLoginTest {
             assertCode(send(client,left+"/api/session","GET",memberA,null),401,"UNAUTHORIZED");
             assertCode(provider.finish(provider.begin(right,Claim.VALID,Map.of()),middle),401,"OIDC_LOGIN_DENIED");
         }
+    }
+
+    private static Map<String,Integer> threePeerPorts() throws java.io.IOException {
+        try (var a = new java.net.ServerSocket(0); var b = new java.net.ServerSocket(0); var c = new java.net.ServerSocket(0)) {
+            return Map.of("a",a.getLocalPort(),"b",b.getLocalPort(),"c",c.getLocalPort());
+        }
+    }
+
+    private record SignedInCluster(String left, String middle, String right, HttpResponse<String> initial) {}
+
+    private static SignedInCluster startAndSignIn(HttpClient client, ConsoleServer serverA,
+                                                ConsoleServer serverB, ConsoleServer serverC) throws Exception {
+        serverA.start();
+        serverB.start();
+        serverC.start();
+        String left = "http://127.0.0.1:"+serverA.port();
+        String middle = "http://127.0.0.1:"+serverB.port();
+        String right = "http://127.0.0.1:"+serverC.port();
+        PlatformTest.await(() -> send(client,left+"/readyz","GET",Map.of(),null).statusCode()==200
+                && send(client,middle+"/readyz","GET",Map.of(),null).statusCode()==200
+                && send(client,right+"/readyz","GET",Map.of(),null).statusCode()==200);
+        var password = "enrollment-fixture-admin-password";
+        var claim = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password).put("code","S".repeat(43));
+        json(send(client,left+"/api/setup","POST",Map.of("Origin",ORIGIN),claim),201);
+        var credentials = Model.JSON.createObjectNode().put("id","initial-admin").put("password",password);
+        var initial = send(client,middle+"/api/session/password","POST",Map.of("Origin",ORIGIN),credentials);
+        return new SignedInCluster(left,middle,right,initial);
     }
 
     PlatformConfig ratis(String member, Map<String,Integer> peers) {

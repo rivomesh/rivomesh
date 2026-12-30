@@ -7,7 +7,6 @@ import java.math.BigInteger;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public final class QdrantHttp {
     public static final int MAX_DIMENSIONS = 4096;

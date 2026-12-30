@@ -1,6 +1,6 @@
 """Run only against fresh, loopback-bound fixtures. Supply the packaged JAR and a scratch directory."""
 from pathlib import Path
-import os, subprocess, secrets, sys, time
+import os, subprocess, secrets, sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'fixtures/workspace'))
 from nosql import instance, docker
 from oceanbase import isolated_tenant

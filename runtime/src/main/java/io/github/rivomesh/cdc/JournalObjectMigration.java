@@ -80,7 +80,7 @@ public final class JournalObjectMigration {
         String from = rollback ? CURRENT : LEGACY, to = rollback ? LEGACY : CURRENT;
         String schema = config.journal.namespace;
         if (profile.offlineLayout())
-            return migrateWithOfflineLayout(config, profile, from, to, rollbackReceipt, shared, authorize);
+            return migrateWithOfflineLayout(config, from, to, rollbackReceipt, shared, authorize);
         var provider = JournalStores.provider(product);
         ObjectMigration objects = JournalStores.objectMigration(product);
         if (objects == null) throw new IllegalStateException("JOURNAL_OBJECT_MIGRATION_UNAVAILABLE");
@@ -130,7 +130,7 @@ public final class JournalObjectMigration {
         }
     }
 
-    private static Result migrateWithOfflineLayout(PipelineConfig config, MigrationProfile profile, String from,
+    private static Result migrateWithOfflineLayout(PipelineConfig config, String from,
                                                      String to, String receipt, boolean shared, Runnable authorize)
             throws Exception {
         var layout = JournalStores.offlineLayout(config.journal.productId());

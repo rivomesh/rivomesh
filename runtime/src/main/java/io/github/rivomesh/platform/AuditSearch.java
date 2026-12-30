@@ -117,11 +117,6 @@ final class AuditSearch {
     }
 
     static Map<String,Object> dateOrder(History history, Timeline timeline, String before, int limit,
-                                        Map<String,String> filters) throws Exception {
-        return dateOrder(history,timeline,before,limit,filters,null);
-    }
-
-    static Map<String,Object> dateOrder(History history, Timeline timeline, String before, int limit,
                                         Map<String,String> filters, AuditProjection scope) throws Exception {
         Instant from = instant(filters.get("from")), to = instant(filters.get("to"));
         validateFilters(filters, from, to);

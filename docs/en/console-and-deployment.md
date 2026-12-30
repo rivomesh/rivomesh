@@ -103,7 +103,9 @@ All connectors use the connection scopes granted to users and roles. Read, submi
 
 List logical databases uses INFO to display DB 0 and populated databases on standalone Redis, up to 100. Cluster and unknown topology disable SELECT. Instance metrics reports the current node’s sample time, memory in bytes, clients and cumulative hit percentage. Missing samples are unavailable. Both features require Redis INFO access.
 
-Scan by glob and type, optionally grouped by colon. Expand a key and choose `TYPE`. Inspect string prefixes using `GET` or `HEX`, or use Browse members for hashes, lists, sets and sorted sets. Keys with spaces can be selected directly. Completion suggests supported read shortcuts and loaded single-token keys only. `KEYS *` requests one `SCAN` page. Empty pages can have successors. Concurrent mutations can cause duplicates or omissions. Restart the scan to refresh.
+Enter a glob pattern, choose a type and select **Scan**. You can group keys by colon. Select a key to open its details, including keys with spaces. Strings support text and HEX views. Hashes, lists, sets, sorted sets and streams load one page at a time. Command completion suggests permitted commands and loaded keys without spaces. Write commands open drafts for preview before submission or direct execution.
+
+`KEYS *` requests one `SCAN` page. Empty pages can have successors. Concurrent mutations can cause duplicates or omissions. Restart the scan to refresh.
 
 In MongoDB, load collections, expand one and specify an equality field, type and value. Use comma-separated projection fields or leave blank for all. MongoDB includes _id by default. Open a document for extended JSON. Indexes require listIndexes permission. Counts cover only the first 500 matches in ascending _id order, grouped by one top-level field.
 
@@ -521,7 +523,7 @@ Loopback is the default listener. Connect from an administrator workstation with
 
 ### Workspace authorization upgrade
 
-All connectors use the connection scopes granted to users and roles. Read, submit, approve and execute permissions apply without extra connection or data type switches. Approval alone does not grant data reads. Existing all-connection grants now cover supported resources that previously required activation. Review the affected roles. Cross-database write limits and database privileges still apply. Legacy switches no longer authorize access. Preview earlier drafts again if necessary.
+Before upgrading, review user and role grants in the [independent connection directory](#independent-connection-directory). Legacy switches no longer authorize access. Preview earlier drafts again if necessary.
 
 Back up the cluster before upgrading. Interim builds stored `workspaceAccess` inside connection records. Older nodes cannot read those records until a current node saves them again. Standalone installations still use the inline form. Test backups and pending requests in isolation before rollback. Avoid deleting fields by hand.
 

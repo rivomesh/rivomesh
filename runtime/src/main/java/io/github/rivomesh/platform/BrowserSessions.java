@@ -102,7 +102,6 @@ final class BrowserSessions implements AutoCloseable {
     private final Clock clock;
     private final BrowserSessionPolicy policy;
     private final SecureRandom random = new SecureRandom();
-    BrowserSessions(PlatformConfig.Sessions config) { this(config, new MemoryStore(config.maximum), Clock.systemUTC()); }
     BrowserSessions(PlatformConfig.Sessions config, Store store, Clock clock) {
         this(config, store, clock, new BrowserSessionPolicy(config, null, null, null));
     }

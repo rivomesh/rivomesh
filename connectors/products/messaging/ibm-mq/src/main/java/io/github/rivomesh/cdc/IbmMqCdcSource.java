@@ -2,7 +2,6 @@ package io.github.rivomesh.cdc;
 
 import io.github.rivomesh.SyncFailure;
 import io.github.rivomesh.api.SourcePosition;
-import io.github.rivomesh.transport.ibmmq.IbmMqAddress;
 import io.github.rivomesh.transport.ibmmq.IbmMqTransport;
 
 import java.util.Base64;

@@ -4,7 +4,6 @@ import io.github.rivomesh.LegacyJdbcOperations;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import io.github.rivomesh.Model;
 import java.sql.Connection;
 import java.util.*;
 

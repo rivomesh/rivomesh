@@ -2,15 +2,17 @@
 # Local ARM64 or AMD64, no external cluster or saved connection is used.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+mode=transfer
+if [[ ${1:-} == --fidelity ]]; then mode=fidelity; shift; fi
 jar=${1:-runtime/target/rivomesh-app-0.1.0-SNAPSHOT.jar}
 work=$(mktemp -d)
 net="rm-ng-$(openssl rand -hex 6)"
-docker network create "$net" >/dev/null
 cleanup(){
   for d in graphd storaged metad; do docker rm -fv "$net-$d" >/dev/null 2>&1 || true; done
   docker network rm "$net" >/dev/null
   rm -rf "$work"
 }
+docker network create "$net" >/dev/null || { rm -rf "$work"; exit 1; }
 trap cleanup EXIT
 for d in metad storaged graphd; do
   opts=()
@@ -24,7 +26,23 @@ for d in metad storaged graphd; do
     --local_ip="$net-$d" --heartbeat_interval_secs=2 ${flags[@]+"${flags[@]}"} >/dev/null
 done
 port=$(docker port "$net-graphd" 9669/tcp |cut -d: -f2)
-javac -proc:none -cp "$jar" -d "$work" tests/nebulagraph/{Seed,NebulaLive,Peer}.java
+sources=(tests/nebulagraph/Seed.java)
+if [[ "$mode" == fidelity ]]; then
+  sources+=(tests/fidelity/routes/NebulaPair.java)
+  if [[ ${FD_SNAPSHOT_CUTS:-0} == 1 ]]; then
+    sources+=(tests/nebulagraph/NebulaLive.java tests/fidelity/release/GraphPeer.java)
+  fi
+else
+  sources+=(tests/nebulagraph/NebulaLive.java tests/nebulagraph/Peer.java)
+fi
+javac -proc:none -cp "$jar" -d "$work" "${sources[@]}"
 java -ea -cp "$jar:$work" io.github.rivomesh.nebula.Seed "$port" "$net-storaged"
-java -ea -cp "$jar:$work" io.github.rivomesh.nebula.NebulaLive "$port"
-python3 tests/nebulagraph/transfer.py "$jar" "$work" "$port"
+if [[ "$mode" == fidelity ]]; then
+  if [[ ${FD_SNAPSHOT_CUTS:-0} == 1 ]]; then
+    python3 tests/fidelity/release/nebula.py "$jar" "$work" "$port"
+  fi
+  java -ea -cp "$jar:$work" io.github.rivomesh.nebula.NebulaPair "$port"
+else
+  java -ea -cp "$jar:$work" io.github.rivomesh.nebula.NebulaLive "$port"
+  python3 tests/nebulagraph/transfer.py "$jar" "$work" "$port"
+fi

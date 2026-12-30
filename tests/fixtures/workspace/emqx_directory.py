@@ -23,7 +23,7 @@ def api(port,path):
 def ready(port):
     for i in range(180):
         try: return api(port,'nodes')
-        except Exception as e:
+        except Exception:
             if i==179:raise
             time.sleep(1)
 

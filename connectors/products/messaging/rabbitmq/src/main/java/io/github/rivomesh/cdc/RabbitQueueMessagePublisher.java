@@ -123,9 +123,6 @@ public final class RabbitQueueMessagePublisher implements ConfirmedPublisher {
         confirmed=progress;
         verifyOnFirstSend=progress!=null;
     }
-    void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
-        verifyRetained(progress,identityHash,event,"COMMIT");
-    }
     @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         if(receipts==null)throw new IllegalStateException("RABBIT_RECEIPT_STREAM_CONFIGURATION_REQUIRED");
         receipts.verify(connection,progress,identityHash,event,kind);

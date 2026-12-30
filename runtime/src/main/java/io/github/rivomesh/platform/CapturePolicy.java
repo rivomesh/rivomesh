@@ -9,8 +9,7 @@ import static io.github.rivomesh.api.ReplicationProfile.ReplicationCapability.IN
 /** Advice for a new task only. Never infer a checkpoint or rewrite a saved configuration. */
 final class CapturePolicy {
     private CapturePolicy() {}
-    enum Stage { RESEARCHED, PROTOTYPE, READER_IMPLEMENTED, RUNTIME_INTEGRATED, PRODUCTION_READY }
-    enum Selection { NATIVE_PREFERRED, EXPLICIT_ONLY, LEGACY_COMPATIBLE, DEPRECATED }
+    enum Selection { NATIVE_PREFERRED, EXPLICIT_ONLY, LEGACY_COMPATIBLE }
 
     static Selection selection(ReplicationProfile route) {
         if (!route.capabilities().contains(INCREMENTAL) || route.mechanism()==null)

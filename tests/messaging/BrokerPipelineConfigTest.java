@@ -3,6 +3,7 @@ package io.github.rivomesh;
 import io.github.rivomesh.cdc.PublicationOwnership;
 import io.github.rivomesh.cdc.MessagePublishers;
 import io.github.rivomesh.cdc.TargetProduct;
+import io.github.rivomesh.transport.rocketmq.RocketTransport;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -155,7 +156,11 @@ class BrokerPipelineConfigTest {
 
     @Test void rocketUsesGenerationBoundNamesAndRejectsUnverifiedDurabilityAndCredentials(){
         PipelineConfig c=config();PipelineConfig.Target t=c.targets.get(0);t.setProductId("ROCKETMQ");t.url="rocketmq://nameserver:9876";t.username=null;t.messaging=new PipelineConfig.Messaging();t.messaging.topic="sales";t.messaging.cluster="business";t.messaging.broker="broker-a";c.validate();String original=c.fingerprint();t.messaging.endpoints.add("rocketmq://standby:9876");t.messaging.connectTimeoutMillis=8000;assertEquals(original,c.fingerprint());t.messaging.minimumRetentionHours++;assertNotEquals(original,c.fingerprint());t.messaging.minimumRetentionHours--;t.messaging.broker="broker-b";assertNotEquals(original,c.fingerprint());t.messaging.replicas=2;assertThrows(IllegalArgumentException.class,c::validate);t.messaging.replicas=1;t.password="unsupported-secret";assertThrows(IllegalArgumentException.class,c::validate);t.password=null;t.url="rocketmq://nameserver:9876/path";assertThrows(IllegalArgumentException.class,c::validate);
-        String first=MessagePublishers.binding(c.pipelineId,t.id,"first"),second=MessagePublishers.binding(c.pipelineId,t.id,"second");assertNotEquals(io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic("sales",first),io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic("sales",second));assertEquals(io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic("sales",first),io.github.rivomesh.transport.rocketmq.RocketTransport.physicalTopic("sales",first));
+        String first = MessagePublishers.binding(c.pipelineId, t.id, "first");
+        String second = MessagePublishers.binding(c.pipelineId, t.id, "second");
+        String topic = RocketTransport.physicalTopic("sales", first);
+        assertEquals("sales_fa3effa36b8bc1396704898cbd3680e5e838f66c05b5d55531b19c89a3cfa196", topic);
+        assertNotEquals(topic, RocketTransport.physicalTopic("sales", second));
     }
     @Test void artemisRequiresRetainedQueuePrefixCredentialsAndOneLocalCopy(){
         PipelineConfig c=config();PipelineConfig.Target t=c.targets.get(0);t.setProductId("ACTIVEMQ_ARTEMIS");t.url="artemis://broker:61616";t.password="secret";t.messaging=new PipelineConfig.Messaging();t.messaging.stream="rivomesh";c.validate();String fingerprint=c.fingerprint();t.password="rotated";assertEquals(fingerprint,c.fingerprint());t.messaging.stream="other";assertNotEquals(fingerprint,c.fingerprint());t.messaging.stream="rivomesh";t.messaging.replicas=2;assertThrows(IllegalArgumentException.class,c::validate);t.messaging.replicas=1;t.messaging.endpoints.add("artemis://other:61616");assertThrows(IllegalArgumentException.class,c::validate);t.messaging.endpoints.clear();t.url="artemis://user:password@broker:61616";assertThrows(IllegalArgumentException.class,c::validate);

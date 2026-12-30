@@ -1,5 +1,5 @@
 """Same-product Worker cuts for vendor_logical.py's real disposable decoder plugins."""
-import json,os,sys,tempfile
+import json,sys,tempfile
 from pathlib import Path
 from snapshot_cuts import exercise
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'recovery'))

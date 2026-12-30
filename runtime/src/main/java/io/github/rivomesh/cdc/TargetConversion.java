@@ -65,10 +65,6 @@ final class TargetConversion {
         return bucket == null ? null : new ConversionPlan.Partition(bucket.key(), List.of(), bucket.count(), bucket.bucket());
     }
 
-    static ConversionPlan.Column column(TargetProduct product, TableSchema.Column column, JdbcTargets.Policy policy) {
-        return column(product, product.wireId(), column, policy, null, null);
-    }
-
     static ConversionPlan.Column column(TargetProduct product, String wireProduct, TableSchema.Column column, JdbcTargets.Policy policy) {
         return column(product, wireProduct, column, policy, null, null);
     }

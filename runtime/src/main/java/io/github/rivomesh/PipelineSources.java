@@ -10,13 +10,10 @@ import io.github.rivomesh.cdc.StatefulTargets;
 import io.github.rivomesh.cdc.SourceAdapter;
 import io.github.rivomesh.cdc.TableSchema;
 import java.util.List;
-import java.util.Set;
 import io.github.rivomesh.cdc.BrokerMessageBindings;
 import io.github.rivomesh.cdc.MessageConnectorV1;
 import io.github.rivomesh.cdc.MessageSourceTasks;
-import io.github.rivomesh.cdc.TargetProduct;
 import java.util.Arrays;
-import java.util.TreeSet;
 
 /** Entry point shared by execution, preflight and validation for a configured source protocol. */
 public final class PipelineSources {

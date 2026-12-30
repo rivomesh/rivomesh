@@ -170,9 +170,6 @@ public final class JetStreamPublisher implements ConfirmedPublisher {
     private static IllegalStateException uncertain(){
         return new IllegalStateException("NATS_JETSTREAM_RECOVERY_PUBLICATION_UNCERTAIN");
     }
-    void verifyPrecedingCommit(String progress,String identityHash,String event)throws Exception{
-        verifyRetained(progress,identityHash,event,"COMMIT");
-    }
     @Override public void verifyRetained(String progress,String identityHash,String event,String kind)throws Exception{
         String[] receipt=parseProgress(progress);
         String name=streamName();

@@ -76,11 +76,7 @@ window.RivomeshKeyValueView = ({node,action,t,formatJson,tree,filterTree,grid,mo
       root.append(pattern,type,toolbar,toggle,count,list);
       parent.replaceChildren(root);
       const keys=new Set();
-      const operations=new Map([
-        ['string',['get','hex','strlen']],['hash',['hlen']],['list',['llen']],
-        ['set',['scard']],['zset',['zcard']],['stream',['xlen']]
-      ]);
-      for(const value of ['',...operations.keys()]){
+      for(const value of ['','string',...pagesByType.keys(),'stream']){
         const option=node('option',value||t('keyAllTypes'));
         option.value=value;
         type.append(option);
@@ -328,31 +324,33 @@ window.RivomeshKeyValueView = ({node,action,t,formatJson,tree,filterTree,grid,mo
           if(kind==='none'){body.replaceChildren(node('p',t('kvGone')));return;}
           meta.append(node('strong',kind),node('span','TTL · '+(ttl==null?t('keyUnknown'):String(ttl)==='-1'?t('keyPersistent'):ttl+' s')),
             node('span',size(bytes)));
+          const page=kind==='stream'?'streamPage':pagesByType.get(kind);
+          if(kind!=='string'&&!page){
+            body.replaceChildren(node('p',t('keyUnknown'),'subtle'));
+            return;
+          }
           if(draft?.op){
             if(draft.type&&draft.type!==kind){
               body.replaceChildren(node('p',t('kvWrongKind')+' · '+kind+' → '+draft.type));
               return;
             }
-            if(kind==='stream'||!operations.has(kind)||!canManageKeys()){
-              body.replaceChildren(node('p',t('kvRestricted')));
+            if(kind==='stream'||!canManageKeys()){
+              body.replaceChildren(node('p',kind==='stream'?t('kvStreamHint'):reason()));
               return;
             }
             manage(key,kind,draft);
             body.replaceChildren(node('p',t('kvDraft')));
             return;
           }
-          if(!editor.querySelector('details[open]')&&operations.has(kind)&&kind!=='stream')manage(key,kind);
+          if(!editor.querySelector('details[open]')&&kind!=='stream')manage(key,kind);
           if(canManageKeys()&&kind!=='stream')bar.append(action(t('kvModify'),()=>{
             const panel=editor.querySelector('details');
             if(!panel.open)manage(key,kind);
             const current=editor.querySelector('details');
             current.open=true;current.querySelector('select').focus();
           }));
-          const page=kind==='stream'?'streamPage':pagesByType.get(kind);
-          const canBrowse=!!page;
-          const operation=kind==='string'?(mode==='hex'?'hex':'get'):canBrowse?page:operations.get(kind)?.[0];
-          if(!operation){body.replaceChildren(node('p',t('keyUnknown')));return;}
-          const query={operation,key,...(canBrowse?{cursor}:{})};
+          const operation=page||(mode==='hex'?'hex':'get');
+          const query=page?{operation,key,cursor}:{operation,key};
           const result=loaded?.kind===kind?loaded.result:await read(query);
           if(!live())return;
           body.replaceChildren();
@@ -362,10 +360,6 @@ window.RivomeshKeyValueView = ({node,action,t,formatJson,tree,filterTree,grid,mo
           }
           const clipped=result.truncated||result.truncatedCells?.length;
           if(clipped)body.append(node('p',t('kvClipped'),'subtle'));
-          if(kind!=='string'&&!canBrowse){
-            body.append(node('p',t('kvLength')+' · '+result.rows[0][1]));
-            return;
-          }
           const drafts=view.editableMembers(JSON.stringify(query),result);
           const edit=clipped||kind==='stream'?null:valueEditor(!!page,drafts);
           if(!edit){

@@ -36,7 +36,7 @@ def run():
         "KAFKA_HEAP_OPTS": "-Xms128m -Xmx320m -XX:ActiveProcessorCount=2",
     }
     os.environ["POSTGRES_PASSWORD"]=secrets.token_hex(16)
-    with broker("apache/kafka:3.9.2",[(port,9092)],settings,"950m") as kafka, \
+    with broker("apache/kafka:3.9.2",[(port,9092)],settings,"950m"), \
          broker(IMAGE,[(a,a),(b,b)],environment("127.0.0.1",a,b),MEMORY,*COMMAND), \
          instance("postgres:17.12",5432,options=("-e","POSTGRES_PASSWORD")) as (_,pg):
         url=f'http://127.0.0.1:{b}/admin/v2/'

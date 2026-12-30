@@ -24,9 +24,6 @@ final class HandoffCandidateAdmission {
                  RawCaptureHandoffStaging.Proof rawCapture,
                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                  int failureRecords){
-        Ready(String preparation,HandoffPreparations.Binding binding,String desired,String configurationSha256,String stagingSha256){
-            this(preparation,binding,desired,configurationSha256,stagingSha256,null,0);
-        }
         Ready(String preparation,HandoffPreparations.Binding binding,String desired,String configurationSha256,String stagingSha256,
                  RawCaptureHandoffStaging.Proof rawCapture){
             this(preparation,binding,desired,configurationSha256,stagingSha256,rawCapture,0);

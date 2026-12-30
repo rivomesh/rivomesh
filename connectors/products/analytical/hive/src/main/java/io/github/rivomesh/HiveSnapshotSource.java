@@ -13,7 +13,6 @@ import io.github.rivomesh.cdc.TableSchema;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
 
 /** One HiveServer2 query snapshot per transactional table. */
