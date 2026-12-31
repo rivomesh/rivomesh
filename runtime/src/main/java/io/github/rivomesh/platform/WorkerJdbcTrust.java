@@ -119,6 +119,14 @@ public final class WorkerJdbcTrust {
         }
         var profile = io.github.rivomesh.cdc.BrokerMessageBindings.sourceConnection(source.path("type").asText());
         if (profile != null) addBroker(result, pins.path("source"), "SOURCE", source.path(profile.group()).path("tlsTrustCertsFilePath").textValue());
+        for (var member : task.path("datasetReaders")) {
+            int count = markers(member);
+            if (count == 0) continue;
+            String url = "jdbc:mysql://placeholder/?" + member.path("jdbcOptions").asText("");
+            if (count != 1 || !"MYSQL".equals(member.path("type").asText()) || !JdbcConnections.hasManagedCaReference(url))
+                throw new IllegalArgumentException(UNSUPPORTED);
+            add(result,pins.path("datasetSource_" + member.path("clusterId").asText()),"SOURCE","MYSQL",url);
+        }
         int sourceMarkers = markers(source);
         if (sourceMarkers != 0) {
             String product = DatabaseSources.v1Product(source);

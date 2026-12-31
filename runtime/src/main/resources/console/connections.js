@@ -2087,6 +2087,32 @@ function baseTable(item,product){
  return pattern?new RegExp(pattern).test(item.type||''):['BASE TABLE','TABLE','PARTITIONED TABLE'].includes(item.type);
 }
 function sourceTableNamespace(product,scope){return usesCatalogScope(product)?scope.catalog:scope.schema;}
+function datasetOptions(){
+ const source=wizard?.slots.get('source'),entry=source?.definition;
+ if(!entry)return {};
+ const extra=source.product==='MYSQL'&&fullWizard()?wizard.entries.filter(row=>row.id!==entry.id&&row.product===source.product
+  &&row.roles?.SOURCE&&!row.archivedAt&&row.revision).map(({id,name,revision})=>({id,name,revision})):[];
+ return {id:entry.id,revision:entry.revision,extra,browse:Boolean(sourceCatalogFields(source.product)[1]&&pickProfile(source,'SOURCE'))};
+}
+function pickDatasetTables(anchor,apply){
+ const slot=wizard?.slots.get('source');
+ if(!slot)return;
+ const product=slot.product,[database,objects]=sourceCatalogFields(product);
+ if(!objects)return;
+ const chosen=wizardSelectedTables();
+ const allowed=new Set(chosen?Object.keys(chosen):splitValues(objects,','));
+ function eligible({kind,scope,item}){
+  const db=sourceTableNamespace(product,scope);
+  return kind==='TABLE'&&baseTable(item,product)&&allowed.has(db)&&validObject(item.name)
+   &&!/[.\r\n]/.test(item.name)&&(!database?.value||database.value.trim()===scope.catalog)
+   &&(!chosen||chosen[db]?.includes(item.name));
+ }
+ pickWizardObject(slot,'SOURCE',anchor,null,null,{selectionKind:'TABLE',glob:true,eligible,
+  scope:database?.value?{catalog:database.value.trim()}:undefined,apply:entries=>{
+   if(!entries.length||entries.some(e=>!eligible(e)))return 'wizardSelectSourceScope';
+   return apply(entries.map(e=>sourceTableNamespace(product,e.scope)+'.'+e.item.name));
+  }});
+}
 function wizardSelectedTables(){
  const f=$('create-form').elements;
  const sourceWizard=activeSourceWizard();
@@ -2460,6 +2486,6 @@ function syncSourceWizards(){
 window.RivomeshConnections={render,setVisible,clear,brandMark,decorateProduct,replacementFor,productLabel,productIcon,brokerProtocol,openSourceRepair,
  messageConnector,jdbcConnector,jdbcWorkspace,jdbcConsoleText,analyticalConnector,fileConnector,providerProblem,providedFileProducts,providedTargetProducts,
  beginWizard,endWizard,syncWizard,syncWizardRouteChooser,wizardSourceVersion,sourceWizard:product=>sourceWizards[product],
- changeWizardScope,renderSourceScope,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
+ changeWizardScope,renderSourceScope,datasetOptions,pickDatasetTables,wizardSelectedTables,wizardBinding,wizardSelectionsValid};
 render();
 })();

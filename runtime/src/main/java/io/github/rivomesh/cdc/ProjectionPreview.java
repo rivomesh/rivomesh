@@ -27,6 +27,19 @@ public final class ProjectionPreview {
 
     public static Map<String, Object> inspect(List<PipelineConfig.Target> targets, List<TableSchema> sourceTables,
                                               String sourceProduct) {
+        return inspect(targets, sourceProduct, ignored -> sourceTables, false);
+    }
+
+    public static Map<String,Object> inspect(PipelineConfig config, List<TableSchema> tables) {
+        return inspect(config,tables,config.fidelityPlan != null);
+    }
+
+    public static Map<String,Object> inspect(PipelineConfig config, List<TableSchema> tables, boolean negotiated) {
+        return inspect(config.targets, config.effectiveSourceType(), config.destinationTables(tables), negotiated);
+    }
+
+    private static Map<String,Object> inspect(List<PipelineConfig.Target> targets, String sourceProduct,
+                                              java.util.function.Function<String,List<TableSchema>> destinationTables, boolean negotiated) {
         var result = new LinkedHashMap<String, Object>();
         var tables = new ArrayList<Map<String, Object>>();
         result.put("tables", tables);
@@ -36,14 +49,14 @@ public final class ProjectionPreview {
         boolean truncated = false;
         targets: for (var target : targets) {
             TableRouting routing = target.routing();
-            for (TableSchema table : sourceTables) {
+            for (TableSchema table : destinationTables.apply(target.id)) {
                 var destination = routing.resolve(table);
                 if (destination == null) continue;
                 if (tables.size() == MAX_TABLES) {
                     truncated = true;
                     break targets;
                 }
-                var plan = conversion(target, table, routing, destination, sourceProduct);
+                var plan = conversion(target, table, routing, destination, sourceProduct, negotiated);
                 var columns = new ArrayList<Map<String, Object>>();
                 var row = table(target, table, routing, destination);
                 row.put("sourceSchemaVersion", plan.source().version());
@@ -75,15 +88,23 @@ public final class ProjectionPreview {
 
     public static ConversionPlan conversion(PipelineConfig.Target target, TableSchema table, TableRouting routing,
                                             TableRouting.Destination destination, String sourceProduct) {
+        return conversion(target,table,routing,destination,sourceProduct,false);
+    }
+
+    public static ConversionPlan conversion(PipelineConfig.Target target, TableSchema table, TableRouting routing,
+                                            TableRouting.Destination destination, String sourceProduct, boolean negotiated) {
         String wireProduct = target.product == TargetProduct.PROVIDED_CATALOG || StatefulTargets.supports(target.productId())
                 || SnapshotFiles.legacy(target.productId())
                 || target.product == TargetProduct.PROVIDED_LEGACY_MESSAGE || target.product.genericJdbcProduct()
                 ? target.productId() : target.product.wireId();
         var analytical = AnalyticalTargets.find(target.productId());
         if (analytical != null && !analytical.providerEngine()) wireProduct = analytical.engineId();
-        return TargetConversion.plan(target.id, target.product, wireProduct, target.uniquePolicy, routing, table, destination, target.jdbcPolicy(),
+        var profile = target.typeProfile(sourceProduct,negotiated);
+        var uniqueness = negotiated && profile != null && target.nativeTypeProfile == null
+                ? JdbcSink.UniquePolicy.PRESERVE : target.uniquePolicy;
+        return TargetConversion.plan(target.id, target.product, wireProduct, uniqueness, routing, table, destination, target.jdbcPolicy(),
                 analytical, target.providedNative() ? NativeSnapshots.require(target.productId()) : null,
-                target.preserveNativeTypes, target.nativeTypeProfile, sourceProduct);
+                target.preserveNativeTypes, profile, sourceProduct);
     }
 
     private static Map<String, Object> table(PipelineConfig.Target target, TableSchema source, TableRouting routing,

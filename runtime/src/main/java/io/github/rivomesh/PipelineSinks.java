@@ -7,11 +7,11 @@ public final class PipelineSinks {
     private PipelineSinks(){}
     public static SinkAdapter open(PipelineConfig config,PipelineConfig.Target target,String generation,JdbcJournal journal,
                                    Journal.Lease lease,long acknowledged)throws Exception{
-        return open(config, target, generation, journal, lease, acknowledged, null);
+        return open(config, target, generation, journal, lease, acknowledged, null, null);
     }
 
     static SinkAdapter open(PipelineConfig config, PipelineConfig.Target target, String generation, JdbcJournal journal,
-                            Journal.Lease lease, long acknowledged, SourceAdapter source) throws Exception {
+                            Journal.Lease lease, long acknowledged, SourceAdapter source, FidelityPlan verified) throws Exception {
         if (StatefulTargets.supports(target.productId())) {
             boolean allowBootstrap = acknowledged == 0 && !journal.hasTargetSnapshotReceipt(target.id);
             return StatefulTargets.open(target.productId(), config.statefulSettings(target, generation),
@@ -50,6 +50,10 @@ public final class PipelineSinks {
                     target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY);
         }
         var settings = config.targetSettings(target,generation);
+        if (settings.nativePlan != null) {
+            if (verified == null) throw new IllegalStateException("FIDELITY_INSPECTION_REQUIRED");
+            settings.verifiedOutput = verified.output(target.id);
+        }
         var sqlTarget = io.github.rivomesh.cdc.JdbcVendorProfiles.sqlTarget(target.productId());
         boolean selectableLayout = target.providedJdbc() || ReceiptMigrations.supports(target.productId()) || sqlTarget != null && sqlTarget.choosesReceiptLayout()
                 || JdbcTargets.hasNativeReceiptLayout(target.productId())

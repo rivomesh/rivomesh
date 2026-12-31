@@ -20,6 +20,8 @@ final class PipelineBackend {
                 throw missing;
             }
             Map<String,Object> status=journal.status(),preview=journal.snapshotSummary(100);status.putAll(preview);
+            if(c.datasetRouting != null)
+                status.put("datasetRouting",DatasetDiagnostics.summary(c,journal,(long)status.get("lastSequence")));
             if(c.journal.managedWriter)status.remove("writerPlacement");
             List<Map<String,Object>> subscriptions=journal.subscriptionDiagnostics();Map<String,Object> frame=journal.deliveryProgress();
             var starts=journal.subscriptionStartProgress();

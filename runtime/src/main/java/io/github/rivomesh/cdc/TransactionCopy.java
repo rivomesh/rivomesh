@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.TreeMap;
 
 /** Copies the durable transaction fields without sharing mutable row images with the caller. */
-final class TransactionCopy {
+public final class TransactionCopy {
     private TransactionCopy() {}
 
-    static SourceTransaction header(SourceTransaction source) {
+    public static SourceTransaction header(SourceTransaction source) {
         var copy = new SourceTransaction();
         copy.id = source.id;
         copy.streamGeneration = source.streamGeneration;

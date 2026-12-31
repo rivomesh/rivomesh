@@ -44,6 +44,7 @@ const auditScript=await readFile(new URL('audit.js',root),'utf8');
 const accountsScript=await readFile(new URL('accounts.js',root),'utf8');
 const systemSettingsScript=await readFile(new URL('system-settings.js',root),'utf8');
 const managedFilesScript=await readFile(new URL('managed-files.js',root),'utf8');
+const datasetScript=await readFile(new URL('dataset-routing.js',root),'utf8');
 const connectionsScript=await readFile(new URL('connections.js',root),'utf8');
 const readinessScript=await readFile(new URL('connection-readiness.js',root),'utf8');
 const explorerScript=await readFile(new URL('connection-explorer.js',root),'utf8');
@@ -138,8 +139,47 @@ function setup(initial=[],role='ADMIN',browser={authenticated:false}){
     else data={tasks,invalidConfigs:[]};
     return{ok:true,status:200,json:async()=>data};
   };
-  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(jdbcProfilesScript);w.eval(script+'\nwindow.testConfigFromForm=configFromForm;');w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(managedFilesScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
+  w.eval(messageProfilesScript);w.eval(analyticalLegacyScript);w.eval(jdbcProfilesScript);w.eval(datasetScript);w.eval(script+'\nwindow.testTaskCreation=taskCreation;window.testConfigFromForm=configFromForm;window.testRenderFidelity=renderFidelity;window.testBlocksImport=blocksImport;');w.eval(configurationScript);w.eval(auditScript);w.eval(accountsScript);w.eval(systemSettingsScript);w.eval(connectionsScript);w.eval(managedFilesScript);w.eval(readinessScript);w.eval(explorerScript);w.eval(validationScript);w.eval(recoveryScript);w.eval(handoffScript);w.eval(voterScript);w.eval(nodeRecoveryScript);w.eval(nodeSettingsScript);return{dom,w,d:w.document,calls,authCalls,setupCalls,browser};
 }
+test('fidelity preview distinguishes binding conflicts, bounds risk details and hides unknown errors',async()=>{
+ const {dom,w,d}=setup();
+ try{
+  await flush();
+  const preview=info=>{
+   const view=d.createElement('div');
+   w.testRenderFidelity(view,{policy:'LEGACY',...info});
+   return view.textContent;
+  };
+  assert.match(preview({reason:'FIDELITY_INSPECTION_AMBIGUOUS'}),/多个核验器/);
+  assert.doesNotMatch(preview({reason:'secret'}),/secret/);
+  const targets={out:{policy:'AUTO',riskCount:25,omittedRiskCount:9,risks:[]}};
+  assert.match(preview({targets}),/共 25 项风险，已省略 9 项/);
+  d.getElementById('language').click();
+  assert.match(preview({targets}),/25 risks in total, 9 omitted/);
+  assert.match(preview({reason:'FIDELITY_EMPTY_ROUTE'}),/No source table/);
+ }finally{dom.window.close();}
+});
+test('fidelity distinguishes draft requirements from an executable plan in both locales',async()=>{
+ const {dom,w,d}=setup();
+ try{
+  await flush();
+  const draft={origin:'IMPORT',pinned:false,policy:'AUTO',reason:'FIDELITY_INSPECTION_REQUIRED',admitted:false,
+   targets:{native:{policy:'STRICT_NATIVE',risks:[]},other:{policy:'LOSSLESS',risks:[]}}};
+  const render=()=>{
+   const view=d.createElement('div');
+   w.testRenderFidelity(view,draft);
+   return view.textContent;
+  };
+  assert.match(render(),/尚未固定执行计划.*native · 严格原生保真.*other · 可逆无损/);
+  const blocked=fidelity=>w.testBlocksImport({projectionPreview:{fidelity}});
+  assert.equal(blocked(draft),false);
+  assert.equal(blocked({...draft,pinned:true}),true);
+  assert.equal(blocked({...draft,reason:undefined}),true);
+  assert.equal(blocked({admitted:false}),true);
+  d.getElementById('language').click();
+  assert.match(render(),/No execution plan has been pinned.*Strict native fidelity.*Lossless/);
+ }finally{dom.window.close();}
+});
 test('translates Files labels and CA examples on first load and after changing language', async () => {
  const {dom,d}=setup();
  try {
@@ -3380,6 +3420,41 @@ test('operation results expose index decisions as safe text',async()=>{
   const ui=setup([task]);try{await login(ui);assert.match(ui.d.querySelector('.history').textContent,/检查结果与操作详情/);assert.match(ui.d.querySelector('.history pre').textContent,/REQUIRES_PLAN/);assert.equal(ui.d.querySelector('.history img'),null);assert.doesNotMatch(ui.d.querySelector('.history pre').textContent,/private-should-be-masked/);}finally{ui.dom.window.close();}
 });
 
+test('the wizard verifies installed native pairs before saving and never submits a refused plan',async()=>{
+ const ui=setup([],'ADMIN',{capabilities:['SOURCE','SINK'].map(role=>({
+  id:'MYSQL',role,status:'AVAILABLE',note:'',nativeFidelityTargets:['MYSQL']
+ }))}),fallback=ui.w.fetch;
+ const reference={version:1,digest:'e'.repeat(64)};
+ let admitted=false,requests=0;
+ ui.w.fetch=(path,options)=>{
+  if(path!=='/api/tasks/preview-mapping')return fallback(path,options);
+  requests++;
+  assert.equal(JSON.parse(options.body).config.fidelityPlan,undefined);
+  return Promise.resolve({ok:true,status:200,json:async()=>({nodeId:'local-1',observedAt:'2026-12-30T00:00:00Z',
+   projectionPreview:{tables:[],fidelity:{origin:'CREATE',policy:'AUTO',pinned:false,admitted,
+    reference:admitted?reference:undefined}}})});
+ };
+ try{
+  await login(ui);await openBoundWizard(ui);
+  const form=ui.d.getElementById('create-form'),fields=form.elements;
+  for(const [name,value] of Object.entries({jobId:'strict',clusterId:'native',sourceDatabase:'sales'}))
+   fields[name].value=value;
+  ui.d.getElementById('next-step').click();
+  fields.targetType.value='MYSQL';fields.targetType.dispatchEvent(new ui.w.Event('change'));
+  fields.targetSchema.value='copy';
+  ui.d.getElementById('next-step').click();
+  const save=async()=>{form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();};
+  const submitted=()=>ui.calls.filter(c=>c.path==='/api/v1/tasks'&&c.method==='POST');
+  await save();
+  assert.equal(requests,1);
+  assert.equal(submitted().length,0);
+  admitted=true;await save();
+  assert.equal(requests,2);
+  assert.equal(submitted().length,1);
+  assert.deepEqual(JSON.parse(submitted()[0].body).config.fidelityPlan,reference);
+ }finally{ui.dom.window.close();}
+});
+
 test('the wizard previews actual column mappings without creating a task',async()=>{
  const ui=setup(),fallback=ui.w.fetch;
  let input;
@@ -3387,7 +3462,7 @@ test('the wizard previews actual column mappings without creating a task',async(
   if(path!=='/api/tasks/preview-mapping')return fallback(path,options);
   input=JSON.parse(options.body);
   return{ok:true,status:200,json:async()=>({nodeId:'local-1',observedAt:'2026-11-27T10:00:00Z',
-   projectionPreview:{tables:[{target:'target-1',sourceDatabase:'sales',sourceTable:'<img src=x>',targetNamespace:'copy',
+   projectionPreview:{fidelity:{origin:'CREATE',pinned:false,policy:'AUTO',admitted:true,reference:{version:1,digest:'a'.repeat(64)}},tables:[{target:'target-1',sourceDatabase:'sales',sourceTable:'<img src=x>',targetNamespace:'copy',
     targetTable:'orders',columns:[{source:'id',sourceType:'integer',target:'id',targetType:'BIGINT',status:'PLANNED'}]}],truncated:false,
     gaussIndexReview:{entries:[{targetId:'gauss',targetProduct:'GAUSSDB',targetSchema:'archive',targetTable:'orders',
       sourceDatabase:'sales',sourceTable:'<img src=x>',sourceIndex:'email',action:'DOWNGRADE_UNIQUE'}]}}})};
@@ -3408,6 +3483,12 @@ test('the wizard previews actual column mappings without creating a task',async(
   assert.match(plan.textContent,/integeridBIGINT/);
   assert.match(plan.textContent,/sales\.<img src=x> → archive\.orders · email · 转成普通索引/);
   assert.match(plan.textContent,/分布式 GaussDB 的索引结果基于源目录/);
+  assert.match(plan.textContent,/保存时将固定/);
+  assert.equal(ui.w.testTaskCreation().body.config.fidelityPlan.digest,'a'.repeat(64));
+  fields.targetSchema.value='other';
+  assert.throws(()=>ui.w.testTaskCreation(),/重新预检/);
+  ui.d.getElementById('previous-step').click();
+  assert.equal(ui.w.testTaskCreation().body.config.fidelityPlan,undefined);
   assert.equal(plan.querySelector('img'),null);
   assert.equal(ui.calls.some(call=>call.path==='/api/v1/tasks'&&call.method==='POST'),false);
  }finally{ui.dom.window.close();}
@@ -3526,7 +3607,8 @@ test('configuration editor saves GaussDB SQL slot read timeouts without changing
 test('configuration mapping previews the unsaved draft and drops responses after an edit',async()=>{
  const ui=setupConfiguration(),fallback=ui.w.fetch,requests=[];
  const response={ok:true,status:200,json:async()=>({nodeId:'executor',observedAt:'2026-11-27T10:00:00Z',
-  projectionPreview:{tables:[{target:'warehouse',sourceDatabase:'sales',sourceTable:'orders',
+  projectionPreview:{fidelity:{origin:'EDIT_DRAFT',pinned:false,policy:'AUTO',admitted:true,reference:{version:1,digest:'b'.repeat(64)}},
+   tables:[{target:'warehouse',sourceDatabase:'sales',sourceTable:'orders',
    targetNamespace:'reporting',targetTable:'orders_review',columns:[]}],permissionReview:{checks:[{
     action:'CDC_SLOT',state:'UNCONFIRMED',evidence:'POSTGRESQL_RUNTIME_SLOT_NOT_BOUND'
    }]}}})};
@@ -3556,6 +3638,9 @@ test('configuration mapping previews the unsaved draft and drops responses after
   assert.deepEqual(requests[1].config.source.password,{$rivomeshSecret:'opaque-source'});
   assert.match(panel.textContent,/executor.*reporting\.orders_review/);
   assert.match(panel.textContent,/运行时复制槽/);
+  panel.querySelector('[data-config-i18n="pinFidelityPlan"]').click();
+  assert.equal(JSON.parse(draft.value).fidelityPlan.digest,'b'.repeat(64));
+  assert.equal(JSON.parse(draft.value).chunkSize,2000);
   assert.equal(ui.d.getElementById('configuration-save').disabled,true);
  }finally{ui.dom.window.close();}
 });
@@ -13421,4 +13506,142 @@ test('catalog distinguishes historical coverage, missing routes and current test
   assert.deepEqual(select('BUILD_PENDING'),['GAUSSDB','IBM_DB2','MYSQL','POLARDB']);
   assert.deepEqual(select('PARTIALLY_VERIFIED'),['GAUSSDB']);
  }finally{ui.w.close();}
+});
+
+test('advanced dataset routing is opt-in and preserves the draft across target changes',async()=>{
+ const ui=setup(),byId=id=>ui.d.getElementById(id);
+ try{
+  await login(ui);await openBoundWizard(ui);
+  const form=byId('create-form'),f=form.elements;
+  for(const [key,value] of Object.entries({jobId:'routes',clusterId:'source',sourceDatabase:'sales'}))f[key].value=value;
+  byId('next-step').click();
+  const choose=product=>{f.targetType.value=product;f.targetType.dispatchEvent(new ui.w.Event('change'));};
+  choose('POSTGRESQL');
+  f.targetSchema.value='ods';
+  const root=byId('primary-table-routes'),panel=root.querySelector('[data-route-editor]');
+  const input=key=>root.querySelector('[data-dataset-field='+key+']');
+  assert.equal(panel.open,false);
+  assert.equal(input('enabled').checked,false);
+  assert.equal(input('id').disabled,true);
+  input('enabled').click();
+  input('id').value='orders';
+  input('inputs').value='sales.orders_0\nsales.orders_1';
+  input('type').value='HASH_MOD';input('type').dispatchEvent(new ui.w.Event('change',{bubbles:true}));
+  input('fields').value='tenant,id';
+  choose('SQLSERVER');choose('POSTGRESQL');
+  f.targetSchema.value='ods';
+  assert.equal(input('fields').value,'tenant,id');
+  byId('next-step').click();
+  assert.match(byId('plan-preview').textContent,/orders_1/);
+  form.dispatchEvent(new ui.w.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  const call=ui.calls.find(c=>c.path==='/api/v1/tasks'&&c.method==='POST');
+  assert.ok(call,byId('create-error').textContent);
+  const config=JSON.parse(call.body).config;
+  assert.deepEqual(config.sourceTables,{sales:['orders_0','orders_1']});
+  assert.deepEqual(config.datasetRouting.dataset.rule.parameters,{fields:['tenant','id'],buckets:2});
+  assert.deepEqual(config.datasetRouting.bindings.map(x=>x.location.object),['orders_0','orders_1']);
+ }finally{ui.dom.window.close();}
+});
+
+async function datasetWizard(ui){
+ const byId=id=>ui.d.getElementById(id);
+ await login(ui);await openBoundWizard(ui);
+ const f=byId('create-form').elements;
+ for(const [key,value] of Object.entries({jobId:'route-ui',clusterId:'east',sourceDatabase:'sales'}))f[key].value=value;
+ byId('next-step').click();
+ f.targetType.value='POSTGRESQL';f.targetType.dispatchEvent(new ui.w.Event('change'));f.targetSchema.value='ods';
+ const root=byId('primary-table-routes'),panel=root.querySelector('[data-route-editor]');
+ const input=key=>root.querySelector('[data-dataset-field='+key+']');
+ const set=(field,value)=>{
+  if(typeof field==='string')field=input(field);
+  field.value=value;field.dispatchEvent(new ui.w.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+ };
+ input('enabled').click();set('id','orders');set('inputs','sales.orders_0\nsales.orders_1\nsales.other');
+ return {byId,panel,input,set,config:()=>ui.w.testConfigFromForm().datasetRouting};
+}
+test('dataset visual routing filters concrete tables, pins additional sources and previews names',async()=>{
+ const ui=setup();try{
+  const {byId,panel,input,set,config}=await datasetWizard(ui);
+  const action=i=>panel.querySelectorAll('.ds-actions button')[i].click();
+  set('pattern','other');action(1);assert.equal(config().dataset.inputs.length,2);
+  set('pattern','orders_?');action(1);assert.throws(config);
+  action(0);assert.equal(config().dataset.inputs.length,2);
+  set('type','MODULO');set('fields','tenant');set('template','ods_{dataset}_{1}');
+  assert.match(panel.querySelector('.ds-flow').textContent,/ods_orders_1/);
+  set('template','same');assert.throws(config);set('template','{dataset}_{path}');
+  const extra=panel.querySelector('.ds-members input');
+  assert.ok(extra);extra.click();
+  assert.equal(config().dataset.inputs.length,4);
+  assert.equal(config().dataset.inputs[2].sourceId,extra.value);
+  byId('next-step').click();
+  const plan=JSON.parse(byId('plan-preview').textContent);
+  const task=plan.config||plan;
+  assert.equal(task.connectionBindings['datasetSource_'+extra.value].id,extra.value);
+  assert.equal(task.connectionBindings['datasetSource_'+extra.value].role,'SOURCE');
+  input('enabled').click();assert.equal(config(),undefined);
+ }finally{ui.dom.window.close();}
+});
+test('dataset visual routing builds ranges, lists, calendar windows and composed paths',async()=>{
+ const ui=setup();try{
+  const {panel,set,config,input}=await datasetWizard(ui);
+  const fields=()=>[...panel.querySelectorAll('.ds-rules input,.ds-rules select,.ds-rules textarea')];
+  set('type','RANGE');let row=fields();set(row[0],'tenant');set(row[1],'east');set(row[2],'0');set(row[4],'100');set(row.at(-1),'rest');
+  const interval=config().dataset.rule.parameters.intervals[0];
+  assert.equal(interval.lower.inclusive,true);assert.equal(interval.upper.inclusive,false);
+  assert.equal(config().bindings[1].location.object,'orders_rest');
+  set('type','LIST');row=fields();set(row[0],'region');set(row[1],'a');set(row[2],'HK\nTW');
+  assert.equal(config().dataset.rule.parameters.groups[0].values.length,2);
+  set('type','TIME_WINDOW');row=fields();set(row[0],'created');set(row[4],'2026-02-02');
+  assert.equal(config().bindings[0].location.object,'orders_2026_02');
+  set(row[2],'Pacific/Kiritimati');set(row[3],'TIMESTAMP');set(row[4],'2026-02-28');
+  assert.equal(config().bindings[0].location.object,'orders_2026_02');
+  input('advanced').click();assert.equal(input('parameters').disabled,false);
+  assert.equal(JSON.parse(input('parameters').value).zone,'Pacific/Kiritimati');
+  input('advanced').click();assert.equal(input('parameters').disabled,true);
+  set('type','PIPELINE');
+  const steps=()=>[...panel.querySelectorAll('.ds-rules>.ds-items>.ds-row')];
+  set(steps()[0].querySelector('select'),'TIME_WINDOW');
+  set(steps()[0].querySelector('input[type=text]'),'created');
+  set(steps()[0].querySelector('input[type=date]'),'2026-02-02');
+  set(steps()[1].querySelector('input[type=text]'),'tenant');
+  assert.equal(config().bindings[1].location.object,'orders_2026_02_1');
+  set('type','FIRST_MATCH');
+  for(const [i,step] of steps().entries()){
+   const a=step.querySelectorAll('input[type=text],textarea');set(a[0],'region');set(a[1],'part'+i);set(a[2],String(i));
+  }
+  assert.equal(config().dataset.rule.parameters.branches[1].priority,2);
+  set(steps()[1].querySelector('input[type=number]'),'1');assert.throws(config);
+  set('type','RANGE');assert.equal(config().bindings.length,2);
+ }finally{ui.dom.window.close();}
+});
+
+test('dataset routing browses the saved source and freezes just matched base tables',async()=>{
+ const ui=wizardCatalogue([
+  {id:'fixture-pg-sink',name:'Warehouse',product:'POSTGRESQL',endpoint:'jdbc:postgresql://pg:5432/wh',revision:'pg-pin',roles:{SINK:{}}},
+  {id:'orders',name:'Orders',product:'MYSQL',endpoint:'jdbc:mysql://mysql:3306',revision:'mysql-pinned',roles:{SOURCE:{}}}],
+ [{id:'MYSQL',connectionExplorer:'LOCAL_JDBC'}],request=>request.catalog
+  ?{kind:'TABLE',items:[{name:'orders_1',type:'BASE TABLE'},{name:'audit',type:'BASE TABLE'},{name:'orders_v',type:'VIEW'}]}
+  :{kind:'CATALOG',items:[{name:'sales'}]});
+ try{
+  await login(ui);ui.root('new-task').click();await flush();
+  const f=ui.root('create-form').elements;
+  ui.change(ui.root('wizard-source-connections').querySelector('select'),'orders');
+  f.jobId.value='dataset-browse';f.clusterId.value='source';f.sourceDatabase.value='sales';
+  ui.root('next-step').click();ui.change(f.targetType,'POSTGRESQL');f.targetSchema.value='sales_copy';
+  const routing=ui.root('primary-table-routes');routing.open=true;
+  const panel=routing.querySelector('[data-route-editor]');panel.open=true;
+  panel.querySelector('[data-dataset-field=enabled]').click();
+  const browse=panel.querySelector('.ds-section button');
+  assert.equal(browse.hidden,false);browse.click();await flush();
+  const dialog=ui.d.querySelector('.failure-review-dialog[open]');
+  await ui.navigate(dialog,'sales');
+  assert.equal(ui.choice(dialog,'orders_v'),undefined);
+  const filter=dialog.querySelector('.catalog-filter input');
+  filter.value='orders_?';filter.dispatchEvent(new ui.w.Event('input'));
+  dialog.querySelector('.catalog-filter button').click();
+  assert.equal(ui.choice(dialog,'orders_1').checked,true);
+  assert.equal(ui.choice(dialog,'audit').checked,false);
+  await ui.navigate(dialog,'应用勾选');
+  assert.equal(panel.querySelector('[data-dataset-field=inputs]').value,'sales.orders_1');
+ }finally{ui.dom.window.close();}
 });

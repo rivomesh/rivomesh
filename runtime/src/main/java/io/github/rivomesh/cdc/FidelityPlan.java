@@ -9,7 +9,21 @@ import java.util.*;
 
 /** Read-only negotiation. Only the reference, never provider objects or connection settings, is persisted. */
 public final class FidelityPlan {
-    public enum Policy { AUTO, STRICT_NATIVE, LOSSLESS }
+    public enum Policy {
+        AUTO, STRICT_NATIVE, LOSSLESS;
+
+        public Policy resolve(String source, String target) {
+            if (this != AUTO) return this;
+            return source.equals(target) ? STRICT_NATIVE : LOSSLESS;
+        }
+    }
+
+    /** Provenance belongs to the controller, never to a client-supplied task document. */
+    public enum Origin {
+        CREATE, IMPORT, EDIT_DRAFT, EDIT, RESTORE;
+
+        public boolean draft() { return this == CREATE || this == IMPORT || this == EDIT_DRAFT; }
+    }
 
     public record Reference(int version, String digest) {
         public Reference {
@@ -45,9 +59,22 @@ public final class FidelityPlan {
                           Policy policy, FidelityPolicy.Assessment assessment) {}
 
     private final SortedMap<String, Target> targets;
+    private final String digest;
 
     private FidelityPlan(SortedMap<String, Target> targets) {
         this.targets = Collections.unmodifiableSortedMap(targets);
+        // Stream the same ordered JSON as Codec.encode, even for catalogs beyond the preview limit.
+        try {
+            var hash = java.security.MessageDigest.getInstance("SHA-256");
+            try (var writer = new java.io.OutputStreamWriter(
+                    new java.security.DigestOutputStream(java.io.OutputStream.nullOutputStream(),hash),
+                    java.nio.charset.StandardCharsets.UTF_8)) {
+                Codec.JSON.writeValue(writer,this.targets);
+            }
+            digest = HexFormat.of().formatHex(hash.digest());
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("FIDELITY_PLAN_ENCODING_FAILED",e);
+        }
     }
 
     public static FidelityPlan inspect(Set<String> expectedTargets, List<Input> inputs) {
@@ -56,9 +83,7 @@ public final class FidelityPlan {
             var route = input.route();
             var source = FidelityProvider.lookup(input.reader(), input.source());
             var target = FidelityProvider.lookup(input.writer(), input.target());
-            var policy = route.policy();
-            if (policy == Policy.AUTO) policy = input.source().product().equals(input.target().product())
-                    ? Policy.STRICT_NATIVE : Policy.LOSSLESS;
+            var policy = route.policy().resolve(input.source().product(), input.target().product());
             var claims = new HashMap<Check, Claim>();
             var checks = new ArrayList<>(route.requirements());
             if (source.isPresent() && target.isPresent() && input.pairing() instanceof FidelityProvider pairing) {
@@ -86,7 +111,12 @@ public final class FidelityPlan {
     public FidelityPolicy.Assessment assessment(String targetId) { return targets.get(targetId).assessment(); }
     public Policy policy(String targetId) { return targets.get(targetId).policy(); }
 
-    public String digest() { return Codec.sha256(Codec.encode(targets)); }
+    public Description output(String targetId) {
+        if (!admitted()) throw new IllegalStateException("FIDELITY_PLAN_BLOCKED");
+        return Objects.requireNonNull(targets.get(targetId).output(),"FIDELITY_INSPECTION_REQUIRED");
+    }
+
+    public String digest() { return digest; }
 
     public boolean admitted() {
         return targets.values().stream().allMatch(target -> target.policy() == Policy.STRICT_NATIVE

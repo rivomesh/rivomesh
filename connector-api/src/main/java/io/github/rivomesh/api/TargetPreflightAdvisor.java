@@ -18,6 +18,10 @@ public interface TargetPreflightAdvisor {
 
     interface Task {
         String sourceProduct();
+        /** Borrowed for a single inspection. The caller owns the reader and its lifetime. */
+        default SourceAdapter openedSource() { return null; }
+        /** Digest of the materialized connection references, never credentials. */
+        default String connectionRevision() { return "DIRECT"; }
         boolean inlineIndexMetadata();
         boolean configuredCatalog();
         List<Target> targets();

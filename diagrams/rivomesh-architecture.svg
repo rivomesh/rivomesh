@@ -1,0 +1,221 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1792" height="1152" viewBox="0 0 1792 1152" role="img" aria-labelledby="title description" xml:lang="zh-CN">
+  <title id="title">Rivomesh 端到端架构</title>
+  <desc id="description">Rivomesh 控制面分配任务 Worker，内置和外部连接器在启动时装配。源记录先写入任务日志，再独立投递到各目标。图中列出目标回执、故障恢复和部署边界。</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#c9d8e0" opacity=".5"/>
+    </pattern>
+    <marker id="control-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#7555ae" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="registry-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#22788b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="snapshot-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#15816f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="cdc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#2869b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="receipt-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#9c601a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: Helvetica, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Arial Unicode MS", sans-serif; fill: #152b3c; }
+    .title { font-size: 53px; font-weight: 700; letter-spacing: -.6px; }
+    .sub { font-size: 21px; fill: #456173; }
+    .section { font-size: 28px; font-weight: 700; }
+    .heading { font-size: 23px; font-weight: 700; }
+    .body { font-size: 18px; fill: #365566; }
+    .small { font-size: 16px; fill: #456173; }
+    .note { font-size: 17px; fill: #234656; }
+    .code { font-family: Menlo, Consolas, monospace; }
+    .panel { fill: #ffffff; stroke: #cadbe4; stroke-width: 1.5; }
+    .card { fill: #f8fbfd; stroke: #d7e4eb; stroke-width: 1.2; }
+    .control-node { fill: #faf8ff; stroke: #ddd3f0; stroke-width: 1.2; }
+    .provider-node { fill: #f3f9fa; stroke: #cce2e7; stroke-width: 1.2; }
+    .link { fill: none; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+    .control { stroke: #7555ae; stroke-dasharray: 6 5; marker-end: url(#control-arrow); }
+    .registry { stroke: #22788b; marker-end: url(#registry-arrow); }
+    .snapshot { stroke: #15816f; marker-end: url(#snapshot-arrow); }
+    .cdc { stroke: #2869b0; marker-end: url(#cdc-arrow); }
+    .receipt { stroke: #9c601a; stroke-dasharray: 2 6; marker-end: url(#receipt-arrow); }
+  </style>
+
+  <rect width="1792" height="1152" fill="#edf4f7"/>
+  <rect width="1792" height="1152" fill="url(#grid)"/>
+  <text x="56" y="72" class="title">Rivomesh 端到端架构</text>
+  <text x="59" y="108" class="sub">控制面、连接器装配与同步数据流</text>
+
+  <g class="small">
+    <path d="M1069 86H1105" class="link control"/>
+    <text x="1118" y="92">控制与租约</text>
+    <path d="M1231 86H1267" class="link snapshot"/>
+    <text x="1280" y="92">全量快照</text>
+    <path d="M1379 86H1415" class="link cdc"/>
+    <text x="1428" y="92">CDC 增量</text>
+    <path d="M1535 86H1571" class="link receipt"/>
+    <text x="1584" y="92">源确认与目标 ACK</text>
+  </g>
+
+  <!-- Control plane -->
+  <rect x="56" y="131" width="1680" height="184" rx="21" class="panel"/>
+  <rect x="78" y="150" width="5" height="26" rx="2.5" fill="#7555ae"/>
+  <text x="96" y="173" class="section">控制面</text>
+  <text x="193" y="171" class="small">任务配置、执行资格与状态</text>
+
+  <path d="M392 232H443" class="link control"/>
+  <path d="M859 232H909" class="link control"/>
+  <path d="M1266 232H1316" class="link control"/>
+  <rect x="78" y="188" width="312" height="87" rx="12" class="control-node"/>
+  <text x="95" y="217" class="heading">Web / HTTP API / CLI</text>
+  <text x="95" y="242" class="body">保存连接、预检、V1 YAML</text>
+  <text x="95" y="263" class="small">CLI 也可直接运行任务</text>
+
+  <rect x="447" y="188" width="408" height="87" rx="12" class="control-node"/>
+  <text x="465" y="217" class="heading">Controller</text>
+  <text x="465" y="242" class="body">权限、配置修订、调度与审计</text>
+  <text x="465" y="263" class="small">控制状态支持本机、共享 JDBC 或 Ratis</text>
+
+  <rect x="913" y="188" width="349" height="87" rx="12" class="control-node"/>
+  <text x="931" y="217" class="heading">归属 Agent</text>
+  <text x="931" y="242" class="body">模块资格、节点心跳与任务归属</text>
+  <text x="931" y="263" class="small">向 Worker 投影获准使用的凭据</text>
+
+  <rect x="1320" y="188" width="394" height="87" rx="12" class="control-node"/>
+  <text x="1338" y="217" class="heading">独立 Worker JVM</text>
+  <text x="1338" y="242" class="body">Java 21，继承 Agent 的 classpath</text>
+  <text x="1338" y="263" class="small">执行租约、采集、投递和恢复</text>
+
+  <path d="M1517 277V295H651V277" class="link control"/>
+  <rect x="925" y="283" width="322" height="24" rx="12" fill="#fff"/>
+  <text x="1086" y="301" class="small" text-anchor="middle">上报状态、诊断和任务进度</text>
+
+  <!-- Assembly and connector metadata -->
+  <rect x="56" y="330" width="1680" height="258" rx="21" class="panel"/>
+  <rect x="78" y="349" width="5" height="26" rx="2.5" fill="#22788b"/>
+  <text x="96" y="372" class="section">连接器装配</text>
+  <text x="250" y="370" class="small">同一核心制品支持内置和外部 Provider</text>
+
+  <path d="M418 420H428L440 458L428 492H418" class="link" stroke="#22788b"/>
+  <path d="M440 458H455" class="link registry"/>
+  <path d="M806 458H843" class="link registry"/>
+  <path d="M630 385V379H1503V386" class="link registry"/>
+  <rect x="1062" y="366" width="120" height="22" rx="11" fill="#fff"/>
+  <text x="1122" y="384" class="small" text-anchor="middle">目录元数据</text>
+  <rect x="78" y="388" width="337" height="64" rx="11" class="provider-node"/>
+  <text x="94" y="411" class="heading">核心 JAR 内置</text>
+  <text x="94" y="431" class="small">PostgreSQL、NATS JetStream、Doris</text>
+  <text x="94" y="448" class="small">ClickHouse、Redis KV、MongoDB</text>
+  <rect x="78" y="460" width="337" height="64" rx="11" class="provider-node"/>
+  <text x="94" y="483" class="heading">外部 JAR 加入 classpath</text>
+  <text x="94" y="503" class="small">HTTP Receipt、PostgreSQL Text</text>
+  <text x="94" y="520" class="small">ClickHouse Atomic</text>
+
+  <rect x="459" y="388" width="343" height="136" rx="12" class="provider-node"/>
+  <text x="477" y="419" class="heading">启动发现 · ServiceLoader</text>
+  <text x="477" y="448" class="small code">META-INF/services</text>
+  <text x="477" y="477" class="body">按角色注册 Provider</text>
+  <text x="477" y="502" class="small">识别产品冲突与 SPI 版本不匹配</text>
+
+  <rect x="847" y="388" width="401" height="136" rx="12" class="provider-node"/>
+  <text x="865" y="419" class="heading">运行时按契约调用</text>
+  <text x="865" y="448" class="small code">SourceAdapter / SinkAdapter / Journal</text>
+  <text x="865" y="477" class="body">原生位点、事件、转换计划与回执</text>
+  <text x="865" y="502" class="small">覆盖消息、JDBC、分析、KV/文档及历史起点</text>
+
+  <rect x="1293" y="388" width="421" height="136" rx="12" class="provider-node"/>
+  <text x="1311" y="419" class="heading">产品目录与控制台向导</text>
+  <text x="1311" y="448" class="body">已接入的外部目标按描述生成字段</text>
+  <text x="1311" y="477" class="body">选择连接、填写选项、预检和绑定</text>
+  <text x="1311" y="502" class="small">包内 PNG 通过 <tspan class="code">/connector-logo/</tspan> 同源加载</text>
+
+  <rect x="78" y="539" width="1636" height="32" rx="9" fill="#e9f4f7"/>
+  <text x="94" y="561" class="note">GaussDB 仍走 runtime 直接分派和专用向导，JDBC 驱动可外置。外部 Provider 需要在相关控制端及执行节点完成装配。</text>
+
+  <!-- Data plane -->
+  <rect x="56" y="603" width="1680" height="348" rx="21" class="panel"/>
+  <rect x="78" y="622" width="5" height="26" rx="2.5" fill="#2869b0"/>
+  <text x="96" y="645" class="section">同步数据面</text>
+  <text x="251" y="643" class="small">一个逻辑源 · 多个独立订阅</text>
+
+  <path d="M338 746H372" class="link snapshot"/>
+  <path d="M658 746H692" class="link snapshot"/>
+  <path d="M986 746H1020" class="link snapshot"/>
+  <path d="M1307 746H1341" class="link snapshot"/>
+  <path d="M338 789H372" class="link cdc"/>
+  <path d="M658 789H692" class="link cdc"/>
+  <path d="M986 789H1020" class="link cdc"/>
+  <path d="M1307 789H1341" class="link cdc"/>
+
+  <rect x="78" y="661" width="256" height="188" rx="12" class="card"/>
+  <text x="94" y="691" class="heading">源连接器</text>
+  <text x="94" y="715" class="small code">SourceAdapter</text>
+  <text x="94" y="749" class="body">一致性快照或原生采集</text>
+  <text x="94" y="783" class="small">MySQL GTID、PostgreSQL LSN</text>
+  <text x="94" y="806" class="small">Oracle SCN、消息消费位点</text>
+  <text x="94" y="830" class="small">校验实例、拓扑和历史保留</text>
+
+  <rect x="376" y="661" width="278" height="188" rx="12" class="card"/>
+  <text x="393" y="691" class="heading">采集与切点</text>
+  <text x="393" y="715" class="small code">PipelineEngine</text>
+  <rect x="393" y="731" width="244" height="33" rx="7" fill="#e3f3ee"/>
+  <text x="405" y="753" class="body">全量 · 切点与快照分片</text>
+  <rect x="393" y="775" width="244" height="33" rx="7" fill="#e7f0fb"/>
+  <text x="405" y="797" class="body">增量 · 完整事务与位点</text>
+  <text x="393" y="830" class="small">持久化结构版本和稳定事件 ID</text>
+
+  <rect x="696" y="661" width="286" height="188" rx="12" class="card"/>
+  <text x="713" y="691" class="heading">任务日志</text>
+  <text x="713" y="715" class="small code">Journal / JdbcJournal</text>
+  <text x="713" y="749" class="body">完整事务与采集位点原子落盘</text>
+  <text x="713" y="777" class="small">快照分片、独立订阅游标</text>
+  <text x="713" y="801" class="small">本地 H2 或外部事务库</text>
+  <text x="713" y="825" class="small">特定档案可复制本地日志归档</text>
+
+  <rect x="1024" y="661" width="279" height="188" rx="12" class="card"/>
+  <text x="1041" y="691" class="heading">多目标分发</text>
+  <text x="1041" y="715" class="small code">SnapshotDispatcher</text>
+  <text x="1041" y="736" class="small code">FanoutDispatcher</text>
+  <text x="1041" y="768" class="body">按目标路由、转换与投递</text>
+  <text x="1041" y="799" class="small">独立重试、顺序重放</text>
+  <text x="1041" y="825" class="small">租约代次围栏、积压和背压</text>
+
+  <rect x="1345" y="661" width="369" height="188" rx="12" class="card"/>
+  <text x="1362" y="691" class="heading">目标连接器</text>
+  <text x="1362" y="715" class="small code">SinkAdapter</text>
+  <text x="1362" y="748" class="body">事务库 · 业务写入与原生回执</text>
+  <text x="1362" y="772" class="body">分析库 · 批次或物化可见性</text>
+  <text x="1362" y="796" class="body">Redis KV / MongoDB · 各自确认协议</text>
+  <text x="1362" y="820" class="body">消息 · Broker 接收确认，至少一次投递</text>
+
+  <path d="M812 852V878H206V852" class="link receipt"/>
+  <path d="M1529 852V878H871V852" class="link receipt"/>
+  <rect x="301" y="864" width="418" height="27" rx="13" fill="#fbf1e3"/>
+  <text x="510" y="884" class="note" text-anchor="middle">完整事务及位点落盘后，按协议确认源端</text>
+  <rect x="977" y="864" width="446" height="27" rx="13" fill="#fbf1e3"/>
+  <text x="1200" y="884" class="note" text-anchor="middle">核对目标原生回执，随后推进该订阅的 ACK</text>
+
+  <rect x="78" y="903" width="1636" height="32" rx="9" fill="#edf3f8"/>
+  <text x="94" y="925" class="note">提交结果未知时，按档案查回执后决定补确认、重试或暂停。消息消费者可以用稳定事件 ID 去重，消费进度由下游独立维护。</text>
+
+  <!-- Recovery and deployment -->
+  <rect x="56" y="966" width="821" height="142" rx="21" class="panel"/>
+  <rect x="78" y="985" width="5" height="26" rx="2.5" fill="#9c601a"/>
+  <text x="96" y="1008" class="section">校验、对账与恢复</text>
+  <text x="80" y="1040" class="body">诊断取证 → 共同切点 / 差异报告 → 暂停、围栏与审批 → 修复或续传</text>
+  <text x="80" y="1070" class="small">接管核对原卷或日志副本、源位点、目标身份、原生回执及写入代次。</text>
+  <text x="80" y="1093" class="small">修复、跳过、补偿和缺口核验按已验收档案开放。</text>
+
+  <rect x="896" y="966" width="840" height="142" rx="21" class="panel"/>
+  <rect x="918" y="985" width="5" height="26" rx="2.5" fill="#7555ae"/>
+  <text x="936" y="1008" class="section">部署与隔离</text>
+  <text x="920" y="1040" class="body">Linux / Docker / Kubernetes，支持单机及 Controller / Agent 分离</text>
+  <text x="920" y="1070" class="small">Ratis 控制组用多数派提交控制状态，独立数据组可按档案复制日志归档。</text>
+  <text x="920" y="1093" class="small">已验收的外部模块滚动装配使用 JDBC 共享控制面和原 Agent 的 H2 日志。</text>
+
+  <path d="M56 1123H1736" stroke="#c0d3dd"/>
+  <text x="56" y="1143" class="small">代码基线 <tspan class="code">dfa0803</tspan>　·　验收范围见 SDD 006</text>
+  <text x="1736" y="1143" class="small" text-anchor="end">运行时制品 <tspan class="code">rivomesh-app</tspan></text>
+</svg>

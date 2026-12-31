@@ -11,12 +11,16 @@ public final class IndexPolicy {
         public List<String> columns;
     }
     public static List<Decision> plan(TableSchema table,TargetProduct product,JdbcSink.UniquePolicy policy){
+        return plan(table,product,policy,false);
+    }
+
+    public static List<Decision> plan(TableSchema table,TargetProduct product,JdbcSink.UniquePolicy policy,boolean nativeNames){
         List<Decision> result=new ArrayList<>();
         for(TableSchema.Index index:table.indexes){
             String method=index.method==null?"BTREE":index.method.toUpperCase(Locale.ROOT);
             boolean global=method.equals("GSI")||method.contains("GLOBAL");
             if(index.primary&&!global)continue;
-            Decision d=new Decision();d.sourceName=index.name;d.targetName="rm_"+table.id.substring(0,Math.min(12,table.id.length()))+"_"+Codec.sha256(Codec.encode(index)).substring(0,16);
+            Decision d=new Decision();d.sourceName=index.name;d.targetName=nativeNames?index.name:"rm_"+table.id.substring(0,Math.min(12,table.id.length()))+"_"+Codec.sha256(Codec.encode(index)).substring(0,16);
             d.columns=new ArrayList<>(index.columns);d.unique=index.unique;d.action="CREATE";d.reason="SOURCE_SECONDARY_INDEX";
             boolean identity=index.primary||sameKeyColumns(index.columns,table.primaryKey)||sameKeyColumns(index.columns,table.identityKey);
             if(index.expression!=null||index.columns.isEmpty()||!table.columns.stream().map(c->c.name).collect(java.util.stream.Collectors.toSet()).containsAll(index.columns)

@@ -1170,6 +1170,7 @@ $('configuration-show-history').onclick=()=>{
 };
 $('configuration-document').addEventListener('input',()=>{if(!state||state.saving)return;dirty();try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();state.document=value;state.base=clone(value);fields();}catch(error){$('configuration-error').textContent=t('configurationJsonInvalid');$('configuration-fields').querySelectorAll('input,select').forEach(input=>input.disabled=true);}});
 $('configuration-check').onclick=async()=>{if(!state?.document||state.saving||!validCaptureTimeouts()||!validJournalCapacity())return;if(state.bindingChange)dirty();const g=state.generation,serial=state.serial||0;try{const value=JSON.parse($('configuration-document').value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(t('configurationJsonInvalid'));const result=await api('/tasks/'+encodeURIComponent(state.id)+'/configuration/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:value,expectedRevision:state.revision})});if(!current(g)||(state.serial||0)!==serial)return;state.document=value;state.restore=null;state.backup=null;state.imported=null;showPreview(result);}catch(error){if(current(g))$('configuration-error').textContent=error.message;}};
+bridge.register({pinFidelityPlan:'将已核验计划填入草稿'},{pinFidelityPlan:'Apply verified plan to draft'});
 async function runDraftReview(path,root,render){
  if(!state?.revision||state.saving||state.mappingPending||!can('TASK_CONFIG'))return;
  const draft=state,serial=draft.serial;
@@ -1181,7 +1182,18 @@ async function runDraftReview(path,root,render){
   const result=await api('/tasks/'+encodeURIComponent(draft.id)+'/configuration/'+path,{
    method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
    body:JSON.stringify({config,expectedRevision:draft.revision})});
-  if(stillCurrent())render(root,result);
+  if(!stillCurrent())return;
+  render(root,result);
+  const info=result.projectionPreview?.fidelity;
+  if(path==='preview-mapping'&&info?.origin==='EDIT_DRAFT'&&info.admitted&&!info.pinned&&info.reference){
+   const apply=bindingButton('pinFidelityPlan');
+   apply.onclick=()=>{
+    if(!stillCurrent())return;
+    draft.document={...config,fidelityPlan:info.reference};
+    synchronize();
+   };
+   root.append(apply);
+  }
  }catch(error){
   const reason=path==='review-cross-database-route'?crossRouteReasons[error.code]:null;
   if(stillCurrent())root.replaceChildren(element('p',reason?t(reason)

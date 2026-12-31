@@ -19,6 +19,12 @@ public final class JdbcTargetPairings {
         return Installed.PAIRINGS.get(new Pair(source, target));
     }
 
+    public static java.util.List<String> nativeTargets(String source) {
+        return Installed.PAIRINGS.entrySet().stream()
+                .filter(e -> source.equals(e.getKey().source()) && e.getValue() instanceof JdbcTargetPairing.NativePlan)
+                .map(e -> e.getKey().target()).sorted().toList();
+    }
+
     private static Map<Pair, JdbcTargetPairing> load() {
         var result = new HashMap<Pair, JdbcTargetPairing>();
         for (var provider : ServiceLoader.load(JdbcTargetPairing.class)) {

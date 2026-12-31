@@ -50,6 +50,9 @@ public interface SnapshotFileProvider {
     default int spiVersion() { return ConnectorProtocol.SPI.version(); }
     Profile profile();
 
+    /** One logical schema can be built from multiple complete source manifests. */
+    default boolean supportsMergedSnapshot() { return false; }
+
     /** Declares released native acceptance for a specific role. */
     default boolean verified(Role role) { return false; }
 

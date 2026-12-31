@@ -1,6 +1,8 @@
 package io.github.rivomesh;
 
 import io.github.rivomesh.api.FidelityProvider;
+import io.github.rivomesh.api.ReplicationProfile;
+import io.github.rivomesh.platform.ReplicationDirectory;
 import io.github.rivomesh.api.FidelityProvider.*;
 import io.github.rivomesh.cdc.*;
 import org.junit.jupiter.api.Test;
@@ -148,7 +150,7 @@ class PipelineFidelityTest {
                     Map.of(),List.of(),"utf8")));
         }
         public Optional<Claim> compare(Check check, Description source, Description target) {
-            return check.stage().equals(unsupported) ? Optional.empty()
+            return check.stage().equals(unsupported) || check.fieldPath().equals(unsupported) ? Optional.empty()
                     : Optional.of(new Claim(Grade.EXACT,"MATCH","",List.of()));
         }
     }
@@ -157,14 +159,16 @@ class PipelineFidelityTest {
         var provider = new Provider(rejected);
         return (task,target,plans) -> {
             assertEquals(1,plans.size());
-            return Optional.of(new Binding(new Scope(task.sourceProduct(),"1","native","single","src","1"),
-                    new Scope(target.product(),"1","native","single",target.id(),"1"),provider,provider,provider,"1"));
+            return Optional.of(binding(task.sourceProduct(),target.product(),target.id(),provider));
         };
     }
 
-    @Test void replanFromWriterConversionRejectsDriftAndMissingDecoder() {
-        var config = new PipelineConfigTest().config();
-        config.targets.getFirst().setProductId("MYSQL");
+    private Binding binding(String source, String product, String id, Provider provider) {
+        return new Binding(new Scope(source,"1","native","single","src","1"),
+                new Scope(product,"1","native","single",id,"1"),provider,provider,provider,"1");
+    }
+
+    private TableSchema items() {
         var table = new TableSchema();
         table.database="orders";
         table.name="items";
@@ -175,6 +179,163 @@ class PipelineFidelityTest {
         column.type=TableSchema.Type.INT64;
         table.columns.add(column);
         table.primaryKey.add("id");
+        return table;
+    }
+
+    @Test void previewDistinguishesBindingAndRoutingFailuresWithoutExposingProviderErrors() {
+        var config = new PipelineConfigTest().config();
+        config.targets.getFirst().setProductId("MYSQL");
+        var table = items();
+        var view = new HashMap<String,Object>();
+        java.util.function.Function<List<Inspector>,String> reason = inspectors -> {
+            PipelineFidelity.preview(config,List.of(table),null,view,inspectors);
+            return Codec.JSON.valueToTree(view.get("fidelity")).path("reason").asText();
+        };
+        var ok = inspector("");
+        assertEquals("FIDELITY_INSPECTION_REQUIRED", reason.apply(List.of()));
+        assertEquals("FIDELITY_INSPECTION_REQUIRED", reason.apply(List.of((a,b,c) -> Optional.empty())));
+        assertEquals("FIDELITY_INSPECTION_AMBIGUOUS", reason.apply(List.of(ok,ok)));
+        assertEquals("FIDELITY_INSPECTION_FAILED", reason.apply(List.of((a,b,c) -> {
+            throw new IllegalArgumentException("JDBC secret");
+        })));
+        assertFalse(view.toString().contains("secret"));
+        Inspector broken = (a,b,c) -> { throw new UnsupportedOperationException("provider secret"); };
+        assertEquals("FIDELITY_INSPECTION_FAILED", assertThrows(IllegalStateException.class,
+                () -> reason.apply(List.of(broken))).getMessage());
+        var provider = new Provider("");
+        var wrong = new Scope("OTHER","1","native","single","src","1");
+        assertEquals("FIDELITY_SCOPE_MISMATCH", reason.apply(List.of((a,b,c) ->
+                Optional.of(new Binding(wrong,wrong,provider,provider,provider,"1")))));
+        config.source.type = "IBM_DB2";
+        config.source.captureRouteId = "DB2_READ_LOG_V1";
+        assertEquals("FIDELITY_TRANSFER_UNSUPPORTED", reason.apply(List.of(ok)));
+        config.source.type = "MYSQL";
+        config.source.captureRouteId = "MISSING";
+        assertEquals("FIDELITY_ROUTE_REQUIRED", reason.apply(List.of(ok)));
+        config.source.captureRouteId = null;
+        config.targets.getFirst().mappings.clear();
+        assertEquals("FIDELITY_EMPTY_ROUTE", reason.apply(List.of(ok)));
+        config.fidelityPlan = new FidelityPlan.Reference(1,"a".repeat(64));
+        assertThrows(IllegalStateException.class, () -> reason.apply(List.of()));
+    }
+
+    @Test void draftRequirementsAreIndependentOfInspectionAvailabilityAndDoNotChangeLegacyIdentity() {
+        var config = new PipelineConfigTest().config();
+        config.targets.getFirst().setProductId("POSTGRESQL");
+        var nativeTarget = new PipelineConfig.Target();
+        nativeTarget.setProductId("MYSQL");
+        nativeTarget.id = "mirror";
+        nativeTarget.mappings.put("orders","native");
+        config.targets.add(nativeTarget);
+        var before = config.fingerprint();
+        var view = new HashMap<String,Object>();
+        for (var origin : FidelityPlan.Origin.values()) {
+            PipelineFidelity.preview(config,List.of(items()),null,view,List.of(),origin);
+            var info = Codec.JSON.valueToTree(view.get("fidelity"));
+            assertEquals(origin.name(),info.path("origin").asText());
+            assertFalse(info.path("pinned").asBoolean());
+            if (origin == FidelityPlan.Origin.CREATE || origin == FidelityPlan.Origin.IMPORT || origin == FidelityPlan.Origin.EDIT_DRAFT) {
+                assertEquals("AUTO",info.path("policy").asText());
+                assertFalse(info.path("admitted").asBoolean(true));
+                assertEquals("STRICT_NATIVE",info.at("/targets/mirror/policy").asText());
+                assertEquals("LOSSLESS",info.at("/targets/pg/policy").asText());
+            } else {
+                assertEquals("LEGACY",info.path("policy").asText());
+                assertFalse(info.has("admitted"));
+            }
+            assertEquals(before,config.fingerprint());
+        }
+    }
+
+    @Test void aMissingClaimForTheLastColumnOfTheLastTableBlocksTheEntirePlan() {
+        var config = new PipelineConfigTest().config();
+        config.targets.getFirst().setProductId("MYSQL");
+        var tables = new ArrayList<TableSchema>();
+        for (int i=1; i<=65; i++) {
+            var table = items();
+            table.name = "items"+i;
+            table.id = TableSchema.identity(table.database,"",table.name);
+            tables.add(table);
+        }
+        var last = tables.getLast();
+        for (int i=2; i<=65; i++) {
+            var column = TableSchema.Column.projected("sku"+i,TableSchema.Type.INT64,false);
+            column.sourceType = "bigint";
+            last.columns.add(column);
+        }
+        assertEquals(true,ProjectionPreview.inspect(config,tables).get("truncated"));
+        String missing = last.id + "/sku65";
+        var provider = new Provider(missing);
+        Inspector inspectAll = (task,target,plans) -> {
+            assertEquals(65,plans.size());
+            assertTrue(plans.stream().anyMatch(plan -> plan.source().tableId().equals(last.id) && plan.columns().size()==65));
+            return Optional.of(binding(task.sourceProduct(),target.product(),target.id(),provider));
+        };
+        var plan = PipelineFidelity.inspect(config,tables,null,List.of(inspectAll));
+        assertFalse(plan.admitted());
+        assertTrue(plan.assessment("pg").decisions().stream().anyMatch(d ->
+                d.check().fieldPath().equals(missing) && d.result().grade()==Grade.UNKNOWN));
+        assertThrows(IllegalStateException.class,plan::reference);
+    }
+
+    @Test void guardedTruncateNeedsItsOwnEvidenceAndNeverBecomesAnOrdinaryRow() {
+        var config = new PipelineConfigTest().config();
+        config.source.type = "POSTGRESQL";
+        var target = config.targets.getFirst();
+        target.setProductId("POSTGRESQL");
+        var tables = List.of(items());
+        var denied = PipelineFidelity.inspect(config,tables,null,List.of(inspector("GUARDED_CHANGE")));
+        assertFalse(denied.admitted());
+        var checks = denied.assessment(target.id).decisions().stream()
+                .filter(d -> d.check().stage().equals("GUARDED_CHANGE")).toList();
+        assertEquals(1,checks.size());
+        assertEquals("TRUNCATE",checks.getFirst().check().dimension());
+        assertEquals(Grade.UNKNOWN,checks.getFirst().result().grade());
+        assertTrue(PipelineFidelity.inspect(config,tables,null,List.of(inspector(""))).admitted());
+        target.syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+        assertTrue(PipelineFidelity.inspect(config,tables,null,List.of(inspector("GUARDED_CHANGE"))).admitted());
+    }
+
+    private record Reader(String captureRouteId) implements ReplicationProfile.BoundCapture {
+        public void validateCheckpoint(io.github.rivomesh.api.SourcePosition position) { fail("unexpected checkpoint"); }
+    }
+
+    @Test void snapshotChecksUseReaderIdentityAndExcludeLogOnlyRoutes() {
+        var config = new PipelineConfigTest().config();
+        config.source.type = "IBM_DB2";
+        config.targets.getFirst().syncMode = PipelineConfig.SyncMode.SNAPSHOT_ONLY;
+        assertEquals("TRANSACTIONAL_OUTBOX",ReplicationDirectory.inspectionSource(config,null).orElseThrow().routeId());
+        assertTrue(ReplicationDirectory.inspectionSource(config,new Reader("DB2_READ_LOG_V1")).isEmpty());
+        config.source.type = "MARIADB";
+        assertTrue(ReplicationDirectory.inspectionSource(config,null).isEmpty());
+        var reader = new Reader("TRANSACTION_LOG");
+        assertEquals("TRANSACTION_LOG",ReplicationDirectory.inspectionSource(config,reader).orElseThrow().routeId());
+        config.targets.getFirst().syncMode = PipelineConfig.SyncMode.INCREMENTAL_ONLY;
+        config.source.captureRouteId = "TRANSACTIONAL_OUTBOX";
+        assertTrue(ReplicationDirectory.inspectionSource(config,reader).isEmpty());
+    }
+
+    @Test void previewCountsAllRisksBeyondDisplayWindow() {
+        var config = new PipelineConfigTest().config();
+        config.targets.getFirst().setProductId("MYSQL");
+        var table = items();
+        for (int i = 0; i < 4; i++) {
+            var column = TableSchema.Column.projected("extra"+i,TableSchema.Type.INT64,false);
+            column.sourceType = "bigint";
+            table.columns.add(column);
+        }
+        var view = new HashMap<String,Object>();
+        PipelineFidelity.preview(config,List.of(table),null,view,List.of(inspector("DECODE")));
+        var target = Codec.JSON.valueToTree(view.get("fidelity")).path("targets").path("pg");
+        assertEquals(16, target.path("risks").size());
+        assertEquals(25, target.path("riskCount").asInt());
+        assertEquals(9, target.path("omittedRiskCount").asInt());
+    }
+
+    @Test void replanFromWriterConversionRejectsDriftAndMissingDecoder() {
+        var config = new PipelineConfigTest().config();
+        config.targets.getFirst().setProductId("MYSQL");
+        var table = items();
         var tables = List.of(table);
         var ok = List.of(inspector(""));
         var plan = PipelineFidelity.inspect(config,tables,null,ok);

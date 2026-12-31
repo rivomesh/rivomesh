@@ -180,6 +180,27 @@ consolidation = ROOT / 'docs/sdd/025-connector-consolidation/requirements.json'
 assigned = Counter(group for task in json.loads(consolidation.read_text())['requirements'] for group in task['groups'])
 assert assigned == Counter('C12 C13 C20 C21 C22 C24 C26 C27 C36 C37 C38 C39 C41 C42 C44 C45 C46 C47 C49 C50 C51 C53 C56 C58 C60'.split()), (
     'RM-SDD-025 must assign the agreed 25 groups exactly once')
+
+
+def verify_frozen_tasks(package_name, expected_hash):
+    verify_extension(package_name)
+    package_dir = ROOT / 'docs/sdd' / package_name
+    spec = json.loads((package_dir / 'requirements.json').read_text())
+    for item in spec['requirements']:
+        if item.pop('status') == 'DONE':
+            evidence = (ROOT / item.pop('verification')).resolve()
+            assert package_dir in evidence.parents and f"## {item['id']} " in evidence.read_text(), item['id']
+    # 026 froze the task list only. Include the ownership map for scopes with product coverage.
+    frozen = spec if 'coverage' in spec else spec['requirements']
+    assert sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest() == expected_hash, (
+        spec['specId'] + ' requirements, dependencies, coverage or acceptance criteria changed')
+    return spec
+
+
+verify_frozen_tasks('026-dataset-routing', '3adddfb4bbadad33167a1d78114ab9cbb3b862d683b129048c0d0b44e38e4c0a')
+production = verify_frozen_tasks('027-production-fidelity', 'ffb37d69ae91c3071dbd54267e34c1dc7925d66ffd739f62f4597ee23827de0b')
+from fidelity.production.check import baseline, owners
+owners(production, baseline())
 fidelity = ROOT / 'docs/sdd/022-connector-fidelity'
 assert fidelity_scope(fidelity) == (fidelity / 'scope.sha256').read_text().strip(), \
     'RM-SDD-022 frozen scope changed. Review the scope diff separately from implementation.'

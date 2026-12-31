@@ -28,6 +28,21 @@ public interface JdbcTargetPairing {
         }
     }
 
+    /** The same provider owns negotiation, the named codec and post-DDL verification. */
+    interface NativePlan extends FidelityProvider.Inspector {
+        String fidelityProfile();
+        void prepareSession(Connection db, FidelityProvider.Description verified) throws SQLException;
+        PhysicalTable physicalTable(FidelityProvider.Description verified, ConversionPlan conversion);
+    }
+
+    /** Statement fragments are rendered by the installed product from an inspected descriptor only. */
+    interface PhysicalTable {
+        String tableCollation();
+        String columnSuffix(String name);
+        boolean identity(String name);
+        void verify(Connection db, String namespace, String name, TableSchema source) throws Exception;
+    }
+
     default boolean supportsNativeTypes() { return false; }
 
     /** Returns an exact native mapping, or null to retain the standard conversion. */

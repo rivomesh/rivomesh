@@ -33,6 +33,7 @@ def stop(worker):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fidelity", action="store_true")
     parser.add_argument("--extended",action="store_true")
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--baseline-artifact", type=Path)
@@ -161,6 +162,98 @@ def main():
                 cleanup.callback(stop, worker)
                 return worker
 
+            if args.fidelity:
+                shape = ("(id INT AUTO_INCREMENT PRIMARY KEY, sku INT NOT NULL DEFAULT 97, flags BIT(7), "
+                         "color ENUM('red','blue') DEFAULT 'red', "
+                         "labels SET('a','b'), stamp DATETIME(6), UNIQUE KEY uk_sku(sku), KEY ix_pair(sku,id)) "
+                         "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci")
+                src("SET SESSION sql_mode='STRICT_TRANS_TABLES,NO_AUTO_VALUE_ON_ZERO'; "
+                    "CREATE TABLE sample.strict_items" + shape + "; INSERT INTO sample.strict_items VALUES "
+                    "(0,11,NULL,NULL,NULL,NULL),"
+                    "(1,22,7,'red','a,b','2026-01-02 03:04:05.123456'),(2,33,NULL,NULL,NULL,NULL)")
+                dst("CREATE DATABASE strict_existing; CREATE TABLE strict_existing.strict_items"+shape)
+                copies = ("strict_copy","strict_existing")
+                cfg = task("pf-native", [target("strict_copy"),target("strict_existing",businessStructurePolicy="USE_EXISTING")],
+                           93207, ("strict_items",))
+                def review():
+                    result = check(cfg)
+                    assert result.returncode == 0, result.stderr
+                    return json.loads(result.stdout)["projectionPreview"]["fidelity"]
+                candidate = review()
+                assert candidate.get("admitted"), candidate
+                draft = json.loads(cfg.read_text())
+                pinned = draft | {"fidelityPlan": candidate["reference"]}
+                cfg.write_text(json.dumps(pinned))
+                assert review()["digest"] == candidate["digest"]
+                accepted("physical source, empty and pre-created targets yield a repeatable, pinned plan")
+                def synchronized():
+                    sql = "SELECT id,sku,flags+0,color,labels,stamp FROM {}.strict_items ORDER BY id"
+                    rows = src(sql.format("sample"))
+                    wait_for("strict data mismatch", lambda: all(dst(sql.format(d),False) == rows for d in copies),
+                             cfg.with_suffix(".log"))
+                if args.snapshot_cuts:
+                    from fidelity.release.snapshot_cuts import exercise
+                    exercise(args.artifact,cfg,java=args.java,env=env)
+                    src("UPDATE sample.strict_items SET stamp='2026-12-31 12:00:00.000007' WHERE id=2")
+                    accepted("strict snapshot interruptions before delivery and after commit")
+                active = start(cfg,args.artifact)
+                synchronized()
+                for sql in ("SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLLATION_NAME,EXTRA,COLUMN_DEFAULT FROM information_schema.columns "
+                            "WHERE TABLE_SCHEMA='{}' AND TABLE_NAME='strict_items' ORDER BY ORDINAL_POSITION",
+                            "SELECT INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.statistics "
+                            "WHERE TABLE_SCHEMA='{}' AND TABLE_NAME='strict_items' ORDER BY INDEX_NAME,SEQ_IN_INDEX"):
+                    expected = src(sql.format("sample"))
+                    assert expected and all(expected == dst(sql.format(d)) for d in copies)
+                dst("INSERT INTO strict_copy.strict_items(sku) VALUES (22)",False)
+                assert dst("SELECT COUNT(*) FROM strict_copy.strict_items") == "3"
+                src("BEGIN; UPDATE sample.strict_items SET color='blue',flags=3 WHERE id=1; "
+                    "DELETE FROM sample.strict_items WHERE id=2; INSERT INTO sample.strict_items(id,sku) VALUES(3,33); COMMIT")
+                synchronized()
+                src("BEGIN; UPDATE sample.strict_items SET sku=98 WHERE id=3; "
+                    "UPDATE sample.strict_items SET sku=33 WHERE id=1; "
+                    "UPDATE sample.strict_items SET sku=22 WHERE id=3; COMMIT")
+                synchronized()
+                stop(active)
+                assert review()["digest"] == candidate["digest"]
+                src("UPDATE sample.strict_items SET sku=44 WHERE id=1")
+                active = start(cfg,args.artifact)
+                synchronized()
+                stop(active)
+                accepted("pinned snapshot, binlog, unique and composite indexes, native values and restart")
+                cfg.write_text(json.dumps(draft | {"fidelityPlan": candidate["reference"] | {"digest": "0"*64}}))
+                assert check(cfg).returncode != 0
+                changed = json.loads(json.dumps(pinned))
+                changed["targets"][0]["mappings"]["sample"] = "strict_unreviewed"
+                cfg.write_text(json.dumps(changed))
+                assert "FIDELITY_PLAN_CHANGED" in check(cfg).stderr
+                changed = json.loads(json.dumps(pinned))
+                changed["targets"][0].update(profile)
+                cfg.write_text(json.dumps(changed))
+                assert "FIDELITY_LEGACY_PROFILE_CONFLICT" in check(cfg).stderr
+                cfg.write_text(json.dumps(pinned))
+                dst("ALTER TABLE strict_copy.strict_items ALTER COLUMN sku SET DEFAULT 98")
+                assert check(cfg).returncode != 0
+                dst("ALTER TABLE strict_copy.strict_items ALTER COLUMN sku SET DEFAULT 97")
+                assert review()["digest"] == candidate["digest"]
+                dst("ALTER TABLE strict_copy.strict_items DROP INDEX ix_pair")
+                assert check(cfg).returncode != 0
+                # Review the damaged destination alone, without the separate legacy USE_EXISTING policy.
+                cfg.write_text(json.dumps(draft | {"targets":draft["targets"][:1]}))
+                blocked = review()
+                assert not blocked["admitted"] and "MYSQL_DEFINITION_MISMATCH" in json.dumps(blocked), blocked
+                accepted("tampered plan, default and index drift fail before delivery")
+                tables = [f"wide{i:02}" for i in range(65)]
+                fields = ", ".join(f"field{i:02} INT" for i in range(1,65))
+                src(";".join(f"CREATE TABLE sample.{name} (id INT PRIMARY KEY,{fields}) ENGINE=InnoDB"
+                             for name in tables))
+                cfg = task("pf-wide", [target("strict_wide")], 93208, tables)
+                assert review()["admitted"]
+                src("ALTER TABLE sample.wide64 MODIFY field64 TEXT")
+                rejected = review()
+                assert not rejected["admitted"] and "field64" in json.dumps(rejected), rejected
+                assert "reference" not in rejected
+                accepted("real 65-table by 65-column scope includes an unsupported final field")
+
             if args.extended:
                 shape = ("(id binary(4) PRIMARY KEY, u bigint unsigned, n decimal(20,6), b bit(3), "
                          "e enum('low','high'), labels set('A','B'), title varchar(20), dt datetime(6)) "
@@ -232,7 +325,8 @@ def main():
             if args.snapshot_cuts:
                 from fidelity.release.snapshot_cuts import exercise
                 exercise(args.artifact, native, java=args.java, env=env)
-            native_worker = start(native, args.artifact)
+            upgrade_native = args.rollback_check and args.fidelity and not args.snapshot_cuts
+            native_worker = start(native, args.baseline_artifact if upgrade_native else args.artifact)
             legacy_worker = start(legacy, args.baseline_artifact or args.artifact)
             synchronized("native snapshot", native, "native_copy", "existing_copy")
             binary_keys_synced("binary primary key snapshot")
@@ -274,7 +368,7 @@ def main():
             stop(legacy_worker)
             src("START TRANSACTION; UPDATE sample.items SET small=32768,medium_u=16777215,note='重启 ' WHERE id=3; "
                 "UPDATE sample.binary_keys SET amount=23 WHERE id=CAST(X'91' AS BINARY(4)); COMMIT;")
-            start(native, args.artifact)
+            native_worker = start(native, args.artifact)
             legacy_worker = start(legacy, args.artifact)
             synchronized("native restart", native, "native_copy", "existing_copy")
             binary_keys_synced("binary primary key restart")
@@ -289,14 +383,23 @@ def main():
             accepted("forced restart retains fingerprints, generations and receipt sequence without a new snapshot")
             if args.rollback_check:
                 for number, version in enumerate((args.baseline_artifact, args.artifact), 1):
-                    prior = receipt("legacy_copy")
+                    checked = names if upgrade_native else ("legacy_copy",)
+                    prior = {name: receipt(name) for name in checked}
                     stop(legacy_worker)
+                    if upgrade_native:
+                        stop(native_worker)
                     src(f"UPDATE sample.items SET small={number} WHERE id=3")
                     legacy_worker = start(legacy, version)
+                    if upgrade_native:
+                        native_worker = start(native, version)
+                        synchronized("native version switch", native, "native_copy", "existing_copy")
                     synchronized("version switch", legacy, "legacy_copy", trim_legacy_padding=True)
-                    now = receipt("legacy_copy")
-                    assert prior[:2] == now[:2] and now[2] == prior[2] + 1 and now[3] != prior[3]
+                    for name, old in prior.items():
+                        now = receipt(name)
+                        assert old[:2] == now[:2] and now[2] == old[2] + 1 and now[3] != old[3]
                 print("COMPAT MySQL default previous -> candidate -> previous -> candidate")
+                if upgrade_native:
+                    accepted("native v1 and default profiles retain their identity through upgrade, rollback and upgrade")
             report["status"] = "PASS"
     finally:
         args.output.parent.mkdir(parents=True, exist_ok=True)

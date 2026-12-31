@@ -457,12 +457,21 @@ async function load(state,after=null,focusLocation=false){
     const query=search.value.trim().toLowerCase();
     let matched=false;
     for(const [index,row] of [...list.children].entries()){
-     row.hidden=!page.items[index].name.toLowerCase().includes(query);
+     const name=page.items[index].name.toLowerCase();
+     row.hidden=state.picker?.glob&&/[*?]/.test(query)?!window.RivomeshDatasetEditor.matches(query,name):!name.includes(query);
      if(!row.hidden)matched=true;
     }
     empty.hidden=matched;
     state.updateSelection?.(selectable());
    };
+   if(state.picker?.glob&&state.selectableOnPage){
+    search.placeholder='orders_*';
+    const select=text('button',document.documentElement.lang.startsWith('zh')?'勾选本页匹配':'Select page matches','quiet');
+    select.type='button';select.onclick=()=>{
+     for(const check of list.querySelectorAll('.catalog-object-row:not([hidden]) [data-explorer-selection]:not(:checked)'))check.click();
+    };
+    label.append(select);
+   }
    content.append(label,list,empty);
   }
   if(page.next)content.append(button('explorerNext',()=>load(state,page.next,true)));

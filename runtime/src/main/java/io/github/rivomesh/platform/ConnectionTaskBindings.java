@@ -43,6 +43,10 @@ final class ConnectionTaskBindings {
     private static final Set<String> SOURCE_FIELDS = Set.of("username", "password", "host", "port", "jdbcOptions", "sslMode", "nodes");
     private ConnectionTaskBindings() {}
 
+    static boolean datasetPin(String section) {
+        return section.startsWith("datasetSource_") && section.substring(14).matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
+    }
+
     static ObjectNode materialize(JsonNode config, JsonNode bindings, ConnectionRegistry registry) throws IOException {
         return apply(config, bindings, registry, false, false);
     }
@@ -70,6 +74,7 @@ final class ConnectionTaskBindings {
         ObjectNode template = document.deepCopy();
         requireComplete(template, template.get(METADATA));
         ObjectNode source = object(template.get("source"));
+        template.remove("datasetReaders");
         source.remove(SOURCE_FIELDS);
         source.remove("brokerCa");
         for (String group : sourceUrlGroups())
@@ -106,7 +111,7 @@ final class ConnectionTaskBindings {
             throw new TaskService.Conflict("CONNECTION_TASK_REFERENCES_REQUIRED");
         for (var fields = bindings.fieldNames(); fields.hasNext();) {
             String field = fields.next();
-            if (!SECTIONS.contains(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
+            if (!SECTIONS.contains(field) && !datasetPin(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
         }
         JsonNode source = object(config.get("source"));
         var endpoints = DatabaseSourceV1.savedEndpoints(DatabaseSources.v1Product(source));
@@ -169,6 +174,14 @@ final class ConnectionTaskBindings {
         var message = BrokerMessageBindings.sourceConnection(product);
         var endpoints = DatabaseSourceV1.savedEndpoints(product);
         var flat = DatabaseSources.savedSourceBinding(product);
+        var readers = saved.path("datasetReaders");
+        var refreshed = resolved.path("datasetReaders");
+        if (readers.size() != refreshed.size()) throw invalid();
+        for (int i=0;i<readers.size();i++) {
+            same(readers.get(i),refreshed.get(i),"clusterId","type","username");
+            if (flat == null || !flat.sameEndpoint(readers.get(i),refreshed.get(i),Model.JSON.valueToTree(new Config.Source())))
+                throw new TaskService.Conflict("CONNECTION_TASK_ENDPOINT_CHANGED");
+        }
         String legacyUrlGroup = legacyUrlGroup(product);
         if (MessageSourceProvider.KIND.equals(kind)) {
             same(savedSource.path("message"), resolvedSource.path("message"), "url");
@@ -257,12 +270,13 @@ final class ConnectionTaskBindings {
         if (bindings == null || !bindings.isObject() || bindings.isEmpty()) throw invalid();
         for (var fields = bindings.fieldNames(); fields.hasNext();) {
             String field = fields.next();
-            if (!SECTIONS.contains(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
+            if (!SECTIONS.contains(field) && !datasetPin(field) && !DatabaseSourceV1.auxiliaryReferenceFields().contains(field)) throw invalid();
         }
-        if (!existing && config.has(METADATA)) throw invalid();
+        if (!existing && (config.has(METADATA) || config.has("datasetReaders"))) throw invalid();
         ObjectNode task = config.deepCopy();
         ObjectNode provenance = nested(task, METADATA);
         bindSource(task, bindings, registry, provenance, existing, allowArchived);
+        bindDatasetReaders(task, bindings, registry, provenance, existing, allowArchived);
         if (bindings.has("targets")) bindTargets(task, object(bindings.get("targets")), registry, provenance, existing, allowArchived);
         if (bindings.has("journal")) bindJournal(task, bindings.get("journal"), registry, provenance, allowArchived);
         WorkerJdbcTrust.validateTask(task);
@@ -362,6 +376,44 @@ final class ConnectionTaskBindings {
             if (io.github.rivomesh.api.BrokerCa.BROKER_TLS.containsKey(definition.product()) && definition.brokerTrust(SOURCE) != null)
                 source.put("brokerCa", definition.brokerTrust(SOURCE));
             provenance.set("source", reference(definition, SOURCE));
+        }
+    }
+
+    private static void bindDatasetReaders(ObjectNode task, JsonNode bindings, ConnectionRegistry registry,
+                                           ObjectNode provenance, boolean existing, boolean allowArchived) throws IOException {
+        var pins = new java.util.TreeSet<String>();
+        bindings.fieldNames().forEachRemaining(k -> { if (datasetPin(k)) pins.add(k); });
+        if (existing) {
+            if (!pins.isEmpty() || task.hasNonNull("datasetReaders") && bindings.has("source")) throw invalid();
+            return;
+        }
+        if (pins.isEmpty() && !task.hasNonNull("datasetRouting")) return;
+        var source = object(task.get("source"));
+        var ids = new HashSet<String>();
+        for (var input : task.path("datasetRouting").path("dataset").path("inputs")) {
+            String id = input.path("sourceId").asText();
+            if (!id.equals(source.path("clusterId").asText("default"))) ids.add("datasetSource_" + id);
+        }
+        if (!ids.equals(pins)) throw invalid();
+        if (pins.isEmpty()) return;
+        String product = DatabaseSources.v1Product(source);
+        var binding = DatabaseSources.savedSourceBinding(product);
+        if (binding == null || !DatabaseSources.legacyFlat(product) || !provenance.hasNonNull("source")) throw invalid();
+        var endpoints = new HashSet<String>();
+        endpoints.add(provenance.path("source").path("id").textValue());
+        var members = task.putArray("datasetReaders");
+        for (String key : pins) {
+            var entry = resolve(bindings.get(key), registry, SOURCE, allowArchived);
+            if (!key.equals("datasetSource_" + entry.id()) || !endpoints.add(entry.id())
+                    || !product.equals(entry.product())) throw invalid();
+            var member = source.deepCopy();
+            member.remove(SOURCE_FIELDS);
+            member.remove("expectedVersion");
+            member.put("clusterId",entry.id()).put("type",product);
+            bindSavedSource(member,entry,false,binding);
+            applySourceVersion(task,member,entry);
+            members.add(member);
+            provenance.set(key,reference(entry,SOURCE));
         }
     }
 

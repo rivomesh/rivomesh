@@ -14,7 +14,13 @@ import static io.github.rivomesh.cdc.JdbcJournal.execute;
 final class JdbcNormalization {
     private final JdbcJournal journal;
     private final String pipeline;
-    JdbcNormalization(JdbcJournal journal){this.journal=journal;pipeline=journal.settings.pipelineId;}
+    private final DatasetIndex index;
+    JdbcNormalization(JdbcJournal journal) { this(journal,null); }
+    JdbcNormalization(JdbcJournal journal, DatasetIndex index) {
+        this.journal=journal;
+        pipeline=journal.settings.pipelineId;
+        this.index=index;
+    }
     private String t(String name){return journal.table(name);}
     void initialize(Connection c)throws Exception{
         String text=journal.text();
@@ -50,7 +56,7 @@ final class JdbcNormalization {
     boolean seed(Journal.Lease lease,TableSchema table,Journal.SnapshotState snapshot)throws Exception{
         if(!table.id.equals(snapshot.tableId)||snapshot.schemaVersion>table.version
                 ||table.keyless()&&table.version!=snapshot.schemaVersion||!"COMPLETE".equals(snapshot.state))throw new IllegalArgumentException("SNAPSHOT_NOT_COMPLETE");
-        if(!table.keyless())return true;
+        if(!table.keyless() && index == null)return true;
         Journal.SnapshotState manifest=journal.snapshot(snapshot.scope,table.id);
         if(manifest==null||!Codec.encode(snapshot).equals(Codec.encode(manifest)))throw new IllegalStateException("SNAPSHOT_MANIFEST_CHANGED");
         try(Connection c=journal.connect()){
@@ -64,7 +70,12 @@ final class JdbcNormalization {
             long bytes=0;
             if(next<snapshot.nextPart){
                 Journal.SnapshotPart part=journal.snapshotParts(snapshot.scope,table.id,snapshot.snapshotId,next,1).get(0);int ordinal=0;
-                for(List<Cell> row:part.rows)bytes=Math.addExact(bytes,insertIdentity(c,table,Codec.sha256(snapshot.snapshotId+":"+next+":"+ordinal++),row));next++;
+                for (List<Cell> row : part.rows) {
+                    long size = index == null ? insertIdentity(c,table,Codec.sha256(snapshot.snapshotId+":"+next+":"+ordinal++),row)
+                            : index.insert(c,table,row);
+                    bytes = Math.addExact(bytes,size);
+                }
+                next++;
             }
             journal.capacity(job,bytes);long total=Math.addExact((long)job.get("identityBytes"),bytes);
             boolean complete=next==snapshot.nextPart;
@@ -128,6 +139,11 @@ final class JdbcNormalization {
                 if (rawChange.operation == Change.Operation.TRUNCATE && table.primaryKey.isEmpty())
                     throw new IllegalStateException(LegacyJdbcOperations.name("truncateIdentityRequired", "TRUNCATE_PRIMARY_KEY_REQUIRED"));
                 Change change = TransactionCopy.change(rawChange);
+                if (index != null) {
+                    if (seeds.add(table.id)) requireSeed(c,table);
+                    delta = Math.addExact(delta,index.apply(c,table,change,normalized.changes));
+                    continue;
+                }
                 if (table.keyless()) {
                     if (seeds.add(table.id)) requireSeed(c, table);
                     delta = Math.addExact(delta, identify(c, table, change));

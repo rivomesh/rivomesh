@@ -181,6 +181,10 @@ public final class AdapterCatalog {
             String productId = row.get("id");
             Object registeredProvider = registeredProvider(productId, row);
             view.put("registered", registeredProvider != null);
+            if (registeredProvider != null && "SOURCE".equals(row.get("role"))) {
+                var nativeTargets=io.github.rivomesh.cdc.JdbcTargetPairings.nativeTargets(productId);
+                if (!nativeTargets.isEmpty()) view.put("nativeFidelityTargets",nativeTargets);
+            }
             var routes = ReplicationDirectory.routes(registeredProvider, productId, Role.valueOf(row.get("role")));
             if (!routes.isEmpty()) {
                 view.put("replicationProfiles", routes);

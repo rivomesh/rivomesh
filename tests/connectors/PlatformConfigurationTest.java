@@ -20,6 +20,53 @@ class PlatformConfigurationTest {
     static Map<String,Object> edit(TaskService service,String id,ObjectNode document,String revision,String request,AccessControl.Principal actor)throws Exception{long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);while(true)try{return service.updateConfiguration(id,document,revision,request,actor);}catch(TaskService.Conflict busy){if(!busy.getMessage().equals("TASK_BUSY")||System.nanoTime()>=end)throw busy;Thread.sleep(20);}}
     static Map<String,Object> restore(TaskService service,String id,String reference,String revision,String request,AccessControl.Principal actor)throws Exception{long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8);while(true)try{return service.restoreConfiguration(id,reference,revision,request,actor);}catch(TaskService.Conflict busy){if(!busy.getMessage().equals("TASK_BUSY")||System.nanoTime()>=end)throw busy;Thread.sleep(20);}}
     @SuppressWarnings("unchecked") static List<Map<String,Object>> versions(TaskService service,String id)throws Exception{return (List<Map<String,Object>>)service.configurationHistory(id,null).get("versions");}
+    @Test void newNativeDraftRequiresAPinAndCanBindOnceWithoutChangingTheRoute() throws Exception {
+        var task = PlatformTest.task("sales");
+        var target = task.targets.getFirst();
+        target.setProductId("MYSQL");
+        target.url = "jdbc:mysql://replica:3306/";
+        var settings = config();
+        try (var service = new TaskService(settings,new PlatformTest.Backend(),new PlatformTest.Workers())) {
+            service.create(Model.JSON.writeValueAsString(task),"create_draft",admin);
+            assertEquals(true,service.view("sales").get("pendingFidelity"));
+        }
+        try (var service = new TaskService(settings,new PlatformTest.Backend(),new PlatformTest.Workers())) {
+            String revision = PlatformTest.revision(service,"sales");
+            assertEquals("FIDELITY_PLAN_REQUIRED",assertThrows(TaskService.Conflict.class,
+                    () -> service.command("sales","START",revision,"blocked_start",-1)).getMessage());
+            var draft = document(service,"sales");
+            draft.putObject("fidelityPlan").put("version",1).put("digest","a".repeat(64));
+            var changed = draft.deepCopy();
+            ((ObjectNode)changed.at("/targets/0/mappings")).put("sales","different");
+            assertEquals("CONFIG_MIGRATION_REQUIRED",assertThrows(TaskService.Conflict.class,
+                    () -> edit(service,"sales",changed,revision,"changed_route",admin)).getMessage());
+            edit(service,"sales",draft,revision,"bind_once",admin);
+            assertFalse(service.view("sales").containsKey("pendingFidelity"));
+        }
+        try (var service = new TaskService(settings,new PlatformTest.Backend(),new PlatformTest.Workers())) {
+            assertEquals("a".repeat(64),document(service,"sales").at("/fidelityPlan/digest").asText());
+            assertFalse(service.view("sales").containsKey("pendingFidelity"));
+        }
+    }
+
+    @Test void ordinaryEditCannotDropOrReplacePinnedFidelity() throws Exception {
+        var task = PlatformTest.task("sales");
+        task.fidelityPlan = new io.github.rivomesh.cdc.FidelityPlan.Reference(1,"a".repeat(64));
+        try (var service = new TaskService(config(),new PlatformTest.Backend(),new PlatformTest.Workers())) {
+            service.create(Model.JSON.writeValueAsString(task),"create_sales",admin);
+            String revision = PlatformTest.revision(service,"sales");
+            var submitted = document(service,"sales");
+            submitted.remove("fidelityPlan");
+            for (int attempt=0; attempt<2; attempt++) {
+                assertEquals("FIDELITY_PLAN_CHANGED",assertThrows(TaskService.Conflict.class,
+                        () -> service.previewConfiguration("sales",submitted,revision,admin)).getMessage());
+                submitted.putObject("fidelityPlan").put("version",1).put("digest","b".repeat(64));
+            }
+            assertEquals(revision,PlatformTest.revision(service,"sales"));
+            assertEquals(task.fidelityPlan.digest(),document(service,"sales").at("/fidelityPlan/digest").asText());
+        }
+    }
+
     @Test void redactedEditsAreIdempotentVersionedAndRestoredWithoutResettingIntent()throws Exception{
         PlatformConfig c=config();PlatformTest.Backend backend=new PlatformTest.Backend();PlatformTest.Workers workers=new PlatformTest.Workers();AtomicReference<PipelineConfig> launched=new AtomicReference<>();String savedVersion,replayRevision;ObjectNode submitted;
         try(TaskService service=new TaskService(c,backend,(path,log,heap)->{launched.set(PipelineConfig.load(path));return workers.start(path,log,heap);})){

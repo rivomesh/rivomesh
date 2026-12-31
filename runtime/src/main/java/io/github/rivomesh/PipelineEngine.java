@@ -7,6 +7,7 @@ import io.github.rivomesh.api.SlotCaptureSource;
 import io.github.rivomesh.api.SourceDiagnostic;
 import io.github.rivomesh.api.JdbcEndpointProfile.Purpose;
 import io.github.rivomesh.cdc.*;
+import io.github.rivomesh.cdc.routing.DatasetSources;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
@@ -17,8 +18,15 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Runs one source order with restartable snapshot artifacts and independent target transactions. */
 public final class PipelineEngine implements AutoCloseable {
     private final PipelineConfig config;
+    private final Map<String,DatasetSources.Factory> datasetReaders;
     private final JournalDurability durability;
     private final FidelityPlan.Reference pinned;
+    private volatile FidelityPlan livePlan;
+
+    private void bindPlan(FidelityPlan plan) {
+        pinned.verify(plan);
+        livePlan = plan;
+    }
     private final java.util.function.Supplier<List<FidelityPlan.Input>> inspection;
 
     @FunctionalInterface
@@ -39,7 +47,29 @@ public final class PipelineEngine implements AutoCloseable {
 
     PipelineEngine(PipelineConfig config, JournalDurability durability,
                    java.util.function.Supplier<List<FidelityPlan.Input>> inspection) {
+        this(config,durability,inspection,Map.of());
+    }
+
+    /** Embedded hosts resolve each source via their existing credential and authorization boundary. */
+    public static PipelineEngine forDataset(PipelineConfig config, JournalDurability durability,
+                                            Map<String,DatasetSources.Factory> sources) {
+        return new PipelineEngine(config,durability,null,Map.copyOf(sources));
+    }
+
+    private SourceAdapter openSource(String generation) throws Exception {
+        return datasetReaders.isEmpty() ? PipelineSources.open(config,generation)
+                : new DatasetSources(config,datasetReaders,generation);
+    }
+
+    private PipelineEngine(PipelineConfig config, JournalDurability durability,
+                           java.util.function.Supplier<List<FidelityPlan.Input>> inspection,
+                           Map<String,DatasetSources.Factory> readers) {
         config.validate();
+        datasetReaders = readers;
+        boolean grouped = config.datasetRouting != null && config.datasetRouting.grouped();
+        boolean managed = !config.datasetReaders.isEmpty();
+        if (grouped != (managed || !readers.isEmpty()) || (managed && !readers.isEmpty()))
+            throw new IllegalArgumentException("ROUTE_SOURCE_GROUP_REQUIRED");
         pinned = config.fidelityPlan;
         this.inspection = inspection;
         this.config = config;
@@ -52,15 +82,19 @@ public final class PipelineEngine implements AutoCloseable {
         try{if(capture!=null)capture.check();if(topology!=null)topology.check();}
         catch(Exception e){throw new SourceFailure(e);}
     }
-    private void verifyFidelity() throws Exception {
+    private void verifyReference() {
         if (!Objects.equals(pinned, config.fidelityPlan)) throw new IllegalStateException("FIDELITY_PLAN_CHANGED");
+    }
+
+    private void verifyFidelity() throws Exception {
+        verifyReference();
         if (pinned == null) return;
         if (inspection == null) {
-            var inspectors = TargetPreflightReviews.inspectors();
-            if (inspectors.isEmpty()) throw new IllegalStateException("FIDELITY_INSPECTION_REQUIRED");
-            try (var source = PipelineSources.open(config,"check")) {
+            var inspectors = TargetPreflightReviews.inspectors(config);
+            PipelineFidelity.requireInspectors(inspectors);
+            try (var source = openSource("check")) {
                 var tables = discoverForReview(source,null,true);
-                pinned.verify(PipelineFidelity.inspect(config,tables,source,inspectors));
+                bindPlan(PipelineFidelity.inspect(config,tables,source,inspectors));
             }
             return;
         }
@@ -72,7 +106,7 @@ public final class PipelineEngine implements AutoCloseable {
                     || !input.target().product().equals(expected.get(input.route().targetId())))
                 throw new IllegalStateException("FIDELITY_SCOPE_MISMATCH");
         }
-        pinned.verify(FidelityPlan.inspect(expected.keySet(), inputs));
+        bindPlan(FidelityPlan.inspect(expected.keySet(), inputs));
     }
 
     public void run()throws Exception{
@@ -132,7 +166,7 @@ public final class PipelineEngine implements AutoCloseable {
 
     private SourcePosition confirmLocalJournalBoundary(LocalJournalCheckpointRecovery.Boundary boundary) throws Exception {
         boundary.requireReceipt(JdbcSink.readExistingCheckpoint(config.targetSettings(config.targets.getFirst(), boundary.generation())));
-        try (var source = PipelineSources.open(config, boundary.generation())) {
+        try (var source = openSource(boundary.generation())) {
             if (source instanceof SlotCaptureSource slot)
                 return slot.confirmJournalRecoveryPosition(boundary.baseline(), boundary.transactionId());
             throw new IllegalStateException(LocalJournalCheckpointRecovery.UNVERIFIED);
@@ -143,7 +177,7 @@ public final class PipelineEngine implements AutoCloseable {
     }
     private void checkSourceEndpoints(JdbcJournal journal) throws Exception {
         SourceAdapter probe;
-        try { probe = PipelineSources.open(config, "probe"); }
+        try { probe = openSource("probe"); }
         catch (Exception failure) { throw new PipelineFailure(Phase.SOURCE_CONNECT, failure); }
         try (SourceAdapter source = probe) {
             journal.requireSeparateSource(source);
@@ -244,6 +278,8 @@ public final class PipelineEngine implements AutoCloseable {
                         throw new IllegalStateException("SOURCE_SCHEMA_CHANGED_REQUIRES_PLAN");
                 }
                 tableRoutes(config,schemas.values(),null);
+                if (pinned != null && inspection == null)
+                    bindPlan(PipelineFidelity.inspect(config,discovered,source,TargetPreflightReviews.inspectors(config)));
                 SourcePosition historicalStart=null;
                 Map<String,SourcePosition> historicalStarts=Map.of();
                 if(historical&&captured==null){
@@ -416,7 +452,7 @@ public final class PipelineEngine implements AutoCloseable {
         } catch (Exception failure) {
             throw new PipelineFailure(Phase.JOURNAL_STORAGE, failure);
         }
-        return new LeasedSource(PipelineSources.open(config, generation), generation);
+        return new LeasedSource(openSource(generation), generation);
     }
 
     private void prepareSlotSnapshot(JdbcJournal journal, Journal.Lease lease, SlotCaptureSource source,
@@ -494,6 +530,16 @@ public final class PipelineEngine implements AutoCloseable {
                   Map<String,Journal.SnapshotState> snapshots,Map<String,SourcePosition> baselines,
                   Map<String,SourcePosition> starts){
             try{
+                if (config.datasetRouting != null) {
+                    if (!starts.isEmpty()) throw new IllegalStateException("ROUTE_START_UNSUPPORTED");
+                    var projection = config.datasetRouting.compile(config, schemas.values());
+                    var worker = new Thread(() -> runDataset(journal, lease, generation, source, heartbeat,
+                            capture, schemas, snapshots, baselines, projection), "rivomesh-dataset");
+                    worker.setDaemon(true);
+                    threads.add(worker);
+                    worker.start();
+                    return;
+                }
                 for(PipelineConfig.Target target:config.targets){
                     Thread thread=new Thread(()->runTarget(target,journal,lease,generation,source,heartbeat,capture,schemas,snapshots,baselines,starts.get(target.id)),"rivomesh-sink-"+target.id);
                     thread.setDaemon(true);threads.add(thread);thread.start();
@@ -505,9 +551,77 @@ public final class PipelineEngine implements AutoCloseable {
         void healthy(AtomicReference<Throwable> heartbeat,SourceAdapter.Stream capture)throws Exception{
             if(!active()||Thread.currentThread().isInterrupted())throw new InterruptedException("SUBSCRIBER_STOPPED");
             Throwable problem=heartbeat.get();if(problem!=null)throw new SourceFailure(new PipelineFailure(Phase.JOURNAL_STORAGE,problem));
-            verifyFidelity();
+            verifyReference();
             try{if(capture!=null)capture.check();}catch(Exception problemAtSource){throw new SourceFailure(problemAtSource);}
         }
+        private SinkAdapter open(PipelineConfig.Target target, String generation, JdbcJournal journal,
+                                 Journal.Lease lease, long acknowledged, SourceAdapter source) throws Exception {
+            if (target.product.jdbcSink() && !target.product.usesProductSessionWriter()
+                    && !JdbcSink.requiresOpenedDestinationIdentity(target.productId(), source)) {
+                var settings = config.targetSettings(target,generation);
+                source.requireSeparateDatabase(settings.driver,settings.url,settings.username,settings.password);
+            }
+            return PipelineSinks.open(config,target,generation,journal,lease,acknowledged,source,livePlan);
+        }
+
+        void runDataset(JdbcJournal journal, Journal.Lease lease, String generation, SourceAdapter source,
+                        AtomicReference<Throwable> heartbeat, SourceAdapter.Stream capture, Map<String,TableSchema> schemas,
+                        Map<String,Journal.SnapshotState> snapshots, Map<String,SourcePosition> baselines,
+                        io.github.rivomesh.cdc.routing.DatasetProjection projection) {
+            try {
+                while (active()) {
+                    healthy(heartbeat, capture);
+                    var subscriptions = journal.subscriptions();
+                    if (config.onlySnapshots() && subscriptions.stream().anyMatch(sub -> Journal.SNAPSHOT_DONE.equals(sub.state))) {
+                        // The first completion is durable only after every writer and every manifest was acknowledged.
+                        for (var sub : subscriptions) {
+                            if ("RUNNING".equals(sub.state)) journal.completeSnapshotDelivery(lease, sub.id, snapshots.size());
+                        }
+                        if (subscriptions.stream().allMatch(sub -> Journal.SNAPSHOT_DONE.equals(sub.state))) return;
+                    }
+                    if (subscriptions.stream().anyMatch(sub -> !"RUNNING".equals(sub.state))) {
+                        Thread.sleep(config.pollIntervalMillis);
+                        continue;
+                    }
+                    var sinks = new LinkedHashMap<String,SinkAdapter>();
+                    try {
+                        for (var target : config.targets) {
+                            var sub = subscriptions.stream().filter(s -> target.id.equals(s.id)).findFirst().orElseThrow();
+                            sinks.put(target.id, open(target, generation, journal, lease, sub.acknowledged, source));
+                        }
+                        var group = new io.github.rivomesh.cdc.routing.DatasetDispatcher(projection, journal, lease,
+                                sinks, () -> healthy(heartbeat, capture));
+                        group.snapshot(snapshots);
+                        if (config.onlySnapshots()) {
+                            for (String id : sinks.keySet()) journal.completeSnapshotDelivery(lease, id, snapshots.size());
+                            return;
+                        }
+                        var normalize = FanoutDispatcher.sourceTransformer(record -> {
+                            var normalized = group.normalize(record, schemas, baselines, source::includes);
+                            durability.retain(journal, lease);
+                            return normalized;
+                        });
+                        while (active()) {
+                            if (group.drain(100, normalize) == 0) Thread.sleep(config.pollIntervalMillis);
+                        }
+                    } catch (Journal.LeaseLost | SourceFailure | InterruptedException | FanoutDispatcher.NormalizationFailure fatal) {
+                        throw fatal;
+                    } catch (Exception problem) {
+                        if (Sql.retryable(problem)) {
+                            Thread.sleep(config.retryDelayMillis);
+                        } else {
+                            for (var sub : subscriptions) journal.pause(lease, sub.id, errorCode(problem));
+                        }
+                    } finally {
+                        for (var sink : sinks.values()) try { sink.close(); }
+                        catch (Exception closeFailure) { if (active()) failure.compareAndSet(null, closeFailure); }
+                    }
+                }
+            } catch (Throwable problem) {
+                if (active() && !(problem instanceof InterruptedException)) failure.compareAndSet(null, problem);
+            }
+        }
+
         void runTarget(PipelineConfig.Target target,JdbcJournal journal,Journal.Lease lease,String generation,SourceAdapter source,
                        AtomicReference<Throwable> heartbeat,SourceAdapter.Stream capture,Map<String,TableSchema> schemas,
                        Map<String,Journal.SnapshotState> snapshots,Map<String,SourcePosition> baselines,SourcePosition start){
@@ -526,14 +640,7 @@ public final class PipelineEngine implements AutoCloseable {
                     SubscriberFailure preparation=new SubscriberFailure();preparation.phase=SubscriberFailure.Phase.TARGET_ACTIVATE;
                     try{
                         boolean snapshotDelivered = false;
-                        if(sink==null){
-                            if (target.product.jdbcSink() && !target.product.usesProductSessionWriter()
-                                    && !JdbcSink.requiresOpenedDestinationIdentity(target.productId(), source)) {
-                                var settings=config.targetSettings(target,generation);
-                                source.requireSeparateDatabase(settings.driver,settings.url,settings.username,settings.password);
-                            }
-                            sink=PipelineSinks.open(config,target,generation,journal,lease,subscription.acknowledged,source);
-                        }
+                        if(sink==null) sink=open(target,generation,journal,lease,subscription.acknowledged,source);
                         if(sink instanceof JdbcSink sql && target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY
                                 && source.hasRelationalSnapshot() && !(source instanceof SlotCaptureSource && schemas.isEmpty()))
                             SnapshotDispatcher.prepareVerifiedBaseline(journal,lease,sql,schemas.values(),snapshots,()->healthy(heartbeat,capture),preparation);
@@ -561,7 +668,7 @@ public final class PipelineEngine implements AutoCloseable {
                             FailureDiagnostics.targetRetryCleared(target.id);
                         }
                         dispatcher = new FanoutDispatcher(journal, lease, java.util.List.of(sink), schemas, record -> {
-                            verifyFidelity();
+                            verifyReference();
                             var normalized = journal.normalize(lease, record, schemas, baselines, source::includes);
                             try {
                                 durability.retain(journal, lease);
@@ -671,6 +778,7 @@ public final class PipelineEngine implements AutoCloseable {
         Map<String,Object> result=new LinkedHashMap<>();
         var permissions = new FlowPermissionReview();
         List<TableSchema> tables;
+        FidelityPlan verified;
         var externalJournal = "EXTERNAL".equals(config.journal.mode) ? config.journalSettings() : null;
         try(SourceAdapter source=PipelineSources.open(config,"check")){
             if (externalJournal != null && externalJournal.providerProduct != null)
@@ -739,8 +847,8 @@ public final class PipelineEngine implements AutoCloseable {
             }
             result.putAll(storagePlans);
             tableRoutes(config,tables,result);
-            var projectionReview = ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType());
-            PipelineFidelity.preview(config,tables,source,projectionReview);
+            var projectionReview = ProjectionPreview.inspect(config,tables);
+            verified = PipelineFidelity.preview(config,tables,source,projectionReview);
             result.put("projectionPreview",projectionReview);
             addIndexPreview(config,tables,result);
             for (PipelineConfig.Target target : config.targets) {
@@ -779,11 +887,11 @@ public final class PipelineEngine implements AutoCloseable {
                             + AnalyticalTargets.operations(target.productId()).legacyProbeResult(
                                     config.analyticalSettings(target, "connection-check"));
                 else profile = switch(target.product){
-                case PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, tables);
+                case PROVIDED_FILE -> PipelineFileSnapshots.checkTarget(target, config.destinationTables(tables).apply(target.id));
                 case PROVIDED_STATEFUL -> checkStatefulTarget(config, target, tables);
                 case PROVIDED_ANALYTICAL -> AnalyticalTargets.require(target.productId()).probeLabel() + " "
                         + AnalyticalTargets.probe(target.productId(), config.analyticalSettings(target, "connection-check"));
-                    default -> checkTarget(config, target, tables, permissions);
+                    default -> checkTarget(config, target, tables, permissions,verified);
                 };
             } catch (IllegalStateException blocked) {
                 var endpoint = JdbcEndpointProfiles.find(target.productId());
@@ -801,10 +909,15 @@ public final class PipelineEngine implements AutoCloseable {
     }
 
     public static Map<String,Object> previewProjection(PipelineConfig config)throws Exception{
-        return previewProjection(config,false);
+        return previewProjection(config,FidelityPlan.Origin.EDIT);
     }
 
     public static Map<String,Object> previewProjection(PipelineConfig config,boolean checkDraft)throws Exception{
+        return previewProjection(config, checkDraft ? FidelityPlan.Origin.CREATE : FidelityPlan.Origin.EDIT);
+    }
+
+    public static Map<String,Object> previewProjection(PipelineConfig config,FidelityPlan.Origin origin)throws Exception{
+        boolean checkDraft = origin.draft();
         String failureScope="SOURCE_RESOURCE";
         try(SourceAdapter source=PipelineSources.open(config,"check")){
             if (checkDraft && source instanceof SlotCaptureSource slot) slot.checkDraftPosition();
@@ -813,10 +926,10 @@ public final class PipelineEngine implements AutoCloseable {
             if (checkDraft && source.draftReadAccess() == SourceAdapter.DraftReadAccess.VERIFY_BEFORE_PROJECTION)
                 source.checkReadAccess();
             failureScope="MAPPING";
-            tableRoutes(config,tables,null);
-            var projection = ProjectionPreview.inspect(config.targets,tables,config.effectiveSourceType());
-            PipelineFidelity.preview(config,tables,source,projection);
-            if(checkDraft)previewDraftChecks(config,source,tables,permissions,projection);
+            var projection = ProjectionPreview.inspect(config,tables,origin.draft() || config.fidelityPlan != null);
+            tableRoutes(config, tables, config.datasetRouting == null ? null : projection);
+            var verified = PipelineFidelity.preview(config,tables,source,projection,TargetPreflightReviews.inspectors(config),origin);
+            if(checkDraft)previewDraftChecks(config,source,tables,permissions,projection,verified);
             if (permissions.present()) projection.put("permissionReview", permissions.view());
             TargetPreflightReviews.inspect(config, tables, projection);
             return projection;
@@ -847,7 +960,7 @@ public final class PipelineEngine implements AutoCloseable {
     }
 
     private static void previewDraftChecks(PipelineConfig config,SourceAdapter source,List<TableSchema> tables,
-                                           FlowPermissionReview permissions,Map<String,Object> projection)throws InterruptedException{
+                                           FlowPermissionReview permissions,Map<String,Object> projection,FidelityPlan verified)throws InterruptedException{
         var checks=new ArrayList<DraftCheck>();
         boolean providedMessage = MessageSourceTasks.usesProviderSettings(config.source, config.effectiveSourceType());
         String type = providedMessage ? config.effectiveSourceType() : source.type();
@@ -891,7 +1004,7 @@ public final class PipelineEngine implements AutoCloseable {
                     if (analytical) AnalyticalTargets.probe(target.productId(), config.analyticalSettings(target, "connection-check"));
                     else if (StatefulTargets.supports(target.productId())) checkStatefulTarget(config, target, tables);
                     else if (target.providedNative()) PipelineNativeSnapshots.checkTarget(target, tables);
-                    else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, tables);
+                    else if (target.providedFile()) PipelineFileSnapshots.checkTarget(target, config.destinationTables(tables).apply(target.id));
                     else CatalogSnapshots.target(target.productId())
                         .checkTarget(NativeSnapshots.login(target.url, target.username, target.password));
                     checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
@@ -913,7 +1026,7 @@ public final class PipelineEngine implements AutoCloseable {
             try {
                 if (JdbcSink.requiresOpenedDestinationIdentity(target.productId(), source))
                     JdbcSink.checkSeparateSource(config.targetSettings(target, "connection-check"), source);
-                checkTarget(config,target,tables,permissions);
+                checkTarget(config,target,tables,permissions,verified);
                 if(target.product.messaging()||target.reuseBusinessStructure())
                     checks.add(new DraftCheck(target.id,scope,"OBSERVED","WIZARD_CHECK_OBSERVED",null,null));
                 if(!target.product.messaging())
@@ -936,6 +1049,13 @@ public final class PipelineEngine implements AutoCloseable {
 
     /** The same resolver checks discovery before delivery and supplies the operator's preview. */
     private static void tableRoutes(PipelineConfig config,Collection<TableSchema> tables,Map<String,Object> preview){
+        if (config.datasetRouting != null) {
+            var projection = config.datasetRouting.compile(config, tables);
+            if (preview != null) preview.put("datasetRouting", Map.of("reference", projection.reference(),
+                    "bindings", config.datasetRouting.bindings(), "sources", config.datasetRouting.dataset().inputs(),
+                    "sample", projection.preview()));
+            return;
+        }
         List<Map<String,Object>> routes=new ArrayList<>();
         int remainingBytes=24*1024;
         for(PipelineConfig.Target target:config.targets){
@@ -978,13 +1098,14 @@ public final class PipelineEngine implements AutoCloseable {
         return profile;
     }
 
-    private static Object checkTarget(PipelineConfig config, PipelineConfig.Target target, List<TableSchema> tables,
-                                      FlowPermissionReview permissions) throws Exception {
+    private static Object checkTarget(PipelineConfig config, PipelineConfig.Target target, List<TableSchema> inputs,
+                                      FlowPermissionReview permissions,FidelityPlan verified) throws Exception {
         if(target.product.messaging()){
             if (MessagePublishers.usesNativeRelay(config, target)) MessagePublishers.probeRelay(config, target);
             else MessagePublishers.check(target);
             return target.productId();
         }
+        var tables = config.destinationTables(inputs).apply(target.id);
         try(Connection c=JdbcConnections.open(PipelineConfig.targetDriver(target),target.url,target.username,target.password)){
             if (target.tableRoutes.stream().anyMatch(TableRouting.Rule::sharded))
                 JdbcTargets.requireMaintenance(target.productId()).hashPartitions().requireVersion(c);
@@ -1021,8 +1142,11 @@ public final class PipelineEngine implements AutoCloseable {
             if(target.effectiveSyncMode()==PipelineConfig.SyncMode.INCREMENTAL_ONLY&&target.product.requiresLegacyIncrementalReceipt())
                 JdbcSink.requireLegacyBaseline(c,target.productId());
             JdbcSink.checkReceiptLayout(c,config.targetSettings(target,null));
-            if (target.reuseBusinessStructure())
-                JdbcSink.checkExistingBusinessStructure(c, config.targetSettings(target, "structure-check"), tables);
+            if (target.reuseBusinessStructure()) {
+                var settings = config.targetSettings(target,"structure-check",verified!=null);
+                if (verified!=null && settings.nativePlan!=null) settings.verifiedOutput=verified.output(target.id);
+                JdbcSink.checkExistingBusinessStructure(c,settings,tables);
+            }
             var review = JdbcTargets.permissionReview(target.productId());
             if (review != null) {
                 var routing = target.routing();
@@ -1073,7 +1197,9 @@ public final class PipelineEngine implements AutoCloseable {
             TableRouting routing=target.routing();
             for(TableSchema table:tables) {
                 if(!routing.includes(table))continue;
-                for(IndexPolicy.Decision decision:IndexPolicy.plan(table,target.product,target.uniquePolicy)) {
+                boolean strict = config.fidelityPlan != null && target.typeProfile(config.effectiveSourceType(),true) != null;
+                for(IndexPolicy.Decision decision:IndexPolicy.plan(table,target.product,
+                        strict ? JdbcSink.UniquePolicy.PRESERVE : target.uniquePolicy,strict)) {
                     Map<String,Object> entry=Map.of("target",target.id,"table",table.qualifiedName(),"sourceIndex",Objects.toString(decision.sourceName,""),
                             "action",decision.action,"unique",decision.unique,"reason",decision.reason);
                     int size=Codec.encode(entry).getBytes(StandardCharsets.UTF_8).length+1;

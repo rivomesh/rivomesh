@@ -4,6 +4,10 @@ import io.github.rivomesh.api.ConnectorProtocol;
 import io.github.rivomesh.api.TargetPreflightAdvisor;
 import io.github.rivomesh.api.TargetPreflightAdvisor.*;
 import io.github.rivomesh.cdc.DatabaseSources;
+import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.JdbcTargetPairings;
+import io.github.rivomesh.cdc.SourceAdapter;
+import io.github.rivomesh.api.FidelityProvider.Inspector;
 import io.github.rivomesh.cdc.IndexPolicy;
 import io.github.rivomesh.cdc.TableRouting;
 import io.github.rivomesh.cdc.TableSchema;
@@ -23,12 +27,19 @@ public final class TargetPreflightReviews {
 
     private TargetPreflightReviews() {}
 
-    static List<io.github.rivomesh.api.FidelityProvider.Inspector> inspectors() {
-        return ADVISORS.stream().filter(io.github.rivomesh.api.FidelityProvider.Inspector.class::isInstance)
-                .map(io.github.rivomesh.api.FidelityProvider.Inspector.class::cast).toList();
+    static List<Inspector> inspectors(PipelineConfig config) {
+        var matches = new java.util.LinkedHashSet<Inspector>();
+        for (var advisor : ADVISORS) if (advisor instanceof Inspector inspector) matches.add(inspector);
+        for (var target : config.targets) {
+            var pairing = JdbcTargetPairings.find(config.effectiveSourceType(),target.productId());
+            if (pairing instanceof Inspector inspector) matches.add(inspector);
+        }
+        return List.copyOf(matches);
     }
 
-    static Task task(PipelineConfig config) { return new BoundTask(config); }
+    static Task task(PipelineConfig config, Object opened) {
+        return new BoundTask(config, opened instanceof SourceAdapter reader ? reader : null);
+    }
 
     static void inspect(PipelineConfig config, List<TableSchema> tables, Map<String, Object> result) {
         var task = new BoundTask(config);
@@ -48,7 +59,11 @@ public final class TargetPreflightReviews {
 
     public static Target target(PipelineConfig.Target target) { return new BoundTarget(target); }
 
-    private record BoundTask(PipelineConfig config) implements Task {
+    private record BoundTask(PipelineConfig config, SourceAdapter openedSource) implements Task {
+        BoundTask(PipelineConfig config) { this(config,null); }
+        @Override public String connectionRevision() {
+            return config.connectionBindings == null ? "DIRECT" : Codec.sha256(Codec.encode(config.connectionBindings));
+        }
         @Override public String sourceProduct() { return config.effectiveSourceType(); }
         @Override public boolean inlineIndexMetadata() { return DatabaseSources.legacyFlat(sourceProduct()); }
         @Override public boolean configuredCatalog() { return DatabaseSourceV1.ownsOptions(sourceProduct()); }

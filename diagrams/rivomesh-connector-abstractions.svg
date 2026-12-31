@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1030" viewBox="0 0 1560 1030" role="img" aria-labelledby="title desc">
+<title id="title">RivoMesh 连接器服务接口</title>
+<desc id="desc">按六组列出连接器模块注册的全部服务类型与实现类数量。</desc>
+<rect width="1560" height="1030" fill="#eff4f8"/>
+<g font-family="PingFang SC, Microsoft YaHei, sans-serif" fill="#163449">
+<text x="42" y="58" font-size="34" font-weight="bold">RivoMesh　连接器的 48 个服务接口</text>
+<text x="44" y="99" font-size="20">产品模块声明 META-INF/services　→　ServiceLoader 发现实现　→　运行时按角色选用能力</text>
+<text x="1516" y="99" text-anchor="end" font-size="18">右侧数字为每个接口的去重实现类数</text>
+<g transform="translate(36 133)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#096d68">01　采集与恢复</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">DatabaseSourceProvider</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#096d68">18</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">MessageSourceProvider</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#096d68">11</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">PublishedAppendFeed</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#096d68">5</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">HistoricalStartProvider</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#096d68">3</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">HistoricalStartProvider.FlatOption</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">LegacySourceOptionGroup</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">SourceCaptureRecoveryProvider.Provider</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 327h444" stroke="#e2ebef"/><text x="20" y="353" font-family="Menlo, monospace" font-size="16">SourceSchemaMigrationProvider</text><text x="462" y="353" text-anchor="end" font-size="18" fill="#096d68">2</text>
+</g>
+<g transform="translate(538 133)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#215e98">02　全量、目标与保真</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">CatalogSnapshotProvider</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#215e98">3</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">NativeSnapshotProvider</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#215e98">6</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">SnapshotFileProvider</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#215e98">2</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">AnalyticalTargetProvider</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#215e98">5</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">StatefulTargetProvider</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#215e98">2</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">ConnectorProvider</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#215e98">12</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">FidelityProvider</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#215e98">20</text>
+<path d="M20 327h444" stroke="#e2ebef"/><text x="20" y="353" font-family="Menlo, monospace" font-size="16">TargetPreflightAdvisor</text><text x="462" y="353" text-anchor="end" font-size="18" fill="#215e98">1</text>
+</g>
+<g transform="translate(1040 133)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#704aa0">03　JDBC 写入与回执</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">JdbcTargetProvider</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#704aa0">5</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">JdbcTargetProvider.LegacyBusinessCatalog</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">JdbcTargetProvider.LegacyReceiptProfile</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">JdbcTargetProvider.NativeReceiptProfile</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">JdbcTargetPairing</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#704aa0">9</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">JdbcTargetObjectMigration</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">JdbcWritePermissions.Provider</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#704aa0">2</text>
+<path d="M20 327h444" stroke="#e2ebef"/><text x="20" y="353" font-family="Menlo, monospace" font-size="16">JdbcLegacyWriter</text><text x="462" y="353" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 365h444" stroke="#e2ebef"/><text x="20" y="391" font-family="Menlo, monospace" font-size="16">JdbcSessionWriter</text><text x="462" y="391" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+</g>
+<g transform="translate(36 571)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#096d68">04　连接、协议与方言</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">JdbcEndpointProfile</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#096d68">2</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">JdbcUrlProtocol</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">JdbcSessionProvider</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#096d68">6</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">JdbcVendorProfile</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#096d68">7</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">JdbcAnalyticalProfile</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#096d68">3</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">MysqlWireProfile</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">JdbcCaptureCompatibility</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#096d68">1</text>
+<path d="M20 327h444" stroke="#e2ebef"/><text x="20" y="353" font-family="Menlo, monospace" font-size="16">JdbcConnectionReview</text><text x="462" y="353" text-anchor="end" font-size="18" fill="#096d68">1</text>
+</g>
+<g transform="translate(538 571)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#215e98">05　工作区与连接命令</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">WorkspaceExtension</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#215e98">56</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">DataWorkspaceProvider</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#215e98">2</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">JdbcWorkspaceProvider</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#215e98">13</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">JdbcWorkspaceWriteProvider</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#215e98">22</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">RestrictedJdbcQueryProvider</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#215e98">27</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">JdbcRelationProvider</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#215e98">1</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">SavedConnectionCommand</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#215e98">1</text>
+</g>
+<g transform="translate(1040 571)"><rect width="484" height="420" rx="16" fill="white"/><text x="20" y="42" font-weight="bold" font-size="23" fill="#704aa0">06　日志、存储与运维</text>
+<path d="M20 61h444" stroke="#e2ebef"/><text x="20" y="87" font-family="Menlo, monospace" font-size="16">JournalStoreProvider</text><text x="462" y="87" text-anchor="end" font-size="18" fill="#704aa0">4</text>
+<path d="M20 99h444" stroke="#e2ebef"/><text x="20" y="125" font-family="Menlo, monospace" font-size="16">JournalStoreProvider.LegacyCatalog</text><text x="462" y="125" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 137h444" stroke="#e2ebef"/><text x="20" y="163" font-family="Menlo, monospace" font-size="16">JournalStoreProvider.OfflineLayout</text><text x="462" y="163" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 175h444" stroke="#e2ebef"/><text x="20" y="201" font-family="Menlo, monospace" font-size="16">JdbcJournalDialect</text><text x="462" y="201" text-anchor="end" font-size="18" fill="#704aa0">3</text>
+<path d="M20 213h444" stroke="#e2ebef"/><text x="20" y="239" font-family="Menlo, monospace" font-size="16">JdbcControlDialect</text><text x="462" y="239" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 251h444" stroke="#e2ebef"/><text x="20" y="277" font-family="Menlo, monospace" font-size="16">EmbeddedStorage</text><text x="462" y="277" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 289h444" stroke="#e2ebef"/><text x="20" y="315" font-family="Menlo, monospace" font-size="16">PublicationReceiptProtocol</text><text x="462" y="315" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+<path d="M20 327h444" stroke="#e2ebef"/><text x="20" y="353" font-family="Menlo, monospace" font-size="16">WorkerDiagnosticProvider</text><text x="462" y="353" text-anchor="end" font-size="18" fill="#704aa0">1</text>
+</g>
+</g></svg>

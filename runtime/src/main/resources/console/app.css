@@ -2887,3 +2887,40 @@ body:has(#login-dialog[open]) #session-loading { display: none; }
 .search-bars > div { display:grid; grid-template-columns:minmax(0,35%) minmax(40px,1fr) auto; align-items:center; gap:10px; }
 .search-bars span:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .search-bars meter { width:100%; height:16px; }
+
+.dataset-routing{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.dataset-routing .form-grid{margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.dataset-routing .form-grid label[hidden]{display:none}
+.dataset-routing label:has(textarea){grid-column:1/-1}
+.dataset-routing textarea{min-height:72px;resize:vertical;font-family:monospace}
+.dataset-routing [hidden]{display:none!important}
+.dataset-routing .ds-body{display:grid;gap:12px;margin-block:12px;min-width:0;container-type:inline-size}
+.dataset-routing .ds-section{display:block;min-width:0;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--canvas)}
+.dataset-routing .ds-section h4{margin:0 0 10px;font-size:14px;color:var(--accent)}
+.dataset-routing .ds-section :is(label,.form-grid){min-width:0;margin:0}
+.dataset-routing .ds-section .form-grid{gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr))}
+.dataset-routing .ds-section>*+*,.dataset-routing .ds-row>*+*{margin-top:10px}
+.dataset-routing .ds-section :is(input:not([type=checkbox]),textarea,select){width:100%;min-width:0;margin:0;font-size:13px}
+.dataset-routing .ds-check{display:flex;align-items:center;gap:7px;margin:10px 0;overflow-wrap:anywhere;cursor:pointer}
+.dataset-routing .ds-check input{width:15px;min-height:0;height:15px;flex:none;margin:0}
+.dataset-routing .ds-actions{display:flex;align-items:end;gap:6px;flex-wrap:wrap}
+.dataset-routing .ds-actions label{flex:1 1 170px}
+.dataset-routing .ds-list{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));max-height:170px;overflow:auto;padding:8px;background:var(--surface)}
+.dataset-routing .ds-members:not(:empty){border-top:1px solid var(--border);padding-top:10px}
+.dataset-routing .ds-members .ds-check{margin-top:6px}
+.dataset-routing .ds-hint{border-left:3px solid var(--teal);padding:7px 10px;background:var(--surface)}
+.dataset-routing .ds-row{background:var(--surface);border-radius:6px;padding:10px;margin:8px 0}
+.dataset-routing .ds-row>.form-grid{grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));align-items:end}
+.dataset-routing .ds-nested{grid-column:1/-1;min-width:0}
+.dataset-routing .ds-nested .ds-row{border:1px solid var(--border);background:var(--canvas)}
+.dataset-routing .ds-rules>.form-grid+.form-grid{margin-top:8px}
+.dataset-routing .ds-row>button{color:var(--danger)}
+.dataset-routing .ds-json[open]>summary{margin-bottom:8px}
+.dataset-routing .ds-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center}
+.dataset-routing .ds-box{display:grid;gap:6px;padding:10px;background:var(--surface);border-radius:6px;overflow-wrap:anywhere}
+.dataset-routing .ds-box strong{color:var(--accent)}
+.dataset-routing .ds-box:last-child strong{color:var(--teal)}
+.dataset-routing .ds-box code{font-size:12px;white-space:normal}
+.dataset-routing .ds-join{color:var(--muted);max-width:150px;font-size:12px}
+.dataset-routing .error:empty{display:none}
+@container (max-width:500px){.dataset-routing .ds-flow{grid-template-columns:minmax(0,1fr)}}

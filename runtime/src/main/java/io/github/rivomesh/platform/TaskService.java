@@ -6,6 +6,7 @@ import io.github.rivomesh.LegacyJdbcOperations;
 import io.github.rivomesh.MessageRecoveryV1;
 import io.github.rivomesh.cdc.LocalJournalCheckpointRecovery;
 import io.github.rivomesh.cdc.Codec;
+import io.github.rivomesh.cdc.FidelityPlan;
 import io.github.rivomesh.cdc.JdbcEndpointProfiles;
 import io.github.rivomesh.cdc.PipelineFailure.Phase;
 import io.github.rivomesh.cdc.SourceSchemaWorkflows;
@@ -128,6 +129,9 @@ public final class TaskService implements AutoCloseable {
     public static final class Control {
         public String revision=UUID.randomUUID().toString(), desired="STOPPED", fingerprint;
         public String createdBy,createdRole,createdAt;
+        // Missing on existing registries and restored tasks. Only createReserved enrolls new drafts.
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean pendingFidelity;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String creatorGrant;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -905,13 +909,13 @@ public final class TaskService implements AutoCloseable {
     TaskDefinition parseTask(String yaml)throws Exception{
         return parseTask(yaml,Paths.get(config.tasksDirectory));
     }
-    Map<String, Object> previewNewTaskProjection(String yaml, AccessControl.Principal actor) throws Exception {
+    Map<String, Object> previewNewTaskProjection(String yaml, AccessControl.Principal actor, FidelityPlan.Origin origin) throws Exception {
         return awaitTaskProjection(() -> {
             currentActor(actor);
             if (!actor.administers()) throw new SecurityException("FORBIDDEN");
             var draft = parseTask(yaml, Paths.get(config.tasksDirectory), null);
             if (!actor.task(draft.jobId)) throw new SecurityException("FORBIDDEN");
-            var result = PipelineEngine.previewProjection(draft.pipeline,true);
+            var result = PipelineEngine.previewProjection(draft.pipeline,origin);
             currentActor(actor);
             return result;
         }, 0);
@@ -921,13 +925,16 @@ public final class TaskService implements AutoCloseable {
                                                     String revision, AccessControl.Principal actor, long deadline) throws Exception {
         return awaitTaskProjection(() -> {
             TaskDefinition draft;
+            boolean pending;
             synchronized (this) {
                 ensureOpen();
                 currentActor(actor);
                 if (!actor.administers() || !actor.task(id)) throw new SecurityException("FORBIDDEN");
                 draft = candidate(id, supplied, revision);
+                pending = registry.tasks.get(id).pendingFidelity;
             }
-            var projection = PipelineEngine.previewProjection(draft.pipeline);
+            var projection = PipelineEngine.previewProjection(draft.pipeline,
+                    pending ? FidelityPlan.Origin.EDIT_DRAFT : FidelityPlan.Origin.EDIT);
             synchronized (this) {
                 ensureOpen();
                 currentActor(actor);
@@ -2132,7 +2139,7 @@ public final class TaskService implements AutoCloseable {
                 for (var target : pipeline.targets)
                     if (!tenantTaskPin(field.getValue().path(target.id),"SINK",owners,tenant)) return null;
             } else {
-                boolean source = "source".equals(section) || io.github.rivomesh.DatabaseSourceV1.auxiliaryReferenceFields().contains(section);
+                boolean source = "source".equals(section) || ConnectionTaskBindings.datasetPin(section) || io.github.rivomesh.DatabaseSourceV1.auxiliaryReferenceFields().contains(section);
                 if ((!source && !"journal".equals(section))
                         || !tenantTaskPin(field.getValue(),source ? "SOURCE" : "SINK",owners,tenant)) return null;
             }
@@ -2229,9 +2236,10 @@ public final class TaskService implements AutoCloseable {
     }
 
     Map<String,Object> tenantProjection(AccessControl.Principal actor,TenantDirectory.SessionScope session,String id,
-                                        JsonNode input,ConnectionRegistry connections) throws Exception {
+                                        JsonNode input,ConnectionRegistry connections,FidelityPlan.Origin origin) throws Exception {
         return awaitTaskProjection(() -> {
             TaskDefinition draft;
+            boolean pending = false;
             synchronized (this) {
                 if (id == null) {
                     var access = tenantResourceConnections(actor,session.login(),session.tenant(),session.revision());
@@ -2243,9 +2251,10 @@ public final class TaskService implements AutoCloseable {
                     requireTenantTaskAdmin(actor,session,id,connections);
                     var revision = input.path("expectedRevision").textValue();
                     draft = candidate(id,editableDocument(id,input,revision,connections),revision);
+                    pending = registry.tasks.get(id).pendingFidelity;
                 }
             }
-            var result = PipelineEngine.previewProjection(draft.pipeline,id == null);
+            var result = PipelineEngine.previewProjection(draft.pipeline,pending ? FidelityPlan.Origin.EDIT_DRAFT : origin);
             synchronized (this) {
                 var access = tenantResourceConnections(actor,session.login(),session.tenant(),session.revision());
                 if (!access.administrator()) throw new SecurityException("FORBIDDEN");
@@ -3581,6 +3590,7 @@ public final class TaskService implements AutoCloseable {
             reserve.accept(task);
         }
         Control state=new Control();state.fingerprint=task.fingerprint();if(actor!=null){state.createdBy=actor.id;state.createdRole=actor.role.name();state.createdAt=Instant.now().toString();}
+        state.pendingFidelity = task.pipeline.fidelityPlan == null && task.pipeline.requiresNativePlan();
         state.creatorGrant = creatorGrant;
         Registry next=copy();next.tasks.put(task.jobId,state);receipt(next,request,task.jobId,signature,actor);
         if (tenant != null) bindTenantResource(next,actor,tenant,new TenantOwnership.Resource(TenantOwnership.Kind.TASK,task.jobId));
@@ -3676,9 +3686,22 @@ public final class TaskService implements AutoCloseable {
     }
 
     private TaskDefinition candidate(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision)throws Exception{
-        Entry entry=require(id);Control state=registry.tasks.get(id);if(!state.revision.equals(revision))throw new Conflict("REVISION_CHANGED");com.fasterxml.jackson.databind.JsonNode restored=documents.restore(supplied,document(entry.config),id,revision);String yaml=new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory()).writeValueAsString(restored);TaskDefinition candidate=parseTask(yaml);if(!id.equals(candidate.jobId))throw new Conflict("CONFIG_TASK_ID_CHANGED");validateTask(candidate,id);return candidate;
+        Entry entry = require(id);
+        if (!registry.tasks.get(id).revision.equals(revision)) throw new Conflict("REVISION_CHANGED");
+        var restored = documents.restore(supplied,document(entry.config),id,revision);
+        String yaml = new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
+                .writeValueAsString(restored);
+        TaskDefinition candidate = parseTask(yaml);
+        if (!id.equals(candidate.jobId)) throw new Conflict("CONFIG_TASK_ID_CHANGED");
+        var pinned = entry.config.pipeline.fidelityPlan;
+        if (pinned != null && !pinned.equals(candidate.pipeline.fidelityPlan)) throw new Conflict("FIDELITY_PLAN_CHANGED");
+        validateTask(candidate,id);
+        return candidate;
     }
-    private Map<String,Object> comparison(Entry entry,TaskDefinition next)throws Exception{ManagedWriterDeclaration.requireUnchanged(entry.config.workerYaml,next.workerYaml);if(entry.config.pipeline.journal.automaticFailover!=next.pipeline.journal.automaticFailover)throw new Conflict("AUTOMATIC_FAILOVER_PROFILE_IMMUTABLE");Map<String,Object> result=new LinkedHashMap<>();boolean identity=!entry.config.fingerprint().equals(next.fingerprint()),storage=!entry.config.stateIdentity().equals(next.stateIdentity());result.put("migrationRequired",identity||storage);result.put("stateStoreChanged",storage);result.put("changedPaths",ConfigurationDocuments.changes(document(entry.config),document(next)));return result;}
+    private Map<String,Object> comparison(Entry entry,TaskDefinition next)throws Exception{ManagedWriterDeclaration.requireUnchanged(entry.config.workerYaml,next.workerYaml);if(entry.config.pipeline.journal.automaticFailover!=next.pipeline.journal.automaticFailover)throw new Conflict("AUTOMATIC_FAILOVER_PROFILE_IMMUTABLE");Map<String,Object> result=new LinkedHashMap<>();boolean firstPin = registry.tasks.get(entry.config.jobId).pendingFidelity
+                && entry.config.pipeline.fidelityPlan == null && next.pipeline.fidelityPlan != null
+                && next.pipeline.requiresNativePlan();
+        boolean identity=!entry.config.fingerprint().equals(firstPin ? next.pipeline.fingerprintBeforePinning() : next.fingerprint()),storage=!entry.config.stateIdentity().equals(next.stateIdentity());result.put("migrationRequired",identity||storage);result.put("stateStoreChanged",storage);result.put("changedPaths",ConfigurationDocuments.changes(document(entry.config),document(next)));return result;}
     Map<String,Object> previewConfiguration(String id,com.fasterxml.jackson.databind.JsonNode supplied,String revision)throws Exception{
         return previewConfiguration(id,supplied,revision,null);
     }
@@ -4519,7 +4542,12 @@ public final class TaskService implements AutoCloseable {
                 }
             }
             if(current.configurationVersion!=null)versions.read(id,current.configurationVersion,current.configurationHash);stop(entry);entry.config.closeLocalJournal();String parent=current.configurationVersion,parentHash=current.configurationHash;if(parent==null){ConfigurationVersions.Stored baseline=versions.create(id,entry.config.workerYaml,"IMPORT_BASELINE",null,null,null,null);parent=baseline.version.id;parentHash=baseline.hash;}
-            ConfigurationVersions.Stored stored=versions.create(id,candidate.workerYaml,action,request,actor,parent,parentHash);Registry next=copy();Control state=next.tasks.get(id);state.revision=UUID.randomUUID().toString();state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=entry.configurationFile.getFileName().toString();Operation op=new Operation();op.id=request;op.action=action;op.status="SUCCEEDED";op.code="CONFIG_UPDATED";op.finishedAt=Instant.now().toString();op.result=differences;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);while(state.operations.size()>40)state.operations.remove(0);receipt(next,request,id,signature,actor);persist(next);Entry replacement=new Entry(stored.document,entry.configurationFile,candidate);replacement.database=entry.database;replacement.observedAt=entry.observedAt;replacement.statusAvailable=entry.statusAvailable;replacement.problem=entry.problem;entries.put(id,replacement);project(replacement);return view(id);
+            ConfigurationVersions.Stored stored=versions.create(id,candidate.workerYaml,action,request,actor,parent,parentHash);Registry next=copy();Control state=next.tasks.get(id);state.revision=UUID.randomUUID().toString();state.configurationVersion=stored.version.id;state.configurationHash=stored.hash;state.configurationFile=entry.configurationFile.getFileName().toString();
+            if (state.pendingFidelity && candidate.pipeline.fidelityPlan!=null) {
+                state.pendingFidelity=false;
+                state.fingerprint=candidate.fingerprint();
+            }
+            Operation op=new Operation();op.id=request;op.action=action;op.status="SUCCEEDED";op.code="CONFIG_UPDATED";op.finishedAt=Instant.now().toString();op.result=differences;if(actor!=null){op.actorId=actor.id;op.actorRole=actor.role.name();}state.operations.add(op);while(state.operations.size()>40)state.operations.remove(0);receipt(next,request,id,signature,actor);persist(next);Entry replacement=new Entry(stored.document,entry.configurationFile,candidate);replacement.database=entry.database;replacement.observedAt=entry.observedAt;replacement.statusAvailable=entry.statusAvailable;replacement.problem=entry.problem;entries.put(id,replacement);project(replacement);return view(id);
         }finally{if(entries.get(id)==entry)entry.busy.set(false);}
     }
     private static Map<String, MessageNoticePlanning.TopicReservation> noticeReservations(TaskDefinition task) {
@@ -4724,6 +4752,8 @@ public final class TaskService implements AutoCloseable {
             return updateArchival(id, action, request, signature, actor, e, current);
         }
         if ("ARCHIVED".equals(current.desired)) throw new Conflict("TASK_ARCHIVED");
+        if (current.pendingFidelity && Set.of("START","RESUME","RESUME_TARGET").contains(action))
+            throw new Conflict("FIDELITY_PLAN_REQUIRED");
         if("GAP_VERIFY_CANCEL".equals(action)){
             Registry next=copy();Control state=next.tasks.get(id);Operation pending=state.operations.stream().filter(o->"PENDING".equals(o.status)&&o.gap!=null).findFirst().orElseThrow(()->new Conflict("GAP_VERIFICATION_NOT_RUNNING"));if(pending.cancelRequested)throw new Conflict("GAP_VERIFICATION_CANCEL_ALREADY_REQUESTED");pending.cancelRequested=true;state.revision=UUID.randomUUID().toString();
             Operation cancel=new Operation();cancel.id=request;cancel.action=action;cancel.status="SUCCEEDED";cancel.code="GAP_VERIFICATION_CANCEL_REQUESTED";cancel.finishedAt=Instant.now().toString();cancel.actorId=actor.id;cancel.actorRole=actor.role.name();cancel.result.put("subjectId",pending.gapPlanId);state.operations.add(cancel);receipt(next,request,id,signature,actor);persist(next);Thread thread=operationThreads.get(id);if(thread!=null)thread.interrupt();return view(id);
@@ -5450,6 +5480,7 @@ public final class TaskService implements AutoCloseable {
                         entry.permit=true;
                         try{
                             Control committed=registry.tasks.get(id);
+                            if (committed.pendingFidelity) throw new Conflict("FIDELITY_PLAN_REQUIRED");
                             if(committed.configurationVersion!=null)versions.read(id,committed.configurationVersion,committed.configurationHash);
                             else PrivateFiles.write(entry.path,entry.config.workerYaml.getBytes(StandardCharsets.UTF_8));
                             if(!entry.config.pipeline.publicationHistoryFromFirstSend)entry.config.holdLocalJournal();
@@ -5715,6 +5746,7 @@ public final class TaskService implements AutoCloseable {
         if (blocked != null && !deleted(id)) return unavailableConnectorView(id, blocked);
         Entry e=require(id);Control c=registry.tasks.get(id);Map<String,Object> row=new LinkedHashMap<>();
         row.put("id",id);row.put("revision",c.revision);row.put("configurationVersion",c.configurationVersion);row.put("configurationProjectionPending",e.projectionPending);row.put("desired",c.desired);row.put("workerState",e.workerState);
+        if(c.pendingFidelity)row.put("pendingFidelity",true);
         if(c.createdBy!=null){row.put("createdBy",c.createdBy);row.put("createdRole",c.createdRole);row.put("createdAt",c.createdAt);}
         if (config.cluster == null && c.creatorGrant != null) row.put("creatorAccessActive", true);
         if (c.archivedAt != null) {

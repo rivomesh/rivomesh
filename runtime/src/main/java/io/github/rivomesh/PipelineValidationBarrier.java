@@ -25,6 +25,7 @@ public final class PipelineValidationBarrier {
         private final Certificate certificate=new Certificate();
         private boolean closed;
         Session(PipelineConfig config,Set<String> selected,long gateMillis,long readMillis,String reportId)throws Exception{
+            if (config.datasetRouting != null) throw new IllegalArgumentException("ROUTE_USE_DATASET_STATUS");
             this.config=config;Set<String> ids=new TreeSet<>();
             if(reportId!=null&&!UUID.fromString(reportId).toString().equals(reportId))throw new IllegalArgumentException("VALIDATION_ID_INVALID");
             if(selected==null||selected.isEmpty())throw new IllegalArgumentException("VALIDATION_TARGET_REQUIRED");

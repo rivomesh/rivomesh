@@ -57,6 +57,8 @@ public final class MysqlCdcSource implements RetainedTransactionSource {
     }
     @Override public String type(){return "MYSQL";}
     public String physicalIdentity(){return selected.identity();}
+    MysqlSource inspectionEndpoint() { return selected; }
+    Collection<TableSchema> inspectionTables() { return List.copyOf(schemas.values()); }
     @Override public void checkTopology(SourcePosition captured,List<SourcePosition> dependencies)throws Exception{
         String required=position(captured).gtidSet;for(SourcePosition p:dependencies)required=Gtids.union(required,position(p).gtidSet);
         MysqlSource candidate=new SourceSelector(source).select(position(captured),required);

@@ -5,6 +5,7 @@ import io.github.rivomesh.LegacyJdbcOperations;
 import io.github.rivomesh.SourceCaptureRecovery;
 
 import io.github.rivomesh.cdc.SnapshotFiles;
+import io.github.rivomesh.cdc.FidelityPlan.Origin;
 import io.github.rivomesh.cdc.DataWorkspaces;
 import io.github.rivomesh.cdc.StatefulTargets;
 import io.github.rivomesh.cdc.MessageConnectorV1;
@@ -281,7 +282,7 @@ public final class ConsoleServer implements AutoCloseable {
                 }
                 String resource=switch(path) {
                     case "/" -> "index.html";
-                    case "/app.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
+                    case "/app.js","/dataset-routing.js","/message-profiles.js","/analytical-profiles.js","/jdbc-profiles.js","/theme.js","/system-settings.js","/configuration-editor.js","/connection-batch.js","/accounts.js","/validation.js","/connections.js","/managed-files.js","/connection-readiness.js","/workspace-metrics.js",
                          "/recovery.js","/handoff.js","/voters.js","/node-recovery.js","/node-settings.js","/audit.js","/connection-explorer.js","/workspace-writes.js","/sql-editor.js","/sql-workspace.js","/workspace-document.js","/workspace-search.js","/workspace-key-value.js","/workspace-json.js","/workspace-drafts.js","/connection-metrics.js","/connection-metrics.css","/app.css","/connector-styles.css","/brand/favicon.svg","/brand/wordmark.svg",
                          "/brand/wordmark-light.svg", "/brand/connections/attribution.txt",
                          "/connector-catalog.json", "/brand/catalog/attribution.txt" -> path.substring(1);
@@ -811,8 +812,11 @@ public final class ConsoleServer implements AutoCloseable {
                 var revision = singleHeader(exchange,"X-Authorization-Revision");
                 var session = new TenantDirectory.SessionScope(parts[3],login,revision);
                 if (path.endsWith("/preview-mapping") && method.equals("POST")) {
-                    json(exchange,200,tasks.tenantProjection(principal,session,parts.length == 8 ? parts[5] : null,
-                            parts.length == 8 ? body(exchange,524288) : tenantImportDocument(body(exchange,640*1024)),connections));
+                    boolean editing = parts.length == 8;
+                    var input = body(exchange, editing ? 524288 : 640*1024);
+                    json(exchange,200,tasks.tenantProjection(principal,session,editing ? parts[5] : null,
+                            editing ? input : tenantImportDocument(input),connections,
+                            editing ? Origin.EDIT : draftOrigin(input)));
                 } else if (method.equals("POST") && (parts.length == 5 || "preview".equals(parts[6]))) {
                     boolean preview = parts.length == 7;
                     var input=tenantImportDocument(body(exchange,640*1024));
@@ -3807,7 +3811,7 @@ public final class ConsoleServer implements AutoCloseable {
         }
         if (!local.equals(executor) || !nodes.executesDraftLocally())
             throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
-        var result = new LinkedHashMap<>(previewDraft(taskYaml(input, principal), principal, local));
+        var result = new LinkedHashMap<>(previewDraft(taskYaml(input, principal), principal, local, draftOrigin(input)));
         if (automatic) result.put("placementScope", "AUTO_SAMPLE");
         json(exchange, 200, result);
     }
@@ -3819,11 +3823,15 @@ public final class ConsoleServer implements AutoCloseable {
             throw new TaskService.Conflict("CONNECTION_EXECUTOR_UNAVAILABLE");
         if (!input.path("config").isObject() || !input.path("bindings").isObject())
             throw new IllegalArgumentException("CONNECTION_TASK_REFERENCES_REQUIRED");
-        return previewDraft(referenceTaskYaml(input, actor), actor, executor);
+        return previewDraft(referenceTaskYaml(input, actor), actor, executor, Origin.CREATE);
     }
 
-    private Map<String, Object> previewDraft(String yaml, AccessControl.Principal actor, String executor) throws Exception {
-        var preview = tasks.previewNewTaskProjection(yaml, actor);
+    private static Origin draftOrigin(JsonNode input) {
+        return input.has("yaml") ? Origin.IMPORT : Origin.CREATE;
+    }
+
+    private Map<String, Object> previewDraft(String yaml, AccessControl.Principal actor, String executor, Origin origin) throws Exception {
+        var preview = tasks.previewNewTaskProjection(yaml, actor, origin);
         return Map.of("projectionPreview", preview, "nodeId", executor, "observedAt", java.time.Instant.now().toString());
     }
 

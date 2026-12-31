@@ -23,12 +23,45 @@ public final class ReplicationDirectory {
             if (!snapshot && !changes) throw new IllegalArgumentException("EMPTY_TRANSFER_MODE");
         }
 
-        boolean accepts(ReplicationProfile route) {
-            Set<ChangeOperation> operations = !changes ? Set.of()
-                    : guarded.isEmpty() ? route.operations() : guarded;
-            if (changes && operations.isEmpty()) return false;
-            return sinks.stream().anyMatch(sink -> route.supportsTransferTo(sink, snapshot, operations));
+        private Set<ChangeOperation> operations(ReplicationProfile route) {
+            if (!changes) return Set.of();
+            return guarded.isEmpty() ? route.operations() : guarded;
         }
+
+        private java.util.stream.Stream<ReplicationProfile> matching(ReplicationProfile route) {
+            var requested = operations(route);
+            if (changes && requested.isEmpty()) return java.util.stream.Stream.empty();
+            return sinks.stream().filter(sink -> route.supportsTransferTo(sink, snapshot, requested));
+        }
+
+        boolean accepts(ReplicationProfile route) { return matching(route).findAny().isPresent(); }
+
+        boolean providerOnly() {
+            return sinks.stream().allMatch(r -> r.capabilities().contains(STREAM_PUBLISH)
+                    || r.capabilities().equals(Set.of(TARGET_APPLY)));
+        }
+    }
+
+    /** A guarded operation needs its own evidence. Row support cannot be used as that evidence. */
+    public record RowTransfer(ReplicationProfile sink, Set<ChangeOperation> rows, Set<ChangeOperation> guarded) {}
+
+    public static Optional<RowTransfer> rowTransfer(ReplicationProfile source, PipelineConfig.Target target) {
+        var demand = demand(target);
+        var matches = demand.matching(source).toList();
+        if (matches.size() != 1) return Optional.empty();
+        var rows = demand.operations(source);
+        var guarded = new HashSet<ChangeOperation>();
+        if (demand.changes()) {
+            guarded.addAll(source.operations());
+            guarded.removeAll(rows);
+        }
+        return Optional.of(new RowTransfer(matches.getFirst(), rows, Set.copyOf(guarded)));
+    }
+
+    private static Demand demand(PipelineConfig.Target target) {
+        var mode = target.effectiveSyncMode();
+        return demand(target.productId(), mode != PipelineConfig.SyncMode.INCREMENTAL_ONLY,
+                mode != PipelineConfig.SyncMode.SNAPSHOT_ONLY);
     }
 
     private static Demand demand(String target, boolean snapshot, boolean changes) {
@@ -53,9 +86,7 @@ public final class ReplicationDirectory {
     public static String validateTask(PipelineConfig config, List<TableSchema> tables,
                                       io.github.rivomesh.cdc.SourceAdapter opened) {
         String source = config.effectiveSourceType();
-        var demands = config.targets.stream().map(target -> demand(target.productId(),
-                target.effectiveSyncMode() != PipelineConfig.SyncMode.INCREMENTAL_ONLY,
-                target.effectiveSyncMode() != PipelineConfig.SyncMode.SNAPSHOT_ONLY)).toList();
+        var demands = config.targets.stream().map(ReplicationDirectory::demand).toList();
         var routes = routes(provider(source,Role.SOURCE),source,Role.SOURCE);
         String requested = config.source.captureRouteId;
         if (requested != null) {
@@ -70,6 +101,11 @@ public final class ReplicationDirectory {
                     || !requested.equals(bound.captureRouteId()))) throw new IllegalStateException("CAPTURE_ROUTE_CHANGED");
             routes = matching;
         }
+        if (config.datasetRouting != null) {
+            var candidates = opened != null && !config.onlySnapshots() && !routes.isEmpty()
+                    ? List.of(selectedSource(routes, opened)) : routes;
+            config.datasetRouting.checkCapture(candidates, config.onlySnapshots());
+        }
         if (opened == null || config.onlySnapshots() || routes.isEmpty()) {
             validate(routes, demands, tables);
             return null;
@@ -79,14 +115,28 @@ public final class ReplicationDirectory {
         return selected.routeId();
     }
 
-    static ReplicationProfile selectedSource(List<ReplicationProfile> routes, Object opened) {
+    /** Never choose a route by declaration order. A bound reader must match the selected route. */
+    public static Optional<ReplicationProfile> inspectionSource(PipelineConfig config, Object opened) {
+        var routes = profiles(config.effectiveSourceType(), Role.SOURCE);
+        if (config.onlySnapshots())
+            routes = routes.stream().filter(p -> p.capabilities().contains(SNAPSHOT)).toList();
+        var selected = config.source.captureRouteId;
+        if (selected != null)
+            routes = routes.stream().filter(p -> p.routeId().equals(selected)).toList();
+        return readerRoute(routes, opened);
+    }
+
+    private static Optional<ReplicationProfile> readerRoute(List<ReplicationProfile> routes, Object opened) {
         if (opened instanceof ReplicationProfile.BoundCapture bound) {
             String id = bound.captureRouteId();
-            return routes.stream().filter(r -> r.routeId().equals(id)).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("CAPTURE_ROUTE_UNDECLARED"));
+            return routes.stream().filter(r -> r.routeId().equals(id)).findFirst();
         }
-        if (routes.size() != 1) throw new IllegalArgumentException("CAPTURE_ROUTE_REQUIRED");
-        return routes.getFirst();
+        return routes.size() == 1 ? Optional.of(routes.getFirst()) : Optional.empty();
+    }
+
+    static ReplicationProfile selectedSource(List<ReplicationProfile> routes, Object opened) {
+        return readerRoute(routes, opened).orElseThrow(() -> new IllegalArgumentException(
+                opened instanceof ReplicationProfile.BoundCapture ? "CAPTURE_ROUTE_UNDECLARED" : "CAPTURE_ROUTE_REQUIRED"));
     }
 
     static String captureLabel(List<ReplicationProfile> routes, String protocol, String override) {
@@ -104,8 +154,7 @@ public final class ReplicationDirectory {
         var candidates = new ArrayList<>(sources);
         boolean snapshot = false, changes = false;
         for (var target : targets) {
-            if (target.sinks().stream().allMatch(r -> r.capabilities().contains(STREAM_PUBLISH)
-                    || r.capabilities().equals(Set.of(TARGET_APPLY)))) continue;
+            if (target.providerOnly()) continue;
             snapshot |= target.snapshot();
             changes |= target.changes();
             candidates.removeIf(route -> !target.accepts(route));

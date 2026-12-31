@@ -94,6 +94,7 @@ public final class SnapshotFiles {
         return Map.of("name", profile.name(), "profile", profile.id(), "namespace", profile.namespace(),
                 "endpointExample", profile.endpointExample(), "logo", Objects.toString(entry.logoUrl(), ""),
                 "external", !legacy(profile.product()), "available", entry.problem() == null,
+                "mergedSnapshot", entry.problem() == null && entry.provider().supportsMergedSnapshot(),
                 "sourcePeers", entry.peers(Role.SOURCE), "sinkPeers", entry.peers(Role.SINK));
     }
 

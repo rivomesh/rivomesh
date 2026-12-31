@@ -54,6 +54,8 @@ public final class JdbcSink implements SinkAdapter {
             if (mppProduct != null) return mppProduct;
             return jdbcPolicy == null ? product == null ? null : product.wireId() : jdbcPolicy.entry().profile().product();
         }
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean requireNewTables;
         public java.nio.file.Path receiptJournalDirectory;
         public String receiptJournalNamespace;
         public boolean acknowledgeTextConversions,existingForeignKeys,incrementalOnly;
@@ -61,6 +63,8 @@ public final class JdbcSink implements SinkAdapter {
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
         public boolean preserveNativeTypes;
         public String nativeTypeProfile;
+        public transient JdbcTargetPairing.NativePlan nativePlan;
+        public transient io.github.rivomesh.api.FidelityProvider.Description verifiedOutput;
         public String sourceProduct;
         public UniquePolicy uniquePolicy=UniquePolicy.DOWNGRADE_BUSINESS;
         public Map<String,String> databases=new TreeMap<>();
@@ -209,6 +213,7 @@ public final class JdbcSink implements SinkAdapter {
     private Connection connect()throws SQLException{
         Connection c=JdbcConnections.open(settings.driver,settings.url,settings.username,settings.password);
         try{
+            if (settings.verifiedOutput != null) settings.nativePlan.prepareSession(c,settings.verifiedOutput);
             if (sourceIdentity != null) verifySourceIdentity(c, settings, sourceIdentity);
             if (settings.jdbcPolicy != null && JdbcTargets.external(settings.jdbcPolicy.entry().profile().product()))
                 settings.jdbcPolicy.entry().provider().inspect(c);
@@ -632,6 +637,17 @@ public final class JdbcSink implements SinkAdapter {
     @Override public Checkpoint checkpoint()throws Exception{try(Connection c=connect();RepairConnectionGuard guard=new RepairConnectionGuard(c,30000)){c.setAutoCommit(false);Checkpoint cp=locked(c,null);guard.verify();c.rollback();return cp;}}
 
     public static Checkpoint readExistingCheckpoint(Settings settings) throws Exception {
+        return readExistingReceipts(settings,List.of(),new HashMap<>());
+    }
+
+    static Map<String,SnapshotCheckpoint> readSnapshotReceipts(Settings settings,List<TableSchema> tables) throws Exception {
+        var receipts = new TreeMap<String,SnapshotCheckpoint>();
+        readExistingReceipts(settings,tables,receipts);
+        return receipts;
+    }
+
+    private static Checkpoint readExistingReceipts(Settings settings,List<TableSchema> tables,
+                                                    Map<String,SnapshotCheckpoint> receipts) throws Exception {
         var dialect = JdbcTargets.dialect(settings.product, settings.jdbcPolicy);
         if (dialect == null) throw new IllegalArgumentException("SINK_PRODUCT_MISMATCH");
         try (var sink = new JdbcSink(settings, OpenMode.DETACHED);
@@ -644,6 +660,7 @@ public final class JdbcSink implements SinkAdapter {
             sink.requireCurrentLayout(connection);
             sink.skipAware = sink.skipColumns(connection, false) == 2;
             Checkpoint checkpoint = sink.readCheckpoint(connection, null, false);
+            for (var table : tables) receipts.put(table.id,sink.snapshotCheckpoint(connection,table,false));
             guard.verify();
             connection.rollback();
             return checkpoint;
@@ -1165,18 +1182,23 @@ public final class JdbcSink implements SinkAdapter {
         return profile == null ? null : profile.columnMapping(column);
     }
 
-    private String columnDefinitions(TableSchema table){
+    private io.github.rivomesh.api.ConversionPlan conversion(TableSchema table){
         var destination=route(table);
         if(TargetOwnership.reserved(destination.table()))throw new IllegalArgumentException("RESERVED_TARGET_TABLE_NAME");
-        var plan=TargetConversion.plan(settings.id,settings.product,settings.productId(),settings.uniquePolicy,routing,table,
+        return TargetConversion.plan(settings.id,settings.product,settings.productId(),settings.uniquePolicy,routing,table,
                 destination,settings.jdbcPolicy,null,null,settings.preserveNativeTypes,settings.nativeTypeProfile,settings.sourceProduct);
+    }
+
+    private String columnDefinitions(TableSchema table,io.github.rivomesh.api.ConversionPlan plan,
+                                     JdbcTargetPairing.PhysicalTable physical){
         List<String> definitions=new ArrayList<>();
         var pairing = JdbcTargetPairings.find(table.sourceEngine, settings.productId());
         for(int i=0;i<plan.columns().size();i++){
             var column=plan.columns().get(i);
             if(column.destination().equalsIgnoreCase(ROW_ID))throw new IllegalArgumentException("RESERVED_IDENTITY_COLUMN");
             String collation = pairing == null ? "" : pairing.columnCollation(table, table.columns.get(i));
-            definitions.add(q(column.destination())+" "+column.requireType()+collation+(column.nullable()?"":" NOT NULL"));
+            definitions.add(q(column.destination())+" "+column.requireType()+collation+(column.nullable()?"":" NOT NULL")
+                    +(physical==null?"":physical.columnSuffix(column.destination())));
         }
         if(table.keyless())definitions.add(q(ROW_ID)+" VARCHAR(64) NOT NULL");
         definitions.add("PRIMARY KEY ("+keys(table).stream().map(this::q).collect(Collectors.joining(","))+")");return String.join(",",definitions);
@@ -1260,7 +1282,9 @@ public final class JdbcSink implements SinkAdapter {
                 var preservedType = preservedType(table, col);
                 if (preservedType != null) matches = preservedType.matches(m, i + 1);
                 if(!matches)throw new IllegalStateException("TARGET_COLUMN_TYPE_MISMATCH",new IllegalStateException("column="+col.name+", expected="+(preservedType == null ? col.type : preservedType.declaration())+", actual="+actual+", jdbc="+jdbc+", precision="+m.getPrecision(i+1)+", scale="+m.getScale(i+1)));
-                if(m.isAutoIncrement(i+1))throw new IllegalStateException("TARGET_IDENTITY_COLUMN_REQUIRES_PLAN");
+                if (m.isAutoIncrement(i+1) && (settings.verifiedOutput==null
+                        || !settings.nativePlan.physicalTable(settings.verifiedOutput,conversion(table)).identity(col.name)))
+                    throw new IllegalStateException("TARGET_IDENTITY_COLUMN_REQUIRES_PLAN");
             }
             if(table.keyless()&&(!ROW_ID.equals(m.getColumnName(m.getColumnCount()))||m.getColumnType(m.getColumnCount())!=Types.VARCHAR||m.getPrecision(m.getColumnCount())<64))throw new IllegalStateException("TARGET_ROW_ID_MISMATCH");
         }
@@ -1308,8 +1332,10 @@ public final class JdbcSink implements SinkAdapter {
         validateNativeTable(sqlTarget,table,settings.product,settings.uniquePolicy);
         if(settings.product.mppCatalog() && settings.uniquePolicy != UniquePolicy.DOWNGRADE_BUSINESS)
             throw new IllegalArgumentException("MPP_TARGET_UNIQUE_POLICY_UNSUPPORTED");
-        String definition=reuse?null:columnDefinitions(table);
-        List<IndexPolicy.Decision> indexes=reuse?List.of():IndexPolicy.plan(table,settings.product,settings.uniquePolicy);
+        var plan = reuse && settings.nativePlan == null ? null : conversion(table);
+        var physical = settings.nativePlan == null ? null : settings.nativePlan.physicalTable(settings.verifiedOutput,plan);
+        String definition=reuse?null:columnDefinitions(table,plan,physical);
+        List<IndexPolicy.Decision> indexes=reuse?List.of():indexPlan(table);
         // A replayed partial index is verified against both the registered schema hash and
         // the native catalog. Never pass it to ordinary index creation, even on restart.
         var partial=new ArrayList<JdbcTargetSchemaChanges.ZeroFilteredIndex>();
@@ -1341,6 +1367,8 @@ public final class JdbcSink implements SinkAdapter {
                 locked(c,epoch);
                 TargetOwnership.claim(c,destination(table),targetName(table),settings.pipelineId,settings.id,settings.generation,ownershipTable());
                 boolean existing=exists(c,table);
+                if (settings.requireNewTables && !known && existing)
+                    throw new IllegalStateException("ROUTE_TARGET_ALREADY_EXISTS");
                 if(known&&!existing)throw new IllegalStateException("TARGET_TABLE_MISSING_REBUILD_REQUIRED");
                 if(reuse&&!existing)throw new IllegalStateException("TARGET_EXISTING_STRUCTURE_REQUIRED");
                 var layout=routing.shards(table);
@@ -1367,7 +1395,8 @@ public final class JdbcSink implements SinkAdapter {
                     if (bootstrap != null) {
                         bootstrap.createTable(c, maintenanceRelation(table), definition);
                     } else {
-                        String collation = pairing == null ? null : pairing.tableCollation();
+                        String collation = physical != null ? physical.tableCollation()
+                                : pairing == null ? null : pairing.tableCollation();
                         String storage = tableStorage(collation);
                         ddl(c,"CREATE TABLE IF NOT EXISTS "+table(table)+" ("+definition+")"+storage);
                     }
@@ -1379,7 +1408,8 @@ public final class JdbcSink implements SinkAdapter {
                 if(!known){
                     try(Statement st=c.createStatement();ResultSet rs=st.executeQuery(probeAnyRow(table))){if(rs.next())throw new IllegalStateException("EXISTING_TARGET_REQUIRES_PLAN");}
                 }
-                if(!reuse)createIndexes(c,table,indexes);
+                if(!reuse && (!existing || physical == null))createIndexes(c,table,indexes);
+                if (physical != null) physical.verify(c,destination(table),targetName(table),table);
                 locked(c,epoch);known=registered(c,table);
                 if(!known){
                     sql(c,"INSERT INTO "+metadata("table")+" (pipeline_id,subscription_id,table_id,schema_version,schema_hash,next_part,row_count) VALUES (?,?,?,?,?,0,0)",settings.pipelineId,settings.id,table.id,table.version,Codec.sha256(Codec.encode(table)));
@@ -1393,6 +1423,10 @@ public final class JdbcSink implements SinkAdapter {
         if(sqlTarget!=null)return sqlTarget.firstRowQuery(table(table));
         return "SELECT 1 FROM "+table(table)+" LIMIT 1";
     }
+    private List<IndexPolicy.Decision> indexPlan(TableSchema table) {
+        return IndexPolicy.plan(table,settings.product,settings.uniquePolicy,settings.nativePlan != null);
+    }
+
     void createIndexes(Connection c,TableSchema table,List<IndexPolicy.Decision> indexes)throws Exception{
         Map<String,List<String>> columns=new HashMap<>();Map<String,Boolean> unique=new HashMap<>();
         Set<String> nonPlainIndexes=new HashSet<>();
@@ -1703,7 +1737,7 @@ public final class JdbcSink implements SinkAdapter {
     }
 
     List<IndexPolicy.Decision> schemaIndexes(TableSchema table) {
-        return IndexPolicy.plan(table, settings.product, settings.uniquePolicy);
+        return indexPlan(table);
     }
 
     boolean schemaChangeApplied(Connection c,TableSchema before,TableSchema after)throws SQLException{
@@ -1726,7 +1760,7 @@ public final class JdbcSink implements SinkAdapter {
 
     IndexPolicy.Decision reviewedIndexProjection(TableSchema table,String name){
         var policy = nativeSchemaChanges().reviewPolicy();
-        var projection=IndexPolicy.plan(table,settings.product,settings.uniquePolicy).stream()
+        var projection=indexPlan(table).stream()
                 .filter(decision->name.equals(decision.sourceName)).findFirst()
                 .orElseThrow(()->new IllegalStateException(policy.indexPlanRequired()));
         if(!policy.indexActions().contains(projection.action))
@@ -2014,7 +2048,7 @@ public final class JdbcSink implements SinkAdapter {
         for (TableSchema.Index index : table.indexes) {
             if (!index.primary && index.unique) uniqueNames.add(index.name);
         }
-        return IndexPolicy.plan(table, settings.product, settings.uniquePolicy).stream()
+        return indexPlan(table).stream()
                 .filter(index -> uniqueNames.contains(index.sourceName) && !"CREATE".equals(index.action)).toList();
     }
 

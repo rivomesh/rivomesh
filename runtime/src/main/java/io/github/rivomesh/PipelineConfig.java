@@ -68,6 +68,11 @@ public final class PipelineConfig {
     public Config.Source source=new Config.Source();
     public List<String> databases=new ArrayList<>();
     public Map<String,List<String>> sourceTables=new TreeMap<>();
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public io.github.rivomesh.cdc.routing.DatasetRouting datasetRouting;
+    /** Additional sources resolved from pinned, same-product connection references by the controller. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    public List<Config.Source> datasetReaders = List.of();
     public List<Target> targets=new ArrayList<>();
     /** Absent on legacy pipelines, including named native type profiles. */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -193,6 +198,12 @@ public final class PipelineConfig {
         public boolean preserveNativeTypes;
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         public String nativeTypeProfile;
+
+        public String typeProfile(String source, boolean negotiated) {
+            if (!negotiated || nativeTypeProfile != null || preserveNativeTypes) return nativeTypeProfile;
+            var pairing = JdbcTargetPairings.find(source,productId());
+            return pairing instanceof io.github.rivomesh.api.JdbcTargetPairing.NativePlan plan ? plan.fidelityProfile() : null;
+        }
 
         public StatefulTargetProvider.Settings statefulSettings(String generation, String fingerprint) {
             return new StatefulTargetProvider.Settings(new StatefulTargetProvider.Login(url, username, password),
@@ -427,6 +438,11 @@ public final class PipelineConfig {
             c.source.environment(environment);
             c.source.password = Config.env(c.source.password, environment);
         }
+        if (c.datasetReaders == null) throw new IllegalArgumentException("ROUTE_SOURCE_GROUP_REQUIRED");
+        for (var reader : c.datasetReaders) {
+            reader.environment(environment);
+            reader.password = Config.env(reader.password, environment);
+        }
         if (c.journal != null) {
             c.implicitExternalJournalNamespace = "EXTERNAL".equals(c.journal.mode)
                     && !document.path("journal").has("namespace");
@@ -611,6 +627,7 @@ public final class PipelineConfig {
                     throw new IllegalArgumentException("SOURCE_TABLE_SELECTION_INVALID");
         }
         PipelineSources.validate(this);
+        if (!datasetReaders.isEmpty()) PipelineSources.validateDatasetReaders(this);
         for (String property : schemaPolicies.keySet()) {
             var policy = SourceSchemaPolicies.find(property);
             if (!policy.source().equals(effectiveSourceType()) || policy.requiresHistorical() && historicalCapture() == null)
@@ -862,6 +879,7 @@ public final class PipelineConfig {
             throw new IllegalArgumentException("TABLE_ROUTE_DESTINATION_RESERVED");
         MessageDestinationReservations.validate(this);
         validateShardBuckets();
+        if (datasetRouting != null) datasetRouting.validate(this);
         messageRecoveryTopology.validateRoutes();
         if(!mapped.equals(db))throw new IllegalArgumentException("SOURCE_DATABASE_WITHOUT_TARGET");
         if (journal.replicateLocalJournal && (!"LOCAL".equals(journal.mode) || publicationHistoryFromFirstSend
@@ -946,6 +964,10 @@ public final class PipelineConfig {
                 target.url, target.username, target.password));
         provider.provider().validateOptions(target.analyticalOptions(provider));
         target.connectorKind = "ANALYTICAL";
+    }
+
+    public String routingEndpoint(Target target) {
+        return targetEndpointKey(target, targets.stream().anyMatch(Target::providedJdbc));
     }
 
     private static String targetEndpointKey(Target target, boolean includesProvidedJdbc) {
@@ -1074,7 +1096,12 @@ public final class PipelineConfig {
     @com.fasterxml.jackson.annotation.JsonIgnore
     PublicationOwnership.Grant publicationOwnershipGrant;
     public JdbcSink.Settings targetSettings(Target target, String generation) {
+        return targetSettings(target,generation,fidelityPlan!=null);
+    }
+
+    JdbcSink.Settings targetSettings(Target target, String generation, boolean negotiated) {
         var settings = new JdbcSink.Settings();
+        settings.requireNewTables = datasetRouting != null;
         settings.id = target.id;
         settings.pipelineId = pipelineId;
         settings.generation = generation;
@@ -1091,13 +1118,16 @@ public final class PipelineConfig {
         settings.incrementalOnly = target.effectiveSyncMode() == SyncMode.INCREMENTAL_ONLY;
         settings.reuseBusinessStructure = target.reuseBusinessStructure();
         settings.preserveNativeTypes = target.preserveNativeTypes;
-        settings.nativeTypeProfile = target.nativeTypeProfile;
+        settings.nativeTypeProfile = target.typeProfile(effectiveSourceType(),negotiated);
         settings.sourceProduct = effectiveSourceType();
         settings.url = target.url;
         settings.username = target.username;
         settings.password = target.password;
         settings.metadataSchema = target.metadataSchema;
-        settings.uniquePolicy = target.uniquePolicy;
+        if (negotiated && JdbcTargetPairings.find(settings.sourceProduct,target.productId())
+                instanceof io.github.rivomesh.api.JdbcTargetPairing.NativePlan plan)
+            settings.nativePlan = plan;
+        settings.uniquePolicy = settings.nativePlan == null ? target.uniquePolicy : JdbcSink.UniquePolicy.PRESERVE;
         settings.existingForeignKeys = target.existingForeignKeys;
         settings.acknowledgeTextConversions = target.acknowledgesTextConversions();
         settings.databases = new TreeMap<>(target.mappings);
@@ -1188,13 +1218,22 @@ public final class PipelineConfig {
                 &&(target.messaging==null||!target.messaging.retainPublicationAttempts));
     }
 
-    public String fingerprint(){return fingerprint(true);}
+    public String fingerprint(){return fingerprint(true,true);}
 
-    public String fingerprintWithoutTableRoutes(){return fingerprint(false);}
+    public String fingerprintWithoutTableRoutes(){return fingerprint(false,true);}
 
-    private String fingerprint(boolean includeTableRoutes){
+    public String fingerprintBeforePinning(){return fingerprint(true,false);}
+
+    /** Limit automatic enrollment to installed, negotiated, one-to-one writers. */
+    public boolean requiresNativePlan() {
+        return datasetRouting==null && !targets.isEmpty() && targets.stream().allMatch(t ->
+                t.nativeTypeProfile==null && !t.preserveNativeTypes && t.typeProfile(effectiveSourceType(),true)!=null);
+    }
+
+    private String fingerprint(boolean includeTableRoutes,boolean includeFidelity){
         Map<String,Object> identity=new TreeMap<>();identity.put("version",PHYSICAL_IDENTITY_VERSION);identity.put("pipelineId",pipelineId);identity.put("sourceId",source.clusterId);
-        if (fidelityPlan != null) identity.put("fidelityPlan", fidelityPlan);
+        if (datasetRouting != null) identity.put("datasetRouting", Codec.JSON.convertValue(datasetRouting, Map.class));
+        if (includeFidelity && fidelityPlan != null) identity.put("fidelityPlan", fidelityPlan);
         if(source.captureRouteId!=null)identity.put("captureRouteId",source.captureRouteId);
         identity.put("topology",source.topology);identity.put("jdbcOptions",source.jdbcOptions);identity.put("databases",new TreeSet<>(databases));
         if ("EXTERNAL".equals(journal.mode) && journal.providedProduct()) {
@@ -1296,6 +1335,13 @@ public final class PipelineConfig {
         outputs.put(t.id,output);}identity.put("targets",outputs);return Codec.sha256(Codec.encode(identity));
     }
     public List<String> subscribers(){List<String> ids=new ArrayList<>();for(Target target:targets)ids.add(target.id);return ids;}
+    /** Resolve the same physical tables for projection, fidelity checks and destination preflight.
+     * The returned lookup is scoped to one discovery, never cached across schema revisions. */
+    public java.util.function.Function<String,List<TableSchema>> destinationTables(List<TableSchema> inputs) {
+        if (datasetRouting == null) return ignored -> inputs;
+        return datasetRouting.compile(this,inputs)::tables;
+    }
+
     public boolean onlySnapshots() {
         return targets.stream().allMatch(target -> target != null && target.effectiveSyncMode() == SyncMode.SNAPSHOT_ONLY);
     }

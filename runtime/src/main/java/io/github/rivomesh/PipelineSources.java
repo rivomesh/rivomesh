@@ -123,6 +123,49 @@ public final class PipelineSources {
     }
 
     public static SourceAdapter open(PipelineConfig config,String generation)throws Exception {
+        if (config.datasetRouting != null && config.datasetRouting.grouped()) {
+            validateDatasetReaders(config);
+            var readers = new java.util.TreeMap<String,io.github.rivomesh.cdc.routing.DatasetSources.Factory>();
+            readers.put(config.source.clusterId, g -> openSingle(config,g));
+            for (var member : config.datasetReaders) {
+                readers.put(member.clusterId,g -> DatabaseSources.open(config.effectiveSourceType(),
+                        flatSettings(config.effectiveSourceType(),member),context(config,g),member.captureRouteId));
+            }
+            return new io.github.rivomesh.cdc.routing.DatasetSources(config,readers,generation);
+        }
+        return openSingle(config,generation);
+    }
+
+    /** Managed readers share the same explicit database/table selection. SDK factories can select independently. */
+    static void validateDatasetReaders(PipelineConfig config) {
+        var route = config.datasetRouting;
+        var product = config.effectiveSourceType();
+        if (route == null || !route.grouped() || config.datasetReaders.isEmpty() || config.sourceTables.isEmpty()
+                || !DatabaseSources.legacyFlat(product) || config.connectionBindings == null)
+            throw new IllegalArgumentException("ROUTE_SOURCE_GROUP_REQUIRED");
+        var ids = new java.util.HashSet<String>();
+        ids.add(config.source.clusterId);
+        var endpoints = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        config.source.endpoints().forEach(endpoint -> endpoints.add(endpoint.toString()));
+        for (var member : config.datasetReaders) {
+            var pin = config.connectionBindings.path("datasetSource_" + member.clusterId);
+            if (!product.equals(member.type) || !ids.add(member.clusterId) || !"SOURCE".equals(pin.path("role").asText())
+                    || !member.clusterId.equals(pin.path("id").textValue())
+                    || !java.util.Objects.equals(member.captureRouteId,config.source.captureRouteId))
+                throw new IllegalArgumentException("ROUTE_SOURCE_GROUP_REQUIRED");
+            validateFlat(product,member,config.maxTransactionRows);
+            for (var endpoint : member.endpoints())
+                if (!endpoints.add(endpoint.toString()))
+                    throw new IllegalArgumentException("ROUTE_DUPLICATE_SOURCE_ENDPOINT");
+        }
+        var expected = new java.util.HashSet<io.github.rivomesh.cdc.routing.LogicalDataset.SourceSelection>();
+        for (String id : ids) config.sourceTables.forEach((db,tables) -> tables.forEach(name ->
+                expected.add(new io.github.rivomesh.cdc.routing.LogicalDataset.SourceSelection(id,db,"",name))));
+        if (!expected.equals(new java.util.HashSet<>(route.dataset().inputs())))
+            throw new IllegalArgumentException("ROUTE_INPUT_SET_CHANGED");
+    }
+
+    private static SourceAdapter openSingle(PipelineConfig config,String generation) throws Exception {
         var source = openAdapter(config,generation);
         if (generation != null && source instanceof io.github.rivomesh.cdc.JournalBoundSource bound)
             bound.bindGeneration(generation);

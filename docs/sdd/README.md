@@ -32,6 +32,8 @@ Use specifications to drive design,tasks,implementation and acceptance. Record r
 | RM-SDD-023 · 代码治理 / Code governance | [规格](023-code-governance/spec.md) / [English](023-code-governance/spec.en.md) | 已完成 / Complete · [计划](023-code-governance/plan.md) / [任务](023-code-governance/tasks.md) / [验收](023-code-governance/acceptance.md) |
 | RM-SDD-024 · 生产代码精简与旧实现退役 / Code reduction and legacy retirement | [规格](024-code-reduction/spec.md) / [English](024-code-reduction/spec.en.md) | 已完成 / Complete · [计划](024-code-reduction/plan.md) / [任务](024-code-reduction/tasks.md) / [验收](024-code-reduction/acceptance.md) / [基线](024-code-reduction/baseline.json) |
 | RM-SDD-025 · 连接器公共逻辑合并 / Shared connector logic | [规格](025-connector-consolidation/spec.md) / [English](025-connector-consolidation/spec.en.md) | [任务](025-connector-consolidation/tasks.md) / [验收](025-connector-consolidation/acceptance.md) |
+| RM-SDD-026 · 数据集分片与合并 / Dataset sharding and merge | [规格](026-dataset-routing/spec.md) / [English](026-dataset-routing/spec.en.md) | [计划](026-dataset-routing/plan.md) / [任务](026-dataset-routing/tasks.md) / [验收](026-dataset-routing/acceptance.md) |
+| RM-SDD-027 · 生产任务保真与对象生命周期 / Production fidelity and object lifecycle | [规格](027-production-fidelity/spec.md) / [English](027-production-fidelity/spec.en.md) | [计划](027-production-fidelity/plan.md) / [任务](027-production-fidelity/tasks.md) / [验收](027-production-fidelity/acceptance.md) / [证据](027-production-fidelity/verification.md) |
 
 每包包括spec、plan、tasks、acceptance及机器可读requirements.json。NEW/PARTIAL/DONE是实现状态，P0/P1/P2是建议优先级；不能用“规划中”冒充“支持”。
 

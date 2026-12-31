@@ -76,6 +76,8 @@ public final class ParquetSnapshotProvider implements SnapshotFileProvider, Snap
             throw new IllegalArgumentException("PARQUET_SOURCE_SELECT_FILES");
     }
 
+    @Override public boolean supportsMergedSnapshot() { return true; }
+
     @Override public void validateSink(SinkSettings settings) {
         if (settings.mappings().size() != 1
                 || !ParquetSnapshotSink.prefix(settings.mappings().values().iterator().next()))

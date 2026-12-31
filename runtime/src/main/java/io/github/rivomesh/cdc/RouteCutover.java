@@ -111,18 +111,7 @@ public final class RouteCutover {
             if(!alreadyApplied&&!oldFingerprint.equals(fingerprint))
                 throw new IllegalStateException("JOURNAL_IDENTITY_MISMATCH");
             if(!alreadyApplied)confirmOriginal.run();
-            if(state.get("owner")!=null&&(long)state.get("lease")>journal.now(connection))
-                throw new IllegalStateException("ROUTE_CUTOVER_STOP_WORKER_REQUIRED");
-            if(!(state.get("state").equals("RUNNING")||"OPERATOR_PAUSED".equals(state.get("errorCode"))))
-                throw new IllegalStateException("ROUTE_CUTOVER_HEALTHY_TASK_REQUIRED");
-            journal.verifyIdentity(connection,fingerprint,before.subscribers());
-            long sequence=(long)state.get("next")-1;
-            if((long)state.get("normalized")!=sequence)throw new IllegalStateException("ROUTE_CUTOVER_DRAIN_REQUIRED");
-            for(String target:previous.keySet()){
-                var subscribed=journal.subscription(connection,target,true);
-                if(subscribed.acknowledged!=sequence||!"RUNNING".equals(subscribed.state))
-                    throw new IllegalStateException("ROUTE_CUTOVER_DRAIN_REQUIRED");
-            }
+            long sequence=requireDrained(journal,connection,state,fingerprint,before.subscribers());
             Move move=plannedMove(journal.currentSchemas(connection), previous, next, true);
             var snapshot=journal.snapshot(connection,"source",move.table.id,true);
             if(snapshot==null||!"COMPLETE".equals(snapshot.state))
@@ -201,6 +190,23 @@ public final class RouteCutover {
             if(commitAttempted)throw new CommitUncertain(failure);
             throw failure;
         }
+    }
+
+    static long requireDrained(JdbcJournal journal,Connection connection,Map<String,Object> state,
+                               String fingerprint,List<String> targets) throws Exception {
+        if(state.get("owner")!=null&&(long)state.get("lease")>journal.now(connection))
+            throw new IllegalStateException("ROUTE_CUTOVER_STOP_WORKER_REQUIRED");
+        if(!(state.get("state").equals("RUNNING")||"OPERATOR_PAUSED".equals(state.get("errorCode"))))
+            throw new IllegalStateException("ROUTE_CUTOVER_HEALTHY_TASK_REQUIRED");
+        journal.verifyIdentity(connection,fingerprint,targets);
+        long sequence=(long)state.get("next")-1;
+        if((long)state.get("normalized")!=sequence)throw new IllegalStateException("ROUTE_CUTOVER_DRAIN_REQUIRED");
+        for(String target:targets){
+            var subscribed=journal.subscription(connection,target,true);
+            if(subscribed.acknowledged!=sequence||!"RUNNING".equals(subscribed.state))
+                throw new IllegalStateException("ROUTE_CUTOVER_DRAIN_REQUIRED");
+        }
+        return sequence;
     }
 
     private static void relocate(Connection connection,PipelineConfig before,PipelineConfig after,Move move,

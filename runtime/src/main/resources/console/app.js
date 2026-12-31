@@ -1164,7 +1164,7 @@ $('tenant-import').onclick=()=>{
      const review=await post('/tasks/import/preview-mapping',data,requestId());
      if(!current()||sequence!==turn)return;
      renderMappingPreview(mapping,review);
-     if(review.projectionPreview?.fidelity?.admitted===false)return;
+     if(blocksImport(review))return;
     }catch(error){
      if(!current()||sequence!==turn)return;
      mapping.replaceChildren(text('p',error.message,'error'));
@@ -3648,6 +3648,14 @@ function flowStage(title,state,receipt,counters,snapshotLabel){
 }
 function renderTaskFlow(body,task){
  const status=task.status,observed=task.statusAvailable===true;
+ if(status.datasetRouting){
+  const route=status.datasetRouting,detail=text('details');
+  detail.append(text('summary',t('datasetRouting')+' · '+route.rule+' · v'+route.revision));
+  detail.append(text('p',t('datasetBacklog')+' · '+route.pending+(route.sampled?' · '+t('datasetLimited'):'')));
+  for(const [source,count] of Object.entries(route.pendingBySource))detail.append(text('div',source+' · '+count));
+  if(route.blockedAt)detail.append(text('p',t('datasetBlocked')+' · '+route.blockedAt));
+  body.append(detail);
+ }
  const identity=JSON.stringify([task.id,status.epoch??null,task.configurationVersion??null]);
  const prior=observed&&flowObservation?.identity===identity?flowObservation:null;
  const capture=[flowCount(status.captured_sequence??status.lastSequence),null];
@@ -3745,6 +3753,21 @@ Object.assign(messages.en,{
  TABLE_ROUTE_DESTINATION_RESERVED:'A route uses a reserved management namespace or table name.'
 });
 function renderTableRoutes(result){
+ if(result?.datasetRouting){
+  const route=result.datasetRouting,details=text('details'),list=text('ul');
+  details.append(text('summary',t('datasetRouting')+' · '+route.reference.digest.slice(0,12)));
+  for(const input of route.sources)list.append(text('li',[input.sourceId,input.database,input.namespace,input.table].filter(Boolean).join('.')));
+  if(route.sample)list.append(text('li',t('datasetSample')+' · '+route.sample.total+' · '+t('datasetMiss')+' '+route.sample.unmatched,'subtle'));
+  for(const [i,{path,location}] of route.bindings.entries()){
+   const line=text('li',path.join(' / ')+' → '+location.targetId+' · '+location.namespace+'.'+location.object);
+   if(route.sample){
+    const bar=text('meter');bar.max=route.sample.total;bar.value=route.sample.hits[i];
+    line.append(' ',bar,' '+bar.value+' / '+bar.max);
+   }
+   list.append(line);
+  }
+  details.append(list);return details;
+ }
  if(!Array.isArray(result?.tableRoutes)||!result.tableRoutes.length)return null;
  const details=text('details'),list=text('ul');
  details.append(text('summary',t('tableRoutePreview')));
@@ -3826,6 +3849,11 @@ Object.assign(messages.en,{
  permission_TARGET_LAYOUT:'Destination receipt layout',
  permission_RELATION_GRANTS_OBSERVED:'The corresponding schema and relation grants were observed.',permission_CATALOG_UNAVAILABLE:'Catalog grants could not be verified. Check the connection and retry.'
 });
+function blocksImport(review){
+ const info=review.projectionPreview?.fidelity;
+ // An uninspected import can still be saved as a stopped draft. Keep actual denials blocking.
+ return info?.admitted===false&&!(info.origin==='IMPORT'&&info.pinned===false&&info.reason);
+}
 function renderFidelity(view,info){
  if(!info)return;
  const zh=lang==='zh';
@@ -3837,31 +3865,51 @@ function renderFidelity(view,info){
  })[name]||name;
  const title=zh?'类型保真':'Type fidelity';
  const block=text('div','','projection-fidelity');
+ const draft=info.pinned===false&&['IMPORT','CREATE'].includes(info.origin);
  block.append(text('strong',title+' · '+policy(info.policy)));
- if(info.reason==='FIDELITY_INSPECTION_REQUIRED')
-  block.append(text('p',zh?'缺少原生类型核验。请逐列核对目标类型及精度。':'Native inspection unavailable. Check target types and precision column by column.','subtle'));
+ if(draft&&info.admitted&&info.reference&&info.origin==='CREATE')
+  block.append(text('p',zh?'保存时将固定本次核验的执行计划，启动时会复核源端和目标端。':'Saving pins this plan. Both endpoints are verified again at startup.','subtle'));
+ else if(draft)block.append(text('p',zh?'以下为各目标的保真要求，尚未固定执行计划。':'Target requirements only. No execution plan has been pinned.','subtle'));
+ if(info.reason){
+  const reasons={
+   FIDELITY_LEGACY_PROFILE_CONFLICT:zh?'沿用原生类型档案。切换到严格计划前请先迁移旧档案。':'Existing native profile retained. Migrate the profile before pinning a strict plan.',
+   FIDELITY_INSPECTION_REQUIRED:zh?'缺少原生类型核验。请逐列核对目标类型及精度。':'Native inspection unavailable. Check target types and precision column by column.',
+   FIDELITY_INSPECTION_AMBIGUOUS:zh?'多个核验器同时匹配，请检查连接器装配。':'Multiple inspectors matched. Check installed connectors.',
+   FIDELITY_ROUTE_REQUIRED:zh?'无法确定唯一采集路由，请核对源端采集方式。':'Cannot identify one capture route. Check the source capture method.',
+   FIDELITY_EMPTY_ROUTE:zh?'目标没有匹配的源表，请核对选表范围和映射。':'No source table maps to this destination. Check selection and mappings.',
+   FIDELITY_SCOPE_MISMATCH:zh?'核验范围与所选源端或目标端不符。':'Inspection scope differs from the selected source or destination.',
+   FIDELITY_TRANSFER_UNSUPPORTED:zh?'当前路径不支持所选同步模式或变更操作。':'The route does not support the selected mode or change operations.'
+  };
+  block.append(text('p',Object.hasOwn(reasons,info.reason)?reasons[info.reason]:
+   (zh?'保真核验失败，请检查连接和配置后重试。':'Fidelity inspection failed. Check connections and configuration and retry.'),'subtle'));
+ }
  if(info.digest)block.append(text('code','SHA-256 '+info.digest));
  for(const [target,result] of Object.entries(info.targets||{})){
   block.append(text('p',target+' · '+policy(result.policy)));
+  if(result.omittedRiskCount>0)block.append(text('p',zh?
+   '共 '+result.riskCount+' 项风险，已省略 '+result.omittedRiskCount+' 项。':
+   result.riskCount+' risks in total, '+result.omittedRiskCount+' omitted.','subtle'));
   for(const risk of result.risks){
    const {fieldPath,stage,dimension}=risk.check;
    const {grade,reason,remedy}=risk.result;
-   const fix=remedy==='PROVIDE_STAGE_EVIDENCE'?(zh?'核对该阶段的类型支持和验证记录':'Check stage support and evidence'):
+   const fix=remedy==='CHECK_NATIVE_DEFINITION'?(zh?'检查原生表定义、索引、默认值及目录读取权限':'Check native definitions, indexes, defaults and catalog privileges'):
+    remedy==='PROVIDE_STAGE_EVIDENCE'?(zh?'核对该阶段的类型支持和验证记录':'Check stage support and evidence'):
     remedy==='REQUIRE_TARGET_OPERATION'?(zh?'选择支持此操作的目标':'Choose a destination supporting this operation'):remedy;
    block.append(text('p',[fieldPath,stage,dimension,grade,reason,fix].filter(Boolean).join(' · '),'subtle'));
   }
  }
- if(info.admitted===false)block.append(text('p',zh?'保真检查未通过，请修复差异后重新预检。':'Resolve fidelity differences and repeat preflight.','error'));
+ if(info.admitted===false&&!info.reason)block.append(text('p',zh?'保真检查未通过，请修复差异后重新预检。':'Resolve fidelity differences and repeat preflight.','error'));
  view.append(block);
 }
 function renderProjection(result){
  const preview=result?.projectionPreview;
  const tables=Array.isArray(preview?.tables)?preview.tables:[];
  const permissions=result?.permissionReview||preview?.permissionReview;
- if(!tables.length&&!permissions?.checks?.length)return null;
+ if(!tables.length&&!permissions?.checks?.length&&!preview?.fidelity)return null;
  const details=text('details','','projection-preview'),plans=text('div');
  details.append(text('summary',t('projectionPreview')),text('p',t(preview?.wizardChecks
   ?'wizardReadOnlyScope':'projectionPlanScope'),'subtle'));
+ if(preview?.datasetRouting)details.append(renderTableRoutes(preview));
  renderFidelity(details,preview?.fidelity);
  if(permissions?.checks?.length){
   const review=text('details'),list=text('ul');
@@ -5661,37 +5709,64 @@ function configFromForm(){const f=$('create-form').elements,source=sourceConfigu
  return {formatVersion:1,pipelineId:f.jobId.value.trim(),nodeId:'console-worker',source,databases:dbs,targets,journal,...wizardRuntimeSettings(f),
          ...(captureWizardControls[wizardSource()]?.taskOptions?.()??{}),
          ...(sourceTables&&Object.keys(sourceTables).length?{sourceTables}:{}),
+         ...datasetFromForm(source,sourceTables,targets),
          ...(historyValue?{[history.property]:historyValue}:{})};}
-function connectionBindingsForCreate(){const bindings=window.RivomeshConnections?.wizardBinding();return bindings?{bindings}:{};}
+function connectionBindingsForCreate(){
+ const bindings=window.RivomeshConnections?.wizardBinding();
+ const panel=$('primary-table-routes').querySelector('[data-route-editor]');
+ return bindings?{bindings:{...bindings,...panel?.pins()}}:{};
+}
 Object.assign(messages.zh,{
+ FIDELITY_PLAN_REQUIRED:'请先预检并保存保真计划，再启动任务。',
  CONNECTION_TASK_REFERENCES_REQUIRED:'请选择源、每个目标和所需日志的已保存连接。',
  CONNECTION_TASK_INLINE_CREDENTIAL:'请在连接详情维护账号和凭证。',
  CONNECTION_TASK_INLINE_ENDPOINT:'请在连接详情维护连接地址。'
 });
 Object.assign(messages.en,{
+ FIDELITY_PLAN_REQUIRED:'Run preflight and save the fidelity plan before starting.',
  CONNECTION_TASK_REFERENCES_REQUIRED:'Choose saved connections for the source, each destination and any external journal.',
  CONNECTION_TASK_INLINE_CREDENTIAL:'Manage accounts and credentials on saved connections.',
  CONNECTION_TASK_INLINE_ENDPOINT:'Manage endpoints on saved connections.'
 });
+function wizardRequest(){
+ return {config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()};
+}
+let reviewedPlan=null;
 function taskCreation(){
- return {route:tenantAdministrator()?'/tasks':'/v1/tasks',body:{config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()}};
+ const body=wizardRequest();
+ if(reviewedPlan){
+  if(reviewedPlan.input!==JSON.stringify(body))
+   throw new Error(lang==='zh'?'配置已变更，请重新预检。':'Configuration changed. Run preflight again.');
+  body.config.fidelityPlan=reviewedPlan.reference;
+ }
+ return {route:tenantAdministrator()?'/tasks':'/v1/tasks',body};
 }
 function connectionBindingPreview(){const value=connectionBindingsForCreate().bindings;return value?{connectionBindings:value}:{};}
 let projectionPreviewGeneration=0;
 function resetWizardProjection(){
+ reviewedPlan=null;
  projectionPreviewGeneration++;
  $('wizard-projection').replaceChildren();
  $('preview-wizard-projection').disabled=false;
 }
+function needsWizardPlan(config){
+ const targets=capabilities.find(c=>c.role==='SOURCE'&&c.id===config.source.type)?.nativeFidelityTargets;
+ return !config.datasetRouting&&targets?.length&&config.targets.every(t=>targets.includes(t.product));
+}
 $('preview-wizard-projection').onclick=async()=>{
  if(step!==2||!$('create-dialog').open||!can('TASK_CREATE')&&!tenantAdministrator())return;
  const generation=++projectionPreviewGeneration,button=$('preview-wizard-projection'),root=$('wizard-projection');
+ reviewedPlan=null;
  button.disabled=true;root.replaceChildren(text('p',t('pending'),'subtle'));
  try{
+  const input=JSON.stringify(wizardRequest());
   const result=await resourceApi(tenantAdministrator()?'/tasks/import/preview-mapping':'/tasks/preview-mapping',{method:'POST',
    headers:{'Content-Type':'application/json','X-Request-ID':requestId()},
-   body:JSON.stringify({config:configFromForm(),...connectionBindingsForCreate(),...ownerSelection()})});
+   body:input});
   if(generation!==projectionPreviewGeneration||step!==2||!$('create-dialog').open)return;
+  const info=result.projectionPreview?.fidelity;
+  if(info?.origin==='CREATE'&&info.admitted&&info.reference)
+   reviewedPlan={input,reference:info.reference};
   renderMappingPreview(root,result);
  }catch(error){
   if(generation===projectionPreviewGeneration&&step===2&&$('create-dialog').open)
@@ -5726,6 +5801,12 @@ function renderTaskPlan(root,config,bindings,includeRuntime=false){
   :message?t('wizardStartQueue'):t('wizardStartDefault'));
  lines.push([t('wizardStartupPosition'),capturePlan?.slot?capturePlan.slot+' · '+startLabel:startLabel]);
  lines.push(...(capturePlan?.details??[]));
+ const route=config.datasetRouting;
+ if(route){
+  const d=route.dataset;
+  lines.push([t('datasetRouting'),[d.id,d.merge,route.conflict,route.alignment,d.rule?.type].filter(Boolean).join(' · ')]);
+  for(const b of route.bindings)lines.push([b.path.join(' / ')||d.id,b.location.targetId+' · '+b.location.namespace+'.'+b.location.object]);
+ }
  for(const target of config.targets||[config.target].filter(Boolean)){
   const id=target.product||target.type||'';
   const details=[product(id),bindings?.targets?.[target.id]?.id,t('mode_'+(target.syncMode||'SNAPSHOT_AND_INCREMENTAL'))];
@@ -6089,7 +6170,14 @@ $('next-step').onclick=async()=>{
  if(!validateStep(step))return;
  step++;showStep();
 };$('previous-step').onclick=()=>{clearWizardErrors();step=Math.max(0,step-1);showStep();};$('new-task').onclick=()=>session?.delegatedTaskCreateAvailable?openDelegatedTask():openCreate();$('close-create').onclick=()=>{$('create-dialog').close();clearDraft();};
-$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;clearWizardErrors();for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();if($('wizard-source-scope-error').textContent)$('create-form').elements.sourceScope.focus();return;}const button=$('save-task');button.disabled=true;try{const {route,body}=taskCreation();const task=await resourceApi(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});selected=task.id||task.taskId;$('create-dialog').close();clearDraft();clearTaskPages();notifyPlacement(task);if(tenantPage)await loadTenantTasks(tenantPage);else await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
+$('create-form').addEventListener('submit',async e=>{e.preventDefault();if(step!==2)return;clearWizardErrors();for(let i=0;i<2;i++)if(!validateStep(i)){step=i;showStep();if($('wizard-source-scope-error').textContent)$('create-form').elements.sourceScope.focus();return;}const button=$('save-task');button.disabled=true;try{
+ if(!reviewedPlan&&needsWizardPlan(configFromForm())){
+  const preview=$('preview-wizard-projection');
+  if(preview.disabled)return;
+  await preview.onclick();
+  if(!reviewedPlan||step!==2||!$('create-dialog').open)return;
+ }
+ const {route,body}=taskCreation();const task=await resourceApi(route,{method:'POST',headers:{'Content-Type':'application/json','X-Request-ID':requestId()},body:JSON.stringify(body)});selected=task.id||task.taskId;$('create-dialog').close();clearDraft();clearTaskPages();notifyPlacement(task);if(tenantPage)await loadTenantTasks(tenantPage);else await refresh();}catch(error){$('create-error').textContent=error.message;}finally{button.disabled=false;}});
 function establishSession(path,options){
  forgetSession();const generation=sessionGeneration;
  return queueAuth(async()=>{if(generation!==sessionGeneration)return;try{
@@ -6265,7 +6353,7 @@ function sourceDatabases(){
  if(namedTableSource(type))return [...new Set(namedTableValues(f,namedTableSource(type)).map(table=>table.split('.')[0]))];
  return (catalogSnapshotProduct(type)?f.catalogSourceDatabases:sourceObjectScope(type)?.level==='SCHEMA'?f.pgSchemas:f.sourceDatabase).value.split(',').map(name=>name.trim()).filter(Boolean);
 }
-function clearDraft(){window.RivomeshConnections?.endWizard();for(const controls of Object.values(captureWizardControls))controls.clear();$('create-form').reset();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();$('primary-table-routes').replaceChildren();$('primary-table-routes').open=false;}
+function clearDraft(){delete $('primary-table-routes').savedDataset;window.RivomeshConnections?.endWizard();for(const controls of Object.values(captureWizardControls))controls.clear();$('create-form').reset();$('extra-targets').replaceChildren();$('first-extra-mappings').replaceChildren();$('primary-messaging').replaceChildren();$('primary-table-routes').replaceChildren();$('primary-table-routes').open=false;}
 function nativeProductOptions(select,role){
  const choices=capabilities.filter(row=>row.role===role&&(row.snapshotPeer||role==='SOURCE'&&jdbcSnapshotWizard(row.id)||row.catalogSnapshot&&(role!=='SINK'||catalogSnapshotTarget(row.id))
   ||row.analyticalConnector?.available||row.statefulTarget?.available||row.messageSource?.available||row.databaseSource?.available));
@@ -6466,13 +6554,48 @@ function updateAutomaticFailover(){
 function makeInput(label,field,value,type='text'){const box=text('label'),span=text('span',t(label));span.dataset.i18n=label;const input=document.createElement('input');input.dataset.field=field;input.value=value||'';input.type=type;input.required=type!=='password';if(type==='password')input.autocomplete='new-password';box.append(span,input);return box;}
 const routeFields={sourceDatabase:'tableRoutingSource',sourceTable:'tableRoutingTable',
  targetNamespace:'tableRoutingNamespace',targetTable:'tableRoutingDestination'};
+Object.assign(messages.zh,{
+ datasetBacklog:'待投递事务',datasetLimited:'仅列出部分积压',datasetBlocked:'阻断位置',datasetSample:'合成样本分布（不代表实际数据）',datasetMiss:'未命中',datasetRouting:'高级分片与合并',datasetEnable:'启用数据集路由',datasetName:'数据集名称（默认目标表名）',
+ datasetInputs:'来源表（每行一个 库.表，留空沿用上一步选表）',datasetMerge:'合并方式',datasetConflict:'主键冲突',
+ datasetAlignment:'字段对齐',datasetRank:'比较字段',datasetIndex:'保留主键行像，用于补全旧值',
+ datasetRule:'分片规则',datasetFields:'分片字段（复合键用逗号分隔）',datasetBuckets:'桶数',datasetOptions:'规则参数 JSON',
+ datasetBindings:'自定义布局 JSON（可选）',datasetRename:'按来源顺序填写改名映射 JSON',
+ datasetHint:'单目标默认写入首个映射，分桶表名后缀为 _0、_1 等。多目标和自定义规则需填写完整布局。来源顺序决定优先级。',
+ datasetInvalid:'请检查来源表、目标映射、桶数和 JSON 格式。高级路由不能与普通表规则同时启用。',
+ datasetUnsupported:'当前产品不支持该路由。请切回兼容产品或关闭高级分片与合并。',
+ datasetLabels:['仅分片','保留全部行（仅全量）','合并当前行','追加变更记录','来源和主键','全局键，冲突拒绝','来源优先级','版本最大','事件时间最新','严格同型','缺列补空','显式改名','不分片','哈希取模','整数取模','范围','列表','时间窗口','顺序组合','按优先级命中']
+});
+Object.assign(messages.en,{
+ datasetBacklog:'Pending transactions',datasetLimited:'Partial backlog',datasetBlocked:'Blocked at',datasetSample:'Synthetic sample distribution (not production data)',datasetMiss:'Unmatched',datasetRouting:'Advanced sharding and merge',datasetEnable:'Enable dataset routing',datasetName:'Dataset and default output name',
+ datasetInputs:'Input tables (database.table per line, blank uses selected tables)',datasetMerge:'Merge',datasetConflict:'Key conflicts',
+ datasetAlignment:'Columns',datasetRank:'Ranking field',datasetIndex:'Keep keyed row images for incomplete before values',
+ datasetRule:'Sharding rule',datasetFields:'Fields (comma-separated for composite keys)',datasetBuckets:'Buckets',datasetOptions:'Rule parameters in JSON',
+ datasetBindings:'Custom layout in JSON (optional)',datasetRename:'Column name maps in source order (JSON)',
+ datasetHint:'A single destination uses its first mapping with bucket suffixes _0, _1, etc. Specify a full layout for multiple targets or custom rules. Input order determines priority.',
+ datasetInvalid:'Check the input tables, mappings, bucket count and JSON. Remove ordinary table rules before enabling dataset routing.',
+ datasetUnsupported:'Unsupported destination. Switch back or disable dataset routing.',
+ datasetLabels:['No merge','Keep all rows (snapshot only)','Current rows','Change history','Source and key','Reject global duplicates','Source priority','Highest version','Latest event time','Strict','Fill missing with null','Rename columns','No sharding','Hash','Integer modulo','Range','List','Time window','Pipeline','First match']
+});
+function datasetEditor(){
+ return window.RivomeshDatasetEditor.editor({text,t,zh:()=>lang==='zh',config:configFromForm,databases:sourceDatabases});
+}
+function datasetFromForm(source,selected,targets){
+ return $('primary-table-routes').querySelector('[data-route-editor]')?.read(source,selected,targets)||{};
+}
+function refreshDatasetPreview(event){
+ if(step!==1||event.target.closest('[data-route-editor]'))return;
+ const panel=$('primary-table-routes').querySelector('[data-route-editor]');
+ if(panel?.querySelector('[data-dataset-field=enabled]').checked)panel.refresh();
+}
 function configureTableRoutes(root,product){
  const target=jdbcTargetProfile(product);
  const sharding=Boolean(target?.recovery?.includes('HASH_PARTITIONS')&&target.wizard?.hashShardSources?.includes(wizardSource()));
  const supported=!messageSource()&&(sharding||Boolean(analyticalWizard(product))
   ||historicalTask(product)?.routes||legacyJdbcProfiles[product]?.legacyTarget||jdbcLegacyTarget(product)?.supportsRouting||legacyRelationalPeer(product,'SINK')||[...jdbcProductsWith('legacyTarget'),...legacyCatalogProducts,...jdbcProductsWith('databaseMapping'),...analyticalProducts('databaseMapping')].includes(product));
- root.classList.toggle('hidden',!supported);
- if(supported&&!root.children.length){
+ const primary=root.id==='primary-table-routes',advanced=primary&&!messageSource()&&!analyticalWizard(product)&&(supported||Boolean(providedFile(product)?.mergedSnapshot));
+ const saved=primary?(root.querySelector('[data-route-editor]')||root.savedDataset):null;
+ root.classList.toggle('hidden',!supported&&!advanced&&!saved?.querySelector('input')?.checked);
+ if((supported||advanced||saved)&&!root.children.length){
   const summary=text('summary',t('tableRouting'));summary.dataset.i18n='tableRouting';
   const mode=makeInput('explicitTablesOnly','explicitTablesOnly','','checkbox');
   mode.querySelector('input').required=false;
@@ -6501,6 +6624,8 @@ function configureTableRoutes(root,product){
    row.querySelector('[data-field=sourceTable]').focus();
   };
   root.append(summary,mode,list,add);
+  if(primary)root.append(saved||datasetEditor());
+  delete root.savedDataset;
  }
  root.dataset.product=product;
  for(const input of root.querySelectorAll('input,button'))input.disabled=!supported;
@@ -6511,6 +6636,12 @@ function configureTableRoutes(root,product){
  for(const field of root.querySelectorAll('[data-hash-shard]')){
   field.classList.toggle('hidden',!sharding);
   for(const input of field.querySelectorAll('input'))input.disabled=!sharding;
+ }
+ const panel=root.querySelector('[data-route-editor]');
+ if(panel){
+  panel.dataset.supported=String(advanced);
+  panel.refresh();
+  for(const child of root.children)if(child!==panel&&child.tagName!=='SUMMARY')child.hidden=!supported;
  }
  for(const row of root.querySelectorAll('[data-table-route]'))window.RivomeshConnections?.syncWizardRouteChooser(row);
 }
@@ -6533,6 +6664,16 @@ function tableRoutesFromForm(root,mappings){
  return {tableRoutes,explicitTablesOnly:root.querySelector('[data-field=explicitTablesOnly]').checked};
 }
 function tableRoutesValid(){
+ const enabled=$('primary-table-routes').querySelector('[data-dataset-field=enabled]');
+ if(enabled?.checked){
+  enabled.setCustomValidity('');
+  try{configFromForm();}catch(error){
+   $('primary-table-routes').open=true;
+   enabled.closest('details').open=true;
+   enabled.setCustomValidity(error.message);
+   enabled.reportValidity();return false;
+  }
+ }
  for(const root of $('step-1').querySelectorAll('.table-routes:not(.hidden)')){
   const mode=root.querySelector('[data-field=explicitTablesOnly]');
   mode.setCustomValidity(mode.checked&&!root.querySelector('[data-table-route]')?t('TABLE_ROUTES_REQUIRED'):'');
@@ -6851,6 +6992,7 @@ function resetTargetDraft(card,form,root){
  const notice=card?card.querySelector('[data-target-change]'):$('primary-target-change');
  if(!card)form.targetSchema.value='';
  for(const mapping of mappings.querySelectorAll('input'))mapping.value='';
+ if(!card)routes.savedDataset=routes.querySelector('[data-route-editor]');
  routes.replaceChildren();routes.open=false;
  root.replaceChildren();
  const policy=card?card.querySelector('[data-field=businessStructurePolicy]'):form.businessStructurePolicy;
@@ -7417,6 +7559,8 @@ Object.assign(messages.en,{
 $('create-form').addEventListener('change',updateAutomaticFailover);
 $('create-form').addEventListener('change',clearWizardErrors);
 $('create-form').addEventListener('input',clearWizardErrors);
+$('create-form').addEventListener('input',refreshDatasetPreview);
+$('create-form').addEventListener('change',refreshDatasetPreview);
 $('create-form').elements.journalMode.onchange=journalMode;$('add-target').onclick=addTarget;
 for(const select of document.querySelectorAll('#create-form select[data-analytical-role]')){
  const role=select.dataset.analyticalRole;
@@ -7783,7 +7927,7 @@ $('import-file').addEventListener('change',async e=>{
    const review=await post('/tasks/preview-mapping');
    if(!current()||!dialog.open)return;
    renderMappingPreview(mapping,review);
-   if(review.projectionPreview?.fidelity?.admitted===false)return;
+   if(blocksImport(review))return;
   }catch(error){
    if(!current()||!dialog.open)return;
    mapping.replaceChildren(text('p',error.message,'error'));

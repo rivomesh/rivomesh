@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="1170" viewBox="0 0 1620 1170" role="img" aria-labelledby="title description">
+  <title id="title">RivoMesh 代码架构</title>
+  <desc id="description">上半部分展示现有控制台、运行时、产品模块及公共接口之间的关系，并标示数据从源适配器经任务 Journal 分发到目标适配器。下半部分展示建议的产品描述、角色注册、任务准入和绑定类。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#537082"/>
+    </marker>
+    <marker id="proposal-arrow" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#775896"/>
+    </marker>
+    <style>
+      text { fill: #182b39; font-family: 'PingFang SC', 'Noto Sans CJK SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; }
+      .title { font-size: 42px; font-weight: 700; }
+      .subtitle { font-size: 19px; fill: #486071; }
+      .section { font-size: 24px; font-weight: 700; }
+      .node-title { font-size: 21px; font-weight: 700; }
+      .group-title { font-size: 17px; font-weight: 700; }
+      .note { font-size: 15px; fill: #425c6e; }
+      .edge-label { font-size: 14px; fill: #425c6e; }
+      .code { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 15px; }
+      .code-small { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 14px; }
+      .runtime .code { font-size: 14px; }
+      .contract-title { fill: #215c53; }
+      .proposal-title { fill: #593b74; }
+      .module { fill: #fff; stroke: #b9cbd6; stroke-width: 1.5; }
+      .rule { stroke: #d4e0e6; stroke-width: 1; }
+      .edge { fill: none; stroke: #537082; stroke-width: 2; marker-end: url(#arrow); }
+      .proposal-edge { fill: none; stroke: #775896; stroke-width: 2; stroke-dasharray: 5 4; marker-end: url(#proposal-arrow); }
+    </style>
+  </defs>
+
+  <rect width="1620" height="1170" fill="#f4f7f9"/>
+  <rect x="48" y="40" width="6" height="65" rx="3" fill="#367e73"/>
+  <text x="70" y="74" class="title">RivoMesh 代码架构</text>
+  <text x="71" y="103" class="subtitle">模块依赖、角色接口与任务执行链路</text>
+
+  <text x="48" y="152" class="section">现有实现</text>
+  <path d="M 170 145 H 1572" class="rule"/>
+
+  <!-- Current modules and their entry points. -->
+  <g aria-label="控制台代码">
+    <rect x="48" y="176" width="338" height="292" rx="14" class="module"/>
+    <text x="70" y="211" class="node-title">控制台</text>
+    <text x="70" y="237" class="code-small">runtime/src/main/resources/console/</text>
+    <path d="M 70 252 H 364" class="rule"/>
+    <text x="70" y="281" class="code">app.js · connections.js</text>
+    <text x="70" y="304" class="note">能力页、连接管理与任务向导</text>
+    <text x="70" y="338" class="code">connection-explorer.js</text>
+    <text x="70" y="361" class="note">对象目录与预览</text>
+    <text x="70" y="395" class="code">sql-workspace.js</text>
+    <text x="70" y="418" class="note">SQL 与原生数据工作区</text>
+  </g>
+
+  <g class="runtime" aria-label="运行时模块">
+    <rect x="468" y="176" width="660" height="292" rx="14" class="module"/>
+    <text x="490" y="211" class="node-title">运行时</text>
+    <text x="490" y="237" class="code-small">runtime/</text>
+    <path d="M 490 252 H 1106 M 808 272 V 445" class="rule"/>
+
+    <text x="490" y="282" class="group-title">控制面与入口</text>
+    <text x="490" y="308" class="code">Main · ConsoleServer</text>
+    <text x="490" y="332" class="code">AdapterCatalog · ConnectionRegistry</text>
+    <text x="490" y="356" class="code">ConnectionTaskBindings · TaskService</text>
+    <text x="490" y="380" class="code">PipelineConfig · TaskScopes</text>
+    <text x="490" y="412" class="note">HTTP／CLI、连接修订、任务校验</text>
+
+    <text x="833" y="282" class="group-title">执行面与角色注册表</text>
+    <text x="833" y="308" class="code">PipelineEngine</text>
+    <text x="833" y="332" class="code">PipelineSources · PipelineSinks</text>
+    <text x="833" y="356" class="code">DatabaseSources · JdbcTargets</text>
+    <text x="833" y="380" class="code">MessageConnectors · JournalStores</text>
+    <text x="833" y="412" class="note">选择 Provider、打开适配器、编排任务</text>
+  </g>
+
+  <g aria-label="产品模块">
+    <rect x="1210" y="176" width="362" height="292" rx="14" class="module"/>
+    <text x="1232" y="211" class="node-title">产品模块</text>
+    <text x="1232" y="237" class="code">connectors/products/</text>
+    <path d="M 1232 252 H 1550" class="rule"/>
+    <text x="1232" y="281" class="code-small">relational/postgresql</text>
+    <text x="1232" y="306" class="code-small">analytical/doris · messaging/kafka</text>
+    <text x="1232" y="331" class="code-small">nosql/redis · graph/apache-age</text>
+    <text x="1232" y="356" class="code-small">search/opensearch · vector/qdrant</text>
+    <text x="1232" y="381" class="code-small">lakehouse/parquet</text>
+    <text x="1232" y="407" class="note">原生协议、方言、驱动与产品资源</text>
+    <text x="1232" y="429" class="code-small">META-INF/services/</text>
+    <text x="1232" y="450" class="note">声明可加载的角色实现</text>
+  </g>
+
+  <path d="M 389 316 H 464" class="edge"/>
+  <text x="426" y="302" text-anchor="middle" class="edge-label">HTTP</text>
+  <path d="M 1131 316 H 1206" class="edge"/>
+  <text x="1168" y="291" text-anchor="middle" class="edge-label">发现</text>
+  <text x="1168" y="308" text-anchor="middle" class="code-small" style="font-size: 10px">ServiceLoader</text>
+
+  <path d="M 841 470 V 526" class="edge"/>
+  <text x="853" y="504" class="edge-label">调用公共契约</text>
+  <path d="M 1391 470 V 526" class="edge"/>
+  <text x="1403" y="504" class="edge-label">实现角色 SPI</text>
+
+  <g aria-label="连接器公共契约">
+    <rect x="48" y="530" width="1524" height="212" rx="14" fill="#edf6f3" stroke="#a8c9bf" stroke-width="1.5"/>
+    <text x="70" y="565" class="node-title contract-title">公共契约</text>
+    <text x="192" y="565" class="code">connector-api/</text>
+    <path d="M 70 580 H 1550 M 460 599 V 724 M 918 599 V 724" stroke="#bcd6ce" fill="none"/>
+
+    <text x="70" y="608" class="group-title contract-title">源与全量</text>
+    <text x="70" y="633" class="code">DatabaseSourceProvider&lt;S&gt;</text>
+    <text x="70" y="656" class="code">MessageSourceProvider</text>
+    <text x="70" y="679" class="code">CatalogSnapshotProvider</text>
+    <text x="70" y="702" class="code">NativeSnapshotProvider</text>
+    <text x="70" y="725" class="code">SnapshotFileProvider</text>
+
+    <text x="483" y="608" class="group-title contract-title">目标、日志库与工作区</text>
+    <text x="483" y="633" class="code">JdbcTargetProvider · JdbcTargetDialect</text>
+    <text x="483" y="656" class="code">AnalyticalTargetProvider · AnalyticalOperations</text>
+    <text x="483" y="679" class="code">ConnectorProvider · ConfirmedPublisher</text>
+    <text x="483" y="702" class="code">StatefulTargetProvider · JournalStoreProvider</text>
+    <text x="483" y="725" class="code">JdbcWorkspaceProvider · DataWorkspaceProvider</text>
+
+    <text x="941" y="608" class="group-title contract-title">执行接口、数据与状态</text>
+    <text x="941" y="633" class="code">SourceAdapter · SinkAdapter · Journal · PublicationStore</text>
+    <text x="941" y="656" class="code">TableSchema · Cell · Change · SourceTransaction</text>
+    <text x="941" y="679" class="code">SourcePosition · MessageEvent · ConversionPlan</text>
+    <text x="941" y="702" class="code">ConnectorCapability · TaskScope · ConnectorProtocol</text>
+  </g>
+
+  <g aria-label="PipelineEngine 数据执行链路">
+    <text x="48" y="783" class="group-title">执行链路</text>
+    <text x="140" y="783" class="code-small">PipelineEngine</text>
+
+    <rect x="48" y="803" width="260" height="55" rx="9" class="module"/>
+    <rect x="364" y="803" width="302" height="55" rx="9" class="module"/>
+    <rect x="722" y="803" width="534" height="55" rx="9" class="module"/>
+    <rect x="1312" y="803" width="260" height="55" rx="9" class="module"/>
+
+    <text x="178" y="824" text-anchor="middle" class="code">SourceAdapter</text>
+    <text x="178" y="844" text-anchor="middle" class="note">采集快照或提交的事务</text>
+    <text x="515" y="824" text-anchor="middle" class="code">Journal</text>
+    <text x="515" y="844" text-anchor="middle" class="note">保存事务、快照和源位点</text>
+    <text x="989" y="824" text-anchor="middle" class="code">SnapshotDispatcher · FanoutDispatcher</text>
+    <text x="989" y="844" text-anchor="middle" class="note">按目标独立分发</text>
+    <text x="1442" y="824" text-anchor="middle" class="code">SinkAdapter</text>
+    <text x="1442" y="844" text-anchor="middle" class="note">原生写入与回执</text>
+
+    <path d="M 311 831 H 360" class="edge"/>
+    <path d="M 669 831 H 718" class="edge"/>
+    <path d="M 1259 831 H 1308" class="edge"/>
+    <path d="M 1442 859 V 885 H 515 V 861" class="edge"/>
+    <text x="985" y="879" text-anchor="middle" class="edge-label">目标确认后推进 Journal 中对应目标的游标</text>
+  </g>
+
+  <!-- The proposed design is visually separated from classes already in the repository. -->
+  <g aria-label="建议的产品抽象">
+    <rect x="48" y="921" width="1524" height="205" rx="14" fill="#f6f0fa" stroke="#a989c0" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="70" y="954" class="node-title proposal-title">建议抽象</text>
+    <text x="177" y="954" class="note">让新增产品复用现有角色 SPI，并让控制台、CLI 和 Worker 共用准入规则</text>
+
+    <rect x="70" y="973" width="448" height="130" rx="9" fill="#fff" stroke="#ceb9dd"/>
+    <rect x="586" y="973" width="448" height="130" rx="9" fill="#fff" stroke="#ceb9dd"/>
+    <rect x="1102" y="973" width="448" height="130" rx="9" fill="#fff" stroke="#ceb9dd"/>
+    <path d="M 521 1039 H 582" class="proposal-edge"/>
+    <path d="M 1037 1039 H 1098" class="proposal-edge"/>
+
+    <text x="88" y="999" class="group-title proposal-title">产品声明</text>
+    <text x="88" y="1024" class="code">ProductDescriptor · RoleDescriptor</text>
+    <text x="88" y="1047" class="code">OptionDescriptor · TaskCompatibility</text>
+    <text x="88" y="1079" class="note">产品身份、角色档案、字段与组合条件</text>
+
+    <text x="604" y="999" class="group-title proposal-title">运行时装配</text>
+    <text x="604" y="1024" class="code">ProductRegistry</text>
+    <text x="604" y="1047" class="code">TaskAdmissionService</text>
+    <text x="604" y="1079" class="note">按角色聚合 Provider，校验源、目标和 Journal</text>
+
+    <text x="1120" y="999" class="group-title proposal-title">准入结果与任务绑定</text>
+    <text x="1120" y="1024" class="code">AdmissionResult</text>
+    <text x="1120" y="1047" class="code">ResolvedTaskBindings</text>
+    <text x="1120" y="1079" class="note">输出原因码，固定连接修订与执行档案</text>
+  </g>
+</svg>
